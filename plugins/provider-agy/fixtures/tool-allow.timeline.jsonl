@@ -1,0 +1,28 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"agy","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Read made.txt and run the bash command: echo hi. Reply with the outputs."}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"586ff2b8-e978-4803-bfef-08d0cb5c44f4"}
+{"type":"session/model","model":"gemini-4-carbon","effort":"low"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/title","title":"Read Made.txt And Run Bash Command"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"fileRead","path":"/work/made.txt"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"fileRead","path":"/work/made.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"command","command":"echo hi"}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_2","request":{"type":"approval","title":"Allow execute?","detail":"echo hi","options":[{"id":"allow","label":"Allow","kind":"allow"},{"id":"deny","label":"Deny","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"allow"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"command","command":"echo hi","output":"Command exited with code 0.\n\nCommand output:\nhi\r\n","exit_code":0}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"Contents of [made.txt]("}
+{"type":"item/text/delta","item_id":"item_3","text":"file:///work/made.txt):\n"}
+{"type":"item/text/delta","item_id":"item_3","text":"```\nok\n```\n\nOutput of `echo hi`:\n```\nhi\n```"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"Contents of [made.txt](file:///work/made.txt):\n```\nok\n```\n\nOutput of `echo hi`:\n```\nhi\n```"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":19650,"output_tokens":109,"cached_input_tokens":15420},"last":{"input_tokens":19650,"output_tokens":109,"cached_input_tokens":15420},"model_context_window":1048576,"context_used":17642}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"586ff2b8-e978-4803-bfef-08d0cb5c44f4"}
+{"type":"thread/status","status":"idle"}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":22650,"output_tokens":521,"cached_input_tokens":30972},"last":{"input_tokens":3000,"output_tokens":412,"cached_input_tokens":15552},"model_context_window":1048576,"context_used":18964}}
+{"type":"session/compacted","compaction":{"tokens_before":17642,"tokens_after":18964}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"586ff2b8-e978-4803-bfef-08d0cb5c44f4"}
+{"type":"thread/status","status":"idle"}

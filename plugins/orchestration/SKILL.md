@@ -16,7 +16,7 @@ yourself: a child starts with no context and takes time to load it.
 All of them take `--json` for output meant for programs.
 
 - `qcc thread spawn --prompt "<task>"` starts a child and prints its id.
-  - `--provider <id>`: `claude-code`, `codex` or `opencode`. Default: yours.
+  - `--provider <id>`: `claude-code`, `codex`, `opencode` or `agy`. Default: yours.
   - `--env git-worktree`: the child works in a git worktree on a branch of its
     own, made from the current commit of your directory. Without it the child
     works in your directory, so use it whenever two agents edit files at once.

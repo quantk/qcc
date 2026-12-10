@@ -3878,11 +3878,22 @@ dependencies = [
 name = "provider-acp"
 version = "0.8.0"
 dependencies = [
- "getrandom 0.3.4",
+ "qcc-acp",
  "qcc-domain",
  "qcc-plugin-sdk",
  "qcc-plugin-testkit",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "provider-agy"
+version = "0.8.0"
+dependencies = [
+ "qcc-acp",
+ "qcc-domain",
+ "qcc-plugin-sdk",
+ "qcc-plugin-testkit",
  "serde_json",
 ]
 
@@ -3935,6 +3946,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "qcc-acp"
+version = "0.8.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "qcc-plugin-sdk",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -41,6 +41,7 @@ fn main() {
         "wit",
         "crates/qcc-plugin-sdk",
         "crates/qcc-forge",
+        "crates/qcc-acp",
         "crates/qcc-domain",
         "Cargo.lock",
     ] {

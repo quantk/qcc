@@ -1,0 +1,17 @@
+[package]
+name = "qcc-acp"
+description = "Shared Agent Client Protocol bridge, model probes and disk catalog for ACP provider plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+qcc-plugin-sdk = { workspace = true, features = ["jsonrpc"] }
+serde.workspace = true
+serde_json.workspace = true
+getrandom.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Инструкции для кодовых агентов (Claude Code, Codex, opencode), работающих с этим репозиторием.
+Инструкции для кодовых агентов (Claude Code, Codex, opencode, Antigravity), работающих с этим репозиторием.
 Что такое qcc — в [README.md](README.md); как им пользоваться и как он устроен — в
 [docs/](docs/README.md); устройство desktop-приложения для разработчика — в
 [apps/desktop/README.md](apps/desktop/README.md).
@@ -8,7 +8,7 @@
 ## Коротко о проекте
 
 qcc — центр управления кодовыми агентами на Rust. Своего агентского цикла нет: работают реальные
-CLI (Claude Code, Codex, opencode), а qcc ведёт сессии (треды), хранит их ленту и расширяется
+CLI (Claude Code, Codex, opencode, Antigravity), а qcc ведёт сессии (треды), хранит их ленту и расширяется
 WASM-плагинами.
 
 - `qccd` — демон: ядро, журнал SQLite, хост плагинов, JSON-RPC по unix-сокету.
@@ -49,8 +49,9 @@ WASM-плагинами.
 | `crates/qcc-client` | клиент протокола |
 | `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
+| `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`): мост, зонды моделей и версий, каталог skill'ов и команд |
 | `crates/qcc-cli` | `qcc`; e2e-тесты в `tests/e2e.rs` |
-| `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `echo` (тестовый) |
+| `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `agy` (Antigravity), `echo` (тестовый) |
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |
 | `plugins/orchestration` | skill `qcc-orchestration` и команды `handoff`/`review` |
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |

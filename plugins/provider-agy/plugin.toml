@@ -1,0 +1,16 @@
+id = "provider-agy"
+name = "Antigravity"
+description = "Runs local Antigravity CLI sessions through agy acp."
+version = "0.1.0"
+api = "0.14"
+wasm = "plugin.wasm"
+
+[permissions]
+deltas = true
+# Model probes are cut off after a while.
+timers = true
+process = ["agy"]
+# Skills are listed without a session: the project's from a thread's directory,
+# the user's from these home folders.
+files = true
+home-files = [".agents/skills", ".gemini/config/skills"]

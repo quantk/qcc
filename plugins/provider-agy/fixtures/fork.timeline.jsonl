@@ -1,0 +1,13 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"agy","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"What was the codeword? Reply with just the word."}
+{"type":"session/started","resumed":true}
+{"type":"session/identified","provider_session":"0d917eda-ce83-4f37-9379-1f59fd48a29a"}
+{"type":"session/model","model":"gemini-4-carbon","effort":"low"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"mango"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"mango"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":17447,"output_tokens":2,"cached_input_tokens":0},"last":{"input_tokens":17447,"output_tokens":2,"cached_input_tokens":0},"model_context_window":1048576,"context_used":17449}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"0d917eda-ce83-4f37-9379-1f59fd48a29a"}
+{"type":"thread/status","status":"idle"}

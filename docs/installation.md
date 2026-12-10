@@ -168,6 +168,7 @@ qcc does not bring an agent of its own. Install the agents you want and log in t
 | Claude Code | `claude`   | `claude-code` | Claude Code 2.1.325, 2.1.332 |
 | Codex       | `codex`    | `codex`       | codex-cli 0.166.0            |
 | opencode    | `opencode` | `opencode`    | opencode 1.19.4              |
+| Antigravity | `agy`      | `agy`         | Antigravity CLI 1.5.27       |
 
 qcc finds them in `PATH`, or you can point it at a binary in the settings (`qcc settings program`,
 or **Settings** in the app). How each one is driven is described in [Agents and

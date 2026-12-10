@@ -13,7 +13,7 @@
 
 use qcc_plugin_sdk::types::{PermissionMode, TokenUsage};
 
-use crate::models::{Format, ModelsListing};
+use qcc_acp::models::{Format, ModelsListing};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 

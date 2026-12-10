@@ -207,6 +207,7 @@ What "off" means for each agent:
   The thread is also marked `disabled` for memory (`thread/memoryMode/set`), so Codex does not
   learn from it later.
 - **opencode** has no memory of its own to turn off.
+- **Antigravity (`agy`)** does not expose a native memory setting to turn off.
 
 ## Read-only threads
 

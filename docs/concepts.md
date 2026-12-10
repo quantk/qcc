@@ -63,9 +63,10 @@ rule the whole design rests on: *the bridge knows the dialect, the core knows th
 
 A **provider** is the plugin that drives one kind of agent: `claude-code` (`claude -p` with
 stream-json), `codex` (`codex app-server`), `opencode` (`opencode acp`, through the shared ACP
-bridge), and `echo`, a test agent. A provider declares what its agent can do — the permission modes
-it enforces, steering, compaction, forking — and qcc offers only that. Models and effort levels are
-asked of the agent itself. See [Agents and sessions](agents.md).
+bridge), `agy` (`agy acp`, through the shared ACP bridge), and `echo`, a test agent. A provider
+declares what its agent can do — the permission modes it enforces, steering, compaction, forking —
+and qcc offers only that. Models and effort levels are asked of the agent itself. See [Agents and
+sessions](agents.md).
 
 ## Environments
 

@@ -226,7 +226,7 @@ impl Commands for Orchestration {
                     .into(),
                 thread: true,
                 params: vec![
-                    param("to", "Agent", "claude-code, codex, opencode; default: the same"),
+                    param("to", "Agent", "claude-code, codex, opencode, agy; default: the same"),
                     param("note", "What to do next", "default: continue where it stopped"),
                 ],
             },
@@ -238,7 +238,7 @@ impl Commands for Orchestration {
                     .into(),
                 thread: true,
                 params: vec![
-                    param("by", "Reviewer", "claude-code, codex, opencode; default: the same"),
+                    param("by", "Reviewer", "claude-code, codex, opencode, agy; default: the same"),
                     param("focus", "Focus", "what to look at most closely"),
                 ],
             },

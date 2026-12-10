@@ -1,0 +1,26 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"agy","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Create a file named made.txt with content ok, then reply with: done"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"7697976b-1174-4952-97a5-1926b4ed87ec"}
+{"type":"session/model","model":"gemini-4-carbon","effort":"low"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/title","title":"Create File Named Made.txt"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"done"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"done"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":19403,"output_tokens":43,"cached_input_tokens":15241},"last":{"input_tokens":19403,"output_tokens":43,"cached_input_tokens":15241},"model_context_window":1048576,"context_used":17356}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"7697976b-1174-4952-97a5-1926b4ed87ec"}
+{"type":"thread/status","status":"idle"}
+{"type":"input/submitted","text":"Run the bash command: echo hi"}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_3","status":"pending","type":"command","command":"echo hi"}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_2","item_id":"item_3","request":{"type":"approval","title":"Allow execute?","detail":"echo hi","options":[{"id":"allow","label":"Allow","kind":"allow"},{"id":"deny","label":"Deny","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"deny"}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_3","status":"declined","type":"command","command":"echo hi","output":"permission check failed for unsandboxed \"echo hi\": user denied permission to run command:\necho hi\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":37018,"output_tokens":82,"cached_input_tokens":15241},"last":{"input_tokens":17615,"output_tokens":39,"cached_input_tokens":0},"model_context_window":1048576,"context_used":17654}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"7697976b-1174-4952-97a5-1926b4ed87ec"}
+{"type":"thread/status","status":"idle"}

@@ -1,8 +1,9 @@
 //! The protocol tells an agent's models only once a session exists, so an agent that can say them
-//! on the command line is asked there, in one of two [`Format`]s: opencode 1.x's
+//! on the command line is asked there, in one of three [`Format`]s: opencode 1.x's
 //! `opencode models --verbose` prints one `provider/model` line per model, each followed by its
 //! details as a JSON object spread over many lines; 2.x has no `--verbose` and answers
-//! `opencode api --standalone GET /api/model` with one JSON document.
+//! `opencode api --standalone GET /api/model` with one JSON document; and `agy models` prints
+//! tab-separated `<id>\t<name>` lines, with effort-suffixed entries grouped into one model.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -42,6 +43,14 @@ struct Inputs {
     image: Option<bool>,
 }
 
+/// An id/name suffix pair in a tab-separated model listing that identifies an effort level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EffortSuffix {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub effort: &'static str,
+}
+
 /// How a model listing prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -49,6 +58,9 @@ pub enum Format {
     Lines,
     /// One JSON object whose `data` has a [`ApiModel`] per model.
     Api,
+    /// `<id>\t<name>` lines, grouping entries matching any of these [`EffortSuffix`]es into one
+    /// model.
+    TabSeparated(&'static [EffortSuffix]),
 }
 
 /// A command that lists the models, and how it prints them.
@@ -69,6 +81,7 @@ pub fn probe(format: Format, agent: &'static str, table: ModelTable) -> Box<dyn 
     match format {
         Format::Lines => Box::new(ModelsProbe::new(agent, table)),
         Format::Api => Box::new(ApiModelsProbe { agent, table, output: String::new() }),
+        Format::TabSeparated(suffixes) => Box::new(TabModelsProbe::new(agent, suffixes)),
     }
 }
 
@@ -225,6 +238,90 @@ impl ProbeParser for ApiModelsProbe {
         }
         *self.table.borrow_mut() = traits;
         Ok(Outcome::Models(models))
+    }
+}
+
+fn effort_rank(effort: &str) -> usize {
+    match effort {
+        "none" => 0,
+        "low" => 1,
+        "medium" => 2,
+        "high" => 3,
+        "xhigh" => 4,
+        "max" => 5,
+        _ => 6,
+    }
+}
+
+fn split_effort<'a>(
+    id: &'a str,
+    name: &'a str,
+    suffixes: &[EffortSuffix],
+) -> (&'a str, &'a str, Option<&'static str>) {
+    for suffix in suffixes {
+        if let (Some(base_id), Some(base_name)) =
+            (id.strip_suffix(suffix.id), name.strip_suffix(suffix.name))
+            && !base_id.is_empty()
+            && !base_name.is_empty()
+        {
+            return (base_id, base_name, Some(suffix.effort));
+        }
+    }
+    (id, name, None)
+}
+
+/// Parser for `<id>\t<name>` model listings, collapsing effort-suffixed entries into a single
+/// model with `efforts`.
+pub struct TabModelsProbe {
+    agent: &'static str,
+    suffixes: &'static [EffortSuffix],
+    models: Vec<ModelInfo>,
+    index: HashMap<String, usize>,
+}
+
+impl TabModelsProbe {
+    pub fn new(agent: &'static str, suffixes: &'static [EffortSuffix]) -> Self {
+        Self { agent, suffixes, models: Vec::new(), index: HashMap::new() }
+    }
+}
+
+impl ProbeParser for TabModelsProbe {
+    fn on_line(&mut self, line: &str) -> Option<Result<Outcome, String>> {
+        let (raw_id, raw_name) = line.trim_end().split_once('\t')?;
+        let id = raw_id.trim();
+        let name = raw_name.trim();
+        if id.is_empty() || id.contains(char::is_whitespace) || name.is_empty() {
+            return None;
+        }
+        let (base_id, base_name, effort) = split_effort(id, name, self.suffixes);
+        let at = *self.index.entry(base_id.to_owned()).or_insert_with(|| {
+            let idx = self.models.len();
+            self.models.push(ModelInfo {
+                id: base_id.to_owned(),
+                name: base_name.to_owned(),
+                description: None,
+                is_default: false,
+                efforts: Vec::new(),
+                default_effort: None,
+            });
+            idx
+        });
+        if let Some(effort) = effort {
+            let efforts = &mut self.models[at].efforts;
+            if !efforts.iter().any(|known| known == effort) {
+                efforts.push(effort.to_owned());
+                efforts.sort_by_key(|e| effort_rank(e));
+            }
+        }
+        None
+    }
+
+    fn exited(&mut self, code: Option<i32>, stderr: Option<&str>) -> Result<Outcome, String> {
+        if code == Some(0) {
+            Ok(Outcome::Models(std::mem::take(&mut self.models)))
+        } else {
+            Err(exit_reason(self.agent, code, stderr))
+        }
     }
 }
 
@@ -424,5 +521,112 @@ zai-coding-plan/glm-5.4
             Err("opencode exited with code 1: not logged in".into())
         );
         assert_eq!(table.borrow().len(), 1, "a failed listing keeps what the last one found");
+    }
+
+    const TEST_SUFFIXES: &[EffortSuffix] = &[
+        EffortSuffix { id: "-none", name: " (None)", effort: "none" },
+        EffortSuffix { id: "-low", name: " (Low)", effort: "low" },
+        EffortSuffix { id: "-medium", name: " (Medium)", effort: "medium" },
+        EffortSuffix { id: "-high", name: " (High)", effort: "high" },
+        EffortSuffix { id: "-xhigh", name: " (XHigh)", effort: "xhigh" },
+        EffortSuffix { id: "-xhigh", name: " (Extra)", effort: "xhigh" },
+        EffortSuffix { id: "-max", name: " (Max)", effort: "max" },
+    ];
+
+    #[test]
+    fn tab_separated_listing_groups_effort_variants_and_keeps_distinct_models() {
+        let output = "\
+gemini-4-neon-high\tGemini 4 Neon (High)
+gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)
+gemini-4-neon-medium\tGemini 4 Neon (Medium)
+gemini-4-neon-low\tGemini 4 Neon (Low)
+gemini-pro-orchestrator-neon\tOrchestrator (Neon)
+gemini-pro-orchestrator\tOrchestrator (Carbon)
+claude-opus-5-5-low\tClaude Opus 5.5 (Low)
+claude-opus-5-5-high\tClaude Opus 5.5 (High)
+";
+        let mut parser = probe(Format::TabSeparated(TEST_SUFFIXES), "agy", ModelTable::default());
+        for line in output.lines() {
+            assert!(parser.on_line(line).is_none());
+        }
+        let Ok(Outcome::Models(models)) = parser.exited(Some(0), None) else {
+            panic!("expected models");
+        };
+        assert_eq!(
+            models,
+            vec![
+                ModelInfo {
+                    id: "gemini-4-neon".into(),
+                    name: "Gemini 4 Neon".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+                    default_effort: None,
+                },
+                ModelInfo {
+                    id: "gemini-pro-orchestrator-neon".into(),
+                    name: "Orchestrator (Neon)".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: Vec::new(),
+                    default_effort: None,
+                },
+                ModelInfo {
+                    id: "gemini-pro-orchestrator".into(),
+                    name: "Orchestrator (Carbon)".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: Vec::new(),
+                    default_effort: None,
+                },
+                ModelInfo {
+                    id: "claude-opus-5-5".into(),
+                    name: "Claude Opus 5.5".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: vec!["low".into(), "high".into()],
+                    default_effort: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn tab_separated_listing_handles_errors_malformed_lines_duplicates_and_extra_suffix() {
+        let mut failing = TabModelsProbe::new("agy", TEST_SUFFIXES);
+        failing.on_line("gemini-4-neon\tGemini 4 Neon");
+        assert_eq!(
+            failing.exited(Some(1), Some("not logged in")),
+            Err("agy exited with code 1: not logged in".into())
+        );
+
+        let output = "\
+no-tab-on-this-line
+bad id\tWhitespace In Id
+\tEmpty Id
+empty-name\t   
+gemini-4-neon-xhigh\tGemini 4 Neon (Extra)
+gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)
+gemini-4-neon-low\tGemini 4 Neon (Low)
+gemini-4-neon-low\tGemini 4 Neon (Low)
+";
+        let mut parser = TabModelsProbe::new("agy", TEST_SUFFIXES);
+        for line in output.lines() {
+            assert!(parser.on_line(line).is_none());
+        }
+        let Ok(Outcome::Models(models)) = parser.exited(Some(0), None) else {
+            panic!("expected models");
+        };
+        assert_eq!(
+            models,
+            vec![ModelInfo {
+                id: "gemini-4-neon".into(),
+                name: "Gemini 4 Neon".into(),
+                description: None,
+                is_default: false,
+                efforts: vec!["low".into(), "xhigh".into()],
+                default_effort: None,
+            }]
+        );
     }
 }

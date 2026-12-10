@@ -20,7 +20,7 @@ const features = [
   {
     title: 'One timeline for every agent',
     icon: 'list-format',
-    text: 'Claude Code, Codex and opencode speak different protocols. qcc turns each into the same timeline: messages, commands with output, edits with diffs, tool and MCP calls, permission prompts and questions, and the task list ticked off as it goes.',
+    text: 'Claude Code, Codex, opencode and Antigravity speak different protocols. qcc turns each into the same timeline: messages, commands with output, edits with diffs, tool and MCP calls, permission prompts and questions, and the task list ticked off as it goes.',
   },
   {
     title: 'Many agents at once',
@@ -77,6 +77,7 @@ const agents = [
   { name: 'Claude Code', provider: 'claude-code', through: 'claude -p, stream-json' },
   { name: 'Codex', provider: 'codex', through: 'codex app-server' },
   { name: 'opencode', provider: 'opencode', through: 'opencode acp' },
+  { name: 'Antigravity', provider: 'agy', through: 'agy acp' },
 ];
 ---
 
@@ -84,12 +85,12 @@ const agents = [
   frontmatter={{
     title: 'A control center for coding agents',
     description:
-      'Run Claude Code, Codex and opencode side by side. Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.',
+      'Run Claude Code, Codex, opencode and Antigravity side by side. Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.',
     template: 'splash',
     hero: {
       title: 'A control center for coding agents',
       tagline:
-        'Run Claude Code, Codex and opencode side by side. Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.',
+        'Run Claude Code, Codex, opencode and Antigravity side by side. Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.',
       image: { file: logo, alt: '' },
       actions: [
         { text: 'Install', link: '/installation/', icon: 'right-arrow' },

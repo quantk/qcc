@@ -47,9 +47,10 @@ crates/qcc-client         Rust client of the API
 crates/qcc-daemon         qccd
 crates/qcc-cli            qcc
 crates/qcc-forge          what the forge plugins (GitHub, GitLab) share: remotes, instances, the panel
+crates/qcc-acp            what ACP provider plugins (opencode, Antigravity) share: bridge, probes, catalog
 apps/desktop              control panel: src-tauri (proxy to qccd) + React
 plugins/provider-echo     example provider
-plugins/provider-claude-code, provider-acp, provider-codex   bridges to real agents
+plugins/provider-claude-code, provider-acp, provider-agy, provider-codex   bridges to real agents
 plugins/env-git-worktree  environment: a git worktree per thread
 plugins/orchestration     skill for agents, handoff and review commands
 plugins/notify            desktop notifications when an agent finishes, fails or asks

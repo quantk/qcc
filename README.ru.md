@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <b>Claude Code, Codex и opencode — параллельно.<br>
+  <b>Claude Code, Codex, opencode и Antigravity — параллельно.<br>
   Все агенты в одном месте: отвечайте тому, кому вы нужны, и пусть агенты поручают работу агентам.</b>
 </p>
 
@@ -42,7 +42,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>🧵 Одна лента для всех агентов</h3>
-      У Claude Code, Codex и opencode разные протоколы. qcc переводит каждый в одну и ту же ленту:
+      У Claude Code, Codex, opencode и Antigravity разные протоколы. qcc переводит каждый в одну и ту же ленту:
       сообщения, команды с выводом, правки с диффами, вызовы инструментов и MCP, запросы разрешений
       и вопросы, а также список задач агента, который он отмечает по ходу работы.
     </td>
@@ -143,6 +143,7 @@ flowchart LR
     claude["provider-claude-code"]
     codex["provider-codex"]
     acp["provider-acp"]
+    agy["provider-agy"]
     wt["env-git-worktree"]
     orch["orchestration"]
     notify["notify"]
@@ -152,6 +153,7 @@ flowchart LR
   qccd --> claude --> c1["claude -p"]
   qccd --> codex --> c2["codex app-server"]
   qccd --> acp --> c3["opencode acp"]
+  qccd --> agy --> c4["agy acp"]
   qccd --> wt --> git["git"]
   qccd --> orch
   qccd --> notify -. "notification.show" .-> app
@@ -213,7 +215,7 @@ git clone https://github.com/quantk/qcc.git && cd qcc
 CLI такой сборки — `~/.local/lib/qcc/qcc`; добавьте этот каталог в `PATH`, чтобы звать его как
 `qcc`. У установленного релиза `qcc` уже в `PATH`.
 
-Установите нужных агентов (`claude`, `codex`, `opencode`) и войдите в них как обычно: qcc найдёт
+Установите нужных агентов (`claude`, `codex`, `opencode`, `agy`) и войдите в них как обычно: qcc найдёт
 их в `PATH`, а в настройках можно указать конкретный файл. Дальше:
 
 ```sh
@@ -233,6 +235,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | Claude Code | `claude-code` | `claude -p`, stream-json | Claude Code 2.1.325, 2.1.332 |
 | Codex       | `codex`       | `codex app-server`       | codex-cli 0.166.0   |
 | opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4, 2.0.32 |
+| Antigravity | `agy`         | `agy acp`                | Antigravity CLI 1.5.27  |
 
 ## Документация
 

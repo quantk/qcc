@@ -18,7 +18,7 @@ export default defineConfig({
     starlight({
       title: 'qcc',
       description:
-        'A control center for coding agents: run Claude Code, Codex and opencode side by side, watch them in one place and let agents delegate to agents.',
+        'A control center for coding agents: run Claude Code, Codex, opencode and Antigravity side by side, watch them in one place and let agents delegate to agents.',
       logo: { src: './src/assets/logo.svg', alt: 'qcc' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: repoUrl }],

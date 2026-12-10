@@ -1,0 +1,25 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"agy","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Reply with exactly: pong"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"791a32d5-5f4c-463e-8960-59591c0cd2fc"}
+{"type":"session/model","model":"gemini-4-carbon","effort":"low"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/title","title":"Pong Request And Response"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"pong"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"pong"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":11908,"output_tokens":2,"cached_input_tokens":0},"last":{"input_tokens":11908,"output_tokens":2,"cached_input_tokens":0},"model_context_window":1048576,"context_used":11910}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"791a32d5-5f4c-463e-8960-59591c0cd2fc"}
+{"type":"thread/status","status":"idle"}
+{"type":"session/ended","reason":"stopped"}
+{"type":"input/submitted","text":"What single word did I ask you to reply with in my previous message? Reply with just that word."}
+{"type":"session/started","provider_session":"791a32d5-5f4c-463e-8960-59591c0cd2fc","resumed":true}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"pong"}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"pong"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":2200,"output_tokens":2,"cached_input_tokens":15305},"last":{"input_tokens":2200,"output_tokens":2,"cached_input_tokens":15305},"model_context_window":1048576,"context_used":17507}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"791a32d5-5f4c-463e-8960-59591c0cd2fc"}
+{"type":"thread/status","status":"idle"}

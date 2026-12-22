@@ -213,12 +213,16 @@ case "$command" in
     if [[ "${WEBKIT_DISABLE_DMABUF_RENDERER:-}" == 0 ]]; then
       unset WEBKIT_DISABLE_DMABUF_RENDERER
     fi
-    # What the desktop shell sets up for GTK and WebKit, kept for a start from a
+    # What the desktop shell sets up for GTK, WebKit and GStreamer, kept for a start from a
     # launcher, outside this shell.
     {
       echo '#!/usr/bin/env bash'
       echo '# Written by ./dev app: opens the installed qcc app.'
       printf 'export XDG_DATA_DIRS=%q\n' "${XDG_DATA_DIRS:-}"
+      # Set but empty, it would hide the system's GStreamer plugins.
+      if [[ -n "${GST_PLUGIN_SYSTEM_PATH_1_0:-}" ]]; then
+        printf 'export GST_PLUGIN_SYSTEM_PATH_1_0=%q\n' "$GST_PLUGIN_SYSTEM_PATH_1_0"
+      fi
       echo 'unset QCC_DATA_DIR QCC_SOCKET QCC_THREAD_ID'
       printf 'exec %q "$@"\n' "$APP_DIR/qcc-desktop"
     } >"$APP_DIR/.qcc-app.new"

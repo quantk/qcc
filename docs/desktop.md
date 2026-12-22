@@ -16,8 +16,8 @@ it: `~/.local/share/qcc`, and the socket is `$XDG_RUNTIME_DIR/qcc/qccd.sock`, se
 daemon. Running `./dev app` again rebuilds, replaces only the files that changed, restarts the
 daemon of the old build (if agents are working in it, it asks first) and reopens the window. If
 everything is up to date and the window is open, it touches nothing. To open the app without
-building, run `~/.local/lib/qcc/qcc-app` (a wrapper with the GTK environment from the desktop
-shell, suitable for a launcher). The CLI of the working daemon is `~/.local/lib/qcc/qcc`.
+building, run `~/.local/lib/qcc/qcc-app` (a wrapper with the GTK and GStreamer environment from
+the desktop shell, suitable for a launcher). The CLI of the working daemon is `~/.local/lib/qcc/qcc`.
 
 Released builds (`.deb`, AppImage, `.dmg` with `qccd` and `qcc` inside) are described in
 [Installation](installation.md#installing-a-release).

@@ -167,6 +167,7 @@ qcc does not bring an agent of its own. Install the agents you want and log in t
 | Codex       | `codex`    | `codex`       | codex-cli 0.166.0            |
 | opencode    | `opencode` | `opencode`    | opencode 1.19.4              |
 | Antigravity | `agy`      | `agy`         | Antigravity CLI 1.5.27       |
+| Cursor      | `agent`    | `cursor`      | Cursor Agent 2026.12.15      |
 
 qcc finds them in `PATH`, or you can point it at a binary in the settings (`qcc settings program`,
 or **Settings** in the app). How each one is driven is described in [Agents and

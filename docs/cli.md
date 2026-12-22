@@ -916,7 +916,7 @@ qcc automation run [OPTIONS] <AUTOMATION>
 Show and change the daemon's settings: paths of agent programs, defaults and environment of each agent.
 
 - [`qcc settings show`](#qcc-settings-show) — Print the settings and which file each agent program is.
-- [`qcc settings program`](#qcc-settings-program) — Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`); without a path, go back to looking it up on PATH.
+- [`qcc settings program`](#qcc-settings-program) — Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`, `agy`, `agent`); without a path, go back to looking it up on PATH.
 - [`qcc settings default-provider`](#qcc-settings-default-provider) — The agent new threads get when none is named; `none` to unset.
 - [`qcc settings resume-after-limit`](#qcc-settings-resume-after-limit) — Whether a thread whose turn a usage limit cut off goes on by itself once the limit starts over (`on` or `off`). A thread can be set otherwise with `qcc thread auto-resume`.
 - [`qcc settings report-children`](#qcc-settings-report-children) — Whether a thread an agent started with a prompt tells that agent when it finishes, with a message qcc sends the parent (`on` or `off`; on unless set off). `qcc thread spawn --notify/--no-notify` sets one thread otherwise.
@@ -932,7 +932,7 @@ qcc settings show [OPTIONS]
 
 ### qcc settings program
 
-Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`); without a path, go back to looking it up on PATH.
+Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`, `agy`, `agent`); without a path, go back to looking it up on PATH.
 
 ```sh
 qcc settings program [OPTIONS] <NAME> [PATH]

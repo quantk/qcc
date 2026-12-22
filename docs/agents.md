@@ -9,7 +9,11 @@ qcc has no agent loop of its own. Real agent CLIs do the work, each through a pr
 | `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4, 2.0.32      |
 | `codex`       | `codex app-server`                | codex-cli 0.166.0            |
 | `agy`         | `agy acp` (shared ACP bridge)      | Antigravity CLI 1.5.27       |
+| `cursor`      | `agent acp` (shared ACP bridge)    | Cursor Agent 2026.12.15      |
 | `echo`        | test agent, example plugin        | —                            |
+
+Cursor continues a thread with ACP `session/load`. It offers `loadSession`, and it does not offer
+`session/resume` or `session/fork`. Loading succeeds after the session has finished a turn.
 
 `echo` is not a real agent. It repeats the text it receives, and on commands (`/slow`, `/ask`,
 `/approve`, `/fail`, …) it imitates what real agents do. It is the daemon's test provider and an
@@ -28,6 +32,10 @@ from starting opencode's background service and leaving it running). Which one, 
 effort-suffixed entries are grouped by base model. The request costs nothing: no message is sent to
 the agent, and the process exits right after the answer (or after 20 s). The daemon remembers the
 answer until `--refresh`.
+
+Cursor is not listed this way. `agent models` prints ids the ACP session rejects, and the session
+names its models only after it starts. Type the id the session uses, such as
+`composer-2.5[fast=true]`.
 
 ```sh
 qcc provider models claude-code [--refresh]   # ids for `thread spawn --model` and effort levels
@@ -50,8 +58,9 @@ Choosing another agent, model or effort forgets what the old session said.
 
 A thread is named after its first message until a name comes from elsewhere. Agents that name
 their conversations name the thread too: opencode titles a session after its first message (qcc
-asks for it with ACP's `session/list` after each turn; opencode does not send it on its own), any
-ACP agent that sends `session_info_update` with a `title` does, and so does a name given in Codex
+asks for it with ACP's `session/list` after each turn; opencode does not send it on its own).
+Cursor names a session the same way. Any ACP agent that sends `session_info_update` with a `title`
+does, and so does a name given in Codex
 itself (`thread/name/updated`). Claude Code's own titles never leave its terminal UI. A name given
 in qcc — `qcc thread rename`, the app's "Rename", `thread spawn --title`, a fork's name — is the
 user's: the agent's names no longer replace it.
@@ -160,7 +169,7 @@ qcc mcp remove search
 
 A server name consists of Latin letters, digits, `_` and `-`. Bridges pass the servers the way the
 agent accepts them: Claude Code through `--mcp-config`, Codex through an override of `mcp_servers`
-in the thread's config, opencode and Antigravity through `mcpServers` of the ACP protocol. An ACP
+in the thread's config, opencode, Antigravity and Cursor through `mcpServers` of the ACP protocol. An ACP
 agent that does not take HTTP servers gets each of them as a stdio server, `qcc mcp connect <name>`
 (see [below](#stdio-for-agents-without-http)); without the daemon's socket in the session's
 environment it is left out, with a warning in the timeline.
@@ -256,7 +265,7 @@ its own. Requests with a `Host` other than the loopback names are refused.
 a session shows it as needing sign-in, with the hint `qcc mcp login <name>`. After the sign-in the
 server reaches running sessions the way any change does (see
 [below](#changes-reach-running-sessions)): at once for Claude Code, after the turn for Codex,
-opencode and Antigravity; the same when a sign-in expires or is signed out.
+opencode, Antigravity and Cursor; the same when a sign-in expires or is signed out.
 
 ### Stdio for agents without HTTP
 
@@ -278,7 +287,7 @@ How the change gets into a running session depends on the agent:
   down and leaves the status list, one set up anew (`qcc mcp add` with the same name) connects
   again with its new configuration. The servers of Claude Code's own configuration stay as they
   are.
-- **Codex, opencode and Antigravity** cannot change the servers of a running session. qcc releases
+- **Codex, opencode, Antigravity and Cursor** cannot change the servers of a running session. qcc releases
   their session as soon as the current turn ends, and the next message continues it (`resume`) with
   the new servers. A thread without a session gets them when its next session starts.
 
@@ -293,7 +302,7 @@ the thread and shown in `qcc thread show` (the `mcp` lines), in the app (see
 [MCP servers](desktop.md#mcp-servers) in the desktop docs) and in `thread.mcp_servers` of the
 protocol. Claude Code is asked right after the session starts, before the first turn (once a second
 while servers are connecting, and again after every turn). Codex reports server startup by itself.
-opencode and Antigravity do not report status. A new session starts the list over.
+opencode, Antigravity and Cursor do not report status. A new session starts the list over.
 
 ### Turning a server off in one thread
 
@@ -308,7 +317,7 @@ qcc thread mcp <id> --on docs
 
 A server kept off is not given to the agent at all. The switch reaches a running session the same
 way a change of the settings does (see [above](#changes-reach-running-sessions)): Claude Code drops
-or connects the server at once, Codex, opencode and Antigravity get the change in the session that
+or connects the server at once, Codex, opencode, Antigravity and Cursor get the change in the session that
 continues after the current turn.
 
 ## Permission mode
@@ -359,6 +368,14 @@ mode set); it does not offer `read-only` or `auto`. `ask` and `accept-edits` set
 ACP `mode` config option (`default` and `accept-edits`), while `full` passes
 `--dangerously-skip-permissions` and auto-approves any permission request in the bridge.
 
+Cursor (`agent`) offers `ask` and `full` (and its own configuration, with no mode set). It does
+not offer `read-only`, `accept-edits` or `auto`. Its ACP modes are `agent`, `plan` and `ask`:
+`plan` and Cursor's `ask` do not edit, and qcc's `ask` is the mode that can, so both `ask` and
+`full` set the session mode to `agent`. Every session also passes `--trust`, because Cursor
+refuses `session/new` in a workspace it has not been told to trust. `full` adds `--force`, which
+allows commands unless Cursor's own rules deny them, and the bridge approves a permission request
+that still arrives.
+
 A thread keeps a mode an agent no longer offers (opencode once had `read-only` and
 `accept-edits`). When its session starts it moves to the nearest stricter mode the agent has
 (`accept-edits` becomes `ask`, which shows in the thread); a mode with nothing stricter
@@ -386,6 +403,7 @@ only when it can enforce it, not just tell the agent:
   session in this mode reads changes with git and cannot save to [memory](memory.md).
 - **opencode** does not offer `read-only`.
 - **Antigravity (`agy`)** does not offer `read-only`.
+- **Cursor (`agent`)** does not offer `read-only`.
 
 Known limits: a command that looks may still take an option that writes (`git diff
 --output=<file>`); Claude Code's allow rules match by prefix and cannot tell. Requests addressed to the user arrive in the timeline and are closed with
@@ -402,14 +420,14 @@ that nobody answered.
 
 Codex asks the same way with its `request_user_input` tool (in plan mode): its questions become one
 request, a question without options takes only words, and the answers go back by question id as
-Codex's own UI gives them (the chosen label, then one's own words as `user_note: …`). opencode and
-Antigravity have no tool that asks the user.
+Codex's own UI gives them (the chosen label, then one's own words as `user_note: …`). opencode,
+Antigravity and Cursor have no tool that asks the user.
 
 ## Messages during a turn
 
 By default `qcc thread send` to a busy thread puts the message **in the queue**: it goes out as a
 separate turn when the current one ends. With `--steer` the message is **mixed into the running
-turn** (Claude Code, Codex). If the provider cannot do that (opencode, Antigravity), the message is
+turn** (Claude Code, Codex). If the provider cannot do that (opencode, Antigravity, Cursor), the message is
 queued. The queue is stored in the journal and survives a daemon restart. `qcc thread stop` clears
 it, and `qcc thread unqueue <thread-id> <queue-id>` takes one message back (the id is printed by
 `thread send --json`).
@@ -453,6 +471,7 @@ list of each thread:
 | Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
 | opencode    | its `todowrite` tool, before 2.0 (2.0 has none; any ACP agent's `plan` updates too) |
 | Antigravity | ACP `plan` updates                                 |
+| Cursor      | ACP `plan` updates                                 |
 | echo        | `/todo [x] done; [~] in progress; to do` sets one  |
 
 Each entry is to do, in progress or done. An entry in progress may also say what it is doing
@@ -501,6 +520,7 @@ starts a turn on its own. Until then the thread looks idle, so qcc shows what it
 | Codex       | its sleep tool, while it sleeps within a turn                                 |
 | opencode    | nothing: ACP has no background work                                           |
 | Antigravity | nothing: ACP has no background work                                           |
+| Cursor      | nothing: ACP has no background work                                           |
 | echo        | `/wake <seconds> <text>` sets a wakeup that starts a turn saying `<text>`     |
 
 Each wait has a kind (command, monitor, sub-agent, timer, scheduled prompt), a label in the agent's
@@ -543,6 +563,7 @@ output is what the sub-agent reported back.
 | Codex       | every step, streamed: a sub-agent is a thread of its own on the same connection |
 | opencode    | 2.0: every step, streamed, with its calls counted: opencode sends them in the thread's session. 1.x: only the call and its result, as ACP does not report the session a task runs in |
 | Antigravity | only the tool call and its result, as ACP does not report a sub-agent's session |
+| Cursor      | only the tool call and its result, as ACP does not report a sub-agent's session |
 | echo        | `/subagent <task>` runs one; `/subagent-bg <ms> <task>` one in the background, a step every `<ms>` |
 
 How a sub-agent reports back depends on the agent. A Claude Code sub-agent either ends with its
@@ -596,6 +617,7 @@ that point (tool calls and their output included), not a retelling:
 | Codex       | any turn                | `thread/fork` with `lastTurnId`                                  |
 | opencode    | only its latest turn    | ACP `session/fork`, which copies the whole session               |
 | Antigravity | only its latest turn    | ACP `session/fork`, which copies the whole session               |
+| Cursor      | cannot                  | ACP has no `session/fork`                                        |
 
 Without `--files` only the conversation is forked: the files are as they are now. A fork works in the thread's own
 directory, or in a new worktree from the current commit there (`--env git-worktree`); a thread
@@ -633,8 +655,8 @@ turn runs, the files as they are now are saved when the fork is made.
 - A checkpoint holds the files as they were when the next turn started, so it includes what you
   changed between the turns.
 
-`thread turns` says why a turn cannot be forked from: an agent that cannot fork, earlier turns of
-ACP agents (opencode, Antigravity), or a turn without a point to fork from — turns made before qcc
+`thread turns` says why a turn cannot be forked from: an agent that cannot fork (Cursor), earlier turns of
+ACP agents that fork only the latest turn (opencode, Antigravity), or a turn without a point to fork from — turns made before qcc
 could fork, or a turn in which the agent said nothing. Claude Code's `--resume-session-at` is not
 in its `--help`; should a later version drop it, the fork fails with Claude's error rather than
 starting without the conversation.
@@ -676,7 +698,7 @@ that would be overwritten, deleted or brought back, with a box to put the files 
   thread events` prints it on the rewind's line, and a fork with the files can start from it.
 - **When it is refused.** While a turn runs or the thread waits for an answer (stop it first);
   when the files are asked for and another thread is working in the same git checkout; for an agent
-  that cannot fork (ACP agents — opencode, Antigravity — only to their latest reply); for a reply
+  that cannot fork (Cursor; opencode and Antigravity only to their latest reply); for a reply
   from before the conversation was started afresh, before the thread moved into a worktree, or by
   another agent than the thread has now — fork from it instead. Other threads in the same
   checkout (not those of another worktree, or of a repository around this one) that are idle are
@@ -701,8 +723,8 @@ tools and skills take how much). The thread projection keeps only the parts (`co
 tells the window size with its usage reports; a new session takes it from `limit.context` in
 its model listing already when it starts (once the models were listed, see
 [Attachments](#attachments)), so the window is known before the first turn. Parts
-marked "deferred" are known to the agent but not loaded into the window. Codex, opencode and
-Antigravity do not give a breakdown. For them the app shows an estimate from the usage reports (the
+marked "deferred" are known to the agent but not loaded into the window. Codex, opencode,
+Antigravity and Cursor do not give a breakdown. For them the app shows an estimate from the usage reports (the
 smallest request in a conversation is its beginning: the system prompt, tools and the first
 message; the rest is the conversation), clearly marked "estimate".
 
@@ -746,7 +768,7 @@ Where the numbers come from (the `rate_limits` capability, visible in `qcc plugi
   `account/rateLimits/updated` after every turn. Its windows are named by their length: on some
   plans there is only a weekly one. Buckets of single models (`rateLimitsByLimitId`) are listed
   with their name as the scope.
-- **opencode and Antigravity** do not say, so nothing is shown for them.
+- **opencode, Antigravity and Cursor** do not say, so nothing is shown for them.
 
 Without `--refresh` the command shows what the daemon remembers and asks the agents only when it
 knows nothing yet. `--refresh` (and the method `provider.limits` with `refresh`) asks each
@@ -783,7 +805,7 @@ writes to it. With `qcc settings resume-after-limit on` (off by default) or `qcc
 Along with a message, qcc can tell the agent a few facts the user did not write: what the message
 is about (`--about <thread-id>`: "the user is looking at thread X, its title, agent and state"), or
 what has changed since the session started. The bridge passes the notes the way its agent accepts
-them; Claude Code, Codex, opencode and Antigravity receive them as a `<qcc-notes>` block before the
+them; Claude Code, Codex, opencode, Antigravity and Cursor receive them as a `<qcc-notes>` block before the
 text. Notes are stored in the timeline with the message and are shown under it, both in the app and
 in `qcc thread show`.
 
@@ -804,7 +826,7 @@ the timeline (images as thumbnails) and in `qcc thread events`.
 The bridge decides how an attachment reaches the agent. A provider that declared the `images`
 capability (visible in `qcc plugin list`) gets the bytes of images (PNG, JPEG, GIF, WebP) and passes
 them to the agent as images: Claude Code as stream-json image blocks, Codex as `localImage` with the
-path of the copy, Antigravity as an ACP image block if the agent said during the handshake that it
+path of the copy, Antigravity and Cursor as an ACP image block if the agent said during the handshake that it
 accepts images, and opencode the same way unless its model says otherwise (`capabilities.input` in
 its model listing; `opencode/big-pickle`, for one, takes no images). The model's details
 are known once its models were listed (the model picker in the app, `qcc provider models`) since the
@@ -842,6 +864,8 @@ in the folders above it, which opencode also reads) and `~/.config/opencode/skil
 `~/.agents/skills`, `~/.claude/skills`. opencode's own skills (`customize-opencode` in 1.x,
 `opencode` and `report` in 2.0) are not listed. Antigravity's skills are read from `.agents/skills`
 and `.agent/skills` in the working directory and `~/.agents/skills` and `~/.gemini/config/skills`.
+Cursor's skills are read from `.cursor/skills` and `.agents/skills` in the working directory and
+`~/.cursor/skills` and `~/.agents/skills`.
 Turning these skills on and off is up to the agent's own configuration.
 
 Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or
@@ -879,6 +903,9 @@ the skills:
 - **Antigravity (`agy`)**: while the thread's session runs, what the session itself lists via
   `available_commands_update`; without a session, its built-in commands (`/goal`, `/compact`,
   `/schedule`, `/browser`, `/plan`, `/grill-me`, `/teamwork`, `/learn`, `/boost`).
+- **Cursor (`agent`)**: while the thread's session runs, what the session itself lists via
+  `available_commands_update`. Without a session none are listed. qcc does not send `/compact`:
+  Cursor has not been checked for that command, so compaction is not offered.
 - **Codex** runs no commands from a message (its own are part of its terminal UI), so none are
   listed. A skill is still written `/name`: the bridge sends a message that starts with the name of
   one of Codex's skills as Codex's own skill mention, `$name` with the skill's file, and asks Codex

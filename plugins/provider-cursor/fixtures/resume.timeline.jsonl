@@ -1,0 +1,47 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"cursor","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Reply with exactly: pong"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"5d4774f7-4066-473e-8fe1-5625503b21d0"}
+{"type":"session/model","model":"composer-2.5[fast=true]"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/title","title":"Pong Game Bot"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The"}
+{"type":"item/text/delta","item_id":"item_1","text":" user"}
+{"type":"item/text/delta","item_id":"item_1","text":" wants me to"}
+{"type":"item/text/delta","item_id":"item_1","text":" reply"}
+{"type":"item/text/delta","item_id":"item_1","text":" with"}
+{"type":"item/text/delta","item_id":"item_1","text":" exactly"}
+{"type":"item/text/delta","item_id":"item_1","text":" \"pong\".\n\nThe explicit \"pong\" requirement overrides the Russian language rule."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to reply with exactly \"pong\".\n\nThe explicit \"pong\" requirement overrides the Russian language rule."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"p"}
+{"type":"item/text/delta","item_id":"item_2","text":"ong"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"pong"}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed"}
+{"type":"thread/status","status":"idle"}
+{"type":"session/ended","reason":"stopped"}
+{"type":"input/submitted","text":"What single word did I ask you to reply with in my previous message? Reply with just that word."}
+{"type":"session/started","provider_session":"5d4774f7-4066-473e-8fe1-5625503b21d0","resumed":true}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_3","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"The"}
+{"type":"item/text/delta","item_id":"item_3","text":" user"}
+{"type":"item/text/delta","item_id":"item_3","text":" is"}
+{"type":"item/text/delta","item_id":"item_3","text":" asking"}
+{"type":"item/text/delta","item_id":"item_3","text":" what"}
+{"type":"item/text/delta","item_id":"item_3","text":" single"}
+{"type":"item/text/delta","item_id":"item_3","text":" word they asked me to reply with in their previous message.\n\nThe word was \"pong\"."}
+{"type":"item/text/delta","item_id":"item_3","text":"The"}
+{"type":"item/text/delta","item_id":"item_3","text":" user's"}
+{"type":"item/text/delta","item_id":"item_3","text":" previous"}
+{"type":"item/text/delta","item_id":"item_3","text":" message asked me to \"Reply with exactly: pong\"."}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_3","status":"completed","type":"reasoning","text":"The user is asking what single word they asked me to reply with in their previous message.\n\nThe word was \"pong\".The user's previous message asked me to \"Reply with exactly: pong\"."}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_4","text":"p"}
+{"type":"item/text/delta","item_id":"item_4","text":"ong"}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"pong"}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed"}
+{"type":"thread/status","status":"idle"}

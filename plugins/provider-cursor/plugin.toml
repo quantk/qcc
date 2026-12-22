@@ -1,0 +1,16 @@
+id = "provider-cursor"
+name = "Cursor"
+description = "Runs local Cursor Agent sessions through agent acp."
+version = "0.1.0"
+api = "0.18"
+wasm = "plugin.wasm"
+
+[permissions]
+deltas = true
+# Model probes are cut off after a while.
+timers = true
+process = ["agent"]
+# Skills are listed without a session: the project's from a thread's directory,
+# the user's from these home folders.
+files = true
+home-files = [".cursor/skills", ".agents/skills"]

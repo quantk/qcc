@@ -4,10 +4,12 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { native } from "../../api/platform";
+import { fenceLanguage } from "../../state/codeBlocks";
 import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
 import { htmlBlockOpensAsPreview, isHtmlBlock } from "../../state/htmlPreview";
+import { CodeFence } from "./CodeFence";
 import { FileLink, useFileRef } from "./FileLinks";
 import { HtmlBlock } from "./HtmlPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
@@ -98,6 +100,7 @@ const components: Components = {
   // sandboxed frame; the `pre` around them goes away so the figure is not shown as code.
   pre({ children, node }) {
     const code = node?.children[0];
+    let language: string | null = null;
     if (code?.type === "element" && code.tagName === "code") {
       const className = code.properties?.className;
       if (isMermaid(className)) return <>{children}</>;
@@ -105,11 +108,12 @@ const components: Components = {
         const source = textOf(code).replace(/\n$/, "");
         return <HtmlBlock source={source} preview={htmlBlockOpensAsPreview(source, code.data?.meta)} />;
       }
+      language = fenceLanguage(className);
     }
     return (
-      <pre>
+      <CodeFence language={language} text={node ? textOf(node) : ""}>
         <InBlock.Provider value={true}>{children}</InBlock.Provider>
-      </pre>
+      </CodeFence>
     );
   },
   table({ children }) {

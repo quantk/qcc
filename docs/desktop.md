@@ -288,6 +288,12 @@ written is left out. What should not be missed stays a line of its own, where it
 action still running, one that failed or was declined, an edit, a sub-agent, anything that names a
 thread, and an action with a note on it.
 
+A block of code that names its language is highlighted and carries the name on its border; a
+block without one, in a language the app does not know, or a very large one (over 3000 lines,
+100,000 characters or with a line over 2000) stays plain text. The button at its top right, shown
+while the pointer or the keyboard is on the block (always on a touch screen), copies the source
+exactly as written. The same goes for markdown drawn elsewhere, such as a `.md` file or a skill.
+
 Under each of the agent's replies, a copy button (shown while the pointer is over the reply)
 puts the reply on the clipboard as the markdown the agent wrote. Selecting text anywhere in the
 timeline brings up a **Reply** button over the selection: it adds the selection to the composer

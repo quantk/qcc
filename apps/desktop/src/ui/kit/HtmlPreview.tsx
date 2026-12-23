@@ -12,6 +12,7 @@ import {
 import { FRAME_SHELL, isFrameShell, morphPage } from "../../state/previewFrame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { CopyButton } from "./CopyButton";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cn } from "@/lib/utils";
 
@@ -299,6 +300,7 @@ export function HtmlBlock(props: { source: string; preview: boolean }) {
     <>
       <span>HTML</span>
       <Segmented label="Show" value={view} options={BLOCK_VIEWS} onChange={setView} />
+      <CopyButton text={props.source} label="Copy the code" />
     </>
   );
   return (

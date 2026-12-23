@@ -391,9 +391,17 @@ a monitor, "every minute, next in 30s"). Moved to the chips, it shows the leadin
 
 ### Mermaid
 
-A ` ```mermaid ` block in an agent's answer is drawn as a diagram (in the light or dark theme),
-with a switch to the source. A block with an error is shown as source plus the error text. The
-library loads only when a diagram appears; HTML in labels and scripts are forbidden.
+A ` ```mermaid ` block in an agent's answer is drawn as a diagram, fitted to the width of the
+answer, in the light or dark theme (it is redrawn when the theme changes), with a switch to the
+source. A block with an error is shown as source plus the error text. The library loads only when
+a diagram appears; HTML in labels and scripts are forbidden.
+
+A click on the diagram, or the button in its bar, opens it over almost the whole window, fitted
+and centered. The wheel, or a pinch on a touchpad or a touch screen, zooms at the pointer; dragging
+moves the diagram. The bar has zoom out, the current scale (100% is the diagram's own size), zoom
+in, fit to window and close; the keys are `+`, `-`, `0` (fit) and `Esc`. With `Ctrl`, `+` and `-`
+still scale the whole app. On Linux, WebKitGTK handles a touchpad pinch itself and magnifies the
+whole window, so zoom with the wheel there.
 
 ### HTML mockups
 

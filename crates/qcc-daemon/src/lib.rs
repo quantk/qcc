@@ -116,7 +116,7 @@ pub async fn serve(
     // The core ending on its own (a journal it cannot write, a panic) stops the
     // daemon too: without it every connection would be refused anyway.
     let finished = tokio::select! {
-        () = server::accept(listener, commands.clone()) => None,
+        () = server::accept(&listener, commands.clone()) => None,
         () = shutdown => {
             tracing::info!("shutting down");
             None
@@ -132,5 +132,8 @@ pub async fn serve(
         }
     };
     let _ = std::fs::remove_file(&config.socket);
+    // Bound until here, so a successor cannot start and read what the core has yet
+    // to write.
+    drop(listener);
     finished.context("core task panicked")?
 }

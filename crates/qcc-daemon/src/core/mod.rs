@@ -610,10 +610,12 @@ impl Core {
                 self.report_thread_changes();
             }
             if let Some(error) = self.fatal.take() {
+                self.finish_storing().await;
                 return Err(error);
             }
         }
         self.shutdown();
+        self.finish_storing().await;
         self.fatal.take().map_or(Ok(()), Err)
     }
 

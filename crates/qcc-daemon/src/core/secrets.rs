@@ -6,6 +6,7 @@
 //! None is logged, journaled or put in an error message.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use qcc_domain::{
     InteractionId, InteractionRequest, InteractionResolution, ProjectId, Redactor, SECRET_DECLINED,
@@ -57,7 +58,21 @@ fn store_error(what: &str, error: &str) -> RpcError {
     RpcError::new(codes::INTERNAL_ERROR, format!("cannot {what}: {error}"))
 }
 
+/// How long a stopping daemon waits for the secrets worker: a keyring asking to be
+/// unlocked may never answer.
+const STORE_TIMEOUT: Duration = Duration::from_secs(5);
+
 impl Core {
+    /// Let the secrets worker write what is queued before the process goes.
+    pub(super) fn finish_storing(&self) -> impl Future<Output = ()> + Send + use<> {
+        let settled = self.vault.submitter().settled();
+        async {
+            if tokio::time::timeout(STORE_TIMEOUT, settled).await.is_err() {
+                tracing::error!("the secrets store does not answer; unsaved values are lost");
+            }
+        }
+    }
+
     /// Run `job` on the secrets worker, then `then` on the core with its result.
     fn vault_job<T: Send + 'static>(
         &self,

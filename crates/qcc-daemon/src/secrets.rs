@@ -14,6 +14,7 @@ use std::sync::mpsc;
 
 use qcc_domain::{SecretBackend, SecretBackendKind, SecretInfo};
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 
 /// Which store the daemon keeps values in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -216,6 +217,16 @@ impl Submitter {
         if self.0.send(job).is_err() {
             tracing::error!("the secrets worker is gone");
         }
+    }
+
+    /// Resolves once every job submitted before this call has run. Nothing joins
+    /// the worker, so what is still queued when the process exits is lost.
+    pub(crate) fn settled(&self) -> oneshot::Receiver<()> {
+        let (done, settled) = oneshot::channel();
+        self.submit(Box::new(move |_| {
+            let _ = done.send(());
+        }));
+        settled
     }
 }
 

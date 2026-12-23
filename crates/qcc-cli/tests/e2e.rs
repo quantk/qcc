@@ -1,6 +1,7 @@
 //! End to end: a real daemon in a temporary directory, driven by the real `qcc`
 //! binary over the socket, with the echo provider running as a wasm plugin.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -583,6 +584,40 @@ fn mcp_servers_set_up_in_qcc_reach_new_sessions() {
     assert!(refused.stderr.contains("not an MCP server name"), "{}", refused.stderr);
     assert!(!daemon.qcc(&["mcp", "add", "docs"]).ok);
     assert!(!daemon.qcc(&["mcp", "remove", "nope"]).ok);
+}
+
+#[test]
+fn stopping_waits_for_the_secrets_store_to_write_what_is_queued() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let socket = daemon.socket.clone();
+    // A pipe for the values file holds the store's worker at its next read until
+    // the test writes into it.
+    let values = dir.path().join("secrets/values.json");
+    std::fs::create_dir_all(values.parent().unwrap()).unwrap();
+    assert!(Command::new("mkfifo").arg(&values).status().unwrap().success());
+    let url = "http://127.0.0.1:1/mcp";
+    let added = daemon.qcc(&["mcp", "add", "docs", "--url", url, "--oauth"]);
+    assert!(added.ok, "{}", added.stderr);
+    // Queues the deletion of its credentials behind that read.
+    let removed = daemon.qcc(&["mcp", "remove", "docs"]);
+    assert!(removed.ok, "{}", removed.stderr);
+
+    let stopping = std::thread::spawn(move || daemon.stop());
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!stopping.is_finished(), "stopped with a write still queued");
+    assert!(std::os::unix::net::UnixStream::connect(&socket).is_ok(), "a successor could start");
+
+    let mut pipe = std::fs::OpenOptions::new().write(true).open(&values).unwrap();
+    let file = dir.path().join("values.json");
+    std::fs::write(&file, r#"{"global/KEPT":"k","mcp/docs":"d"}"#).unwrap();
+    std::fs::rename(&file, &values).unwrap();
+    pipe.write_all(b"{}").unwrap();
+    drop(pipe);
+    stopping.join().unwrap();
+
+    let stored: Value = serde_json::from_slice(&std::fs::read(&values).unwrap()).unwrap();
+    assert_eq!(stored, serde_json::json!({"global/KEPT": "k"}));
 }
 
 #[test]

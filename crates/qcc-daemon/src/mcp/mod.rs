@@ -675,12 +675,16 @@ impl Mcp {
                     error: None,
                 };
                 self.save(&name, &credentials);
-                let mut state = self.state();
-                state.loaded.insert(name.clone());
-                state.credentials.insert(name.clone(), credentials);
-                drop(state);
+                let stored = self.inner.store.settled();
+                {
+                    let mut state = self.state();
+                    state.loaded.insert(name.clone());
+                    state.credentials.insert(name.clone(), credentials);
+                }
                 tracing::info!(server = %name, "signed in to an MCP server");
                 self.notice_changes();
+                // Whoever hears of success may restart the daemon at once.
+                let _ = stored.await;
                 Ok(())
             }
             Err(error) => Err(error.to_string()),

@@ -443,14 +443,37 @@ async fn a_pasted_redirect_finishes_the_sign_in_and_tokens_survive_a_restart() {
 
     let (again, _vault) = start();
     // The stored credentials are read on the secrets worker.
-    for _ in 0..100 {
-        if again.signed_in().contains("docs") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    _vault.submitter().settled().await.unwrap();
     assert!(again.signed_in().contains("docs"));
     assert_eq!(fake.0.lock().unwrap().registrations.len(), 1);
+}
+
+#[tokio::test]
+async fn a_sign_in_is_reported_done_only_once_its_tokens_are_stored() {
+    let (base, _) = fake_server().await;
+    let harness = harness(&format!("{base}/mcp"));
+    let mcp = harness.mcp.clone();
+    let login = mcp.login("docs", true).await.unwrap();
+    let pasted = visit(&login.authorization_url).await;
+
+    // A store that is slow to answer: the worker is busy until released.
+    let (release, busy) = std::sync::mpsc::channel::<()>();
+    harness._vault.submit(Box::new(move |_| {
+        let _ = busy.recv();
+    }));
+    let finishing = {
+        let mcp = mcp.clone();
+        tokio::spawn(async move { mcp.login_finish(&login.login_id, Some(&pasted)).await })
+    };
+    while !mcp.signed_in().contains("docs") {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!finishing.is_finished(), "reported done while the tokens are not stored");
+
+    release.send(()).unwrap();
+    finishing.await.unwrap().unwrap();
+    let values = std::fs::read_to_string(harness._dir.path().join("secrets/values.json")).unwrap();
+    assert!(values.contains("mcp/docs"), "{values}");
 }
 
 /// A port nothing listens on right now.

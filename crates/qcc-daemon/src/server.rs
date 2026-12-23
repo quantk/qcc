@@ -37,7 +37,7 @@ pub(crate) fn next_connection() -> u64 {
     NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed)
 }
 
-pub(crate) async fn accept(listener: UnixListener, commands: UnboundedSender<Command>) {
+pub(crate) async fn accept(listener: &UnixListener, commands: UnboundedSender<Command>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {

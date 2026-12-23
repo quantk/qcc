@@ -429,6 +429,30 @@ in, fit to window and close; the keys are `+`, `-`, `0` (fit) and `Esc`. With `C
 still scale the whole app. On Linux, WebKitGTK handles a touchpad pinch itself and magnifies the
 whole window, so zoom with the wheel there.
 
+### Pictures
+
+When the agent reads a picture file (`png`, `jpeg`, `gif`, `webp`, `svg`), a thumbnail appears
+under the "Read" line. Pictures read by steps folded into one line (see above) are a single row of
+small tiles under it, one per file, the last five with a button for the earlier ones. Pictures in
+an agent's markdown that name a file, by a relative or absolute path or a `file://` URL, are drawn
+too (a path with spaces is written `<my shot.png>` or `my%20shot.png`); in a Markdown file opened
+in a tab, relative paths count from the file's folder.
+
+The file is read through the daemon when its thumbnail comes into view, so it works in a browser
+over remote access as well, and a file outside the thread's directory is read as when you open it.
+What you see is **the file as it is now**, which may differ from what the agent saw: a
+`screen.png` it has overwritten shows the new picture. It is read again when a later step names it
+and when the agent ends a turn. A file that is gone, over 16 MiB or not a picture leaves a line
+saying so.
+
+A picture of a web address is **never loaded**, since loading it could tell someone what the agent
+put in the address. It is shown as its description and a link that opens in the system browser.
+Small `data:` pictures (up to 256 KiB) are drawn. An SVG is drawn as an image only: its scripts do
+not run and it loads nothing.
+
+A click on a picture, or on an attachment, opens it over almost the whole window, with the zoom,
+dragging and keys of a [diagram](#mermaid); **Open file** there opens the file in a tab.
+
 ### Charts
 
 A ` ```chart ` block in an agent's answer holds data as a small JSON and is drawn as a chart:
@@ -606,8 +630,8 @@ and copies, and what **Open in editor** and **Open in the default app** are give
 path never leads outside: the daemon refuses one that leaves the directory by `..` or through a
 symbolic link. Such a file is not in the **Files** tab or in Changes, and code navigation stays
 within it: the outline, the occurrences of a word and definitions in the file itself work, while
-**Usages** and definitions in other files are not looked for. Only a click opens a file: an HTML
-preview and the pictures of a Markdown file load nothing from the disk.
+**Usages** and definitions in other files are not looked for. An HTML preview loads nothing from the
+disk; [pictures](#pictures) that the timeline or a Markdown file name are read from it to be shown.
 
 ### Line comments
 

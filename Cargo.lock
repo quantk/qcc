@@ -4029,6 +4029,7 @@ dependencies = [
  "qcc-plugins-bundle",
  "qcc-protocol",
  "qcc-runtime",
+ "qcc-scope",
  "qcc-store",
  "regex-syntax",
  "reqwest",
@@ -4056,6 +4057,7 @@ dependencies = [
  "notify-rust",
  "qcc-client",
  "qcc-protocol",
+ "qcc-scope",
  "qrcode",
  "serde",
  "serde_json",
@@ -4093,6 +4095,7 @@ name = "qcc-plugin-host"
 version = "0.11.1"
 dependencies = [
  "qcc-domain",
+ "qcc-scope",
  "serde",
  "serde_json",
  "tempfile",
@@ -4154,6 +4157,13 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "qcc-scope"
+version = "0.11.1"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

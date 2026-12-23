@@ -12,7 +12,7 @@
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`).
-package qcc:plugin@0.18.0;
+package qcc:plugin@0.19.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1312,6 +1312,9 @@ interface types {
     process: u64,
     /// Absent when the process was killed by a signal.
     code: option<s32>,
+    /// The system killed it because memory ran out. Only known for a process with a
+    /// `workload`, and not on every system: false may also mean that nobody can tell.
+    out-of-memory: bool,
   }
 
   /// What a server answered to `http.send`.
@@ -1532,6 +1535,12 @@ interface process {
     /// Added to a minimal base environment; the daemon's own is not inherited.
     env: list<tuple<string, string>>,
     cwd: option<string>,
+    /// Set for a process that does a thread's work and starts programs of its own: an
+    /// agent's session, a setup script. Where the system can, the host keeps it and all
+    /// it starts apart from the daemon and from other workloads, so that running out of
+    /// memory ends this one alone. A short name for the system's tools to show, usually
+    /// the thread's id. Leave it out for quick helpers (git, a version check).
+    workload: option<string>,
   }
 
   /// Start a process. Its output and exit arrive as events carrying the returned id.

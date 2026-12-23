@@ -186,4 +186,17 @@ The daemon keeps running after the app's window is closed, and agents go on work
 (the journal, installed plugins, settings) lives in `~/.local/share/qcc` (`--data-dir` or
 `QCC_DATA_DIR`), and it listens on `$XDG_RUNTIME_DIR/qcc/qccd.sock` (`--socket` or `QCC_SOCKET`).
 
+### The daemon's cgroup
+
+On Linux with a user systemd the daemon and the app each move to a scope of their own as they start
+(`qccd-<pid>.scope`, `app-dev.qcc.desktop-<pid>.scope`), however they were started. Otherwise they
+would share the cgroup of the terminal, and running out of memory there would take them along.
+[Agents' sessions](agents.md#when-memory-runs-out) get theirs too. A daemon that already has a
+cgroup to itself, such as your own systemd service, stays in it.
+
+The user's systemd stops at the last logout, and so does the daemon in it. To keep it running, allow
+that once with `loginctl enable-linger`. A daemon started in a login without a desktop (SSH, a
+console) and without lingering is not moved, nor are its agents, so that logging out does not stop
+them.
+
 Next: [Quick start](quick-start.md).

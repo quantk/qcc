@@ -286,7 +286,9 @@ Each line: what, how in the SDK, and the permission it needs.
   `http = ["https://api.example.com", "https://*.example.com"]`.
 - **The user's secrets**: `secrets::get(name, thread)`; `secrets = ["MY_TOKEN", "MY_*"]`.
 - **Processes**: `process::spawn`, output and exit to `on_process`;
-  `process = ["git"]` (exact executable names, looked up in the daemon's `PATH`).
+  `process = ["git"]` (exact executable names, looked up in the daemon's `PATH`). Set
+  `workload: Some(thread)` for an agent's session or a script that builds things, so that
+  running out of memory ends it alone; `None` for quick helpers.
 - **Files**: `files::read/list/head` in a thread's directory, the plugin's own
   `<data>/plugin-data/<id>`, or listed home folders; `files = true`, plus
   `home-files = [".config/x"]` for the home.

@@ -2,7 +2,7 @@ id = "memory"
 name = "Memory"
 description = "One memory for every agent qcc runs, in place of each agent's own: qcc memory commands, the qcc-memory skill and an index of what is kept at the start of every session."
 version = "0.1.0"
-api = "0.18"
+api = "0.19"
 wasm = "plugin.wasm"
 
 [permissions]

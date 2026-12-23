@@ -339,9 +339,21 @@ fn mock_microphone(app: &tauri::App) {
     });
 }
 
+/// Out of the cgroup of the terminal or the desktop session the app was started from, so
+/// that memory running out there does not take the app along. Before WebKit starts its
+/// processes, which stay with the app. The daemon does the same for itself.
+fn leave_the_launchers_cgroup() {
+    let Some(systemd) = qcc_scope::Systemd::detect() else { return };
+    // Desktops name the scope of an application this way.
+    if let Err(error) = systemd.isolate_self("app-dev.qcc.desktop", "qcc") {
+        eprintln!("the app stays in the cgroup it was started in: {error}");
+    }
+}
+
 fn main() {
     #[cfg(target_os = "linux")]
     keep_gpu_rendering_on_nvidia();
+    leave_the_launchers_cgroup();
     let daemon = Arc::new(Daemon {
         socket: paths::default_socket(),
         client: Mutex::new(None),

@@ -60,6 +60,7 @@ impl Provider for Codex {
             args: vec!["app-server".into()],
             env: start.env,
             cwd: Some(start.cwd.clone()),
+            workload: Some(start.thread.clone()),
         })?;
         let (bridge, handshake) = Bridge::new(Config {
             cwd: start.cwd,
@@ -158,6 +159,7 @@ impl Codex {
             args: vec!["app-server".into()],
             env: Vec::new(),
             cwd,
+            workload: None,
         };
         Ok(Reply::Later(self.probes.start(&options, &stdin, Box::new(parser))?))
     }

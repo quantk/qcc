@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use qcc_domain::{Delta, ThreadId};
+use qcc_scope::{Scope, Systemd, gate};
 
 use crate::api::{Notification, ThreadsAnswer, ThreadsCall};
 
@@ -361,14 +363,22 @@ pub struct SpawnOptions {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: Option<String>,
+    /// Set for a process that is to be kept apart with all it starts, see
+    /// `spawn-options.workload` in the contract.
+    pub workload: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProcessOutput {
     Stdout(Vec<u8>),
     Stderr(Vec<u8>),
-    /// Sent last, after all output. `None` when a signal ended the process.
-    Exit(Option<i32>),
+    /// Sent last, after all output.
+    Exit {
+        /// `None` when a signal ended the process.
+        code: Option<i32>,
+        /// The system killed a workload because memory ran out.
+        out_of_memory: bool,
+    },
 }
 
 /// Where a process reports to. Called from backend threads.
@@ -427,15 +437,49 @@ impl ProgramPaths {
     }
 }
 
+/// How workloads are kept apart: each in a systemd scope of its own.
+#[derive(Debug, Clone)]
+pub struct Isolation {
+    pub systemd: Systemd,
+    /// A program that calls [`qcc_scope::gate::run_if_asked`].
+    pub gate: PathBuf,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct OsProcesses {
     paths: ProgramPaths,
+    isolation: Option<Isolation>,
 }
 
 impl OsProcesses {
-    pub fn with_paths(paths: ProgramPaths) -> Self {
-        Self { paths }
+    /// Without `isolation` workloads run like any other process.
+    pub fn new(paths: ProgramPaths, isolation: Option<Isolation>) -> Self {
+        Self { paths, isolation }
     }
+}
+
+/// Start a workload in a scope of its own. Without a scope it still runs, as a plain
+/// child; only a gate that does not start is an error.
+fn spawn_isolated(
+    isolation: &Isolation,
+    program: &Path,
+    label: &str,
+    prepare: impl Fn(&mut Command),
+) -> std::io::Result<(Child, Option<Scope>)> {
+    let mut command = Command::new(&isolation.gate);
+    command.arg(gate::ARG).arg(program);
+    prepare(&mut command);
+    let mut child = command.spawn()?;
+    let scope = isolation
+        .systemd
+        .session_scope(child.id(), &program.to_string_lossy(), label)
+        .inspect_err(|error| tracing::info!(label, %error, "running without a scope"))
+        .ok();
+    if let Some(stdin) = &mut child.stdin {
+        // A gate that is gone already is reported by its exit, like any process.
+        let _ = stdin.write_all(gate::GO);
+    }
+    Ok((child, scope))
 }
 
 impl ProcessBackend for OsProcesses {
@@ -445,26 +489,36 @@ impl ProcessBackend for OsProcesses {
         sink: ProcessSink,
     ) -> Result<Box<dyn ProcessHandle>, String> {
         let program = resolve_program(&options.program, &self.paths)?;
-        let mut command = Command::new(program);
-        command.args(&options.args).env_clear();
-        for name in INHERITED_ENV {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
+        if let Some((name, _)) = options.env.iter().find(|(name, _)| loader_variable(name)) {
+            return Err(format!("{name} cannot be set for a child process"));
+        }
+        let prepare = |command: &mut Command| {
+            command.args(&options.args).env_clear();
+            for name in INHERITED_ENV {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
             }
-        }
-        for (name, value) in &options.env {
-            if loader_variable(name) {
-                return Err(format!("{name} cannot be set for a child process"));
+            command.envs(options.env.iter().map(|(name, value)| (name, value)));
+            if let Some(cwd) = &options.cwd {
+                command.current_dir(cwd);
             }
-            command.env(name, value);
-        }
-        if let Some(cwd) = &options.cwd {
-            command.current_dir(cwd);
-        }
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("cannot run {:?}: {error}", options.program))?;
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        };
+        let isolated = self.isolation.as_ref().zip(options.workload.as_deref()).and_then(
+            |(isolation, label)| spawn_isolated(isolation, &program, label, prepare).ok(),
+        );
+        let (mut child, scope) = match isolated {
+            Some(started) => started,
+            None => {
+                let mut command = Command::new(&program);
+                prepare(&mut command);
+                let child = command
+                    .spawn()
+                    .map_err(|error| format!("cannot run {:?}: {error}", options.program))?;
+                (child, None)
+            }
+        };
 
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("stdout is piped");
@@ -474,6 +528,8 @@ impl ProcessBackend for OsProcesses {
         let out = pump(stdout, sink.clone(), ProcessOutput::Stdout);
         let err = pump(stderr, sink.clone(), ProcessOutput::Stderr);
         let waiter = child.clone();
+        let killed = Arc::new(AtomicBool::new(false));
+        let killed_by_us = killed.clone();
         std::thread::spawn(move || {
             // Output first: the exit event is the last thing a process says.
             let _ = out.join();
@@ -486,10 +542,13 @@ impl ProcessBackend for OsProcesses {
                     Err(_) => break None,
                 }
             };
-            sink(ProcessOutput::Exit(code));
+            // An agent behind a wrapper script ends with the wrapper's code, not a signal.
+            let unexpected = code != Some(0) && !killed_by_us.load(Ordering::Relaxed);
+            let out_of_memory = unexpected && scope.is_some_and(|scope| scope.ran_out_of_memory());
+            sink(ProcessOutput::Exit { code, out_of_memory });
         });
 
-        Ok(Box::new(OsProcess { child, stdin }))
+        Ok(Box::new(OsProcess { child, stdin, killed }))
     }
 }
 
@@ -547,6 +606,7 @@ fn pump(
 struct OsProcess {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
+    killed: Arc<AtomicBool>,
 }
 
 impl ProcessHandle for OsProcess {
@@ -562,6 +622,7 @@ impl ProcessHandle for OsProcess {
 
     fn kill(&mut self) -> Result<(), String> {
         self.stdin = None;
+        self.killed.store(true, Ordering::Relaxed);
         self.child
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -651,13 +712,14 @@ mod tests {
                     ],
                     env: vec![("QCC".into(), "yes".into())],
                     cwd: None,
+                    workload: None,
                 },
                 sink,
             )
             .unwrap();
         process.write_stdin(b"hello\n").unwrap();
         let events: Vec<_> =
-            rx.iter().take_while(|e| !matches!(e, ProcessOutput::Exit(_))).collect();
+            rx.iter().take_while(|e| !matches!(e, ProcessOutput::Exit { .. })).collect();
         // The daemon's own environment does not leak: `$SECRET` is empty even if set.
         assert_eq!(events, [ProcessOutput::Stdout(b"got hello  yes\n".to_vec())]);
         process.close_stdin().unwrap();
@@ -670,7 +732,8 @@ mod tests {
                         program: "qcc-no-such-program".into(),
                         args: vec![],
                         env: vec![],
-                        cwd: None
+                        cwd: None,
+                        workload: None,
                     },
                     Arc::new(|_| {}),
                 )
@@ -698,12 +761,13 @@ mod tests {
                     args: vec!["real".into()],
                     env: vec![("PATH".into(), path)],
                     cwd: None,
+                    workload: None,
                 },
                 sink,
             )
             .unwrap();
         let events: Vec<_> =
-            rx.iter().take_while(|e| !matches!(e, ProcessOutput::Exit(_))).collect();
+            rx.iter().take_while(|e| !matches!(e, ProcessOutput::Exit { .. })).collect();
         assert_eq!(events, [ProcessOutput::Stdout(b"real\n".to_vec())]);
 
         let preload = OsProcesses::default().spawn(
@@ -712,6 +776,7 @@ mod tests {
                 args: vec![],
                 env: vec![("LD_PRELOAD".into(), "/tmp/evil.so".into())],
                 cwd: None,
+                workload: None,
             },
             Arc::new(|_| {}),
         );
@@ -824,11 +889,15 @@ mod tests {
                     args: vec!["30".into()],
                     env: vec![],
                     cwd: None,
+                    workload: None,
                 },
                 sink,
             )
             .unwrap();
         process.kill().unwrap();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), ProcessOutput::Exit(None));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            ProcessOutput::Exit { code: None, out_of_memory: false }
+        );
     }
 }

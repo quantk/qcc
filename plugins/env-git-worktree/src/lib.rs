@@ -12,6 +12,7 @@ use std::collections::{HashMap, VecDeque};
 
 use qcc_plugin_sdk::lines::Tail;
 use qcc_plugin_sdk::prelude::*;
+use qcc_plugin_sdk::stdio::OUT_OF_MEMORY;
 
 use jobs::{Answer, Cmd, Exit, Job, Record, Step};
 
@@ -162,11 +163,14 @@ impl Worktrees {
     }
 
     fn spawn(&mut self, job: u64, cmd: Cmd) -> Result<(), String> {
+        let thread = self.jobs.get(&job).map(|(thread, _)| thread.clone());
+        let workload = thread.filter(|_| cmd.workload);
         let process = process::spawn(&process::SpawnOptions {
             program: cmd.program.to_owned(),
             args: cmd.args,
             env: cmd.env,
             cwd: cmd.cwd,
+            workload,
         })?;
         // Nothing here reads standard input; a script that tries gets end of file.
         let _ = process::close_stdin(process);
@@ -383,7 +387,7 @@ impl Plugin for Worktrees {
                 let Some(run) = self.running.get_mut(&process) else { return };
                 run.stderr.push(&data);
             }
-            ProcessEvent::Exit { process, code } => {
+            ProcessEvent::Exit { process, code, out_of_memory } => {
                 let Some(run) = self.running.remove(&process) else { return };
                 if let Some(timer) = run.timer {
                     timers::cancel(timer);
@@ -395,7 +399,11 @@ impl Plugin for Worktrees {
                 let exit = Exit {
                     code,
                     stdout: run.stdout,
-                    stderr: run.stderr.as_str().to_owned(),
+                    stderr: if out_of_memory {
+                        format!("killed: {OUT_OF_MEMORY}")
+                    } else {
+                        run.stderr.as_str().to_owned()
+                    },
                     truncated: run.truncated,
                     timed_out: run.timed_out,
                 };

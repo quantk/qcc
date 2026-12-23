@@ -33,7 +33,7 @@ How `./dev desktop` differs from `./dev app` is described in
 ## Architecture
 
 ```
-wit/plugin.wit            plugin contract (qcc:plugin@0.18.0)
+wit/plugin.wit            plugin contract (qcc:plugin@0.19.0)
 crates/qcc-domain         types without IO: the delta grammar and the canonical timeline
 crates/qcc-runtime        delta assembler, thread state machine, recovery after restart
 crates/qcc-store          SQLite: event journal and projections
@@ -44,6 +44,7 @@ crates/qcc-plugin-testkit runs a plugin without the daemon: conformance of bridg
 crates/qcc-plugins-bundle builds plugins/ into wasm components when the daemon is built
 crates/qcc-protocol       daemon API (JSON-RPC over a unix socket, and over the remote gateway's WebSocket)
 crates/qcc-client         Rust client of the API
+crates/qcc-scope          systemd scopes for the daemon, the app and agents' sessions
 crates/qcc-daemon         qccd
 crates/qcc-cli            qcc
 crates/qcc-forge          what the forge plugins (GitHub, GitLab) share: remotes, instances, the panel
@@ -67,6 +68,36 @@ No host import blocks, so work that waits for a process answers later: `handle` 
 `deferred(token)`, and the result arrives through `completions.complete`. This is how
 `env-git-worktree` is built: each operation is a state machine over finished git commands
 (`src/jobs.rs`, tested without wasm).
+
+## Scopes
+
+systemd-oomd kills by cgroup, and neither `setsid` nor a process group leaves the parent's cgroup.
+`crates/qcc-scope` therefore asks the user's systemd for transient scopes
+(`StartTransientUnit`, called through `busctl`, a few milliseconds):
+
+```
+app.slice
+├─ app-dev.qcc.desktop-<pid>.scope        the app and WebKit
+├─ qccd-<pid>.scope                       the daemon and its quick helpers (git, version checks)
+└─ app-qcc.slice
+   ├─ qcc-claude-<thread>-<pid>.scope     a session and everything it runs
+   └─ qcc-codex-<thread>-<pid>.scope
+```
+
+- `qccd` and the app move themselves first thing in `main`, so no launcher has to know about it.
+- A plugin marks a process as a `workload` in the contract; the host makes no guesses. A move
+  leaves behind the children a process already has, so the host starts `qccd --exec-when-told
+  <program> …` instead, moves that, and then lets it `exec` the program. The pid, stdio,
+  environment, signals and exit code are those of a plain child.
+- The scopes have `OOMPolicy=continue`: with systemd's default the whole session would be stopped
+  when the kernel kills one compiler. The price is that such a unit does not record why it ended, so
+  the reason is read from the journal by systemd's message ids.
+- `app-qcc.slice` has `ManagedOOMMemoryPressure=kill`: systemd-oomd, if it runs, picks the one
+  session that thrashes most. It goes away with the last session.
+- A refusal at any step is logged (`info`) and the process runs where it is.
+
+`cargo test -p qcc-daemon --test isolation -- --include-ignored` checks this against the real
+systemd, including a kill under a 50 MB limit set on one test scope.
 
 ## Bridges and recorded traffic
 

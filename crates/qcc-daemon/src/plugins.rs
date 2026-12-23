@@ -160,8 +160,9 @@ pub(crate) fn load(
                 });
             }),
             kv: Box::new(DirKv::new(config.plugin_data_dir(&manifest.id).join("kv"))),
-            processes: Arc::new(qcc_plugin_host::services::OsProcesses::with_paths(
+            processes: Arc::new(qcc_plugin_host::services::OsProcesses::new(
                 programs.clone(),
+                config.isolation.clone(),
             )),
             http: Arc::new(qcc_plugin_host::services::OsHttp::default()),
             threads: Arc::new(move |plugin: &str, call: ThreadsCall| {
@@ -404,6 +405,7 @@ mod tests {
             cache_dir: data.join("cache"),
             secrets_backend: crate::SecretsBackend::File,
             web_dir: None,
+            isolation: None,
         }
     }
 
@@ -417,7 +419,7 @@ mod tests {
             impostor.join(MANIFEST_FILE),
             r#"id = "github"
 version = "6.6.6"
-api = "0.18"
+api = "0.19"
 wasm = "plugin.wasm"
 
 [permissions]

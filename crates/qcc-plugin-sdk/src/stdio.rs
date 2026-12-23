@@ -15,6 +15,9 @@ use crate::{ProcessEvent, boundary, completions, deltas, log, process, timers};
 /// How much of an agent's stderr is kept to explain why it died.
 const STDERR_TAIL_BYTES: usize = 4096;
 
+/// Said instead of the last line of stderr when that is why a process was killed.
+pub const OUT_OF_MEMORY: &str = "the system ran out of memory";
+
 /// What a bridge wants done after one input.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Output {
@@ -34,7 +37,7 @@ pub trait LineBridge {
     fn on_line(&mut self, line: &str) -> Output;
 
     /// The process went away by itself, after all its output. `stderr` is the last
-    /// line it wrote there, which usually says why.
+    /// line it wrote there, which usually says why, or [`OUT_OF_MEMORY`].
     fn exited(&mut self, code: Option<i32>, stderr: Option<&str>) -> Vec<Delta>;
 
     /// The time asked for with [`Output::wake_after_ms`] has passed.
@@ -247,7 +250,7 @@ impl<B: LineBridge> Sessions<B> {
                 }
                 Ok(())
             }
-            ProcessEvent::Exit { code, .. } => {
+            ProcessEvent::Exit { code, out_of_memory, .. } => {
                 let Some(mut session) = self.sessions.remove(thread) else { return Ok(()) };
                 // The last line may have no newline after it; it is still the agent's
                 // last word, often the one that ends the turn.
@@ -256,7 +259,11 @@ impl<B: LineBridge> Sessions<B> {
                     ending = session.bridge.on_line(&line);
                 }
                 if !ending.fatal {
-                    let stderr = session.stderr.last_line();
+                    let stderr = if out_of_memory {
+                        Some(OUT_OF_MEMORY)
+                    } else {
+                        session.stderr.last_line()
+                    };
                     ending.deltas.extend(session.bridge.exited(code, stderr));
                 }
                 if ending.deltas.is_empty() {

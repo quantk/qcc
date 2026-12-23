@@ -2,7 +2,7 @@ id = "codex-transcribe"
 name = "Codex voice input"
 description = "Turns what you say into the message box into text through your Codex sign-in: the recording goes to OpenAI, as it does from Codex itself."
 version = "0.1.0"
-api = "0.18"
+api = "0.19"
 wasm = "plugin.wasm"
 
 [permissions]

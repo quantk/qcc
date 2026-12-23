@@ -357,6 +357,7 @@ impl<S: Source> Tracker<S> {
                 // No prompt for credentials or a pager: nothing here talks to a remote.
                 env: vec![("GIT_TERMINAL_PROMPT".into(), "0".into())],
                 cwd: None,
+                workload: None,
             };
             match process::spawn(&options) {
                 Ok(id) => {
@@ -938,10 +939,12 @@ impl<S: Source> Tracker<S> {
                 Some(run) => run.stderr.extend_from_slice(&data),
                 None => return Some(ProcessEvent::Stderr { process, data }),
             },
-            ProcessEvent::Exit { process, code } => match self.processes.remove(&process) {
-                Some(run) => self.git_done(run, code),
-                None => return Some(ProcessEvent::Exit { process, code }),
-            },
+            ProcessEvent::Exit { process, code, out_of_memory } => {
+                match self.processes.remove(&process) {
+                    Some(run) => self.git_done(run, code),
+                    None => return Some(ProcessEvent::Exit { process, code, out_of_memory }),
+                }
+            }
         }
         None
     }

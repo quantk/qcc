@@ -32,6 +32,7 @@ impl Daemon {
             cache_dir: cache_dir(),
             secrets_backend: qcc_daemon::SecretsBackend::File,
             web_dir: None,
+            isolation: None,
         };
         let socket = config.socket.clone();
         let work = data_dir.join("work");
@@ -981,6 +982,7 @@ fn plugins_and_daemon_are_listed() {
         cache_dir: cache_dir(),
         secrets_backend: qcc_daemon::SecretsBackend::File,
         web_dir: None,
+        isolation: None,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let second = runtime.block_on(qcc_daemon::serve(config, || {}, std::future::pending()));

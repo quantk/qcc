@@ -22,6 +22,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use anyhow::Context;
+pub use qcc_plugin_host::services::Isolation;
 pub use secrets::SecretsBackend;
 
 #[derive(Debug, Clone)]
@@ -36,6 +37,9 @@ pub struct Config {
     /// The browser app that remote access serves. None: the one installed beside the
     /// daemon, if any.
     pub web_dir: Option<PathBuf>,
+    /// Keeps the agents' sessions apart from the daemon and from each other. None: they
+    /// run as its plain children.
+    pub isolation: Option<Isolation>,
 }
 
 impl Config {

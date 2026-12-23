@@ -312,10 +312,13 @@ pub enum ProcessEvent {
         process: u64,
         data: Vec<u8>,
     },
-    /// Delivered after all output. `code` is `None` when a signal killed the process.
+    /// Delivered after all output.
     Exit {
         process: u64,
+        /// `None` when a signal killed the process.
         code: Option<i32>,
+        /// The system killed it because memory ran out; only known for a workload.
+        out_of_memory: bool,
     },
 }
 
@@ -879,7 +882,11 @@ pub mod __private {
                 Ok(Outcome::Done)
             }
             Event::ProcessExit(exit) => {
-                plugin.on_process(ProcessEvent::Exit { process: exit.process, code: exit.code });
+                plugin.on_process(ProcessEvent::Exit {
+                    process: exit.process,
+                    code: exit.code,
+                    out_of_memory: exit.out_of_memory,
+                });
                 Ok(Outcome::Done)
             }
             Event::Timer(timer) => {

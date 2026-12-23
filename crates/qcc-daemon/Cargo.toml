@@ -38,6 +38,7 @@ qcc-plugin-host.workspace = true
 qcc-plugins-bundle.workspace = true
 qcc-protocol.workspace = true
 qcc-runtime.workspace = true
+qcc-scope.workspace = true
 qcc-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true

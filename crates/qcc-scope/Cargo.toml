@@ -1,0 +1,13 @@
+[package]
+name = "qcc-scope"
+description = "Puts the daemon, the app and every agent session in a systemd scope of its own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

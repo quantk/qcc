@@ -682,6 +682,8 @@ impl Echo {
                     args: args.collect(),
                     env: Vec::new(),
                     cwd: None,
+                    // It stands in for an agent's session.
+                    workload: Some(thread.to_owned()),
                 });
                 match spawned {
                     Ok(process) => {
@@ -1481,8 +1483,12 @@ impl Plugin for Echo {
                 log::warn(format!("process {process}: {}", String::from_utf8_lossy(&data)));
                 return;
             }
-            ProcessEvent::Exit { process, code } => {
+            ProcessEvent::Exit { process, code, out_of_memory } => {
                 let end = match code {
+                    _ if out_of_memory => boundary(
+                        TurnStatus::Failed,
+                        Some(format!("killed: {}", qcc_plugin_sdk::stdio::OUT_OF_MEMORY)),
+                    ),
                     Some(0) => completed(),
                     Some(code) => boundary(TurnStatus::Failed, Some(format!("exit code {code}"))),
                     None => boundary(TurnStatus::Failed, Some("killed by a signal".into())),

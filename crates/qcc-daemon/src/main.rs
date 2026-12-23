@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use qcc_daemon::{Config, SecretsBackend};
+use qcc_daemon::{Config, Isolation, SecretsBackend};
 use qcc_protocol::paths;
+use qcc_scope::Systemd;
 use tokio::signal::unix::{SignalKind, signal};
 
 /// The qcc daemon: owns threads, the event journal and the plugins.
@@ -33,11 +34,14 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    qcc_scope::gate::run_if_asked();
     let args = Args::parse();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new(&args.log))
         .with_writer(std::io::stderr)
         .init();
+
+    let isolation = isolate();
 
     // An explicit data directory keeps its socket to itself, so two daemons with
     // different data never fight over the default socket.
@@ -52,6 +56,7 @@ fn main() -> anyhow::Result<()> {
         cache_dir: paths::default_cache_dir(),
         secrets_backend: args.secrets_backend,
         web_dir: args.web_dir,
+        isolation,
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
@@ -66,6 +71,20 @@ fn main() -> anyhow::Result<()> {
         };
         qcc_daemon::serve(config, || {}, shutdown).await
     })
+}
+
+/// Leave the cgroup of whatever started the daemon (a terminal, the app), and say how to
+/// do the same for the agents. Every way to start the daemon comes through here.
+fn isolate() -> Option<Isolation> {
+    let Some(systemd) = Systemd::detect() else {
+        tracing::debug!("no user systemd to make scopes: agents share the daemon's cgroup");
+        return None;
+    };
+    if let Err(error) = systemd.isolate_self("qccd", "qcc daemon") {
+        tracing::info!(%error, "the daemon stays in the cgroup it was started in");
+    }
+    // The link leads to the running file even after an update has replaced it.
+    Some(Isolation { systemd, gate: "/proc/self/exe".into() })
 }
 
 fn parse_backend(value: &str) -> Result<SecretsBackend, String> {

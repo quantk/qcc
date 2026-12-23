@@ -202,7 +202,7 @@ impl ScriptedProcess {
                         Some(ScriptStep::Exit(code)) => {
                             self.exited = true;
                             self.steps.clear();
-                            (self.sink)(ProcessOutput::Exit(code));
+                            (self.sink)(ProcessOutput::Exit { code, out_of_memory: false });
                         }
                         _ => unreachable!("matched above"),
                     }
@@ -261,7 +261,7 @@ impl ProcessHandle for ScriptedProcess {
             self.exited = true;
             self.steps.clear();
             self.recording.lock().unwrap().killed += 1;
-            (self.sink)(ProcessOutput::Exit(None));
+            (self.sink)(ProcessOutput::Exit { code: None, out_of_memory: false });
         }
         Ok(())
     }
@@ -300,8 +300,13 @@ mod tests {
         let processes = ScriptedProcesses::from_recordings([recording]);
         let (tx, rx) = std::sync::mpsc::channel();
         let sink: ProcessSink = Arc::new(move |output| tx.send(output).unwrap());
-        let options =
-            SpawnOptions { program: "agent".into(), args: vec![], env: vec![], cwd: None };
+        let options = SpawnOptions {
+            program: "agent".into(),
+            args: vec![],
+            env: vec![],
+            cwd: None,
+            workload: None,
+        };
         let mut process = processes.spawn(options, sink).unwrap();
         let drain = || rx.try_iter().count();
 
@@ -318,7 +323,10 @@ mod tests {
         assert_eq!(processes.stdin_messages().len(), 4);
 
         process.kill().unwrap();
-        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [ProcessOutput::Exit(None)]);
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            [ProcessOutput::Exit { code: None, out_of_memory: false }]
+        );
         assert_eq!(processes.kills(), 1);
     }
 
@@ -334,8 +342,13 @@ mod tests {
         let processes = ScriptedProcesses::from_recordings([recording]);
         let (tx, rx) = std::sync::mpsc::channel();
         let sink: ProcessSink = Arc::new(move |output| tx.send(output).unwrap());
-        let options =
-            SpawnOptions { program: "agent".into(), args: vec![], env: vec![], cwd: None };
+        let options = SpawnOptions {
+            program: "agent".into(),
+            args: vec![],
+            env: vec![],
+            cwd: None,
+            workload: None,
+        };
         let mut process = processes.spawn(options, sink).unwrap();
         let lines = || {
             rx.try_iter()

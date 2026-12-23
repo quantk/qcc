@@ -678,8 +678,8 @@ impl imports::process::Host for State {
                     budget.take(data.len());
                     wit::Event::ProcessStderr(wit::ProcessOutput { process, data })
                 }
-                ProcessOutput::Exit(code) => {
-                    wit::Event::ProcessExit(wit::ProcessExit { process, code })
+                ProcessOutput::Exit { code, out_of_memory } => {
+                    wit::Event::ProcessExit(wit::ProcessExit { process, code, out_of_memory })
                 }
             };
             let _ = tx.send(Message::Internal(event));
@@ -690,6 +690,7 @@ impl imports::process::Host for State {
                 args: options.args,
                 env: options.env,
                 cwd: options.cwd,
+                workload: options.workload,
             },
             sink,
         )?;

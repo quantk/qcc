@@ -148,6 +148,7 @@ impl Provider for ClaudeCode {
             args,
             env,
             cwd: Some(start.cwd),
+            workload: Some(start.thread.clone()),
         })?;
 
         // A fork's session is new, and named by the agent once it answers.
@@ -271,6 +272,7 @@ impl ClaudeCode {
             args: probe::ARGS.iter().map(|arg| (*arg).to_owned()).collect(),
             env: Vec::new(),
             cwd,
+            workload: None,
         };
         Ok(Reply::Later(self.probes.start(&options, stdin, Box::new(parser))?))
     }

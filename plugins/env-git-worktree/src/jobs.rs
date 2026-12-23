@@ -47,6 +47,8 @@ pub struct Cmd {
     /// does not guard that list, and a `worktree add` can read the record another one
     /// is still writing.
     pub lock: Option<String>,
+    /// The project's own script: it may build things, so it runs as a workload.
+    pub workload: bool,
 }
 
 fn git(tag: u32, dir: &str, args: &[&str]) -> Cmd {
@@ -62,6 +64,7 @@ fn git(tag: u32, dir: &str, args: &[&str]) -> Cmd {
         // The jobs read git's messages; a translated one would not match.
         env: vec![("LC_ALL".to_owned(), "C".to_owned())],
         lock: None,
+        workload: false,
     }
 }
 
@@ -85,6 +88,7 @@ fn script(tag: u32, dir: &str, script: &str, env: Vec<(String, String)>) -> Cmd 
         limit: OUTPUT_LIMIT,
         timeout_ms: SCRIPT_TIMEOUT_MS,
         lock: None,
+        workload: true,
     }
 }
 
@@ -98,6 +102,7 @@ fn rmdir(tag: u32, dir: &str) -> Cmd {
         limit: OUTPUT_LIMIT,
         timeout_ms: GIT_TIMEOUT_MS,
         lock: None,
+        workload: false,
     }
 }
 
@@ -607,6 +612,7 @@ impl Prepare {
                     limit: OUTPUT_LIMIT,
                     timeout_ms: GIT_TIMEOUT_MS,
                     lock: None,
+                    workload: false,
                 }])
             }
             PROBE => {
@@ -683,6 +689,7 @@ impl Prepare {
                         limit: OUTPUT_LIMIT,
                         timeout_ms: GIT_TIMEOUT_MS,
                         lock: None,
+                        workload: false,
                     }]);
                 }
                 Step::Run(vec![self.include()])
@@ -765,6 +772,7 @@ impl Prepare {
             limit: OUTPUT_LIMIT,
             timeout_ms: SCRIPT_TIMEOUT_MS,
             lock: None,
+            workload: false,
         }
     }
 
@@ -1295,6 +1303,7 @@ impl Checkpoint {
             limit: OUTPUT_LIMIT,
             timeout_ms: GIT_TIMEOUT_MS,
             lock: None,
+            workload: false,
         }])
     }
 
@@ -1378,6 +1387,7 @@ impl Restore {
             limit: OUTPUT_LIMIT,
             timeout_ms: GIT_TIMEOUT_MS,
             lock: None,
+            workload: false,
         }])
     }
 
@@ -1500,6 +1510,7 @@ impl Deliver {
             limit: OUTPUT_LIMIT,
             timeout_ms: GIT_TIMEOUT_MS,
             lock: None,
+            workload: false,
         }])
     }
 

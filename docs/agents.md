@@ -815,6 +815,49 @@ note listing the paths of the copies, and the agent reads them itself.
 qcc thread send <thread-id> "what is wrong in the screenshot?" --attach ~/shot.png --attach build.log
 ```
 
+## When memory runs out
+
+Agents run builds and tests, and several at once can use up the machine's memory. On Linux with a
+user systemd every session gets a cgroup of its own, away from the daemon, the app and the other
+sessions, so what the system kills is one session, not all of qcc:
+
+- When the kernel kills a single process, such as a compiler, the agent goes on and sees the
+  command fail.
+- When the agent itself is killed, by the kernel or with its whole session by systemd-oomd, its turn
+  fails with "claude was killed: the system ran out of memory". The other threads are not touched.
+  Send the thread a message to go on: the conversation is resumed.
+
+qcc learns the reason from the systemd journal. Where that is not readable the turn fails with a
+plain "claude was killed".
+
+The sessions are visible as `qcc-<agent>-<thread>-<pid>.scope`:
+
+```sh
+systemd-cgls --user-unit app-qcc.slice                    # each session and what it runs
+systemctl --user status 'qcc-*'                           # memory and CPU of each
+systemd-cgtop                                             # the same, live
+```
+
+A program an agent leaves in the background stays when the session ends, as it would without
+systemd, and keeps the session's scope until it exits.
+
+**Limits.** qcc sets none. systemd's own settings work on these units, if you want them:
+
+```sh
+systemctl --user set-property app-qcc.slice MemoryMax=20G   # all sessions together
+```
+
+```ini
+# ~/.config/systemd/user/qcc-.scope.d/memory.conf, then `systemctl --user daemon-reload`:
+# each session started afterwards
+[Scope]
+MemoryMax=8G
+```
+
+A project's setup and teardown scripts ([worktrees](projects-and-worktrees.md)) get a scope the same
+way. Without a user systemd (macOS, containers, other init systems), and in the cases listed in
+[Installation](installation.md#the-daemons-cgroup), sessions run as plain children of the daemon.
+
 ## Skills
 
 A skill is a set of instructions a plugin offers to agents. A session learns the skill's name,

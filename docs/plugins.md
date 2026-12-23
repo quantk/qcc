@@ -17,7 +17,10 @@ Each plugin instance is a single-threaded actor with an event queue, and the hos
 memory of all instances of one plugin is up to 256 MiB, one `handle` call takes up to 10 s, and
 pending calls (`deferred`) and timers are limited to 1024. If a plugin cannot keep up with a
 process's output, the process waits while more than 8 MiB is queued. The executable is looked up
-in the daemon's `PATH`, not in a `PATH` passed by the plugin. The `kv` store allows values up to
+in the daemon's `PATH`, not in a `PATH` passed by the plugin. A process that does a thread's work and
+starts programs of its own (an agent's session, a setup script) is spawned with `workload` set to the
+thread's id: the host then keeps it [apart from the rest](agents.md#when-memory-runs-out), and its
+exit says `out_of_memory` when that is what killed it. The `kv` store allows values up to
 1 MiB, up to 64 MiB and 10,000 keys in total.
 
 The contract is `wit/plugin.wit`; how the pieces fit together is in

@@ -50,6 +50,7 @@ WASM-плагинами.
 | `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
 | `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`): мост, зонды моделей и версий, каталог skill'ов и команд |
+| `crates/qcc-scope` | systemd-scope для демона, приложения и каждой сессии агента, чтобы нехватка памяти убивала одну сессию, а не весь qcc; без systemd ничего не делает |
 | `crates/qcc-cli` | `qcc`; e2e-тесты в `tests/e2e.rs` |
 | `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `agy` (Antigravity), `echo` (тестовый) |
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |

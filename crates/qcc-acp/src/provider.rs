@@ -220,6 +220,7 @@ impl Provider for AcpProvider {
             args,
             env: env.clone(),
             cwd: Some(start.cwd.clone()),
+            workload: Some(start.thread.clone()),
         })?;
         let mcp_stdio = mcp_stdio_bridge(&env);
         self.envs.insert(start.thread.clone(), env);
@@ -329,6 +330,7 @@ impl AcpProvider {
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             env: Vec::new(),
             cwd: None,
+            workload: None,
         }
     }
 
@@ -349,7 +351,7 @@ impl AcpProvider {
         match event {
             ProcessEvent::Stdout { data, .. } => output.extend_from_slice(&data),
             ProcessEvent::Stderr { .. } => {}
-            ProcessEvent::Exit { process, code } => {
+            ProcessEvent::Exit { process, code, .. } => {
                 let output = self.version_reads.remove(&process)?;
                 let major = models::major_version(&String::from_utf8_lossy(&output));
                 match (code, major) {
@@ -393,6 +395,7 @@ impl AcpProvider {
                 args,
                 env: self.envs.get(&thread).cloned().unwrap_or_default(),
                 cwd: None,
+                workload: None,
             };
             let started = process::spawn(&options).and_then(|process| {
                 process::close_stdin(process)?;
@@ -415,7 +418,7 @@ impl AcpProvider {
         match event {
             ProcessEvent::Stdout { data, .. } => output.extend_from_slice(&data),
             ProcessEvent::Stderr { .. } => {}
-            ProcessEvent::Exit { process, code } => {
+            ProcessEvent::Exit { process, code, .. } => {
                 let (thread, output) = self.usage_reads.remove(&process)?;
                 let parse = self.agent.session_usage.as_ref().map(|usage| usage.parse);
                 let read = match (code, parse) {

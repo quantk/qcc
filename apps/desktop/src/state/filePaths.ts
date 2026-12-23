@@ -1,5 +1,6 @@
-// Paths in what agents write become links to the file viewer only when they lead to a
-// file of the thread's working directory.
+// Paths in what agents write become links to the file viewer. A file of the thread's
+// working directory is named relative to it; any other one only by its absolute path,
+// which the daemon reads as it is.
 
 /** `lines`: how many lines from `line` the reference covers (a read of part of a file). */
 export type FileRef = { path: string; line?: number; column?: number; lines?: number };
@@ -8,7 +9,7 @@ export type FileRoots = {
   cwd: string;
   /** The directory a worktree was made from: its paths are the worktree's too. */
   source?: string | null;
-  /** Folder relative paths count from, relative to `cwd` (a markdown file's own, for its links). */
+  /** Folder relative paths count from, a thread path (a markdown file's own, for its links). */
   base?: string;
 };
 
@@ -97,19 +98,29 @@ function under(path: string, dir: string): string | null {
   return path.slice(root.length + 1);
 }
 
+/** A file path as the viewer and the daemon have it: absolute only outside the thread's directory. */
+export function isOutsideThread(path: string): boolean {
+  return path.startsWith("/");
+}
+
 /**
- * An absolute path inside the directory the thread's worktree was made from stands for
- * the same file of the worktree.
+ * Relative inside the thread's directory, absolute outside it. An absolute path inside
+ * the directory the thread's worktree was made from stands for the same file of the
+ * worktree. Null for those two directories themselves, and for a relative path that
+ * climbs out: only an absolute one says which file outside it means.
  */
 export function toThreadPath(path: string, roots: FileRoots): string | null {
-  if (path.startsWith("/")) {
-    const absolute = normalize(path);
-    if (absolute === null) return null;
-    const full = `/${absolute}`;
-    const relative = under(full, roots.cwd) ?? (roots.source ? under(full, roots.source) : null);
-    return relative === null ? null : normalize(relative) || null;
+  const based = roots.base && !path.startsWith("/") ? `${roots.base.replace(/\/+$/, "")}/${path}` : path;
+  if (!based.startsWith("/")) return normalize(based) || null;
+  const absolute = normalize(based);
+  if (!absolute) return null;
+  const full = `/${absolute}`;
+  const dirs = [roots.cwd, roots.source].filter((dir): dir is string => Boolean(dir));
+  for (const dir of dirs) {
+    const relative = under(full, dir);
+    if (relative !== null) return relative;
   }
-  return normalize(roots.base ? `${roots.base}/${path}` : path) || null;
+  return dirs.some((dir) => dir.replace(/\/+$/, "") === full) ? null : full;
 }
 
 export function resolveFileRef(text: string, roots: FileRoots): FileRef | null {

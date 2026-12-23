@@ -5,6 +5,7 @@
 
 import { SearchIcon } from "lucide-react";
 
+import { isOutsideThread } from "../../state/filePaths";
 import type { UiModule } from "../../ui/registry";
 import { OutlineButton, hasOutline } from "./Outline";
 import { definitionSession, hasDefinitions } from "./definitionSession";
@@ -20,6 +21,8 @@ export const codeNavModule: UiModule = {
     ui.sourceDecorator({
       id: "code-nav.usages",
       order: -1,
+      // The search covers the thread's files, which one outside them is not among.
+      when: (document) => !isOutsideThread(document.path),
       attach: (view) =>
         usagesSession(view, (threadId, params) => ui.openTab(threadId, { kind: USAGES_TAB, params })),
     });

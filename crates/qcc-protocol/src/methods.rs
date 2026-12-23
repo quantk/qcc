@@ -775,17 +775,18 @@ pub struct PathMatch {
 }
 
 method!(
-    /// Read a file under a thread's working directory (its worktree, for a thread in
-    /// one) to show it: text whole up to a size, a picture as its bytes, and of
-    /// anything else only its size. `path` is relative to that directory; one that
-    /// leads out of it (by `..`, by being absolute or through a link) is refused.
+    /// Read a file to show it: text whole up to a size, a picture as its bytes, and
+    /// of anything else only its size. A relative `path` is under the thread's working
+    /// directory (its worktree, for a thread in one); one that leads out of it (by
+    /// `..` or through a link) is refused. An absolute `path` is read wherever it is:
+    /// it is for a file the user asked to see. Only a regular file is read.
     ThreadReadFile, "thread.read_file", ThreadReadFileParams => ThreadReadFileResult
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadReadFileParams {
     pub thread_id: ThreadId,
-    /// Relative to the working directory, `/`-separated.
+    /// Relative to the working directory, `/`-separated, or absolute.
     pub path: String,
     /// Text longer than this many bytes is not read; 2 MiB when absent, never more
     /// than 16 MiB. Pictures are read up to 16 MiB.
@@ -795,7 +796,7 @@ pub struct ThreadReadFileParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadReadFileResult {
-    /// The path asked for, as the working directory has it: `/`-separated, without `./`.
+    /// The path asked for, `/`-separated, without `./`: relative or absolute as asked.
     pub path: String,
     pub size: u64,
     pub content: FileContent,
@@ -866,16 +867,17 @@ pub struct DirEntry {
 }
 
 method!(
-    /// Which of these paths exist under a thread's working directory: what the app
-    /// asks before it makes a path in an agent's text a link. Paths that lead out
-    /// of the directory are never found.
+    /// Which of these paths exist: what the app asks before it makes a path in an
+    /// agent's text a link. A relative path is under the thread's working directory,
+    /// and one that leads out of it is never found. An absolute one is looked for
+    /// wherever it is, and found if it is a file or a folder.
     ThreadStat, "thread.stat", ThreadStatParams => ThreadStatResult
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadStatParams {
     pub thread_id: ThreadId,
-    /// Relative to the working directory; at most 1000.
+    /// Relative to the working directory, or absolute; at most 1000.
     pub paths: Vec<String>,
 }
 

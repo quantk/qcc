@@ -10,7 +10,7 @@ import { editorTarget } from "../../state/editor";
 import { store } from "../../state/store";
 import type { FileContext, ThreadContext, UiModule } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
-import { OpenWithAppButton } from "../../ui/kit";
+import { OpenWithAppButton, threadFilePath } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
 import { getEditor, useEditor } from "./preference";
 
@@ -75,7 +75,7 @@ function OpenInEditorButton({ thread }: ThreadContext) {
 function OpenFileInEditorButton({ thread, path }: FileContext) {
   const command = useEditor();
   const editor = command ? command.split(/\s+/)[0] : "the editor";
-  const file = `${thread.cwd.replace(/\/+$/, "")}/${path}`;
+  const file = threadFilePath(thread, path);
   return (
     <Button
       variant="ghost"

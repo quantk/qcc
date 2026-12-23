@@ -4,6 +4,7 @@
 // whatever the tags queries call one (`lib/tags.ts`).
 
 import type { SearchMatch, ThreadSearchResult } from "../../api/protocol.gen";
+import { isOutsideThread } from "../../state/filePaths";
 import { languageOfPath } from "../../state/languages";
 import { CONTAINER_ONLY, type Tag } from "@/lib/tagsProtocol";
 
@@ -135,7 +136,8 @@ export async function findDefinitions(
     const elsewhere = local.filter((definition) => !here(definition));
     if (elsewhere.length > 0) return { definitions: elsewhere, incomplete: false };
   }
-  if (stale()) return { definitions: [], incomplete: false };
+  // A file outside the thread's directory has nothing to do with the files in it.
+  if (stale() || isOutsideThread(from.path)) return { definitions: [], incomplete: false };
   const { matches, incomplete } = await lookup.search(name);
   // A whole file was parsed already; a diff's file is read as it is now.
   const skip = from.lines !== null ? from.path : null;

@@ -2935,11 +2935,15 @@ fn the_app_reads_lists_and_finds_a_threads_files_and_nothing_outside() {
     assert_eq!(picture["content"]["mime"], "image/png");
     let small = daemon.qcc(&["thread", "cat", &thread, "README.md", "--max-bytes", "2", "--json"]);
     assert_eq!(small.json()["content"], serde_json::json!({ "kind": "too_large", "limit": 2 }));
-    for outside in ["../secret", "/etc/passwd", "src/../../secret", "away"] {
+    for outside in ["../secret", "src/../../secret", "away"] {
         let refused = daemon.qcc(&["thread", "cat", &thread, outside]);
         assert!(!refused.ok, "{outside} is read: {}", refused.stdout);
         assert!(!refused.stdout.contains("s\n"), "{outside}");
     }
+    // Only a path that says where it is in full is read outside the thread's directory.
+    let elsewhere = dir.path().join("secret");
+    let elsewhere = elsewhere.to_str().unwrap();
+    assert_eq!(daemon.qcc(&["thread", "cat", &thread, elsewhere]).stdout, "s\n");
 
     let root = daemon.qcc(&["thread", "ls", &thread]).stdout;
     assert_eq!(root.lines().collect::<Vec<_>>(), ["src/", ".gitignore", "README.md", "pic.png"]);
@@ -2952,12 +2956,16 @@ fn the_app_reads_lists_and_finds_a_threads_files_and_nothing_outside() {
         let client = qcc_client::Client::connect(&daemon.socket).await.unwrap();
         let params = serde_json::json!({
             "thread_id": thread,
-            "paths": ["src/main.rs", "src", "nope.rs", "../secret", "away", "/etc/passwd"],
+            "paths": ["src/main.rs", "src", "nope.rs", "../secret", "away", elsewhere],
         });
         let found = client.call_raw("thread.stat", params).await.unwrap();
         assert_eq!(
             found["found"],
-            serde_json::json!([{ "path": "src/main.rs" }, { "path": "src", "dir": true }])
+            serde_json::json!([
+                { "path": "src/main.rs" },
+                { "path": "src", "dir": true },
+                { "path": elsewhere },
+            ])
         );
     });
     daemon.stop();

@@ -1,6 +1,6 @@
-// What the project dialog knows about a folder without a file browser of its own. The daemon
-// answers about paths only inside a thread's directory (`thread.stat`), so a folder is looked
-// at through a thread that works in it or above it; a folder no thread reaches stays unknown.
+// What the project dialog knows about a folder without a file browser of its own. A folder
+// is looked at through a thread that works in it or above it (`thread.stat`, by relative
+// paths); a folder no thread reaches stays unknown.
 
 import type { Thread, ThreadId } from "../api/protocol.gen";
 import { baseName } from "../util/format";

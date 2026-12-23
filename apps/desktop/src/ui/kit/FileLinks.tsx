@@ -7,7 +7,14 @@ import { type ReactNode, createContext, useContext, useEffect, useMemo, useSyncE
 
 import type { Thread } from "../../api/protocol.gen";
 import { type Existence, FileExistence } from "../../state/fileExistence";
-import { type FileRef, type FileRoots, placeLabel, resolveFileRef, toThreadPath } from "../../state/filePaths";
+import {
+  type FileRef,
+  type FileRoots,
+  isOutsideThread,
+  placeLabel,
+  resolveFileRef,
+  toThreadPath,
+} from "../../state/filePaths";
 import { store } from "../../state/store";
 import { ui, useUi } from "../registry";
 import { Button } from "@/components/ui/button";
@@ -72,8 +79,8 @@ function useExistence(threadId: string | undefined, path: string | undefined): E
 }
 
 /**
- * `text` as written (`src/a.rs:12`, an absolute path). Null outside a thread, outside its
- * directory, or when the text is no path. `exists`: only a file known to be there.
+ * `text` as written (`src/a.rs:12`, an absolute path). Null outside a thread or when the
+ * text is no path to a file. `exists`: only a file known to be there.
  */
 export function useFileRef(text: string, exists: boolean): FileRef | null {
   const scope = useContext(FileScope);
@@ -86,8 +93,8 @@ export function useFileRef(text: string, exists: boolean): FileRef | null {
 }
 
 /**
- * A path an agent used, as a file of the thread (relative to its directory), or null
- * outside a thread, outside its directory, or with no module drawing files.
+ * A path an agent used, as the file viewer takes it (`toThreadPath`), or null outside a
+ * thread or with no module drawing files.
  */
 export function useThreadFile(path: string): string | null {
   const scope = useContext(FileScope);
@@ -114,13 +121,16 @@ export function FileLink({ target, children, className }: { target: FileRef; chi
   );
 }
 
-/** Nothing when the path is outside the thread's directory or no module draws files. */
+/** Nothing when the path names no file the viewer takes or no module draws files. */
 export function OpenFileButton({ path, line, lines }: { path: string; line?: number; lines?: number }) {
   const scope = useContext(FileScope);
-  const relative = useThreadFile(path);
-  if (!scope || relative === null) return null;
-  const target: FileRef = { path: relative, ...(line ? { line } : {}), ...(line && lines ? { lines } : {}) };
-  const where = `${relative}${placeLabel(target)}`;
+  const file = useThreadFile(path);
+  // A tool's `path` outside the project is often a folder to search or list.
+  const asked = file !== null && isOutsideThread(file) ? file : undefined;
+  const known = useExistence(asked ? scope?.threadId : undefined, asked);
+  if (!scope || file === null || known === "dir") return null;
+  const target: FileRef = { path: file, ...(line ? { line } : {}), ...(line && lines ? { lines } : {}) };
+  const where = `${file}${placeLabel(target)}`;
   return (
     <Button
       variant="ghost"

@@ -17,6 +17,7 @@ import { filePosition } from "./position";
 import { SourceLines } from "./SourceLines";
 
 /**
+ * `path` is relative to the thread's directory, absolute for a file outside it.
  * `column` (1-based, in characters; only with `line`) puts the caret there once the file
  * is read, delivered to the source decorators as a click so the word there is marked.
  * `lines` (only with `line`) marks that many lines from `line`: the part of a file an agent read.
@@ -243,7 +244,9 @@ function Content(props: {
         return <HtmlPreview html={content.text} title={path} fill />;
       }
       if (!props.source) {
-        const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+        const slash = path.lastIndexOf("/");
+        // A file right under `/` has that for its folder, not the thread's directory.
+        const dir = slash < 0 ? "" : path.slice(0, slash) || "/";
         return (
           <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
             <div className="max-w-3xl">

@@ -49,7 +49,7 @@ function summarize(value: unknown): string {
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 
-/** The path opens the file at the lines read, when it is one of the thread's. */
+/** The path opens the file at the lines read. */
 function FileReadTrace(props: {
   path: string;
   place: Pick<FileRef, "line" | "lines">;

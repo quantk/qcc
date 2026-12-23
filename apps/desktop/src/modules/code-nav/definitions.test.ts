@@ -105,6 +105,14 @@ describe("findDefinitions", () => {
     expect(seen).toEqual([]);
   });
 
+  it("looks in no other file from one outside the thread's directory", async () => {
+    const seen: string[] = [];
+    const from = { path: "/tmp/notes.rs", language: "rust", lines, line: 2, start: 12 };
+    const found = await findDefinitions("run", from, world(files, seen));
+    expect(found).toEqual({ definitions: [], incomplete: false });
+    expect(seen).toEqual([]);
+  });
+
   it("looks in the files the search finds, the same family's only", async () => {
     const found = await findDefinitions("run", { path: "src/main.rs", language: "rust", lines, line: 2, start: 12 }, world(files));
     expect(found.definitions.map((one) => `${one.path}:${one.line}`)).toEqual(["src/lib.rs:1", "src/other.rs:1"]);

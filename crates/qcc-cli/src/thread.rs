@@ -388,7 +388,8 @@ pub(crate) enum ThreadCommand {
         limit: Option<u32>,
     },
     /// Print a text file of a thread's working directory, as the app's viewer reads
-    /// it. Paths are relative to that directory and may not lead out of it.
+    /// it. A relative path is under that directory and may not lead out of it; an
+    /// absolute one is read wherever it is.
     Cat {
         thread: String,
         path: String,

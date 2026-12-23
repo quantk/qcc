@@ -259,6 +259,13 @@ export type ItemMenuItem = {
 
 export type ItemRenderer = ComponentType<ItemRendererProps>;
 
+/** Drawn under a settled reply of the agent, in `order`; renders nothing where it has nothing to say. */
+export type ReplyFooter = {
+  id: string;
+  order: number;
+  render: ComponentType<{ item: Item; thread: Thread }>;
+};
+
 export type Command = {
   id: string;
   title: string;
@@ -397,6 +404,7 @@ type Snapshot = {
   commands: readonly Command[];
   menu: readonly ThreadMenuItem[];
   itemMenu: readonly ItemMenuItem[];
+  replyFooters: readonly ReplyFooter[];
   groupActions: readonly GroupAction[];
   completions: readonly ComposerCompletion[];
   items: ReadonlyMap<string, ItemRenderer>;
@@ -423,6 +431,7 @@ export class UiRegistry {
     commands: [],
     menu: [],
     itemMenu: [],
+    replyFooters: [],
     groupActions: [],
     completions: [],
     items: new Map(),
@@ -497,6 +506,15 @@ export class UiRegistry {
       itemMenu: [...this.snapshot.itemMenu.filter((other) => other.id !== item.id), item].sort(byOrder),
     });
     return this.track(() => this.update({ itemMenu: this.snapshot.itemMenu.filter((other) => other !== item) }));
+  }
+
+  replyFooter(footer: ReplyFooter): () => void {
+    this.update({
+      replyFooters: [...this.snapshot.replyFooters.filter((other) => other.id !== footer.id), footer].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ replyFooters: this.snapshot.replyFooters.filter((other) => other !== footer) }),
+    );
   }
 
   groupAction(action: GroupAction): () => void {

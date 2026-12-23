@@ -260,6 +260,26 @@ An action still running counts up once it has gone on for 5 seconds. Under the l
 finished turn, beside its copy button, is how long the whole turn took. Hovering a duration shows
 when the action started and ended.
 
+Under that reply, a line says how the turn came out, for example
+`5 files edited +120 −34 · tests passed · commit abc1234`. It is read from the turn's own
+timeline, and says nothing it cannot tell from it:
+
+- **Files** are those the agent reported editing, each counted once; a file changed by a shell
+  command is included only when the agent says which. Lines are summed over every edit, so they
+  can differ from the net diff, and there is no total when an edit came without a diff. Clicking
+  the count opens **Changes**; the arrow beside it lists up to 12 files, each opening its diff.
+  Both show what **Changes** shows, so work already committed in a thread without a worktree is
+  not there.
+- **Tests** are the turn's last recognised test run (`cargo test`, `pytest`, `go test`, the
+  `test` script of npm, pnpm, yarn or bun, vitest, jest, Gradle, Maven, `make test` and a few
+  more), with "before the last edit" when files were edited after it. Nothing is shown when its
+  result is uncertain: piped into another command (`cargo test | tail`) without a failure in
+  the output, followed by commands that hide its exit code, sent to the background or cut short.
+- **Commits** are those `git commit` printed in a command that succeeded; hovering a hash shows
+  the subject. A later rebase or reset in the turn is not followed.
+
+A turn with none of these, one still running and one that ended without a reply have no line.
+
 Three or more finished actions in a row (commands, reads, searches, tool calls, thoughts) fold
 into one line that counts them: "6 steps · 2 commands · 2 reads · 2 thoughts 52s", the time from
 the start of the first to the end of the last. While the agent is still at them the line is open;

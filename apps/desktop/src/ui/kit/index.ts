@@ -19,6 +19,7 @@ export { AttachmentTile, MessageAttachments, PictureDialog } from "./Attachments
 export { KeepInPlace, type Place, useKeepInPlace } from "./KeepInPlace";
 export { ProjectIconView, projectIconLabel } from "./ProjectIcon";
 export { CopyButton } from "./CopyButton";
+export { ReplyFooters } from "./ReplyFooters";
 export { ItemButtons, ItemMenu } from "./ItemMenu";
 export { AgentMarkView } from "./AgentMark";
 export { useChanges } from "./useChanges";

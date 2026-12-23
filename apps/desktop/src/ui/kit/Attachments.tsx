@@ -6,8 +6,8 @@ import { isPicture } from "../../state/attachments";
 import { formatSize } from "../../util/format";
 import { store } from "../../state/store";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { showPicture } from "./PictureViewer";
 
 export type AttachmentTileProps = {
   name: string;
@@ -79,17 +79,6 @@ export function AttachmentTile(props: AttachmentTileProps) {
   );
 }
 
-export function PictureDialog(props: { name: string; url: string | null; onClose: () => void }) {
-  return (
-    <Dialog open={props.url !== null} onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent className="max-h-[90vh] w-auto max-w-[90vw] sm:max-w-[90vw]">
-        <DialogTitle className="pr-8">{props.name || "Pasted image"}</DialogTitle>
-        {props.url && <img src={props.url} alt={props.name} className="max-h-[78vh] max-w-full object-contain" />}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** Undefined while it is read, null if it cannot be. */
 function useAttachmentUrl(threadId: ThreadId, attachment: Attachment): string | null | undefined {
   const picture = isPicture(attachment.mime);
@@ -127,7 +116,6 @@ export function MessageAttachments(props: {
   attachments: readonly Attachment[];
   className?: string;
 }) {
-  const [shown, setShown] = useState<{ name: string; url: string } | null>(null);
   if (props.attachments.length === 0) return null;
   return (
     <div className={cn("flex flex-wrap justify-end gap-2", props.className)} aria-label="Attachments">
@@ -136,10 +124,9 @@ export function MessageAttachments(props: {
           key={attachment.path}
           threadId={props.threadId}
           attachment={attachment}
-          open={(url) => setShown({ name: attachment.name, url })}
+          open={(url) => showPicture(attachment.name || "Pasted image", url)}
         />
       ))}
-      <PictureDialog name={shown?.name ?? ""} url={shown?.url ?? null} onClose={() => setShown(null)} />
     </div>
   );
 }

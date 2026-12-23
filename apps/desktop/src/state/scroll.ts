@@ -1,5 +1,6 @@
 // Pure: the virtualized timeline view measures, these decide.
 
+import { countImages, isImagePath } from "./images";
 import type { Entry } from "./timeline";
 import type { SpawnGroup } from "./subthreads";
 import type { TimelineRow } from "./traceGroups";
@@ -7,6 +8,10 @@ import type { TimelineRow } from "./traceGroups";
 const LINE = 24;
 const TRACE = 32;
 const ATTACHMENTS = 88;
+/** The boxes of pictures: under a read, in a reply, the strip of folded steps. */
+const READ_PICTURE = 164;
+const REPLY_PICTURE = 240;
+const STRIP = 60;
 /** Roughly, at the timeline's widest. */
 const LINE_CHARS = 95;
 
@@ -24,8 +29,10 @@ export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
   switch (entry.kind) {
     case "subthreads":
       return 78;
-    case "steps":
-      return entry.live ? TRACE * (entry.entries.length + 1) : TRACE;
+    case "steps": {
+      const pictures = entry.entries.some(({ item }) => item.type === "fileRead" && isImagePath(item.path));
+      return (entry.live ? TRACE * (entry.entries.length + 1) : TRACE) + (pictures ? STRIP : 0);
+    }
     case "user":
       // qcc's report on finished children is a card: a head, a row per thread, the folded text.
       if (entry.origin?.kind === "children_finished") return 100 + entry.origin.threads.length * 30;
@@ -41,7 +48,7 @@ export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
       const { item } = entry;
       switch (item.type) {
         case "agentMessage":
-          return textHeight(item.text) + 16;
+          return textHeight(item.text) + 16 + countImages(item.text) * REPLY_PICTURE;
         case "plan":
           return TRACE + textHeight(item.text);
         case "fileChange": {
@@ -49,6 +56,8 @@ export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
           const lines = item.diff ? item.diff.split("\n").length : 0;
           return lines > 0 && lines <= 34 ? TRACE + lines * 20 : TRACE;
         }
+        case "fileRead":
+          return TRACE + (isImagePath(item.path) ? READ_PICTURE : 0);
         default:
           return TRACE;
       }

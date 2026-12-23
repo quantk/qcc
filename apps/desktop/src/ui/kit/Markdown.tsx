@@ -1,9 +1,7 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode, createContext, memo, useContext } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type UrlTransform, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { native } from "../../api/platform";
 import { fenceLanguage } from "../../state/codeBlocks";
 import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
@@ -15,6 +13,8 @@ import { CodeFence } from "./CodeFence";
 import { FileLink, useFileRef } from "./FileLinks";
 import { HtmlBlock } from "./HtmlPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { openExternal } from "./openExternal";
+import { MarkdownImage } from "./Pictures";
 import { ThreadRef } from "./ThreadRef";
 
 const InBlock = createContext(false);
@@ -71,7 +71,7 @@ function InlineCode({ className, text, children }: { className?: string; text: s
 }
 
 // Agent output is untrusted: links leave through the system browser instead of
-// navigating the app, and images are never fetched.
+// navigating the app, and pictures are never fetched from the network.
 const components: Components = {
   a: function Anchor({ href, children }) {
     const inTable = useContext(InTable);
@@ -86,10 +86,7 @@ const components: Components = {
         title={href}
         onClick={(event) => {
           event.preventDefault();
-          // A refusal (a scope the capability does not grant, no browser) must not pass silently.
-          if (!external) return;
-          if (native) openUrl(href).catch((error) => console.error(`cannot open ${href}:`, error));
-          else window.open(href, "_blank", "noopener,noreferrer");
+          if (external) openExternal(href);
         }}
       >
         <InLink.Provider value={true}>{children}</InLink.Provider>
@@ -105,8 +102,9 @@ const components: Components = {
     }
     return <ThreadRef id={thread} variant={inCode ? "code" : "chip"} />;
   },
-  img({ alt, src }) {
-    return <span className="md-image">[image: {alt || src}]</span>;
+  img: function Image({ alt, src }) {
+    const linked = useContext(InLink);
+    return <MarkdownImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} inLink={linked} />;
   },
   // A ```mermaid block is drawn as its diagram, a ```chart one as its chart and an ```html
   // one as its page in a sandboxed frame; the `pre` around them goes away so the figure is
@@ -183,6 +181,10 @@ function isChart(className: unknown): boolean {
   return names.includes("language-chart");
 }
 
+/** A picture's source is read, not followed: `imageSource` decides what it may be. */
+const urlTransform: UrlTransform = (url, key, node) =>
+  node.tagName === "img" && key === "src" ? url : defaultUrlTransform(url);
+
 const plugins = [remarkGfm];
 const rehypePlugins = [rehypeThreadRefs];
 
@@ -190,7 +192,12 @@ export const Markdown = memo(function Markdown({ text, streaming }: { text: stri
   return (
     <div className="markdown">
       <Streaming.Provider value={streaming ? text : null}>
-        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components}>
+        <ReactMarkdown
+          remarkPlugins={plugins}
+          rehypePlugins={rehypePlugins}
+          urlTransform={urlTransform}
+          components={components}
+        >
           {text}
         </ReactMarkdown>
       </Streaming.Provider>

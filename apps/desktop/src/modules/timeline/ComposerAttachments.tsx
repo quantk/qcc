@@ -18,7 +18,7 @@ import {
   problem,
   toNewAttachment,
 } from "../../state/attachments";
-import { AttachmentTile, PictureDialog } from "../../ui/kit";
+import { AttachmentTile, showPicture } from "../../ui/kit";
 
 const drafts = new Map<string, readonly DraftAttachment[]>();
 /** Guards against a second click opening another file dialog. */
@@ -175,7 +175,6 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
 }
 
 export function ComposerAttachmentList({ state }: { state: ComposerAttachments }) {
-  const [shown, setShown] = useState<{ name: string; url: string } | null>(null);
   return (
     <div className="flex w-full flex-wrap gap-2" aria-label="Attachments">
       {state.attachments.map((draft) => {
@@ -189,12 +188,11 @@ export function ComposerAttachmentList({ state }: { state: ComposerAttachments }
             path={"path" in draft.source ? draft.source.path : undefined}
             url={isPicture(draft.mime) && url ? url : undefined}
             problem={problem(draft)}
-            onOpen={url ? () => setShown({ name: draft.name, url }) : undefined}
+            onOpen={url ? () => showPicture(draft.name || "Pasted image", url) : undefined}
             onRemove={() => state.remove(draft.key)}
           />
         );
       })}
-      <PictureDialog name={shown?.name ?? ""} url={shown?.url ?? null} onClose={() => setShown(null)} />
     </div>
   );
 }

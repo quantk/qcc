@@ -7,7 +7,7 @@ import { fileLines, splitLines } from "../../state/sourceLines";
 import { utf16Offset, wordAt, wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
-import { CopyButton, FileBase, HtmlPreview, Markdown } from "../../ui/kit";
+import { CopyButton, FileBase, HtmlPreview, Markdown, pictures } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useTabPosition, useUi } from "../../ui/registry";
 import { errorMessage, formatSize } from "../../util/format";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,11 @@ function useFile(thread: Thread, path: string) {
     };
   }, [thread.id, path, moment, asked]);
 
-  return { read, reload: () => setAsked((count) => count + 1) };
+  const reload = () => {
+    pictures.refresh(thread.id);
+    setAsked((count) => count + 1);
+  };
+  return { read, reload };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { FilePenIcon, FileTextIcon, ListTodoIcon, SearchIcon, WrenchIcon } from "lucide-react";
+import { useContext } from "react";
 
 import type { ItemStatus, Thread } from "../../api/protocol.gen";
 import { parseDiff } from "../../state/diff";
@@ -16,6 +17,8 @@ import {
   ItemTrace,
   Markdown,
   OpenFileButton,
+  PictureStamp,
+  ReadPicture,
   ReasoningTrace,
   RememberedScope,
   ReplyFooters,
@@ -28,6 +31,7 @@ import { TraceCode } from "@/components/ui/trace";
 import { ItemView } from "./ItemView";
 import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
+import { InStepGroup } from "./StepGroup";
 import { SubAgentTrace } from "./SubAgent";
 import { isSpawnItem, isWaitItem } from "../../state/subthreads";
 import { SubthreadsTrace, SubthreadsWaitTrace } from "../subthreads/SubthreadsTrace";
@@ -60,7 +64,10 @@ function FileReadTrace(props: {
   const { path, place, thread } = props;
   const file = useThreadFile(path);
   const label = `${relativePath(path, thread.cwd)}${placeLabel(place)}`;
-  return (
+  // Steps folded into one line show their pictures under it instead.
+  const grouped = useContext(InStepGroup);
+  const pictured = !grouped && (props.status === "pending" || props.status === "completed");
+  const line = (
     <ToolTrace
       icon={<FileTextIcon />}
       title={
@@ -81,6 +88,14 @@ function FileReadTrace(props: {
       actions={<OpenFileButton path={path} line={place.line} lines={place.lines} />}
     />
   );
+  return (
+    <div className="flex min-w-0 flex-col">
+      {line}
+      {pictured && (
+        <ReadPicture path={path} stamp={props.timing?.startedAt ?? 0} ready={props.status === "completed"} />
+      )}
+    </div>
+  );
 }
 
 /** Registered per type, so any one can be replaced. */
@@ -90,9 +105,11 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
       return (
         <div className="message agent group/message">
           {item.text ? (
-            <NotedText text={item.text}>
-              <Markdown text={item.text} streaming={item.status === "pending"} />
-            </NotedText>
+            <PictureStamp value={timing?.startedAt ?? 0}>
+              <NotedText text={item.text}>
+                <Markdown text={item.text} streaming={item.status === "pending"} />
+              </NotedText>
+            </PictureStamp>
           ) : (
             <StatusMark status={item.status} />
           )}

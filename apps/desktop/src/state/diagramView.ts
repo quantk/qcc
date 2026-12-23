@@ -1,5 +1,5 @@
 /**
- * The zoom and pan of a diagram in its full-window viewer. `scale` is relative to the diagram's
+ * The zoom and pan of a diagram or a picture in its full-window viewer. `scale` is relative to its
  * natural size; `x` and `y` are where its top left corner is within the viewport.
  */
 export type View = { scale: number; x: number; y: number };

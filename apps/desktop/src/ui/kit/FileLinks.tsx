@@ -17,6 +17,7 @@ import {
 } from "../../state/filePaths";
 import { store } from "../../state/store";
 import { ui, useUi } from "../registry";
+import { pictures } from "./pictures";
 import { Button } from "@/components/ui/button";
 
 export const FILE_TAB = "file";
@@ -42,9 +43,16 @@ export function ThreadFiles({ thread, children }: { thread: Thread; children: Re
   // Once the agent stops; a turn too quick to be seen working still moves `last_seq`.
   const settled = thread.status === "active" ? null : thread.last_seq;
   useEffect(() => {
-    if (settled !== null) existence.forget(thread.id);
+    if (settled === null) return;
+    existence.forget(thread.id);
+    pictures.settle(thread.id, settled);
   }, [settled, thread.id]);
   return <FileScope.Provider value={scope}>{children}</FileScope.Provider>;
+}
+
+/** The thread whose files are named here, and its folders; null outside a thread. */
+export function useFileScope(): Scope | null {
+  return useContext(FileScope);
 }
 
 /** Relative paths drawn under this count from `dir`, a folder of the thread (a markdown file's links). */

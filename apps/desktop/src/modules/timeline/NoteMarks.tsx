@@ -87,6 +87,7 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
   const found = useRef<{ mark: NoteMark; range: Range | null }[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [shown, setShown] = useState<string | null>(null);
+  const [redrawn, setRedrawn] = useState(0);
 
   // Measured again whenever the text moves under the marks.
   const measure = useCallback(() => {
@@ -136,7 +137,21 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
     return () => {
       for (const { mark, range } of here) if (range) highlight(mark.state)?.delete(range);
     };
-  }, [marks, text, threadId, entryKey, measure]);
+  }, [marks, text, redrawn, threadId, entryKey, measure]);
+
+  // Parts of a reply are drawn after it, as highlighted code is once the highlighter has
+  // loaded: the new nodes take the ranges on the old ones with them.
+  const marked = marks.length > 0;
+  useEffect(() => {
+    const root = body.current;
+    if (!root || !marked) return;
+    const redraw = () => setRedrawn((count) => count + 1);
+    const observer = new MutationObserver(redraw);
+    observer.observe(root, { childList: true, subtree: true });
+    // What changed between the layout effect and here went unseen.
+    redraw();
+    return () => observer.disconnect();
+  }, [marked]);
 
   // Gone from the timeline (scrolled out, another thread): the cards are not its to hide.
   useEffect(() => () => setAnchored(threadId, entryKey, []), [threadId, entryKey]);

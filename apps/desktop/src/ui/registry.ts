@@ -147,7 +147,7 @@ export type SourceDocument = {
   id: string;
   view: "file" | "diff";
   thread: Thread;
-  /** Relative to the thread's directory, as the daemon gave it. */
+  /** Relative to the thread's directory, absolute for a file outside it. */
   path: string;
   /** The highlighter's name for its language (`state/languages.ts`), null when not known. */
   language: string | null;

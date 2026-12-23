@@ -4023,6 +4023,7 @@ dependencies = [
  "ignore",
  "jiff",
  "keyring",
+ "libc",
  "qcc-domain",
  "qcc-plugin-host",
  "qcc-plugins-bundle",

@@ -26,7 +26,7 @@ const InTable = createContext(false);
 
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
 
-/** One into the thread's directory opens the file viewer; any other stays inert: the app is no file browser. */
+/** A path to a file opens the file viewer on a click; anything else stays inert. */
 function LocalLink({ href, children }: { href: string; children: ReactNode }) {
   const target = useFileRef(href, false);
   if (target) {

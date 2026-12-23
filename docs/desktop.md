@@ -527,7 +527,7 @@ Files open from:
   by its button. A right click on a file or folder opens it in the system's app (see
   [Open in editor](#open-in-editor));
 - paths in the timeline: in an agent's markdown, a link to a local path, and inline code that
-  names a file of the directory, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
+  names a file, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
   `src/lib.rs#L42` (with the line); inline code becomes a link only once the file is known to be
   there (the app asks the daemon about the paths of a timeline together and remembers the
   answers; what was missing is asked again after the agent's turn). A step that works on a file
@@ -537,11 +537,16 @@ Files open from:
   lines after the path (`src/lib.rs:120-159`) and opens the file scrolled to them, marked. Codex
   reads files with shell commands; a command that only reads one file is shown as a read. Absolute paths inside the thread's directory count, and so do those
   inside the folder a worktree was made from, which stand for the same file of the worktree;
-  paths outside the directory are not opened;
+  any other absolute path opens too (see below);
 - the file button on a changed file in Changes.
 
-A path to another place is never read: the daemon refuses paths that leave the directory by `..`,
-by being absolute or through a symbolic link.
+A file outside the thread's directory opens by its absolute path, which is what its tab shows
+and copies, and what **Open in editor** and **Open in the default app** are given. A relative
+path never leads outside: the daemon refuses one that leaves the directory by `..` or through a
+symbolic link. Such a file is not in the **Files** tab or in Changes, and code navigation stays
+within it: the outline, the occurrences of a word and definitions in the file itself work, while
+**Usages** and definitions in other files are not looked for. Only a click opens a file: an HTML
+preview and the pictures of a Markdown file load nothing from the disk.
 
 ### Line comments
 

@@ -49,6 +49,9 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # The system keyring for secret values: Secret Service over D-Bus (pure Rust, no
 # libdbus), the macOS Keychain, the Windows Credential Manager.
 [target.'cfg(target_os = "linux")'.dependencies]

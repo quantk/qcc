@@ -1,6 +1,10 @@
 //! Files where a thread works, read by the app (`thread.read_file`, `thread.list_dir`,
 //! `thread.stat`, `thread.search`) and by plugins through the `files` import, which also
-//! reaches their own data folder. Nothing outside those folders is read, whatever a path says.
+//! reaches their own data folder. A relative path never leads out of those folders.
+//!
+//! `thread.read_file` and `thread.stat` also take an absolute path, which is read wherever
+//! it is: the user asks for it by clicking a path an agent named. Listing, searching,
+//! plugins and skills stay inside their folders.
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -92,7 +96,7 @@ impl Core {
             Err(error) => return responder.reply::<ThreadReadFileResult>(Err(error)),
         };
         let limit = p.max_bytes.unwrap_or(DEFAULT_TEXT_BYTES).min(MAX_READ_BYTES);
-        tokio::task::spawn_blocking(move || responder.reply(read_file(&root, &p.path, limit)));
+        tokio::task::spawn_blocking(move || responder.reply(show_file(&root, &p.path, limit)));
     }
 
     pub(super) fn thread_list_dir(&self, p: ThreadListDirParams, responder: Responder) {
@@ -262,22 +266,65 @@ fn normalized(relative: &str) -> String {
         .join("/")
 }
 
-/// A file under `root` read to be shown: text up to `limit` bytes, a picture up to
-/// [`MAX_READ_BYTES`], anything else only named.
+fn does_not_exist(path: &str) -> RpcError {
+    invalid(format!("{path} does not exist"))
+}
+
+/// What `thread.read_file` reads: an absolute `path` as it is, any other one under `root`.
+fn show_file(root: &Path, path: &str, limit: u64) -> Result<ThreadReadFileResult, RpcError> {
+    let absolute = Path::new(path);
+    if !absolute.is_absolute() {
+        return read_file(root, path, limit);
+    }
+    let tidy: PathBuf = absolute.components().collect();
+    read_at(absolute, path, tidy.to_string_lossy().into_owned(), limit)
+}
+
+/// A file under `root` read to be shown, see [`read_at`].
 pub(super) fn read_file(
     root: &Path,
     relative: &str,
     limit: u64,
 ) -> Result<ThreadReadFileResult, RpcError> {
-    let not_found = || invalid(format!("{relative} does not exist"));
-    let path = inside(root, relative).map_err(invalid)?.ok_or_else(not_found)?;
-    let metadata = std::fs::metadata(&path).map_err(|_| not_found())?;
-    if metadata.is_dir() {
-        return Err(invalid(format!("{relative} is a folder")));
-    }
+    let path = inside(root, relative).map_err(invalid)?.ok_or_else(|| does_not_exist(relative))?;
+    read_at(&path, relative, normalized(relative), limit)
+}
+
+/// Opens `path` without waiting for the other end of a pipe or a device, in case the
+/// file that was looked at has since become one.
+fn open_without_blocking(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    options.open(path)
+}
+
+/// The file at `path` read to be shown: text up to `limit` bytes, a picture up to
+/// [`MAX_READ_BYTES`], anything else only named. `asked` names it in errors, `shown`
+/// in the answer. Only a regular file is read.
+fn read_at(
+    path: &Path,
+    asked: &str,
+    shown: String,
+    limit: u64,
+) -> Result<ThreadReadFileResult, RpcError> {
+    let cannot = |error: std::io::Error| invalid(format!("cannot read {asked}: {error}"));
+    let regular = |metadata: &std::fs::Metadata| {
+        if metadata.is_dir() {
+            Err(invalid(format!("{asked} is a folder")))
+        } else if !metadata.is_file() {
+            Err(invalid(format!("{asked} is not a regular file")))
+        } else {
+            Ok(())
+        }
+    };
+    // Before opening: opening a device can act on it.
+    regular(&std::fs::metadata(path).map_err(|_| does_not_exist(asked))?)?;
+    let mut file = open_without_blocking(path).map_err(cannot)?;
+    let metadata = file.metadata().map_err(cannot)?;
+    regular(&metadata)?;
     let size = metadata.len();
-    let cannot = |error: std::io::Error| invalid(format!("cannot read {relative}: {error}"));
-    let mut file = std::fs::File::open(&path).map_err(cannot)?;
     let mut head = vec![0; SNIFF_BYTES];
     let read = read_up_to(&mut file, &mut head).map_err(cannot)?;
     head.truncate(read);
@@ -285,7 +332,7 @@ pub(super) fn read_file(
     let mime = guess_mime(&name, &head);
     let picture = mime.starts_with("image/");
     let most = if picture { MAX_READ_BYTES } else { limit };
-    let result = |content| ThreadReadFileResult { path: normalized(relative), size, content };
+    let result = |content| ThreadReadFileResult { path: shown.clone(), size, content };
     if size > most {
         return Ok(result(FileContent::TooLarge { limit: most }));
     }
@@ -293,8 +340,10 @@ pub(super) fn read_file(
         return Ok(result(FileContent::Binary));
     }
     let mut bytes = head;
-    // The file may have grown since it was measured: never more than the limit.
-    (&mut file).take(most + 1 - bytes.len() as u64).read_to_end(&mut bytes).map_err(cannot)?;
+    // The file may have grown since it was measured, and some (in `/proc`) report no
+    // size at all: never much more than the limit.
+    let rest = (most + 1).saturating_sub(bytes.len() as u64);
+    (&mut file).take(rest).read_to_end(&mut bytes).map_err(cannot)?;
     if bytes.len() as u64 > most {
         return Ok(result(FileContent::TooLarge { limit: most }));
     }
@@ -338,13 +387,19 @@ fn read_dir(
     Ok(ThreadListDirResult { entries, incomplete })
 }
 
-/// Which of `paths` are there under `root`; a path that leads out is not.
+/// Which of `paths` are there: an absolute one if it is a file or a folder, any other
+/// one under `root`, where a path that leads out is not.
 fn stat(root: &Path, paths: &[String]) -> Vec<PathMatch> {
     paths
         .iter()
-        .filter_map(|relative| {
-            let path = inside(root, relative).ok()??;
-            Some(PathMatch { path: relative.clone(), dir: path.is_dir(), positions: Vec::new() })
+        .filter_map(|asked| {
+            let dir = if Path::new(asked).is_absolute() {
+                let metadata = std::fs::metadata(asked).ok()?;
+                (metadata.is_dir() || metadata.is_file()).then(|| metadata.is_dir())?
+            } else {
+                inside(root, asked).ok()??.is_dir()
+            };
+            Some(PathMatch { path: asked.clone(), dir, positions: Vec::new() })
         })
         .collect()
 }
@@ -563,13 +618,18 @@ mod tests {
         std::fs::write(dir.path().join("secret"), "s").unwrap();
         std::fs::write(dir.path().join("outside/x"), "x").unwrap();
 
-        for path in ["../secret", "src/../../secret", "/etc/passwd"] {
+        let secret = dir.path().join("secret").to_str().unwrap().to_owned();
+        for path in ["../secret", "src/../../secret", &secret] {
             assert!(read_file(&root, path, DEFAULT_TEXT_BYTES).is_err(), "{path} is refused");
             assert!(read_dir(&root, path, false).is_err(), "{path} is not listed");
         }
+        for path in ["../secret", "src/../../secret"] {
+            assert!(show_file(&root, path, DEFAULT_TEXT_BYTES).is_err(), "{path} is not shown");
+        }
         assert!(read_dir(&root, "..", false).is_err());
-        let paths: Vec<String> =
-            ["src/a.rs", "src", "../secret", "/etc/passwd", "missing"].map(String::from).into();
+        let paths: Vec<String> = ["src/a.rs", "src", "../secret", "src/../../secret", "missing"]
+            .map(String::from)
+            .into();
         let found: Vec<(String, bool)> =
             stat(&root, &paths).into_iter().map(|m| (m.path, m.dir)).collect();
         assert_eq!(found, [("src/a.rs".to_owned(), false), ("src".to_owned(), true)]);
@@ -581,6 +641,8 @@ mod tests {
             symlink(dir.path().join("outside"), root.join("outside-link")).unwrap();
             symlink(root.join("src/a.rs"), root.join("inner-link")).unwrap();
             assert!(read_file(&root, "secret-link", DEFAULT_TEXT_BYTES).is_err());
+            assert!(show_file(&root, "secret-link", DEFAULT_TEXT_BYTES).is_err());
+            assert!(show_file(&root, "outside-link/x", DEFAULT_TEXT_BYTES).is_err());
             assert!(read_file(&root, "outside-link/x", DEFAULT_TEXT_BYTES).is_err());
             assert!(read_dir(&root, "outside-link", false).is_err());
             let links: Vec<String> = ["secret-link", "outside-link/x"].map(String::from).into();
@@ -607,6 +669,54 @@ mod tests {
                 .collect();
             assert_eq!(through, ["src-link/a.rs"]);
         }
+    }
+
+    #[test]
+    fn an_absolute_path_is_shown_wherever_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(dir.path().join("outside")).unwrap();
+        std::fs::write(dir.path().join("outside/x.txt"), "x").unwrap();
+        let text = |path: &str| dir.path().join(path).to_str().unwrap().to_owned();
+        let file = text("outside/x.txt");
+
+        assert!(read_file(&root, &file, DEFAULT_TEXT_BYTES).is_err(), "skills stay inside");
+        let read = show_file(&root, &file, DEFAULT_TEXT_BYTES).unwrap();
+        assert_eq!((read.path.as_str(), read.size), (file.as_str(), 1));
+        assert_eq!(read.content, FileContent::Text { text: "x".into() });
+        assert_eq!(show_file(&root, &file, 0).unwrap().content, FileContent::TooLarge { limit: 0 });
+        assert!(show_file(&root, &text("outside"), DEFAULT_TEXT_BYTES).is_err());
+        assert!(show_file(&root, &text("missing"), DEFAULT_TEXT_BYTES).is_err());
+
+        let paths = [file.clone(), text("outside"), text("missing")];
+        let found: Vec<(String, bool)> =
+            stat(&root, &paths).into_iter().map(|m| (m.path, m.dir)).collect();
+        assert_eq!(found, [(file, false), (text("outside"), true)]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_regular_file_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let pipe = root.join("pipe");
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        let pipe = pipe.to_str().unwrap();
+
+        for path in ["pipe", pipe, "/dev/null", "/dev/zero"] {
+            let error = show_file(root, path, DEFAULT_TEXT_BYTES).unwrap_err();
+            assert!(error.message.contains("not a regular file"), "{path}: {error:?}");
+        }
+        assert!(stat(root, &[pipe.to_owned(), "/dev/zero".to_owned()]).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_that_reports_no_size_is_still_held_to_the_limit() {
+        let root = Path::new("/");
+        let read = show_file(root, "/proc/self/status", 10).unwrap();
+        assert_eq!(read.content, FileContent::TooLarge { limit: 10 });
     }
 
     #[test]

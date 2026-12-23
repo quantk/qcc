@@ -2464,7 +2464,7 @@ export type ThreadPathsResult = {
 
 export type ThreadReadFileParams = {
 	thread_id: ThreadId,
-	/**  Relative to the working directory, `/`-separated. */
+	/**  Relative to the working directory, `/`-separated, or absolute. */
 	path: string,
 	/**
 	 *  Text longer than this many bytes is not read; 2 MiB when absent, never more
@@ -2474,7 +2474,7 @@ export type ThreadReadFileParams = {
 };
 
 export type ThreadReadFileResult = {
-	/**  The path asked for, as the working directory has it: `/`-separated, without `./`. */
+	/**  The path asked for, `/`-separated, without `./`: relative or absolute as asked. */
 	path: string,
 	size: number,
 	content: FileContent,
@@ -2680,7 +2680,7 @@ export type ThreadSpawnParams = {
 
 export type ThreadStatParams = {
 	thread_id: ThreadId,
-	/**  Relative to the working directory; at most 1000. */
+	/**  Relative to the working directory, or absolute; at most 1000. */
 	paths: string[],
 };
 

@@ -61,7 +61,7 @@ Create, drive and inspect threads.
 - [`qcc thread list`](#qcc-thread-list) — List threads, oldest first, children under their parents.
 - [`qcc thread changes`](#qcc-thread-changes) — List the files a thread changed in its environment, and the commits it made there.
 - [`qcc thread paths`](#qcc-thread-paths) — Find files and folders in a thread's working directory by a fuzzy query, as the app's composer does after `@`: best first, one path a line, a folder with `/` at its end.
-- [`qcc thread cat`](#qcc-thread-cat) — Print a text file of a thread's working directory, as the app's viewer reads it. Paths are relative to that directory and may not lead out of it.
+- [`qcc thread cat`](#qcc-thread-cat) — Print a text file of a thread's working directory, as the app's viewer reads it. A relative path is under that directory and may not lead out of it; an absolute one is read wherever it is.
 - [`qcc thread ls`](#qcc-thread-ls) — List a folder of a thread's working directory as the app's file tree does: what git ignores is left out, folders first with `/` at their end.
 - [`qcc thread search`](#qcc-thread-search) — Find a word in the files of a thread's working directory, as the app's viewer looks up where a name is used: one match a line, as `path:line:column: text`. The query is literal text, not a pattern; what git ignores, binary files and files over 2 MiB are left out.
 - [`qcc thread diff`](#qcc-thread-diff) — Print everything a thread changed in its environment as a unified diff.
@@ -389,7 +389,7 @@ qcc thread paths [OPTIONS] <THREAD> [QUERY]
 
 ### qcc thread cat
 
-Print a text file of a thread's working directory, as the app's viewer reads it. Paths are relative to that directory and may not lead out of it.
+Print a text file of a thread's working directory, as the app's viewer reads it. A relative path is under that directory and may not lead out of it; an absolute one is read wherever it is.
 
 ```sh
 qcc thread cat [OPTIONS] <THREAD> <PATH>

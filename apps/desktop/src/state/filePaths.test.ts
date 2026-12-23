@@ -62,12 +62,22 @@ describe("paths of a thread", () => {
   it("makes absolute paths inside the directory relative, and the source's ones too", () => {
     expect(toThreadPath("/data/wt/app/src/lib.rs", roots)).toBe("lib.rs");
     expect(toThreadPath("/home/u/app/src/ui/a.tsx", roots)).toBe("ui/a.tsx");
-    expect(toThreadPath("/data/wt/app/src/../README.md", roots)).toBeNull();
-    expect(toThreadPath("/data/wt/app/srcfoo/a.rs", roots)).toBeNull();
-    expect(toThreadPath("/etc/passwd", roots)).toBeNull();
-    expect(toThreadPath("/data/wt/app/src", roots)).toBeNull();
-    expect(toThreadPath("/home/u/app/src/a.rs", { cwd: "/w/" })).toBeNull();
     expect(toThreadPath("/w/a.rs", { cwd: "/w/" })).toBe("a.rs");
+  });
+
+  it("keeps an absolute path outside the directory absolute, tidied", () => {
+    expect(toThreadPath("/etc/passwd", roots)).toBe("/etc/passwd");
+    expect(toThreadPath("/data/wt/app/src/../README.md", roots)).toBe("/data/wt/app/README.md");
+    expect(toThreadPath("/data/wt/app/srcfoo//./a.rs", roots)).toBe("/data/wt/app/srcfoo/a.rs");
+    expect(toThreadPath("/home/u/app/src/a.rs", { cwd: "/w/" })).toBe("/home/u/app/src/a.rs");
+  });
+
+  it("names no file by the directory itself, the source's, or the root", () => {
+    expect(toThreadPath("/data/wt/app/src", roots)).toBeNull();
+    expect(toThreadPath("/data/wt/app/src/", roots)).toBeNull();
+    expect(toThreadPath("/home/u/app/src", roots)).toBeNull();
+    expect(toThreadPath("/", roots)).toBeNull();
+    expect(toThreadPath("/a/../..", roots)).toBeNull();
   });
 
   it("counts relative paths from a folder inside the directory when given one", () => {
@@ -78,9 +88,19 @@ describe("paths of a thread", () => {
     expect(toThreadPath("/data/wt/app/src/a.rs", docs)).toBe("a.rs");
   });
 
+  it("counts relative paths from a folder outside the directory too", () => {
+    const notes = { ...roots, base: "/home/u/notes" };
+    expect(toThreadPath("a.md", notes)).toBe("/home/u/notes/a.md");
+    expect(toThreadPath("../b.md", notes)).toBe("/home/u/b.md");
+    expect(toThreadPath("../app/src/c.rs", notes)).toBe("c.rs");
+    expect(toThreadPath("../../../../x.md", notes)).toBeNull();
+    expect(toThreadPath("a.md", { ...roots, base: "/" })).toBe("/a.md");
+  });
+
   it("resolves a reference against the directory", () => {
     expect(resolveFileRef("/home/u/app/src/lib.rs:9", roots)).toEqual({ path: "lib.rs", line: 9 });
-    expect(resolveFileRef("/tmp/a.rs", roots)).toBeNull();
+    expect(resolveFileRef("/tmp/a.rs:3", roots)).toEqual({ path: "/tmp/a.rs", line: 3 });
+    expect(resolveFileRef("../a.rs", roots)).toBeNull();
     expect(resolveFileRef("not a path", roots)).toBeNull();
   });
 

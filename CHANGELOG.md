@@ -4,6 +4,43 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.12.0] - 2026-12-23
+
+Protocol version 36, plugin API 0.19: the daemon, CLI and app of 0.11 cannot talk to those of this
+release; update them together. Plugins built for API 0.18 must be rebuilt for 0.19.
+
+### Added
+
+- Running out of memory no longer takes all of qcc along: on Linux with a user systemd the daemon,
+  the app and every agent session get a cgroup of their own, so the system kills one session. Its
+  turn then fails with the reason, and the next message resumes the conversation. qcc sets no
+  limits, but systemd's own work on these units. For plugins, API 0.19 adds `workload` to spawn
+  options and `out-of-memory` to a process's exit. See
+  [When memory runs out](docs/agents.md#when-memory-runs-out).
+- Pictures in the timeline: image files an agent reads or names in its markdown are shown as
+  thumbnails, and a click opens them, like attachments, over the window with zoom and pan. Pictures
+  of web addresses stay links and are never loaded.
+- Charts: a ` ```chart ` block in a reply is drawn as a line, bar, area or scatter chart, with the
+  same data as a table. The new `qcc-charts` skill teaches agents the format. See
+  [Charts](docs/desktop.md#charts).
+- A line under a turn's last reply says what the turn edited, which commits it made and how its
+  last test run ended.
+- Code blocks in replies are highlighted and have a button that copies their source.
+- A Mermaid diagram opens over the window with zoom and pan.
+- Every session starts with a short list of what the app's timeline draws from a reply; turning the
+  `desktop` plugin off stops it.
+
+### Changed
+
+- Files outside a thread's directory open from the timeline by their absolute path, and
+  `qcc thread cat` reads them too. Relative paths still cannot leave the directory. A device with
+  remote access can therefore read any file your account can.
+
+### Fixed
+
+- A daemon stopped right after an MCP sign-in, token refresh or logout no longer loses the change.
+- Mermaid diagrams are redrawn when the theme changes.
+
 ## [0.11.1] - 2026-12-21
 
 Protocol version 35 and plugin API 0.18, the same as 0.11.0: the daemon, the CLI, the app and the

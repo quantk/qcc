@@ -415,6 +415,18 @@ and `+2` counts the others. A click unfolds the details of each: a row per threa
 it), and per background task its kind, label and when it fires ("fires in 4m", "gives up in 5m" for
 a monitor, "every minute, next in 30s"). Moved to the chips, it shows the leading line.
 
+### What agents are told
+
+Every session of every agent starts with a short list, added by the bundled `desktop` plugin, of
+what the timeline draws from a reply and when it is worth it: Markdown tables, [Mermaid](#mermaid)
+diagrams, [charts](#charts), [HTML mockups](#html-mockups), [pictures](#pictures) named by their
+path and file paths in backticks, which become links. It asks the agent to use them only when they
+are clearer than prose. The format of charts is in the `qcc-charts` skill; with that skill off, the
+list tells the agent to use a table instead. The list is sent wherever the thread is read from, so
+it also says that outside the app a reply reads as its source. To stop it, turn the plugin off
+(`qcc plugin disable desktop`, which also takes away its skills); sessions started after that do
+not get it.
+
 ### Mermaid
 
 A ` ```mermaid ` block in an agent's answer is drawn as a diagram, fitted to the width of the

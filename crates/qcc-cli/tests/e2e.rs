@@ -3254,6 +3254,39 @@ fn memory_reaches_sessions_until_its_plugin_is_turned_off() {
 }
 
 #[test]
+fn every_session_is_told_what_the_timeline_draws() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let told = |args: &[&str]| {
+        let mut command =
+            vec!["thread", "spawn", "--provider", "echo", "--prompt", "/skills", "--json"];
+        command.extend(args);
+        let spawned = daemon.qcc(&command);
+        assert!(spawned.ok, "{}", spawned.stderr);
+        let id = spawned.json()["thread"]["id"].as_str().unwrap().to_owned();
+        let waited = daemon.qcc(&["thread", "wait", &id, "--json"]).json();
+        waited["threads"][0]["last_message"].as_str().unwrap().to_owned()
+    };
+    const LIST: &str = "The qcc desktop app draws more than text";
+
+    let context = told(&[]);
+    for part in [LIST, "```mermaid", "```chart", "```html", "![caption](/absolute/path.png)"] {
+        assert!(context.contains(part), "{part}: {context}");
+    }
+    // Next to the memory's index, each a paragraph of its own.
+    assert!(context.contains("\n\nMemory (qcc)"), "{context}");
+
+    // Without the skill the list stays, and does not send the agent to read it blindly.
+    let context = told(&["--without-skill", "qcc-charts"]);
+    assert!(!context.contains("qcc-charts:"), "{context}");
+    assert!(context.contains(LIST) && context.contains("if your skills don't list it"));
+
+    assert!(daemon.qcc(&["plugin", "disable", "desktop"]).ok);
+    let context = told(&[]);
+    assert!(!context.contains(LIST) && context.contains("Memory (qcc)"), "{context}");
+}
+
+#[test]
 fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());

@@ -1,8 +1,8 @@
-# Charts, diagrams and pages in replies
+# Charts, diagrams, pages and pictures in replies
 
-You run inside qcc. The timeline of the qcc desktop app draws three kinds of
-fenced blocks in your replies; anywhere else they read as their source. Draw one
-when it helps the reader, not to decorate.
+You run inside qcc. The timeline of the qcc desktop app draws some fenced blocks
+and picture files in your replies; anywhere else they read as their source. Draw
+one when it helps the reader, not to decorate.
 
 ## Which to use
 
@@ -83,3 +83,13 @@ A ` ```html ` block can be shown as the page it describes: a whole page
 (starting with `<!doctype html>`) opens drawn, a snippet opens as code unless the
 block is marked ` ```html preview `. Scripts do not run and nothing loads from the
 network, so make the page self-contained: inline styles and `data:` pictures.
+
+## Pictures
+
+`![caption](/absolute/path.png)` shows a picture file, such as a screenshot or a
+render you made; writing only the path does not show it. The file is `png`,
+`jpeg`, `gif`, `webp` or `svg`, at most 16 MiB; a path with spaces is written
+`<…>`: `![Login screen](</tmp/my shots/login.png>)`. The app reads the file when
+the reply is viewed, so keep it where it is and do not overwrite it with another
+picture. A picture of a web address is never loaded: download it first if the
+reader has to see it.

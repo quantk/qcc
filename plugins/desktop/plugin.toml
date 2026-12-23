@@ -1,6 +1,6 @@
 id = "desktop"
 name = "Desktop"
-description = "The qcc-desktop skill: how agents look at and change the desktop app's layout and settings with `qcc desktop`. The qcc-charts skill: the charts, diagrams and pages its timeline draws."
+description = "The qcc-desktop skill: how agents look at and change the desktop app's layout and settings with `qcc desktop`. The qcc-charts skill: the charts, diagrams and pages its timeline draws. Every session starts with a short list of what the timeline draws."
 version = "0.1.0"
 api = "0.19"
 wasm = "plugin.wasm"
@@ -8,3 +8,5 @@ wasm = "plugin.wasm"
 [permissions]
 # Tell every agent how to change the app through the qcc CLI.
 skills = true
+# Tell every session what the app's timeline draws from a reply.
+session-context = true

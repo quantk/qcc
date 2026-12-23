@@ -1,7 +1,7 @@
 //! The desktop app's settings live in the daemon and change through the
 //! `qcc desktop` CLI; this plugin only tells agents how, with the `qcc-desktop`
-//! skill. The `qcc-charts` skill tells them what the app's timeline draws from a
-//! reply.
+//! skill. Every session also starts with a short list of what the app's timeline
+//! draws from a reply, and the `qcc-charts` skill holds the details.
 
 use qcc_plugin_sdk::prelude::*;
 
@@ -9,6 +9,8 @@ const SKILL_NAME: &str = "qcc-desktop";
 const SKILL_BODY: &str = include_str!("../SKILL.md");
 const CHARTS_NAME: &str = "qcc-charts";
 const CHARTS_BODY: &str = include_str!("../CHARTS.md");
+/// Part of every session's context, so it has to stay short.
+const TIMELINE: &str = include_str!("../CONTEXT.md");
 
 #[derive(Default)]
 struct Desktop;
@@ -28,14 +30,18 @@ impl Plugin for Desktop {
             },
             SkillInfo {
                 name: CHARTS_NAME.into(),
-                description: "The qcc app draws ```chart, ```mermaid and ```html blocks of a \
-                          reply. Read it before writing a chart, or when numbers would \
-                          read better as one."
+                description: "The format of the ```chart blocks the qcc app draws, and when \
+                          to pick a chart, table, diagram or page. Read it before writing \
+                          a chart."
                     .into(),
                 body: CHARTS_BODY.into(),
                 on_request: false,
             },
         ]
+    }
+
+    fn on_session_opening(&mut self, _opening: SessionOpening) -> Result<SessionContext, String> {
+        Ok(SessionContext { text: Some(TIMELINE.trim_end().into()), replaces_memory: false })
     }
 }
 

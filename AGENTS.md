@@ -58,7 +58,7 @@ WASM-плагинами.
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
 | `plugins/memory` | общая память агентов (`qcc memory`): журнал и записи в `kv`, поиск, индекс в начале сессии через `session-context`, выключение собственной памяти агентов (`native-memory`) |
 | `plugins/secrets` | skill `qcc-secrets`: как агентам пользоваться секретами (`qcc secret`), не видя значений |
-| `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`); skill `qcc-charts`: блоки ```` ```chart ````, ```` ```mermaid ```` и ```` ```html ````, которые рисует лента |
+| `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`); skill `qcc-charts`: блоки ```` ```chart ````, ```` ```mermaid ```` и ```` ```html ````, которые рисует лента; короткий список возможностей ленты (`CONTEXT.md`) в начале каждой сессии через `session-context` |
 | `plugins/plugin-dev` | skill `qcc-plugins`: как агентам написать, собрать, установить и перезагрузить сторонний плагин qcc; тело `SKILL.md`, версия релиза и API плагинов подставляются при сборке |
 | `plugins/github` | pull request'ы ветки треда в правой панели (GitHub и GitHub Enterprise); один GraphQL-запрос, токен из секретов |
 | `plugins/gitlab` | merge request'ы ветки треда в правой панели; токен из секретов (`secrets`), API через `http` |

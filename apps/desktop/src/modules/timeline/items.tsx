@@ -18,6 +18,7 @@ import {
   OpenFileButton,
   ReasoningTrace,
   RememberedScope,
+  ReplyFooters,
   StatusMark,
   ToolTrace,
   useThreadFile,
@@ -129,6 +130,7 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
               </div>
             </div>
           )}
+          {item.status !== "pending" && <ReplyFooters item={item} thread={thread} />}
         </div>
       );
     case "reasoning":

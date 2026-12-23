@@ -76,6 +76,8 @@
   --color-chart-2: var(--series-2);
   --color-chart-3: var(--series-3);
   --color-chart-4: var(--series-4);
+  --color-chart-5: var(--series-5);
+  --color-chart-6: var(--series-6);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);

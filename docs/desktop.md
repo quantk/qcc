@@ -429,6 +429,33 @@ in, fit to window and close; the keys are `+`, `-`, `0` (fit) and `Esc`. With `C
 still scale the whole app. On Linux, WebKitGTK handles a touchpad pinch itself and magnifies the
 whole window, so zoom with the wheel there.
 
+### Charts
+
+A ` ```chart ` block in an agent's answer holds data as a small JSON and is drawn as a chart:
+`line`, `bar` (grouped or stacked), `area` or `scatter`, with up to six series.
+
+```json
+{
+  "type": "line",
+  "title": "Request latency",
+  "x": { "label": "Day", "values": ["2026-03-01", "2026-03-02", "2026-03-03"] },
+  "y": { "label": "Latency", "unit": "ms" },
+  "series": [{ "name": "p50", "values": [12, 14, null] }]
+}
+```
+
+`x.values` are categories, numbers or dates (`2026-03`, `2026-03-01`, `2026-03-01T12:30`,
+optionally with a zone, which the axis then shows in UTC); `null` in a series is a gap. A switch
+shows the **Chart**, the same data as a **Table**, or the **Source**. Point at the chart, tap it,
+or focus it and use the arrow keys (Home, End, Esc) to read exact values. Series differ by marker
+shape, line dashes or bar hatching as well as color; bars start at zero; crowded axis labels are
+slanted or thinned, and a bar chart too wide for the screen scrolls.
+
+The format is strict: an unknown field or a mistake shows the source with what is wrong. While the
+agent is still writing the block, a placeholder stands in its place. A block takes at most 100 x
+values for bars and 1000 for the other types. Agents learn the format from the `qcc-charts` skill
+of the bundled `desktop` plugin.
+
 ### HTML mockups
 
 A ` ```html ` block in an agent's answer can be shown as the page it describes, with a switch

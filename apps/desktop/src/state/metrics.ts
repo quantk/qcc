@@ -1,6 +1,7 @@
 import type { PluginInfo, Project, Thread, UsageBucket } from "../api/protocol.gen";
 import { baseName } from "../util/format";
 import { folderOf, providerName } from "./selectors";
+import { niceScale } from "./axis";
 
 /** Days back from today, today included; `all` starts at the first bucket. */
 export type Range = 7 | 30 | 90 | "all";
@@ -208,12 +209,7 @@ export type Scale = { top: number; ticks: number[] };
  */
 export function valueScale(max: number, lines = 4): Scale {
   if (!(max > 0)) return { top: 1, ticks: [0, 1] };
-  const rough = max / lines;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((candidate) => candidate >= rough)!;
-  const top = Math.ceil(max / step - 1e-9) * step;
-  const ticks: number[] = [];
-  for (let index = 0; index * step <= top + step / 2; index += 1) ticks.push(index * step);
+  const { max: top, ticks } = niceScale(0, max, lines);
   return { top, ticks };
 }
 

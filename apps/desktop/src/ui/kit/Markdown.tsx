@@ -8,7 +8,9 @@ import { fenceLanguage } from "../../state/codeBlocks";
 import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
+import { isFenceClosed } from "../../state/chart";
 import { htmlBlockOpensAsPreview, isHtmlBlock } from "../../state/htmlPreview";
+import { ChartBlock } from "./ChartBlock";
 import { CodeFence } from "./CodeFence";
 import { FileLink, useFileRef } from "./FileLinks";
 import { HtmlBlock } from "./HtmlPreview";
@@ -25,6 +27,16 @@ const InCode = createContext(false);
 
 /** In a table, where long code and links are given places to wrap at their names' boundaries. */
 const InTable = createContext(false);
+
+/** The markdown of a reply still being written, where a block may be cut off; else null. */
+const Streaming = createContext<string | null>(null);
+
+/** A ```chart block, which waits while its closing fence has not arrived. */
+function ChartFence({ source, start, end }: { source: string; start?: number; end?: number }) {
+  const streaming = useContext(Streaming);
+  const pending = streaming !== null && !isFenceClosed(streaming.slice(start, end));
+  return <ChartBlock source={source} pending={pending} />;
+}
 
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
 
@@ -96,14 +108,19 @@ const components: Components = {
   img({ alt, src }) {
     return <span className="md-image">[image: {alt || src}]</span>;
   },
-  // A ```mermaid block is drawn as its diagram and an ```html one as its page in a
-  // sandboxed frame; the `pre` around them goes away so the figure is not shown as code.
+  // A ```mermaid block is drawn as its diagram, a ```chart one as its chart and an ```html
+  // one as its page in a sandboxed frame; the `pre` around them goes away so the figure is
+  // not shown as code.
   pre({ children, node }) {
     const code = node?.children[0];
     let language: string | null = null;
     if (code?.type === "element" && code.tagName === "code") {
       const className = code.properties?.className;
       if (isMermaid(className)) return <>{children}</>;
+      if (isChart(className)) {
+        const { start, end } = node!.position ?? {};
+        return <ChartFence source={textOf(code).replace(/\n$/, "")} start={start?.offset} end={end?.offset} />;
+      }
       if (isHtmlBlock(className)) {
         const source = textOf(code).replace(/\n$/, "");
         return <HtmlBlock source={source} preview={htmlBlockOpensAsPreview(source, code.data?.meta)} />;
@@ -161,15 +178,22 @@ function isMermaid(className: unknown): boolean {
   return names.includes("language-mermaid");
 }
 
+function isChart(className: unknown): boolean {
+  const names = Array.isArray(className) ? className : String(className ?? "").split(" ");
+  return names.includes("language-chart");
+}
+
 const plugins = [remarkGfm];
 const rehypePlugins = [rehypeThreadRefs];
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components}>
-        {text}
-      </ReactMarkdown>
+      <Streaming.Provider value={streaming ? text : null}>
+        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components}>
+          {text}
+        </ReactMarkdown>
+      </Streaming.Provider>
     </div>
   );
 });

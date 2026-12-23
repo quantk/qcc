@@ -34,6 +34,8 @@
   --series-2: #eb6834;
   --series-3: #1baf7a;
   --series-4: #6250d6;
+  --series-5: #b8397a;
+  --series-6: #8c6d00;
   --user-bg: #ece8df;
   /* Progress of delegated work (subthreads, background tasks): a segment per task. */
   --progress-running: #a85f0c;
@@ -73,6 +75,8 @@
     --series-2: #d95926;
     --series-3: #199e70;
     --series-4: #9085e9;
+    --series-5: #d55a94;
+    --series-6: #a88600;
     --user-bg: #262a34;
     --progress-running: #e8ae60;
     --progress-running-segment: #ac8149;

@@ -91,7 +91,7 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
         <div className="message agent group/message">
           {item.text ? (
             <NotedText text={item.text}>
-              <Markdown text={item.text} />
+              <Markdown text={item.text} streaming={item.status === "pending"} />
             </NotedText>
           ) : (
             <StatusMark status={item.status} />

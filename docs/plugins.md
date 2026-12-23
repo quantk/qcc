@@ -153,7 +153,8 @@ this is `plugins/orchestration` (see [Orchestration](orchestration.md)).
 offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) commands. A plugin
 that needs a value itself asks for it with the `secrets` import, below. `plugins/desktop` is built the
 same way: its `qcc-desktop` skill teaches agents to rearrange the app with
-[`qcc desktop`](desktop.md#settings-kept-by-the-daemon).
+[`qcc desktop`](desktop.md#settings-kept-by-the-daemon). It also offers `qcc-charts`, which tells
+them what the app draws from a reply: [charts](desktop.md#charts), Mermaid diagrams and HTML pages.
 `plugins/plugin-dev` offers `qcc-plugins`, a condensed version of this guide for agents: how to
 write, build, install, reload and check a third-party plugin, with the SDK taken from this
 repository at the tag of the running release. It is there so that an agent asked for "a plugin for

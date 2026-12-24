@@ -8,11 +8,12 @@
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":17,"cached_input_tokens":24934},"context_used":24936}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"command","command":"sleep 300"}}
 {"type":"thread/waits","waits":[{"id":"bklifaouo","kind":"command","label":"Sleep 300 seconds in background"}]}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"command","command":"sleep 300","output":"Command running in background with ID: bklifaouo. Output is being written to: /tmp/claude/-work/b8ec737d-53fc-475e-8e57-f2aa71b4a7d5/tasks/bklifaouo.output. You will be notified when it completes. To check interim output, use Read on that file path."}}
+{"type":"item/task","item_id":"item_1","task":{"id":"bklifaouo","background":true}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:TaskStop"}}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:TaskStop"},"output":""}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":28879},"context_used":28881}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"tool","name":"TaskStop","input":{"task_id":"bklifaouo"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"interrupted","task":{"id":"bklifaouo","background":true},"type":"command","command":"sleep 300","output":"Command running in background with ID: bklifaouo. Output is being written to: /tmp/claude/-work/b8ec737d-53fc-475e-8e57-f2aa71b4a7d5/tasks/bklifaouo.output. You will be notified when it completes. To check interim output, use Read on that file path."}}
 {"type":"thread/waits","waits":[]}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"tool","name":"TaskStop","input":{"task_id":"bklifaouo"},"output":"{\"message\":\"Successfully stopped task: bklifaouo (sleep 300)\",\"task_id\":\"bklifaouo\",\"task_type\":\"local_bash\",\"command\":\"sleep 300\"}"}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}

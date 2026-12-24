@@ -204,6 +204,13 @@ at a thread's changes when its agent is done and comments on them:
   the home, not out of it). The app and `qcc plugin list` show those folders among the plugin's
   permissions. `files::head` reads only the start of a file, however large (up to `max-bytes`,
   1 MiB at most, never cutting a character): the first lines of an agent's session log, say.
+- **Commands' output files** (permission `output-files = ["claude-{uid}/*/*/tasks/*.output"]`): for
+  an agent that writes what its commands print to files in the system's temporary folder.
+  `output_files::read(path, offset, max-bytes)` gives what was added since `offset`, in whole
+  characters, and where to go on from. A pattern is a path below the temporary folder (`TMPDIR` of
+  the daemon, or `/tmp`): `{uid}` is the user's id, `*` any part of one name, and its first name
+  cannot begin with `*`. The host refuses any other path, a link anywhere on the way, a file with
+  more than one name, and whatever is not the user's own.
 - **An agent's skills and commands** (provider capabilities `list-skills`, `list-commands`):
   `Provider::skills` and `Provider::commands` answer what the agent finds by itself, in a thread's
   working directory when `cwd` is given. A skill's `origin` says whether the user has it (`installed`:

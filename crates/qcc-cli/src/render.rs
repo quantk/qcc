@@ -481,6 +481,9 @@ pub fn plugin(plugin: &PluginInfo) -> String {
             permissions.home_files.iter().map(|dir| format!("~/{dir}")).collect();
         granted.push(format!("home-files({})", dirs.join(", ")));
     }
+    if !permissions.output_files.is_empty() {
+        granted.push(format!("output-files({})", permissions.output_files.join(", ")));
+    }
     if !permissions.secrets.is_empty() {
         granted.push(format!("secrets({})", permissions.secrets.join(", ")));
     }

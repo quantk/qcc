@@ -94,8 +94,8 @@ pub use bindings::qcc::plugin::types;
 /// Host imports. Most are gated by a manifest permission, and a call without it
 /// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
-    agent_memory, comments, completions, deltas, files, http, kv, notifications, process,
-    project_keys, secrets, threads, timers, views,
+    agent_memory, comments, completions, deltas, files, http, kv, notifications, output_files,
+    process, project_keys, secrets, threads, timers, views,
 };
 
 use types::{
@@ -117,8 +117,8 @@ pub mod prelude {
     pub use crate::{
         Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Transcriber, Ui, add_usage,
         agent_memory, attachments_note, boundary, boundary_at, comments, completions, deltas,
-        files, http, kv, log, message, notifications, option, process, project_keys, secrets,
-        session_context, skills_prompt, slash_command, threads, timers, views, with_notes,
+        files, http, kv, log, message, notifications, option, output_files, process, project_keys,
+        secrets, session_context, skills_prompt, slash_command, threads, timers, views, with_notes,
     };
 }
 

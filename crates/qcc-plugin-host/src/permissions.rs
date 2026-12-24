@@ -23,6 +23,10 @@ pub struct Permissions {
     /// Folders under the user's home, relative to it (`.config/opencode`), whose
     /// files the plugin may read through `files` (which it needs as well).
     pub home_files: Vec<String>,
+    /// Files in the temporary folder that agents write their commands' output to, which the
+    /// plugin may read as they grow (`output-files`): `agent-{uid}/*/tasks/*.output`, where
+    /// `{uid}` is the user's id and `*` any part of one name.
+    pub output_files: Vec<String>,
     /// Hear of every thread's changes (`thread-changed` events): what each agent
     /// does, and the start of what it says, across all threads.
     pub thread_events: bool,
@@ -66,6 +70,12 @@ impl Permissions {
                 .home_files
                 .iter()
                 .filter(|dir| other.home_files.contains(dir))
+                .cloned()
+                .collect(),
+            output_files: self
+                .output_files
+                .iter()
+                .filter(|pattern| other.output_files.contains(pattern))
                 .cloned()
                 .collect(),
             thread_events: self.thread_events && other.thread_events,

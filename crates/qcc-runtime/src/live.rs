@@ -52,8 +52,13 @@ impl LiveOutputs {
         }
     }
 
-    pub(crate) fn remove(&mut self, item: &ItemId) {
-        self.items.remove(item);
+    /// The kept end of what the item printed; it is not followed any more.
+    pub(crate) fn remove(&mut self, item: &ItemId) -> Option<String> {
+        let output = self.items.remove(item)?;
+        Some(match output.skipped_lines {
+            0 => output.text,
+            lines => format!("[{lines} earlier lines were not kept]\n{}", output.text),
+        })
     }
 
     pub(crate) fn has_updates(&self) -> bool {

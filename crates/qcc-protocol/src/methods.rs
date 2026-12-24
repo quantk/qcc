@@ -1920,6 +1920,10 @@ pub struct PluginPermissions {
     /// Folders of the user's home whose files it reads, relative to the home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_files: Vec<String>,
+    /// Files in the temporary folder it reads agents' output from as they grow
+    /// (`agent-{uid}/*/tasks/*.output`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_files: Vec<String>,
     /// Names of the user's secrets it reads (`GITLAB_*`: every name with that prefix).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,

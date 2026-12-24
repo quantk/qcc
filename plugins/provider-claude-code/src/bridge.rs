@@ -30,13 +30,15 @@
 //!   One sent to the background goes on after its call returned and after the
 //!   turn ended; `task_started` ties its task id to the call, and
 //!   `task_notification` says it is done. How it reports back is in
-//!   [`crate::subagents`].
+//!   [`crate::subagents`];
+//! * what a command prints is not on the stream but in a file (see [`crate::output`]).
 
 use std::collections::{HashMap, HashSet};
 
 use qcc_plugin_sdk::json::str_field;
 pub use qcc_plugin_sdk::stdio::Output;
 
+use crate::output::{Call, OutputSource, Outputs};
 use crate::subagents::{self, HANDBACK_TOOL};
 use crate::tasks::{Tasks, is_task_tool};
 use crate::waits::Waits;
@@ -179,6 +181,7 @@ pub struct Bridge {
     background: HashMap<String, String>,
     /// What sub-agents handed back (`SubagentHandback`) before their calls returned, by call.
     handed_back: HashMap<String, String>,
+    outputs: Outputs,
     tasks: Tasks,
     /// Changed since it was last handed out to be saved.
     tasks_changed: bool,
@@ -213,6 +216,16 @@ pub struct Bridge {
 
 fn parent_key(parent: Option<&str>) -> Option<ItemKey> {
     parent.map(|parent| ItemKey::Provider(parent.to_owned()))
+}
+
+/// The task that goes on after the call returned.
+fn background_task<'a>(name: &str, details: &'a Value) -> Option<&'a str> {
+    let task = match name {
+        "Bash" => str_field(details, "backgroundTaskId"),
+        "Monitor" => str_field(details, "taskId"),
+        _ => "",
+    };
+    (!task.is_empty()).then_some(task)
 }
 
 fn is_agent_tool(name: &str) -> bool {
@@ -419,6 +432,7 @@ impl Bridge {
             sub_tools: HashMap::new(),
             background: HashMap::new(),
             handed_back: HashMap::new(),
+            outputs: Outputs::default(),
             tasks: Tasks::default(),
             tasks_changed: false,
             waits: Waits::default(),
@@ -681,6 +695,13 @@ impl Bridge {
         {
             deltas.push(Delta::Waits(self.waits.report()));
         }
+        if let Some(task) = background_task(&name, details).filter(|_| !failed) {
+            let path = str_field(details, "backgroundOutputPath");
+            let call = Call { id: id.to_owned(), parent, name, input };
+            deltas.push(self.outputs.left_running(task, call, path, output));
+            return;
+        }
+        self.outputs.returned(id);
         let mut shape = if sub_agent && (name == "TodoWrite" || is_task_tool(&name)) {
             generic_tool(&name, &input, Some(output))
         } else if is_task_tool(&name) {
@@ -987,6 +1008,61 @@ impl Bridge {
         }
     }
 
+    /// What the commands printed since the last look, and those whose end was waited for.
+    pub fn follow(&mut self, source: &mut dyn OutputSource) -> Vec<Delta> {
+        self.outputs.poll(source, &|call, exit_code, instead| {
+            let mut shape = tool_shape(&call.name, &call.input, instead);
+            if let ItemShape::Command(command) = &mut shape {
+                command.exit_code = exit_code;
+            }
+            shape
+        })
+    }
+
+    /// Whether a command has just ended, for a look at its output at once.
+    pub fn command_ended(&self) -> bool {
+        self.outputs.ended()
+    }
+
+    /// In how many milliseconds [`Bridge::follow`] is worth calling, if at all.
+    pub fn follow_after(&self) -> Option<u64> {
+        self.outputs.poll_after()
+    }
+
+    fn on_command_task(&mut self, message: &Value, deltas: &mut Vec<Delta>) {
+        match str_field(message, "subtype") {
+            "task_started" => {
+                let id = str_field(message, "tool_use_id");
+                let task = str_field(message, "task_id");
+                let Some((name, input)) = self.tools.get(id) else { return };
+                if task.is_empty() || message["is_backgrounded"] == true && is_agent_tool(name) {
+                    return;
+                }
+                // Of one that starts in the background its result says so in a moment.
+                if message["is_backgrounded"] != true {
+                    deltas.push(Delta::ItemTask(ItemTask {
+                        key: ItemKey::Provider(id.to_owned()),
+                        id: task.to_owned(),
+                        background: false,
+                    }));
+                }
+                if !is_agent_tool(name) {
+                    let call = Call {
+                        id: id.to_owned(),
+                        parent: self.sub_tools.get(id).cloned(),
+                        name: name.clone(),
+                        input: input.clone(),
+                    };
+                    self.outputs.started(task, call);
+                }
+            }
+            "task_notification" => self.outputs.on_notification(message),
+            "background_tasks_changed" => self.outputs.on_tasks(&message["tasks"]),
+            "init" => self.outputs.on_init(message),
+            _ => {}
+        }
+    }
+
     /// Keeps track of the sub-agents sent to the background, by their calls.
     fn on_task(&mut self, message: &Value, deltas: &mut Vec<Delta>) {
         let call = str_field(message, "tool_use_id");
@@ -1025,6 +1101,7 @@ impl Bridge {
         // The calls of sub-agents in the background go on past the turn.
         self.sub_tools.retain(|_, parent| self.background.contains_key(parent));
         self.handed_back.clear();
+        self.outputs.turn_ended(|parent| self.background.contains_key(parent));
         let (tools, sub_tools) = (&mut self.tools, &self.sub_tools);
         tools.retain(|id, _| sub_tools.contains_key(id));
         self.approvals.clear();
@@ -1107,6 +1184,7 @@ impl LineBridge for Bridge {
                 output.deltas.push(Delta::Waits(self.waits.report()));
             }
             self.on_task(&message, &mut output.deltas);
+            self.on_command_task(&message, &mut output.deltas);
             if str_field(&message, "subtype") == "init" {
                 let id = str_field(&message, "session_id");
                 if !id.is_empty() && self.session.as_deref() != Some(id) {

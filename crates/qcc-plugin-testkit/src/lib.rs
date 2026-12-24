@@ -14,7 +14,7 @@
 mod bench;
 mod scripted;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,11 +24,11 @@ use qcc_domain::{
     PermissionMode, ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
 };
 use qcc_plugin_host::services::{KvStore, ProcessBackend};
-use qcc_plugin_host::{
-    Grant, Manifest, PluginError, PluginHandle, PluginHost, Services, SessionStart,
-};
 /// What a test asks of a provider beyond a session's own requests, and its answers.
-pub use qcc_plugin_host::{Outcome, ProviderRequest};
+pub use qcc_plugin_host::{Grant, Outcome, Permissions, ProviderRequest};
+use qcc_plugin_host::{
+    Manifest, OutputFiles, PluginError, PluginHandle, PluginHost, Services, SessionStart,
+};
 use qcc_runtime::{
     GrammarViolation, NewThread, OutputUpdate, Resolved, SequentialMint, ThreadEngine, Timeline,
 };
@@ -50,6 +50,7 @@ pub struct HarnessBuilder {
     provider: Option<ProviderId>,
     kv: Option<Box<dyn KvStore>>,
     processes: Option<Arc<dyn ProcessBackend>>,
+    temp_dir: Option<PathBuf>,
 }
 
 impl HarnessBuilder {
@@ -76,6 +77,13 @@ impl HarnessBuilder {
         self
     }
 
+    /// The temporary folder the `output-files` import reads from. Without one there are no
+    /// such files.
+    pub fn temp_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.temp_dir = Some(dir.into());
+        self
+    }
+
     pub fn build(self) -> Harness {
         let (tx, rx) = std::sync::mpsc::channel();
         let crash = Arc::new(Mutex::new(None));
@@ -86,6 +94,7 @@ impl HarnessBuilder {
         services.on_crash = Arc::new(move |_plugin, reason| {
             *crash_slot.lock().unwrap() = Some(reason.to_owned());
         });
+        services.output_files = OutputFiles::under(self.temp_dir.into_iter().collect());
         if let Some(kv) = self.kv {
             services.kv = kv;
         }
@@ -184,6 +193,7 @@ impl Harness {
             provider: None,
             kv: None,
             processes: None,
+            temp_dir: None,
         }
     }
 

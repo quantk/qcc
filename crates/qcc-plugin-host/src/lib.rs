@@ -17,6 +17,7 @@ mod bindings;
 mod convert;
 mod host;
 mod manifest;
+mod output_files;
 mod permissions;
 pub mod services;
 
@@ -29,5 +30,6 @@ pub use api::{
 };
 pub use host::{LoadError, PluginHost};
 pub use manifest::{API_VERSION, MANIFEST_FILE, Manifest, ManifestError, valid_name};
+pub use output_files::{OutputChunk, OutputFiles};
 pub use permissions::{Grant, Permissions};
 pub use services::{HttpBackend, HttpReply, HttpRequest, ProgramPaths, Services, resolve_program};

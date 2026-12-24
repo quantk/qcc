@@ -23,7 +23,8 @@
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"b833d61d-3b7a-443e-ba6a-9c95870cfe61"}
 {"type":"thread/status","status":"idle"}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","parent":"item_1","type":"command","command":"sleep 10"}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_1","type":"command","command":"sleep 10","output":"(Bash completed with no output)"}}
+{"type":"item/task","item_id":"item_3","task":{"id":"bukxzsz8k"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_1","task":{"id":"bukxzsz8k"},"type":"command","command":"sleep 10","output":"(Bash completed with no output)"}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","parent":"item_1","type":"agentMessage","text":"DONE"}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","parent":"item_1","type":"agentMessage","text":"DONE"}}
 {"type":"thread/waits","waits":[]}

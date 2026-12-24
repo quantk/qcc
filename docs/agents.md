@@ -537,7 +537,7 @@ thread, as far as the agent tells:
 | Codex       | what it prints, also after the turn ended and left it running                     |
 | opencode    | what it prints                                                                   |
 | Antigravity | what it prints, if the agent says                                                |
-| Claude Code | nothing until it is done                                                         |
+| Claude Code | what it prints, from some 3 seconds in; commands in the background and monitors at once |
 | echo        | `/run <ms> <n> <command>` and `/run-bg …` print a line every `<ms>`              |
 
 The daemon keeps the last 64 KiB or so of each running command in memory and sends new output to
@@ -547,7 +547,14 @@ once, when the command ends; output of a command cut off by the end of its sessi
 is what the agent said last.
 
 A command the agent leaves running stays open in the timeline past its turn, and what it prints goes
-under it.
+under it. So does a monitor of Claude Code.
+
+Claude Code does not send the output itself: it has each command write to a file of its own in the
+temporary folder (`claude-<uid>/<directory>/<session>/tasks/<task>.output`), and qcc reads what is
+added to that file, up to three times a second. Its plugin may read those files and nothing else
+there, never through a link and never another user's (the `output-files`
+[permission](plugins.md#commands-skills-and-threads)). With a file it cannot find (the user set another temporary
+folder for the agent only, say) the command shows its output when it ends, as before.
 
 ## Sub-agents
 

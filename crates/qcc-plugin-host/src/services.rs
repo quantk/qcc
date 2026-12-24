@@ -14,6 +14,7 @@ use qcc_domain::{Delta, ThreadId};
 use qcc_scope::{Scope, Systemd, gate};
 
 use crate::api::{Notification, ThreadsAnswer, ThreadsCall};
+use crate::output_files::OutputFiles;
 
 /// Receives the deltas a plugin emits: `(plugin id, thread, deltas)`.
 pub type DeltaSink = Arc<dyn Fn(&str, ThreadId, Vec<Delta>) + Send + Sync>;
@@ -35,6 +36,7 @@ pub struct Services {
     pub processes: Arc<dyn ProcessBackend>,
     pub http: Arc<dyn HttpBackend>,
     pub threads: ThreadsBackend,
+    pub output_files: OutputFiles,
     pub notifications: NotificationSink,
     pub on_crash: CrashSink,
 }
@@ -48,6 +50,7 @@ impl Services {
             processes: Arc::new(OsProcesses::default()),
             http: Arc::new(OsHttp::default()),
             threads: Arc::new(|_, _| Err("no daemon is attached to answer for threads".into())),
+            output_files: OutputFiles::default(),
             // Nobody to show them to.
             notifications: Arc::new(|_, _| {}),
             on_crash: Arc::new(|_, _| {}),

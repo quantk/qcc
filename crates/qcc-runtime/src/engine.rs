@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use qcc_domain::{
     AgentCommand, Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution,
-    LiveOutput, PermissionMode, ProjectId, ProviderId, Redactor, Thread, ThreadEvent, ThreadStatus,
-    TurnStatus, UserInput,
+    Item, ItemShape, LiveOutput, PermissionMode, ProjectId, ProviderId, Redactor, Thread,
+    ThreadEvent, ThreadStatus, TurnStatus, UserInput,
 };
 
 use crate::assembler::{DeltaAssembler, GrammarViolation};
@@ -541,15 +541,17 @@ impl ThreadEngine {
 
     fn emit(&mut self, payloads: Vec<EventPayload>, now: u64) -> Vec<ThreadEvent> {
         let mut events = Vec::with_capacity(payloads.len() + 1);
-        for payload in payloads {
+        for mut payload in payloads {
+            if let EventPayload::ItemCompleted { item, .. } = &mut payload
+                && let Some(printed) = self.outputs.remove(&item.id)
+            {
+                keep_printed(item, printed);
+            }
             let payload = self.redaction.payload(payload);
             let applied = self.timeline.apply(&payload);
             debug_assert!(applied.is_ok(), "assembler broke the timeline grammar: {applied:?}");
             if matches!(payload, EventPayload::TurnStarted { .. }) {
                 self.awaiting_turn = false;
-            }
-            if let EventPayload::ItemCompleted { item, .. } = &payload {
-                self.outputs.remove(&item.id);
             }
             self.push(payload, now, &mut events);
         }
@@ -583,4 +585,14 @@ pub(crate) fn sorted(mut names: Vec<String>) -> Vec<String> {
     names.sort();
     names.dedup();
     names
+}
+
+/// An item that ends without saying its output, as one cut off by the end of its session,
+/// keeps what it printed as far as it was followed.
+fn keep_printed(item: &mut Item, printed: String) {
+    if let ItemShape::Command { output, .. } | ItemShape::Tool { output, .. } = &mut item.shape
+        && output.is_none()
+    {
+        *output = Some(printed);
+    }
 }

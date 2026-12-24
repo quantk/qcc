@@ -565,6 +565,7 @@ function PluginCard(props: {
     permissions.process.length > 0 && `runs ${permissions.process.join(", ")}`,
     (permissions.home_files ?? []).length > 0 &&
       `reads ${(permissions.home_files ?? []).map((dir) => `~/${dir}`).join(", ")}`,
+    (permissions.output_files ?? []).length > 0 && "reads commands' output files",
     (permissions.secrets ?? []).length > 0 && `reads secrets ${(permissions.secrets ?? []).join(", ")}`,
     (permissions.http ?? []).length > 0 && `connects to ${(permissions.http ?? []).join(", ")}`,
   ].filter(Boolean);

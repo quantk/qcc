@@ -8,7 +8,9 @@ use qcc_domain::{
     EventPayload, InteractionResolution, ItemShape, ItemStatus, PermissionMode, SubAgent,
     TurnStatus, WaitKind,
 };
-use qcc_plugin_testkit::{Harness, ScriptStep, ScriptedProcesses, script_from_recording};
+use qcc_plugin_testkit::{
+    Grant, Harness, Permissions, ScriptStep, ScriptedProcesses, script_from_recording,
+};
 use serde_json::Value;
 
 fn fixture(name: &str) -> PathBuf {
@@ -425,6 +427,62 @@ fn a_command_left_running_is_waited_on_until_it_ends() {
     // Once it ended the agent took it up on its own.
     assert_eq!(turns_of_its_own(&harness), 1);
     assert!(harness.thread().waits.is_empty());
+}
+
+/// The file `waits-background`'s command prints to, in a temporary folder of its own.
+#[cfg(unix)]
+fn with_output_file(text: &str) -> tempfile::TempDir {
+    use std::os::unix::fs::MetadataExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let uid = temp.path().metadata().unwrap().uid();
+    let session = "4dca7928-b4ca-45c5-ba6c-0df4e4a1e90c";
+    let tasks = temp.path().join(format!("claude-{uid}/-work/{session}/tasks"));
+    std::fs::create_dir_all(&tasks).unwrap();
+    std::fs::write(tasks.join("bwl6mh2v4.output"), text).unwrap();
+    temp
+}
+
+#[cfg(unix)]
+fn command_with_its_file(grant: Grant) -> (Harness, ItemShape) {
+    let temp = with_output_file("finished\n\n[exited with code 0]\n");
+    let processes = ScriptedProcesses::from_recordings([recording("waits-background").as_str()]);
+    let mut harness = Harness::bundled("provider-claude-code")
+        .processes(processes)
+        .temp_dir(temp.path())
+        .grant(grant)
+        .build();
+    harness.start(Some("Run sleep 15 in the background")).unwrap();
+    harness.wait_turns(2);
+    harness.wait_until("the command to close", |harness| {
+        harness.completed_items().iter().any(|item| item.in_background())
+    });
+    let command = harness.completed_items().into_iter().find(|item| item.in_background()).unwrap();
+    (harness, command.shape)
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_command_prints_is_read_from_its_file() {
+    let (harness, shape) = command_with_its_file(Grant::AllRequested);
+    harness.assert_conformant();
+    let ItemShape::Command { output, exit_code, .. } = shape else { panic!("a command") };
+    assert_eq!((output.as_deref(), exit_code), (Some("finished\n"), Some(0)));
+}
+
+#[cfg(unix)]
+#[test]
+fn without_the_permission_the_file_is_not_read() {
+    let granted = Permissions {
+        deltas: true,
+        timers: true,
+        kv: true,
+        process: vec!["claude".into()],
+        ..Permissions::default()
+    };
+    let (_, shape) = command_with_its_file(Grant::Only(granted));
+    let ItemShape::Command { output, .. } = shape else { panic!("a command") };
+    assert!(output.unwrap().starts_with("Command running in background"));
 }
 
 #[test]

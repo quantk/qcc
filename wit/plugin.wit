@@ -1748,6 +1748,25 @@ interface files {
   head: func(root: root, path: string, max-bytes: u32) -> result<option<string>, string>;
 }
 
+/// Permission `output-files`, which names the files: `["agent-{uid}/*/tasks/*.output"]`.
+/// What an agent's command prints, from the file in the system's temporary folder the
+/// agent has it written to.
+interface output-files {
+  record chunk {
+    text: string,
+    /// Where the next read goes on.
+    next: u64,
+    /// How long the file is now.
+    size: u64,
+  }
+
+  /// The file from `offset` on, up to `max-bytes` (at most 256 KiB) and in whole
+  /// characters; none when there is no such file. `path` is absolute or relative to the
+  /// temporary folder; `{uid}` in it is the user's id. A link anywhere below the
+  /// temporary folder and a file of another user are refused.
+  read: func(path: string, offset: u64, max-bytes: u32) -> result<option<chunk>, string>;
+}
+
 /// Permission `project-keys`. What a folder or a thread's folder belongs to, the
 /// same for every copy of one repository (`project-key`).
 interface project-keys {
@@ -1836,6 +1855,7 @@ world plugin {
   import threads;
   import comments;
   import files;
+  import output-files;
   import views;
   import notifications;
   import secrets;

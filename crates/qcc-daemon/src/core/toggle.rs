@@ -38,6 +38,7 @@ fn permissions_info(permissions: &Permissions) -> PluginPermissions {
         transcription: permissions.transcription,
         process: permissions.process.clone(),
         home_files: permissions.home_files.clone(),
+        output_files: permissions.output_files.clone(),
         secrets: permissions.secrets.clone(),
         http: permissions.http.clone(),
     }

@@ -1347,6 +1347,11 @@ export type PluginPermissions = {
 	process: string[],
 	/**  Folders of the user's home whose files it reads, relative to the home. */
 	home_files?: string[],
+	/**
+	 *  Files in the temporary folder it reads agents' output from as they grow
+	 *  (`agent-{uid}/*\/tasks/*.output`).
+	 */
+	output_files?: string[],
 	/**  Names of the user's secrets it reads (`GITLAB_*`: every name with that prefix). */
 	secrets?: string[],
 	/**  Origins it sends HTTP requests to (`https://*`: any host over https). */

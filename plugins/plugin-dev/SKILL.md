@@ -292,6 +292,9 @@ Each line: what, how in the SDK, and the permission it needs.
 - **Files**: `files::read/list/head` in a thread's directory, the plugin's own
   `<data>/plugin-data/<id>`, or listed home folders; `files = true`, plus
   `home-files = [".config/x"]` for the home.
+- **Output files of an agent's commands** in the temporary folder, as they grow:
+  `output_files::read(path, offset, max)`;
+  `output-files = ["agent-{uid}/*/tasks/*.output"]`.
 - **The agents' own memory**: `agent_memory::providers/read`, the answer to
   `on_native_memory_read`; `read-native-memory = true`. A provider offers it with
   the capability `read_native_memory` and `Provider::read_native_memory`.

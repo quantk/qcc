@@ -22,5 +22,8 @@ ureq.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true

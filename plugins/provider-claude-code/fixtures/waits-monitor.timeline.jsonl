@@ -13,7 +13,7 @@
 {"type":"thread/waits","waits":[{"id":"b8anx9swy","kind":"command","label":"ready.txt appearing in /work (polls every 2s)"}]}
 {"type":"thread/waits","waits":[{"id":"b8anx9swy","kind":"monitor","label":"ready.txt appearing in /work (polls every 2s)"}]}
 {"type":"thread/waits","waits":[{"id":"b8anx9swy","kind":"monitor","label":"ready.txt appearing in /work (polls every 2s)","at":300000}]}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"Monitor","input":{"command":"while [ ! -e /work/ready.txt ]; do sleep 2; done; echo \"ready.txt appeared in /work\"","description":"ready.txt appearing in /work (polls every 2s)","timeout_ms":300000},"output":"Monitor started (task b8anx9swy, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply."}}
+{"type":"item/task","item_id":"item_2","task":{"id":"b8anx9swy","background":true}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"command","command":"sleep 1"}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"command","command":"sleep 1","output":"(Bash completed with no output)"}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":8,"cached_input_tokens":32770},"context_used":32772}}
@@ -30,6 +30,7 @@
 {"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":843,"cached_input_tokens":87444},"last":{"input_tokens":2,"output_tokens":101,"cached_input_tokens":32770},"model_context_window":1000000,"context_used":32772}}
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"45b9da2d-b360-4174-8999-8bb2d3d13665"}
 {"type":"thread/status","status":"idle"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"b8anx9swy","background":true},"type":"tool","name":"Monitor","input":{"command":"while [ ! -e /work/ready.txt ]; do sleep 2; done; echo \"ready.txt appeared in /work\"","description":"ready.txt appearing in /work (polls every 2s)","timeout_ms":300000},"output":"Monitor started (task b8anx9swy, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply."}}
 {"type":"thread/waits","waits":[]}
 {"type":"turn/started","turn_id":"turn_2"}
 {"type":"thread/status","status":"active"}

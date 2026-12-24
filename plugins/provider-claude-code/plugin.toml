@@ -8,7 +8,8 @@ wasm = "plugin.wasm"
 [permissions]
 deltas = true
 # Probes that ask the CLI for its models are cut off after a while, and a session
-# asks the CLI again for its MCP servers' status until they settle.
+# asks the CLI again for its MCP servers' status until they settle. The files running
+# commands print to are looked at every now and then.
 timers = true
 process = ["claude"]
 # The agent's task list of each session, for the session that resumes it.
@@ -18,3 +19,5 @@ kv = true
 # imports it into qcc's memory.
 files = true
 home-files = [".claude/projects"]
+# What its running commands print, which it writes to a file per command and session.
+output-files = ["claude-{uid}/*/*/tasks/*.output"]

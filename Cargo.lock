@@ -3917,6 +3917,7 @@ dependencies = [
  "qcc-plugin-sdk",
  "qcc-plugin-testkit",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -4096,6 +4097,7 @@ version = "0.12.0"
 dependencies = [
  "qcc-domain",
  "qcc-scope",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

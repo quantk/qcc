@@ -31,7 +31,8 @@
 {"type":"thread/status","status":"idle"}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","parent":"item_1","type":"command","command":"cat /work/README.md"}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","parent":"item_1","type":"command","command":"cat /work/README.md","output":"# Demo\n\nThe answer is 42."}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_1","type":"command","command":"sleep 5","output":"(Bash completed with no output)"}}
+{"type":"item/task","item_id":"item_3","task":{"id":"b6inswl0n"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_1","task":{"id":"b6inswl0n"},"type":"command","command":"sleep 5","output":"(Bash completed with no output)"}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","parent":"item_1","type":"agentMessage","text":"The README at /work/README.md states: \"The answer is 42.\" Both steps completed: `sleep 5` ran with no output, then the file was read."}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"completed","parent":"item_1","type":"agentMessage","text":"The README at /work/README.md states: \"The answer is 42.\" Both steps completed: `sleep 5` ran with no output, then the file was read."}}
 {"type":"thread/waits","waits":[]}

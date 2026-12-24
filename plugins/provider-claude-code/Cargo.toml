@@ -17,6 +17,7 @@ serde_json.workspace = true
 [dev-dependencies]
 qcc-domain.workspace = true
 qcc-plugin-testkit.workspace = true
+tempfile.workspace = true
 
 # Generated component glue needs `unsafe`, which the workspace lints forbid.
 [lints]

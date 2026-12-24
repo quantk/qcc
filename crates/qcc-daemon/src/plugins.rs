@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use qcc_domain::{Delta, ProviderId, SkillRef, ThreadId};
 use qcc_plugin_host::services::DirKv;
 use qcc_plugin_host::{
-    Contribution, Grant, LoadError, MANIFEST_FILE, Manifest, Notification, Permissions,
-    PluginHandle, PluginHost, ProgramPaths, Services, ThreadsCall,
+    Contribution, Grant, LoadError, MANIFEST_FILE, Manifest, Notification, OutputFiles,
+    Permissions, PluginHandle, PluginHost, ProgramPaths, Services, ThreadsCall,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -165,6 +165,7 @@ pub(crate) fn load(
                 config.isolation.clone(),
             )),
             http: Arc::new(qcc_plugin_host::services::OsHttp::default()),
+            output_files: OutputFiles::default(),
             threads: Arc::new(move |plugin: &str, call: ThreadsCall| {
                 let (reply, answer) = std::sync::mpsc::channel();
                 // Past the deadline the core refuses the call instead of running

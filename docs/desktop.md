@@ -249,9 +249,17 @@ Close others and Close all. When they no longer fit, the row scrolls sideways. E
 remembers its open tabs and the tab it shows, also across restarts: switching threads brings each
 back where you left it. Archiving a thread forgets its tabs.
 
-A command's or tool's output unfolds to its first 12 lines with "Show all N lines" under them;
-it has no scrolling of its own, so the wheel always scrolls the timeline. What you open or close
-stays where it is on the screen: the timeline stops following the end until you scroll.
+A command is one line, folded, while it runs and after. While it runs, the last line it printed is
+under it ([which agents say what a command prints](agents.md#output-while-a-command-runs)).
+Unfolded, it shows the output in a low box that scrolls inside and stays at its end; scroll up in it
+and what you read stays still, with "↓ 23 new lines" to get back to the end. The box says how many
+lines there are, `Live` while more may come, and copies the output. Of a very long output it shows
+the end and says how many lines came before. The wheel scrolls the box once you move the pointer
+into it; while you scroll the timeline past it, the timeline keeps going. A command the agent left
+running when it went on stays in the timeline as running, "in the background", until it ends.
+
+A tool's output unfolds to its first 12 lines with "Show all N lines" under them. What you open or
+close stays where it is on the screen: the timeline stops following the end until you scroll.
 
 Actions say how long they took after their title, faintly: "Ran cargo test · 47s", "Thought for
 12s". One that took under 2 seconds says nothing, which also leaves out the zero durations of

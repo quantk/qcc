@@ -47,6 +47,7 @@ import type {
   ThreadRewindResult,
   RewindPreview,
   ThreadId,
+  ThreadOutputNotification,
   ThreadSpawnParams,
   ThreadUnqueueResult,
   TurnFiles,
@@ -85,6 +86,7 @@ import {
 } from "./selectors";
 import { errorMessage } from "../util/format";
 import { readJson, saveJson } from "../util/storage";
+import { type Outputs, applyOutput, dropFinished, outputsFrom, withThread } from "./liveOutput";
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
 import { noteUiChange, type UiChanges } from "./uiChanges";
 import * as tabs from "./openTabs";
@@ -175,6 +177,8 @@ export type AppState = {
   /** The app view shown while no thread is selected; null means the first one. */
   view: string | null;
   timelines: Readonly<Record<ThreadId, Timeline>>;
+  /** What the running commands of the followed threads have printed so far. */
+  outputs: Outputs;
   loading: boolean;
   error: string | null;
   notice: string | null;
@@ -229,7 +233,13 @@ export type AppState = {
   archives: Readonly<Record<ThreadId, readonly ArchiveProgress[]>>;
 };
 
-type Live = { id: number; threadId: ThreadId; ready: boolean; buffer: ThreadEvent[] };
+type Live = {
+  id: number;
+  threadId: ThreadId;
+  ready: boolean;
+  buffer: ThreadEvent[];
+  outputs: ThreadOutputNotification[];
+};
 
 type Followed = { holders: number; live: Live | null };
 
@@ -250,6 +260,7 @@ export class AppStore {
     selected: null,
     view: null,
     timelines: {},
+    outputs: {},
     loading: false,
     error: null,
     notice: null,
@@ -428,13 +439,26 @@ export class AppStore {
       const root = this.archiveRuns.get(notification.params.progress);
       if (root) this.set({ archives: { ...this.state.archives, [root]: notification.params.threads } });
     } else if (notification.method === "thread.event") {
-      const { subscription } = notification.params;
-      const live = [...this.followed.values()].find((entry) => entry.live?.id === subscription)?.live;
+      const live = this.liveOf(notification.params.subscription);
       if (!live) return;
       // Until the backlog is in, live events wait: the fold needs them in order.
       if (live.ready) this.fold(live.threadId, [notification.params.event]);
       else live.buffer.push(notification.params.event);
+    } else if (notification.method === "thread.output") {
+      const live = this.liveOf(notification.params.subscription);
+      if (!live) return;
+      if (live.ready) this.printed(live.threadId, [notification.params]);
+      else live.outputs.push(notification.params);
     }
+  }
+
+  private liveOf(subscription: number): Live | null {
+    return [...this.followed.values()].find((entry) => entry.live?.id === subscription)?.live ?? null;
+  }
+
+  private printed(threadId: ThreadId, updates: readonly ThreadOutputNotification[]) {
+    const outputs = updates.reduce(applyOutput, this.state.outputs[threadId] ?? {});
+    this.set({ outputs: withThread(this.state.outputs, threadId, outputs) });
   }
 
   /** A projection never goes back in time: updates may overtake the listing. */
@@ -481,7 +505,11 @@ export class AppStore {
   private fold(threadId: ThreadId, events: readonly ThreadEvent[]) {
     if (events.length === 0) return;
     const timeline = applyEvents(this.state.timelines[threadId] ?? emptyTimeline, events);
-    this.set({ timelines: { ...this.state.timelines, [threadId]: timeline } });
+    const outputs = this.state.outputs[threadId];
+    this.set({
+      timelines: { ...this.state.timelines, [threadId]: timeline },
+      outputs: outputs ? withThread(this.state.outputs, threadId, dropFinished(outputs, events)) : this.state.outputs,
+    });
   }
 
   /** Holds are counted; a held thread is followed again after the daemon comes back. */
@@ -506,6 +534,7 @@ export class AppStore {
     entry.holders -= 1;
     if (entry.holders > 0) return;
     this.followed.delete(threadId);
+    this.set({ outputs: withThread(this.state.outputs, threadId, null) });
     const live = entry.live;
     if (live) void this.api.call("thread.unsubscribe", { subscription: live.id }).catch(() => {});
   }
@@ -516,14 +545,14 @@ export class AppStore {
   private async followLive(threadId: ThreadId) {
     const entry = this.followed.get(threadId);
     if (!entry) return;
-    const live: Live = { id: this.nextSubscription++, threadId, ready: false, buffer: [] };
+    const live: Live = { id: this.nextSubscription++, threadId, ready: false, buffer: [], outputs: [] };
     entry.live = live;
     const current = () => this.followed.get(threadId)?.live === live;
     const shown = () => this.state.selected === threadId;
     if (shown()) this.set({ loading: !this.state.timelines[threadId] });
     try {
       const after = this.state.timelines[threadId]?.lastSeq ?? 0;
-      const { events } = await this.api.call("thread.events", {
+      const { events, outputs } = await this.api.call("thread.events", {
         thread_id: threadId,
         after,
         subscription: live.id,
@@ -534,8 +563,11 @@ export class AppStore {
         void this.api.call("thread.unsubscribe", { subscription: live.id }).catch(() => {});
         return;
       }
+      this.set({ outputs: withThread(this.state.outputs, threadId, outputsFrom(outputs ?? [])) });
+      this.printed(threadId, live.outputs);
       this.fold(threadId, live.buffer);
       live.buffer = [];
+      live.outputs = [];
       live.ready = true;
       if (!this.state.timelines[threadId]) {
         this.set({ timelines: { ...this.state.timelines, [threadId]: emptyTimeline } });

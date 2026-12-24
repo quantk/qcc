@@ -389,20 +389,27 @@ function currentTurn(entries: readonly Entry[]): readonly Entry[] {
   return start < 0 ? entries : entries.slice(start + 1);
 }
 
-/** The agent's wait on its own task, as the timeline step that started it said its id. */
-export function backgroundWait(item: CommandItem, waits: readonly AgentWait[]): AgentWait | undefined {
+/**
+ * The agent's wait on the task a step started. Steps from before items named their task
+ * said its id in their output.
+ */
+export function backgroundWait(item: Item, waits: readonly AgentWait[]): AgentWait | undefined {
+  const { task } = item;
+  if (task) return waits.find((wait) => wait.id === task.id);
+  if (item.type !== "command") return undefined;
   const output = item.output ?? "";
   return output ? waits.find((wait) => wait.id.length >= 3 && output.includes(wait.id)) : undefined;
 }
 
 /**
- * The timeline entry that started a background task: a sub-agent's call names its task
- * (`subagent.wait`), a command or a monitor says its id in its output.
+ * The timeline entry that started a background task. A sub-agent's call names its task
+ * (`subagent.wait`); a monitor from before items did said its id in its output.
  */
 export function startedBy(entries: readonly Entry[], wait: AgentWait): ItemEntry | undefined {
   return entries.find((entry): entry is ItemEntry => {
     if (entry.kind !== "item") return false;
     const { item } = entry;
+    if (item.task) return item.task.id === wait.id;
     if (item.type === "command") return backgroundWait(item, [wait]) !== undefined;
     if (item.type !== "tool") return false;
     if (item.subagent) return item.subagent.wait === wait.id;
@@ -462,7 +469,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
   let waitStart: number | undefined;
   for (const entry of input.entries) {
     if (entry.kind !== "item" || !isWaitItem(entry.item)) continue;
-    const background = entry.item.status === "pending" ? undefined : backgroundWait(entry.item, waits);
+    const background = backgroundWait(entry.item, waits);
     if (entry.item.status !== "pending" && !background) continue;
     if (background) claimed.add(background.id);
     for (const id of waitedIds(entry.item.command) ?? []) waitedSet.add(id);

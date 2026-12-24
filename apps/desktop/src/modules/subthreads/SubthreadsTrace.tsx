@@ -212,9 +212,10 @@ export function SubthreadsTrace(props: { steps: readonly SpawnStep[]; thread: Th
 export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; timing?: Timing }) {
   const { item, thread } = props;
   const known = useApp((state) => state.threads);
+  const live = useApp((state) => state.outputs[thread.id]?.[item.id]);
   const ids = waitedIds(item.command) ?? [];
   const waited = ids.map((id) => known[id]).filter((child): child is Thread => !!child);
-  const background = item.status !== "pending" && backgroundWait(item, thread.waits ?? []) !== undefined;
+  const background = backgroundWait(item, thread.waits ?? []) !== undefined;
   const running = item.status === "pending" || background;
   const settled = waited.length > 0 && waited.every((child) => isSettled(subthreadState(child)));
   const timing = useMemo<Timing | undefined>(() => {
@@ -244,7 +245,15 @@ export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; 
       timing={timing}
     >
       <RememberedScope name="command">
-        <CommandTrace command={item.command} output={item.output} exitCode={item.exit_code} status={item.status} timing={props.timing} />
+        <CommandTrace
+          command={item.command}
+          output={item.output}
+          live={live}
+          background={item.task?.background}
+          exitCode={item.exit_code}
+          status={item.status}
+          timing={props.timing}
+        />
       </RememberedScope>
     </ItemTrace>
   );

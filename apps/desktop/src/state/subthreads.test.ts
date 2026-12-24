@@ -250,6 +250,19 @@ describe("the activity bar", () => {
     expect(activities[0]!.kind === "wait" && activities[0]!.endedAt).toBeUndefined();
   });
 
+  it("follows a background wait whose step is still open and names its task", () => {
+    const task: AgentWait = { id: "b1", kind: "command", label: "Wait" };
+    const wait = entry(
+      command(`qcc thread wait ${A}`, { status: "pending", task: { id: "b1", background: true } }),
+      1200,
+      undefined,
+      "wait",
+    );
+    const parent = thread(P, { parent: null, waits: [task] });
+    const activities = backgroundActivities({ thread: parent, entries: [spawnDone, wait], threads: byId(running(A)), now: 3000 });
+    expect(activities.map((activity) => activity.kind)).toEqual(["wait"]);
+  });
+
   it("leads each background task to the entry that started it", () => {
     const tool = (item: Partial<Extract<Item, { type: "tool" }>>): Item =>
       ({ id: "tool", status: "completed", type: "tool", name: "Agent", input: {}, ...item }) as Item;

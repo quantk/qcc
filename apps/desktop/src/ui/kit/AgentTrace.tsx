@@ -5,11 +5,13 @@ import { type MouseEvent, type ReactNode, useMemo, useRef } from "react";
 
 import type { ItemStatus } from "../../api/protocol.gen";
 import { type Timing, durationLabel, timingHint } from "../../state/durations";
+import type { Printed } from "../../state/liveOutput";
 import { previewText } from "../../state/preview";
 import { hasThreadId } from "../../state/threadRefs";
 import { Duration } from "./Duration";
 import { useKeepInPlace } from "./KeepInPlace";
 import { Markdown } from "./Markdown";
+import { LastLine, OutputBlock } from "./OutputBlock";
 import { useRemembered } from "./Remembered";
 import { linkThreadIds } from "./ThreadRef";
 import { Button } from "@/components/ui/button";
@@ -44,8 +46,8 @@ function hasContent(children: ReactNode): boolean {
 }
 
 /**
- * Until the user opens or closes it, it is open exactly while `open` holds, so a running
- * command shows its output and finished thinking folds away.
+ * Until the user opens or closes it, it is open exactly while `open` holds, so thinking
+ * shows as it goes and folds away once finished.
  */
 export function ItemTrace(props: {
   icon: ReactNode;
@@ -60,6 +62,8 @@ export function ItemTrace(props: {
   titleClassName?: string;
   /** Outside what folds the line. */
   actions?: ReactNode;
+  /** Under the line while it is folded. */
+  glimpse?: ReactNode;
   children?: ReactNode;
 }) {
   // Kept while the item is scrolled out of the timeline.
@@ -95,10 +99,11 @@ export function ItemTrace(props: {
       head
     );
   if (!hasContent(props.children)) return <Trace>{withActions(line)}</Trace>;
+  const open = chosen ?? props.open ?? false;
   return (
     <Trace>
       <TraceCollapsible
-        open={chosen ?? props.open ?? false}
+        open={open}
         onOpenChange={(open) => {
           keep(trigger.current);
           setChosen(open);
@@ -107,6 +112,7 @@ export function ItemTrace(props: {
         {withActions(<TraceCollapsibleTrigger ref={trigger}>{line}</TraceCollapsibleTrigger>)}
         <TraceCollapsibleContent>{props.children}</TraceCollapsibleContent>
       </TraceCollapsible>
+      {!open && props.glimpse}
     </Trace>
   );
 }
@@ -116,8 +122,8 @@ function DurationSlot(props: { title: string; children: ReactNode }) {
 }
 
 /**
- * About as tall as the box it replaces. The output has no scrolling of its own: a box that
- * scrolls inside the timeline took the wheel from it, so the timeline stopped under the pointer.
+ * No scrolling of its own: a box that scrolls inside the timeline took the wheel from it, so
+ * the timeline stopped under the pointer. `OutputBlock` does scroll, and takes care of that.
  */
 const PREVIEW = { lines: 12, chars: 1600 };
 
@@ -156,6 +162,10 @@ function Code(props: { text: string; language: string; failed?: boolean; name: s
 export function CommandTrace(props: {
   command: string;
   output?: string | null;
+  /** What it printed so far, while it runs. */
+  live?: Printed;
+  /** The agent went on without waiting for it. */
+  background?: boolean;
   exitCode?: number | null;
   status: ItemStatus;
   timing?: Timing;
@@ -163,7 +173,9 @@ export function CommandTrace(props: {
   children?: ReactNode;
 }) {
   const failed = props.exitCode !== undefined && props.exitCode !== null && props.exitCode !== 0;
-  const verb = props.status === "pending" ? "Running" : "Ran";
+  const running = props.status === "pending";
+  const verb = running ? "Running" : "Ran";
+  const printed = useMemo(() => props.live ?? (props.output ? { text: props.output, skipped: 0 } : null), [props.live, props.output]);
   return (
     <ItemTrace
       icon={<TerminalIcon />}
@@ -182,12 +194,16 @@ export function CommandTrace(props: {
       status={props.status}
       failed={failed}
       timing={props.timing}
-      open={(props.status === "pending" && !!props.output) || !!props.children}
+      description={running && props.background && "in the background"}
+      open={!!props.children}
+      glimpse={running && printed && <LastLine text={printed.text} />}
     >
-      <div className="flex min-w-0 flex-col gap-2">
-        {props.output ? <Code name="output" text={props.output} language="ansi" failed={failed} /> : null}
-        {props.children}
-      </div>
+      {printed || props.children ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          {printed && <OutputBlock output={printed} live={running} failed={failed} />}
+          {props.children}
+        </div>
+      ) : null}
     </ItemTrace>
   );
 }
@@ -199,9 +215,20 @@ export function ToolTrace(props: {
   status: ItemStatus;
   input?: unknown;
   output?: string | null;
+  /** What it printed so far, while it runs. */
+  live?: Printed;
+  /** It runs a task of its own, so its output reads as a command's: from the end. */
+  task?: boolean;
+  /** Said beside how long it has run. */
+  description?: string;
   timing?: Timing;
   actions?: ReactNode;
 }) {
+  const running = props.status === "pending";
+  const printed = useMemo(
+    () => props.live ?? (props.task && props.output ? { text: props.output, skipped: 0 } : null),
+    [props.live, props.task, props.output],
+  );
   // An empty object says nothing a reader needs to unfold.
   const hasInput =
     props.input !== undefined &&
@@ -214,12 +241,18 @@ export function ToolTrace(props: {
       hint={props.hint}
       status={props.status}
       timing={props.timing}
+      description={props.description}
       actions={props.actions}
+      glimpse={running && printed && <LastLine text={printed.text} />}
     >
-      {hasInput || props.output ? (
+      {hasInput || printed || props.output ? (
         <div className="flex flex-col gap-2">
           {hasInput && <Code name="input" text={JSON.stringify(props.input, null, 2)} language="json" />}
-          {props.output ? <Code name="output" text={props.output} language="ansi" failed={props.status === "failed"} /> : null}
+          {printed ? (
+            <OutputBlock output={printed} live={running} failed={props.status === "failed"} />
+          ) : props.output ? (
+            <Code name="output" text={props.output} language="ansi" failed={props.status === "failed"} />
+          ) : null}
         </div>
       ) : null}
     </ItemTrace>

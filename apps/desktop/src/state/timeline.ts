@@ -219,6 +219,14 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
       else push({ kind: "item", key: item.id, ts, endTs: ts, item });
       break;
     }
+    case "item/task": {
+      const { item_id: id, task } = event;
+      const assign = (entry: ItemEntry): ItemEntry => ({ ...entry, item: { ...entry.item, task } });
+      const parent = stepOf[id];
+      if (parent) updateStep(parent, id, assign);
+      else entries = replaceLast(entries, isItem(id), (entry) => assign(entry as ItemEntry)) ?? entries;
+      break;
+    }
     case "usage/updated":
       usage = event.usage;
       break;
@@ -375,9 +383,19 @@ export function earlierConversations(entries: readonly Entry[]): number {
   return entries.filter((entry) => entry.kind === "conversation").length;
 }
 
-/** A fork's context: the origin's latest conversation up to the fork, without its queued messages. */
+/**
+ * A fork's context: the origin's latest conversation up to the fork, without its queued
+ * messages. What the origin's agent left running is not the fork's: it does not run here.
+ */
 export function forkedEntries(origin: Timeline): Entry[] {
-  return origin.entries.slice(conversationStart(origin.entries)).filter((entry) => !(entry.kind === "user" && entry.queued));
+  return origin.entries
+    .slice(conversationStart(origin.entries))
+    .filter((entry) => !(entry.kind === "user" && entry.queued))
+    .map((entry) =>
+      entry.kind === "item" && entry.item.status === "pending"
+        ? { ...entry, endTs: entry.ts, item: { ...entry.item, status: "completed" } }
+        : entry,
+    );
 }
 
 /** The rewind that took each entry out of the conversation, by entry key; rewinds undone count for nothing. */

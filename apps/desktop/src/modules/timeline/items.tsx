@@ -5,6 +5,7 @@ import type { ItemStatus, Thread } from "../../api/protocol.gen";
 import { parseDiff } from "../../state/diff";
 import type { Timing } from "../../state/durations";
 import { type FileRef, placeLabel, readPlace, toolFileRef } from "../../state/filePaths";
+import { useApp } from "../../state/store";
 import { relativePath } from "../../util/format";
 import {
   CommandTrace,
@@ -100,6 +101,7 @@ function FileReadTrace(props: {
 
 /** Registered per type, so any one can be replaced. */
 export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProps) {
+  const live = useApp((state) => state.outputs[thread.id]?.[item.id]);
   switch (item.type) {
     case "agentMessage":
       return (
@@ -166,6 +168,8 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           command={item.command}
           output={item.output}
           exitCode={item.exit_code}
+          live={live}
+          background={item.task?.background}
           status={item.status}
           timing={timing}
         >
@@ -249,6 +253,9 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           status={item.status}
           input={item.input}
           output={item.output}
+          live={live}
+          task={!!item.task}
+          description={item.status === "pending" && item.task?.background ? "in the background" : undefined}
           timing={timing}
           actions={file && <OpenFileButton path={file.path} line={file.line} lines={file.lines} />}
         />

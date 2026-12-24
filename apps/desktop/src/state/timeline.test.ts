@@ -46,6 +46,19 @@ describe("timeline", () => {
     expect(forkedEntries(origin).map((entry) => entry.kind === "user" && entry.text)).toEqual(["kept"]);
   });
 
+  it("keeps a command the agent left running open past its turn, but not in a fork", () => {
+    const command: Item = { id: "c1", status: "pending", type: "command", command: "npm run dev" };
+    const task = { id: "t1", background: true };
+    const running = fold(
+      { type: "turn/started", turn_id: "u" } as EventPayload,
+      { type: "item/started", item: command } as EventPayload,
+      { type: "item/task", item_id: "c1", task },
+      { type: "turn/completed", turn_id: "u", status: "completed" } as EventPayload,
+    );
+    expect(running.entries).toMatchObject([{ kind: "item", item: { status: "pending", task } }]);
+    expect(forkedEntries(running)).toMatchObject([{ kind: "item", item: { status: "completed" } }]);
+  });
+
   it("marks where a new conversation starts and says when the context was compacted", () => {
     const timeline = fold(
       { type: "input/submitted", text: "one" },

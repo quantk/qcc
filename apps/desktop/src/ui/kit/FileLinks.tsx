@@ -17,7 +17,7 @@ import {
 } from "../../state/filePaths";
 import { store } from "../../state/store";
 import { ui, useUi } from "../registry";
-import { pictures } from "./pictures";
+import { pictures } from "./pictureStore";
 import { Button } from "@/components/ui/button";
 
 export const FILE_TAB = "file";

@@ -2859,7 +2859,8 @@ fn a_child_takes_after_its_parent_and_never_runs_looser() {
     );
     // The agent's own configuration may allow anything, so it counts as looser too.
     assert!(!daemon.qcc(&["thread", "mode", &child, "default"]).ok);
-    assert!(daemon.qcc(&["thread", "mode", &child, "ask"]).ok);
+    let tightened = daemon.qcc(&["thread", "mode", &child, "ask"]);
+    assert!(tightened.ok, "{}", tightened.stderr);
 
     // A parent without a mode runs as its agent is configured; its children get
     // nothing looser than `ask`, and the user's default is held to that.

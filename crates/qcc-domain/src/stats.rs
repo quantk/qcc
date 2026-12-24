@@ -135,7 +135,7 @@ mod tests {
     use crate::ids::ItemId;
 
     fn item(status: ItemStatus, shape: ItemShape) -> Item {
-        Item { parent: None, id: ItemId::new("i"), status, shape }
+        Item { parent: None, task: None, id: ItemId::new("i"), status, shape }
     }
 
     fn tool(name: &str, mcp_server: Option<&str>, skill: Option<&str>) -> ItemShape {

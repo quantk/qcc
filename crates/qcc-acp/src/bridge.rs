@@ -77,6 +77,8 @@ struct Tool {
     /// From the `diff` entries of its content, for a tool whose input carries none.
     diff: Option<String>,
     exit_code: Option<i32>,
+    /// The output already told of as it came.
+    printed: String,
     opened: bool,
     /// The sub-agent's call it runs under.
     parent: Option<String>,
@@ -272,6 +274,21 @@ fn first_str<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
     names.iter().find_map(|name| value.get(*name).and_then(Value::as_str))
 }
 
+/// The part of `now` that follows `before`, when `now` is `before` with more after it, or
+/// only the end of that.
+fn appended<'a>(before: &str, now: &'a str) -> &'a str {
+    /// Enough to find where the old output ended without comparing all of it.
+    const TAIL: usize = 512;
+    if let Some(rest) = now.strip_prefix(before) {
+        return rest;
+    }
+    let from = (before.len().saturating_sub(TAIL)..=before.len())
+        .find(|at| before.is_char_boundary(*at))
+        .unwrap_or(before.len());
+    let tail = &before[from..];
+    now.rfind(tail).map_or(now, |at| &now[at + tail.len()..])
+}
+
 /// A positive whole number of lines; agents send them as numbers or, at times, strings.
 fn line_number(input: &Value, name: &str) -> Option<u32> {
     let value = input.get(name)?;
@@ -323,6 +340,22 @@ impl Tool {
         if let Some(code) = [raw, &raw["metadata"]].into_iter().find_map(exit_code) {
             self.exit_code = Some(code);
         }
+    }
+
+    /// What it printed since it was last asked, for a command still running. The agent
+    /// sends the whole output with every update, or its end once it is long.
+    fn news(&mut self) -> Option<String> {
+        if !matches!(self.shape(), ItemShape::Command(_)) {
+            return None;
+        }
+        let output = self.output.as_deref()?;
+        let news = appended(&self.printed, output);
+        if news.is_empty() {
+            return None;
+        }
+        let news = news.to_owned();
+        self.printed = output.to_owned();
+        Some(news)
     }
 
     /// The sub-agent kind, for a call that runs one: opencode 1.x's `task` names a
@@ -1361,6 +1394,7 @@ impl Bridge {
                 }));
                 self.tools.remove(&id);
                 self.closed.insert(id);
+                return;
             }
             None if !tool.opened && tool.has_details() => {
                 tool.opened = true;
@@ -1374,6 +1408,11 @@ impl Bridge {
                 }));
             }
             None => {}
+        }
+        if let Some(tool) = self.tools.get_mut(&id).filter(|tool| tool.opened)
+            && let Some(text) = tool.news()
+        {
+            deltas.push(Delta::ItemOutputDelta(OutputDelta { key: ItemKey::Provider(id), text }));
         }
     }
 
@@ -2997,5 +3036,18 @@ mod tests {
         assert!(!bridge.configuring);
         assert_eq!(methods(&mode_set), ["session/prompt"]);
         assert_eq!(mode_set.deltas, [Delta::TurnOpen]);
+    }
+
+    #[test]
+    fn what_a_command_adds_to_its_output_is_found_in_the_whole_of_it() {
+        assert_eq!(appended("", "one\n"), "one\n");
+        assert_eq!(appended("one\n", "one\ntwo\n"), "two\n");
+        assert_eq!(appended("one\n", "one\n"), "");
+        // Only the end is sent once it is long.
+        let long: String = (0..400).map(|n| format!("line {n}\n")).collect();
+        let slid = format!("...\n\n{}line 400\n", &long[500..]);
+        assert_eq!(appended(&long, &slid), "line 400\n");
+        // More came than it keeps: nothing to join it to.
+        assert_eq!(appended("one\n", "nine\nten\n"), "nine\nten\n");
     }
 }

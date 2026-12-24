@@ -68,6 +68,10 @@ fn render(payload: &EventPayload) -> String {
         EventPayload::ItemTextDelta { item_id, text } => {
             format!("item/text/delta {item_id} {text:?}")
         }
+        EventPayload::ItemTaskChanged { item_id, task } => {
+            let background = if task.background { " background" } else { "" };
+            format!("item/task {item_id} {}{background}", task.id)
+        }
         EventPayload::ItemCompleted { item: i, .. } => format!("item/completed {}", item(i)),
         EventPayload::InteractionRequested { interaction_id, item_id, .. } => {
             format!("interaction/requested {interaction_id} item={item_id:?}")
@@ -481,4 +485,52 @@ fn recovery_settles_a_sub_agent_that_outlived_its_turn() {
     for payload in &settlement {
         timeline.apply(payload).expect("settlement holds to the grammar");
     }
+}
+
+#[test]
+fn a_command_left_in_the_background_stays_open_until_it_ends() {
+    let mut assembler = assembler();
+    let mut payloads = Vec::new();
+    let task = |background| json!({"id": "7", "background": background});
+    for delta in deltas(json!([
+        {"kind": "turn.open"},
+        {"kind": "item.open", "key": {"provider": "serve"},
+         "shape": {"type": "command", "command": "serve"}},
+        {"kind": "item.task", "key": {"provider": "serve"}, "task": task(false)},
+        {"kind": "item.open", "key": {"provider": "watch"},
+         "shape": {"type": "command", "command": "watch"}},
+        {"kind": "item.task", "key": {"provider": "watch"}, "task": task(true)},
+        {"kind": "item.task", "key": {"provider": "nobody"}, "task": task(true)},
+        {"kind": "turn.boundary", "status": "completed"},
+        {"kind": "turn.open"},
+        {"kind": "item.close", "key": {"provider": "watch"}, "status": "failed",
+         "shape": {"type": "command", "command": "watch", "exit_code": 1}},
+        {"kind": "turn.boundary", "status": "completed"},
+    ])) {
+        payloads.extend(assembler.apply(delta));
+    }
+    assert_eq!(assembler.take_violations(), vec![]);
+    assert_eq!(Timeline::check(&payloads), vec![]);
+    let events: Vec<String> = payloads
+        .iter()
+        .filter(|payload| !matches!(payload, EventPayload::ItemStarted { .. }))
+        .map(|payload| match turn_of(payload) {
+            Some(turn) => format!("{} @{turn}", render(payload)),
+            None => render(payload),
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "turn/started turn_1",
+            "item/task item_1 7",
+            "item/task item_2 7 background",
+            // Not in the background: it goes with its turn.
+            "item/completed item_1 Completed command \"serve\" -> None @turn_1",
+            "turn/completed turn_1 Completed",
+            "turn/started turn_2",
+            "item/completed item_2 Failed command \"watch\" -> Some(1) @turn_1",
+            "turn/completed turn_2 Completed",
+        ]
+    );
 }

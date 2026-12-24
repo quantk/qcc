@@ -733,7 +733,12 @@ point?: string | null } |
 /**  Every item's first event. */
 { type: "item/started"; turn_id: TurnId; item: Item } | { type: "item/text/delta"; item_id: ItemId; text: string } | 
 /**  Carries the full terminal item. */
-{ type: "item/completed"; turn_id: TurnId; item: Item } | { type: "usage/updated"; usage: UsageSnapshot } | 
+{ type: "item/completed"; turn_id: TurnId; item: Item } | 
+/**
+ *  The agent said what it runs an open item as, or that it went on without
+ *  waiting for it.
+ */
+{ type: "item/task"; item_id: ItemId; task: ItemTask } | { type: "usage/updated"; usage: UsageSnapshot } | 
 /**
  *  What the context window of the session holds, part by part. Replaces the
  *  breakdown before.
@@ -875,6 +880,8 @@ export type Item = {
 	 *  its parent, and may still run after that turn ended.
 	 */
 	parent?: ItemId | null,
+	/**  What the agent runs this item as, once it said. */
+	task?: ItemTask | null,
 } & ItemShape;
 
 /**  Minted by the delta assembler, never by a provider or a bridge. */
@@ -908,6 +915,17 @@ export type ItemStatus = "pending" | "completed" | "failed" |
 "declined" | 
 /**  Settled by the core because its turn or session went away. */
 "interrupted";
+
+/**  The agent's own handle on a running item: a shell process, a background task. */
+export type ItemTask = {
+	/**  The agent's id of the task. A wait with the same id stands for this item. */
+	id: string,
+	/**
+	 *  The agent went on without waiting for it: the item stays open past its turn,
+	 *  until it ends by itself or its session does.
+	 */
+	background?: boolean,
+};
 
 /**  Where a window stands, as the agent's service says. */
 export type LimitStatus = "allowed" | 
@@ -972,6 +990,17 @@ export type LineComment = {
 	sent_at?: number | null,
 	/**  Who left it when it was not the user: a plugin. */
 	author?: CommentAuthor | null,
+};
+
+/**
+ *  What a running item has printed so far, as the core keeps it in memory: never
+ *  journaled, and only the end of a long one.
+ */
+export type LiveOutput = {
+	item_id: ItemId,
+	text: string,
+	/**  How many lines before `text` were let go. */
+	skipped_lines?: number,
 };
 
 export type McpAuthState = 
@@ -2376,6 +2405,11 @@ export type ThreadEventsParams = {
 
 export type ThreadEventsResult = {
 	events: ThreadEvent[],
+	/**
+	 *  What the items running now have printed so far. It is not among the events:
+	 *  only an item's final output is kept.
+	 */
+	outputs?: LiveOutput[],
 };
 
 export type ThreadForkParams = {
@@ -2445,6 +2479,17 @@ export type ThreadListParams = {
 export type ThreadListResult = {
 	/**  Oldest first. */
 	threads: Thread[],
+};
+
+export type ThreadOutputNotification = {
+	subscription: number,
+	item_id: ItemId,
+	text: string,
+	/**
+	 *  When present, `text` replaces everything sent before, with this many lines
+	 *  before it let go; otherwise it follows what was sent.
+	 */
+	skipped_lines?: number | null,
 };
 
 export type ThreadPathsParams = {
@@ -3168,6 +3213,7 @@ export type Methods = {
 /** Notifications the daemon pushes, by method name. */
 export type Notifications = {
 	"thread.event": ThreadEventNotification,
+	"thread.output": ThreadOutputNotification,
 	"thread.updated": ThreadUpdatedNotification,
 	"projects.updated": ProjectsUpdatedNotification,
 	"automations.updated": AutomationsUpdatedNotification,

@@ -162,6 +162,42 @@ pub struct Item {
     /// its parent, and may still run after that turn ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ItemId>,
+    /// What the agent runs this item as, once it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<ItemTask>,
     #[serde(flatten)]
     pub shape: ItemShape,
+}
+
+impl Item {
+    /// It went on past its call, so it may outlive the turn it started in.
+    pub fn in_background(&self) -> bool {
+        self.task.as_ref().is_some_and(|task| task.background)
+    }
+}
+
+/// The agent's own handle on a running item: a shell process, a background task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ItemTask {
+    /// The agent's id of the task. A wait with the same id stands for this item.
+    pub id: String,
+    /// The agent went on without waiting for it: the item stays open past its turn,
+    /// until it ends by itself or its session does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
+}
+
+/// What a running item has printed so far, as the core keeps it in memory: never
+/// journaled, and only the end of a long one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct LiveOutput {
+    pub item_id: ItemId,
+    pub text: String,
+    /// How many lines before `text` were let go.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skipped_lines: u64,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }

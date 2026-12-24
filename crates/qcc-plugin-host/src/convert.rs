@@ -7,10 +7,10 @@ use qcc_domain::{
 use qcc_domain::{
     ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam, DeliverMode, Delta,
     EnvironmentChanges, EnvironmentInfo, InteractionOption, InteractionRequest,
-    InteractionResolution, ItemKey, ItemShape, ItemStatus, McpServer, McpServerStatus, McpState,
-    McpTransport, ModelInfo, OptionKind, PermissionMode, ProviderCapabilities, ProviderInfo,
-    Revision, Role, SkillInfo, TextChannel, ThreadId, ThreadState, TokenUsage, TranscriptEntry,
-    TurnStatus, UiPlacement, UiScope, UiViewInfo, UsageSnapshot, UserInput,
+    InteractionResolution, ItemKey, ItemShape, ItemStatus, ItemTask, McpServer, McpServerStatus,
+    McpState, McpTransport, ModelInfo, OptionKind, PermissionMode, ProviderCapabilities,
+    ProviderInfo, Revision, Role, SkillInfo, TextChannel, ThreadId, ThreadState, TokenUsage,
+    TranscriptEntry, TurnStatus, UiPlacement, UiScope, UiViewInfo, UsageSnapshot, UserInput,
 };
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
@@ -212,6 +212,11 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
             channel: channel(c.channel),
             text: c.text,
             parent: c.parent.map(key),
+        },
+        wit::Delta::ItemOutputDelta(d) => Delta::ItemOutputDelta { key: key(d.key), text: d.text },
+        wit::Delta::ItemTask(t) => Delta::ItemTask {
+            key: key(t.key),
+            task: ItemTask { id: t.id, background: t.background },
         },
         wit::Delta::Usage(u) => Delta::Usage {
             usage: UsageSnapshot {

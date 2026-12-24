@@ -18,6 +18,15 @@ impl Redaction {
         self.redactor = redactor;
     }
 
+    /// A chunk of what a running item printed. The same holding back as for streamed
+    /// text; the item's text and its output never stream at once.
+    pub(crate) fn output(&mut self, item: &ItemId, text: &str) -> String {
+        if self.redactor.is_empty() && self.streams.is_empty() {
+            return text.to_owned();
+        }
+        self.streams.entry(item.clone()).or_default().feed_text(&self.redactor, text)
+    }
+
     pub(crate) fn payload(&mut self, payload: EventPayload) -> EventPayload {
         if self.redactor.is_empty() && self.streams.is_empty() {
             return payload;

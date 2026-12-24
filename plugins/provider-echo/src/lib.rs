@@ -21,6 +21,10 @@
 //! | `/commands`          | runs made-up commands, one per further line of the prompt,   |
 //! |                      | `<ms> <command> ::: <output>`: each stays open `<ms>`, then  |
 //! |                      | closes with that output (`\n` in it is a line break)         |
+//! | `/run <ms> <n> <command>` | runs a made-up command that prints `line 1` … `line   |
+//! |                      | <n>`, one every `<ms>`, and is over with the last one        |
+//! | `/run-bg <ms> <n> <command>` | the same in the background: the turn ends at     |
+//! |                      | once and the command is waited on                            |
 //! | `/kv`                | counts invocations in the plugin's key-value store           |
 //! | `/secret <NAME>`     | says how long the secret is, for the thread's project; only  |
 //! |                      | names starting with `ECHO_` are allowed                      |
@@ -131,10 +135,46 @@ struct Session {
     id: String,
     history: Vec<String>,
     prompt: Option<String>,
-    /// The timer of the wakeup it set (`/wake`), and what it says when it wakes.
-    wakeup: Option<(u64, String)>,
+    wakeup: Option<Wakeup>,
     /// A sub-agent in the background (`/subagent-bg`).
     background: Option<Background>,
+    runs: Vec<Run>,
+}
+
+/// Set with `/wake`.
+struct Wakeup {
+    timer: u64,
+    ms: u64,
+    says: String,
+}
+
+/// A made-up command that prints as it goes (`/run`, `/run-bg`).
+struct Run {
+    timer: u64,
+    tick_ms: u64,
+    lines: u64,
+    task: String,
+    command: String,
+    output: String,
+    printed: u64,
+    background: bool,
+}
+
+impl Run {
+    fn key(&self) -> ItemKey {
+        ItemKey::Provider(self.task.clone())
+    }
+
+    fn close(self, status: ItemStatus, exit_code: i32) -> Delta {
+        let key = self.key();
+        let shape = ItemShape::Command(CommandItem {
+            command: self.command,
+            cwd: None,
+            output: Some(self.output),
+            exit_code: Some(exit_code),
+        });
+        Delta::ItemClose(ItemClose { key, shape, status, parent: None })
+    }
 }
 
 struct Background {
@@ -254,6 +294,8 @@ enum Turn {
     Exec {
         process: u64,
     },
+    /// `/run`: the run of `Session::runs` that is not in the background.
+    Running,
     /// `/commands`: the one open now is the front of `steps`.
     Commands {
         steps: VecDeque<FakeCommand>,
@@ -373,6 +415,63 @@ impl Session {
                 tokens: 200,
             }],
         }
+    }
+
+    /// Everything it waits on now.
+    fn waits(&self) -> Delta {
+        let wait = |id: &str, kind, label: &str| AgentWait {
+            id: id.to_owned(),
+            kind,
+            label: label.to_owned(),
+            at: None,
+            after_ms: None,
+            every: None,
+        };
+        let wakeup = self.wakeup.iter().map(|wakeup| AgentWait {
+            after_ms: Some(wakeup.ms),
+            ..wait("wakeup", WaitKind::Timer, &wakeup.says)
+        });
+        let agent = self
+            .background
+            .iter()
+            .map(|agent| wait(&format!("wait-{}", agent.call), WaitKind::Agent, &agent.task));
+        let runs = self
+            .runs
+            .iter()
+            .filter(|run| run.background)
+            .map(|run| wait(&run.task, WaitKind::Command, &run.command));
+        Delta::Waits(wakeup.chain(agent).chain(runs).collect())
+    }
+
+    /// The next line of a made-up command, or its end.
+    fn run_tick(&mut self, timer: u64) -> Option<Vec<Delta>> {
+        let index = self.runs.iter().position(|run| run.timer == timer)?;
+        let run = &mut self.runs[index];
+        let mut out = Vec::new();
+        if run.printed < run.lines {
+            run.printed += 1;
+            let line = format!("line {}\n", run.printed);
+            run.output.push_str(&line);
+            out.push(Delta::ItemOutputDelta(OutputDelta { key: run.key(), text: line }));
+        }
+        if run.printed < run.lines {
+            match timers::start(run.tick_ms) {
+                Ok(next) => run.timer = next,
+                Err(error) => log::error(format!("the command hangs: {error}")),
+            }
+            return Some(out);
+        }
+        let run = self.runs.remove(index);
+        let background = run.background;
+        out.push(run.close(ItemStatus::Completed, 0));
+        if background {
+            out.push(self.waits());
+        } else {
+            self.turn = None;
+            out.push(completed());
+            self.mark_points(&mut out);
+        }
+        Some(out)
     }
 
     fn request_id(&mut self) -> String {
@@ -499,23 +598,16 @@ impl Echo {
                 }));
                 out.push(Delta::ItemClose(ItemClose {
                     key: ItemKey::Provider(call.clone()),
-                    shape: subagent_call(&task, Some(wait.clone()), None),
+                    shape: subagent_call(&task, Some(wait), None),
                     status: ItemStatus::Completed,
                     parent: None,
                 }));
-                out.push(Delta::Waits(vec![AgentWait {
-                    id: wait,
-                    kind: WaitKind::Agent,
-                    label: task.clone(),
-                    at: None,
-                    after_ms: None,
-                    every: None,
-                }]));
                 if let Some(running) = session.background.take() {
                     timers::cancel(running.timer);
                 }
                 let timer = timers::start(tick_ms)?;
                 session.background = Some(Background { timer, tick_ms, call, task, steps: 0 });
+                out.push(session.waits());
                 out.push(text("A sub-agent is at it in the background."));
                 out.push(text_close());
                 out.push(completed());
@@ -527,19 +619,12 @@ impl Echo {
                     "" => "woke up".to_owned(),
                     said => said.to_owned(),
                 };
-                if let Some((timer, _)) = session.wakeup.take() {
-                    timers::cancel(timer);
+                if let Some(wakeup) = session.wakeup.take() {
+                    timers::cancel(wakeup.timer);
                 }
-                let timer = timers::start(seconds * 1000)?;
-                out.push(Delta::Waits(vec![AgentWait {
-                    id: "wakeup".into(),
-                    kind: WaitKind::Timer,
-                    label: said.clone(),
-                    at: None,
-                    after_ms: Some(seconds * 1000),
-                    every: None,
-                }]));
-                session.wakeup = Some((timer, said));
+                let ms = seconds * 1000;
+                session.wakeup = Some(Wakeup { timer: timers::start(ms)?, ms, says: said });
+                out.push(session.waits());
                 out.push(text(format!("Waking up in {seconds}s.")));
                 out.push(text_close());
                 out.push(completed());
@@ -672,6 +757,40 @@ impl Echo {
                         let timer = timers::start(first.ms)?;
                         session.turn = Some(Turn::Commands { steps, key, timer });
                     }
+                }
+            }
+            "/run" | "/run-bg" => {
+                let background = command == "/run-bg";
+                let mut words = rest.splitn(3, char::is_whitespace);
+                let mut number = || words.next().and_then(|word| word.parse::<u64>().ok());
+                let (Some(tick_ms), Some(lines)) = (number(), number()) else {
+                    return Err(format!("{command} takes ms and a number of lines first"));
+                };
+                let run = Run {
+                    timer: timers::start(tick_ms)?,
+                    tick_ms,
+                    lines,
+                    task: format!("run-{}", session.request_id()),
+                    command: words.next().unwrap_or("run").to_owned(),
+                    output: String::new(),
+                    printed: 0,
+                    background,
+                };
+                let key = run.key();
+                out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
+                    key: key.clone(),
+                    shape: command_item(&run.command, None),
+                }));
+                out.push(Delta::ItemTask(ItemTask { key, id: run.task.clone(), background }));
+                session.runs.push(run);
+                if background {
+                    out.push(session.waits());
+                    out.push(text("It runs in the background."));
+                    out.push(text_close());
+                    out.push(completed());
+                } else {
+                    session.turn = Some(Turn::Running);
                 }
             }
             "/exec" => {
@@ -840,6 +959,11 @@ impl Echo {
                 // It may have exited already; its exit event then finds no turn.
                 let _ = process::kill(process);
             }
+            Some(Turn::Running) => {
+                for run in session.runs.extract_if(.., |run| !run.background) {
+                    timers::cancel(run.timer);
+                }
+            }
             Some(Turn::Asking { .. } | Turn::Approving { .. }) => {}
         }
         let mut out = [boundary(TurnStatus::Interrupted, None)];
@@ -987,8 +1111,11 @@ impl Provider for Echo {
         self.interrupt_turn(&thread)?;
         if let Some(session) = self.sessions.remove(&thread) {
             // What it waited on goes with it.
-            if let Some((timer, _)) = session.wakeup {
-                timers::cancel(timer);
+            if let Some(wakeup) = session.wakeup {
+                timers::cancel(wakeup.timer);
+            }
+            for run in session.runs {
+                timers::cancel(run.timer);
             }
             if let Some(background) = session.background {
                 timers::cancel(background.timer);
@@ -1352,6 +1479,16 @@ impl Plugin for Echo {
     }
 
     fn on_timer(&mut self, timer: u64) {
+        let printed = self
+            .sessions
+            .iter_mut()
+            .find_map(|(thread, session)| Some((thread, session.run_tick(timer)?)));
+        if let Some((thread, out)) = printed {
+            if let Err(error) = deltas::emit(thread, &out) {
+                log::error(format!("emit failed: {error}"));
+            }
+            return;
+        }
         if let Some((thread, session)) = self.sessions.iter_mut().find(|(_, session)| {
             session.background.as_ref().is_some_and(|background| background.timer == timer)
         }) {
@@ -1367,7 +1504,7 @@ impl Plugin for Echo {
                 }
                 None => {
                     session.background = None;
-                    vec![Delta::Waits(Vec::new())]
+                    vec![session.waits()]
                 }
             };
             if let Err(error) = deltas::emit(thread, &out) {
@@ -1379,11 +1516,10 @@ impl Plugin for Echo {
         if let Some((thread, session)) = self
             .sessions
             .iter_mut()
-            .find(|(_, session)| session.wakeup.as_ref().is_some_and(|(set, _)| *set == timer))
+            .find(|(_, session)| session.wakeup.as_ref().is_some_and(|set| set.timer == timer))
         {
-            let (_, said) = session.wakeup.take().unwrap_or_default();
-            let out =
-                [Delta::TurnOpen, Delta::Waits(Vec::new()), text(said), text_close(), completed()];
+            let said = session.wakeup.take().map(|wakeup| wakeup.says).unwrap_or_default();
+            let out = [Delta::TurnOpen, session.waits(), text(said), text_close(), completed()];
             if let Err(error) = deltas::emit(thread, &out) {
                 log::error(format!("emit failed: {error}"));
             }

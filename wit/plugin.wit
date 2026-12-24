@@ -12,7 +12,7 @@
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`).
-package qcc:plugin@0.19.0;
+package qcc:plugin@0.20.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -401,6 +401,23 @@ interface types {
     effort: option<string>,
   }
 
+  /// What a running command or tool call printed.
+  record output-delta {
+    key: item-key,
+    text: string,
+  }
+
+  /// The agent's own handle on a running item: a shell process, a background task.
+  record item-task {
+    key: item-key,
+    /// The agent's id of the task. A wait with the same id stands for this item.
+    id: string,
+    /// The agent went on without waiting for it. The item stays open past the turn's
+    /// end; close it when the task ends, in whatever turn or none. Whatever is still
+    /// open when the session ends is settled by the core.
+    background: bool,
+  }
+
   variant delta {
     /// The provider took a prompt. Items never open a turn; only this does.
     turn-open,
@@ -410,6 +427,12 @@ interface types {
     /// Streamed text; opens the item on first sight of the key.
     item-text-delta(text-delta),
     item-text-close(text-close),
+    /// What an open item printed since the last such delta: shown while it runs and
+    /// never stored. The close carries the output that stays. One for an item that is
+    /// not open is dropped.
+    item-output-delta(output-delta),
+    /// The task the agent runs an open item as; a later one replaces it.
+    item-task(item-task),
     usage(usage-snapshot),
     interaction-request(interaction-ask),
     /// The durable handle of this provider session, for a bridge that learns it only

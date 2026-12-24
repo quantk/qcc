@@ -527,6 +527,28 @@ What ends a wait:
   background sub-agent's own steps between turns go under its call in the timeline (see
   [Sub-agents](#sub-agents)); the agent hears how it went and says so in the turn that follows.
 
+## Output while a command runs
+
+qcc shows what a command prints as it prints it, in the app and to any client that follows the
+thread, as far as the agent tells:
+
+| Agent       | While a command runs                                                             |
+| ----------- | -------------------------------------------------------------------------------- |
+| Codex       | what it prints, also after the turn ended and left it running                     |
+| opencode    | what it prints                                                                   |
+| Antigravity | what it prints, if the agent says                                                |
+| Claude Code | nothing until it is done                                                         |
+| echo        | `/run <ms> <n> <command>` and `/run-bg …` print a line every `<ms>`              |
+
+The daemon keeps the last 64 KiB or so of each running command in memory and sends new output to
+clients a few times a second at most, so a chatty command costs neither the disk nor the
+connection. A client that opens the thread halfway gets what was kept. The journal gets the output
+once, when the command ends; output of a command cut off by the end of its session or of the daemon
+is what the agent said last.
+
+A command the agent leaves running stays open in the timeline past its turn, and what it prints goes
+under it.
+
 ## Sub-agents
 
 An agent can hand part of its work to a sub-agent of its own: Claude Code's `Agent` tool, Codex's

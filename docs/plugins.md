@@ -420,6 +420,18 @@ later), never with `resume`'s name; a fork the agent refuses fails the session r
 starting an empty one. A turn without a point cannot be forked from. `plugins/provider-echo`
 forks from any turn; `qcc_plugin_testkit::Harness::fork` and `points` test a bridge's forks.
 
+## Commands that print as they run
+
+`Delta::ItemOutputDelta { key, text }` is a piece of what an open command or tool call printed.
+Pieces are only added; the core keeps their end in memory for the clients that follow the thread and
+never writes them to the journal, so the item's close must still carry the whole output.
+`Delta::ItemTask { key, id, background }` names the agent's own task behind an open item. An item in
+the `background` is one the agent went on without waiting for: it stays open past its turn until the
+bridge closes it or its session ends, and its output and its close may come when no turn is open. When
+the agent also [waits](#what-the-agent-waits-on) on that task, use the same id for both, so that the
+wait leads to the item. In tests, `qcc_plugin_testkit::Harness::printed` is what an item has printed so
+far. `plugins/provider-codex` does this, and `plugins/provider-echo` with `/run` and `/run-bg`.
+
 ## What the agent waits on
 
 A provider whose agent can leave work pending past its turn (a background command, a timer that

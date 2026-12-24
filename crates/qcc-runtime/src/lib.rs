@@ -12,6 +12,7 @@
 
 mod assembler;
 mod engine;
+mod live;
 mod mint;
 mod redact;
 mod supervisor;
@@ -19,6 +20,7 @@ mod timeline;
 
 pub use assembler::{DeltaAssembler, GrammarViolation};
 pub use engine::{EngineError, Resolved, ThreadEngine};
+pub use live::OutputUpdate;
 pub use mint::{IdMint, SequentialMint, UuidMint};
 pub use supervisor::{ForkStart, NewThread, Supervisor, SupervisorError};
 pub use timeline::{Timeline, TimelineViolation};

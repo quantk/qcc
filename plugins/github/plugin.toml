@@ -2,7 +2,7 @@ id = "github"
 name = "GitHub"
 description = "Pull requests of the branch a thread works on, with their checks, mergeability, reviews and unresolved review threads, in the panel beside the thread."
 version = "0.1.0"
-api = "0.19"
+api = "0.20"
 wasm = "plugin.wasm"
 
 [permissions]

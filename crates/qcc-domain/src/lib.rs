@@ -50,7 +50,7 @@ pub use interaction::{
     InteractionOption, InteractionRequest, InteractionResolution, OptionKind, Question,
     QuestionAnswer, QuestionOption,
 };
-pub use item::{Item, ItemShape, ItemStatus, SubAgent, Todo, TodoStatus};
+pub use item::{Item, ItemShape, ItemStatus, ItemTask, LiveOutput, SubAgent, Todo, TodoStatus};
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
 pub use native_memory::{MemoryKind, NativeMemoryItem, NativeMemoryReport, NativeMemorySkip};
 pub use project::{

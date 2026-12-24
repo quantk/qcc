@@ -491,6 +491,16 @@ impl Thread {
                     self.activity = Some(ThreadActivity::of(item));
                 }
             }
+            // Something left running in the background ended: old news by now.
+            EventPayload::ItemCompleted { item, .. } if item.in_background() => {}
+            // The agent went on without waiting for it: for the thread, it is done.
+            EventPayload::ItemTaskChanged { task, .. } if task.background => {
+                if let Some(activity) = &mut self.activity
+                    && activity.status == ItemStatus::Pending
+                {
+                    activity.status = ItemStatus::Completed;
+                }
+            }
             EventPayload::ItemStarted { item, .. } | EventPayload::ItemCompleted { item, .. } => {
                 self.activity = Some(ThreadActivity::of(item));
                 // Only a list the agent actually settled counts: a call that was
@@ -728,6 +738,7 @@ mod tests {
         let turn = TurnId::new("u");
         let todo = |text: &str, status| Todo { text: text.into(), status, active_form: None };
         let list = |status, todos: Vec<Todo>| Item {
+            task: None,
             parent: None,
             id: ItemId::new("i"),
             status,
@@ -810,6 +821,7 @@ mod tests {
         let mut thread = thread();
         let turn = TurnId::new("u");
         let command = |status| Item {
+            task: None,
             parent: None,
             id: ItemId::new("i"),
             status,
@@ -1001,6 +1013,7 @@ mod tests {
         let mut thread = thread();
         let turn = TurnId::new("u");
         let message = |id: &str, text: &str, parent: Option<&str>| Item {
+            task: None,
             id: ItemId::new(id),
             status: ItemStatus::Completed,
             parent: parent.map(ItemId::new),
@@ -1033,6 +1046,7 @@ mod tests {
     fn activity_is_one_short_line() {
         let long = "x".repeat(ACTIVITY_MAX_CHARS * 2);
         let item = Item {
+            task: None,
             parent: None,
             id: ItemId::new("i"),
             status: ItemStatus::Completed,

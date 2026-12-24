@@ -43,6 +43,7 @@ mod files;
 mod fork;
 mod limits;
 mod mcp;
+mod output;
 mod remote;
 mod resume;
 mod rewind;
@@ -256,6 +257,10 @@ pub(crate) enum Command {
         thread: ThreadId,
         at: u64,
     },
+    /// Time to send on what the thread's running items printed.
+    FlushOutput {
+        thread: ThreadId,
+    },
     LimitsRead {
         only: Option<ProviderId>,
         results: Vec<(ProviderId, Result<RateLimits, String>)>,
@@ -376,6 +381,8 @@ pub(crate) struct Core {
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
     watchers: Vec<Subscriber>,
+    /// Threads whose printed output waits for its [`Command::FlushOutput`].
+    output_due: HashSet<ThreadId>,
     /// The paired device of each remote connection; any other is the desktop's.
     connection_devices: HashMap<u64, String>,
     waiters: Vec<Waiter>,
@@ -494,9 +501,13 @@ impl Core {
         let mut queued = HashSet::new();
         let now = now_ms();
         for thread in store.threads()? {
-            // Only a thread that was mid-turn has anything open to settle, and only one
-            // with queued messages has a queue to rebuild.
-            let history = if thread.status == ThreadStatus::Active || thread.queued_inputs > 0 {
+            // Only a thread that was mid-turn or had something in the background has
+            // anything open to settle, and only one with queued messages has a queue to
+            // rebuild.
+            let history = if thread.status == ThreadStatus::Active
+                || thread.queued_inputs > 0
+                || !thread.waits.is_empty()
+            {
                 store.events(&thread.id, 0)?
             } else {
                 Vec::new()
@@ -543,6 +554,7 @@ impl Core {
             isolating: HashSet::new(),
             subscribers: HashMap::new(),
             watchers: Vec::new(),
+            output_due: HashSet::new(),
             connection_devices: HashMap::new(),
             waiters: Vec::new(),
             next_waiter: 0,
@@ -595,9 +607,15 @@ impl Core {
             if matches!(command, Command::Shutdown) {
                 break;
             }
-            // Streamed text changes no thread's state: no need to look at them all.
-            let streamed = matches!(&command, Command::Deltas { deltas, .. }
-                if deltas.iter().all(|delta| matches!(delta, Delta::ItemTextDelta { .. })));
+            // Streamed text and output change no thread's state: no need to look at
+            // them all.
+            let streamed = match &command {
+                Command::FlushOutput { .. } => true,
+                Command::Deltas { deltas, .. } => deltas.iter().all(|delta| {
+                    matches!(delta, Delta::ItemTextDelta { .. } | Delta::ItemOutputDelta { .. })
+                }),
+                _ => false,
+            };
             self.handle(command);
             // Before the queue: a message waiting for the turn goes to the new session.
             self.release_idle();
@@ -687,6 +705,10 @@ impl Core {
             }
             Command::SkillsListed { key, result, responder } => {
                 self.skills_listed(key, result, responder);
+            }
+            Command::FlushOutput { thread } => {
+                self.output_due.remove(&thread);
+                self.flush_output(&thread);
             }
             Command::ResumeDue { thread, at } => self.resume_due(thread, at),
             Command::LimitsRead { only, results, responder } => {

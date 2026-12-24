@@ -141,6 +141,15 @@ impl Timeline {
                 }
                 Ok(())
             }
+            EventPayload::ItemTaskChanged { item_id, task } => {
+                let ordinal = self
+                    .ordinal_of(item_id)
+                    .ok_or_else(|| TimelineViolation::ItemNotOpen(item_id.clone()))?;
+                if let Some((_, item)) = self.open_items.get_mut(&ordinal) {
+                    item.task = Some(task.clone());
+                }
+                Ok(())
+            }
             EventPayload::ItemCompleted { turn_id, item } => {
                 let ordinal = self
                     .ordinal_of(&item.id)
@@ -284,13 +293,16 @@ impl Timeline {
     }
 }
 
-/// The open items a turn's end leaves open: sub-agent steps whose parent call is no
+/// The open items a turn's end leaves open: what runs in the background, sub-agent steps whose parent call is no
 /// longer open (it settled while its sub-agent went on in the background), and the
 /// steps under those.
 pub(crate) fn detached<'a>(open: impl Iterator<Item = &'a Item>) -> HashSet<ItemId> {
     let open: Vec<&Item> = open.collect();
-    let mut attached: HashSet<&ItemId> =
-        open.iter().filter(|item| item.parent.is_none()).map(|item| &item.id).collect();
+    let mut attached: HashSet<&ItemId> = open
+        .iter()
+        .filter(|item| item.parent.is_none() && !item.in_background())
+        .map(|item| &item.id)
+        .collect();
     loop {
         let before = attached.len();
         for item in &open {
@@ -302,7 +314,10 @@ pub(crate) fn detached<'a>(open: impl Iterator<Item = &'a Item>) -> HashSet<Item
             break;
         }
     }
-    open.iter().filter(|item| !attached.contains(&item.id)).map(|item| item.id.clone()).collect()
+    open.iter()
+        .filter(|item| item.in_background() || !attached.contains(&item.id))
+        .map(|item| item.id.clone())
+        .collect()
 }
 
 /// Status of an item its bridge left open when the turn settled. Streamed text keeps

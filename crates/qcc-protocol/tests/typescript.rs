@@ -134,6 +134,7 @@ fn generate() -> String {
     let types = api
         .types
         .register::<ThreadEventNotification>()
+        .register::<ThreadOutputNotification>()
         .register::<ThreadUpdatedNotification>()
         .register::<ProjectsUpdatedNotification>()
         .register::<AutomationsUpdatedNotification>()
@@ -162,6 +163,7 @@ fn generate() -> String {
     out.push_str("};\n\n/** Notifications the daemon pushes, by method name. */\n");
     out.push_str("export type Notifications = {\n");
     out.push_str(&format!("\t\"{THREAD_EVENT}\": ThreadEventNotification,\n"));
+    out.push_str(&format!("\t\"{THREAD_OUTPUT}\": ThreadOutputNotification,\n"));
     out.push_str(&format!("\t\"{THREAD_UPDATED}\": ThreadUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PROJECTS_UPDATED}\": ProjectsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));

@@ -2046,6 +2046,69 @@ fn a_thread_never_runs_in_the_source_when_its_environment_fails() {
     assert!(failed["message"].as_str().unwrap().contains("\"nope\" does not name a commit"));
 }
 
+/// A client that opens a thread in the middle of a command gets what was printed so far,
+/// then the rest as it comes, whatever turn the thread is in. The journal has none of it
+/// but the final output.
+#[test]
+fn a_running_command_is_followed_live() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run-bg 5 200 serve the docs");
+    daemon.wait_for(&id, "turn/completed");
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let (printed, pushes) = runtime.block_on(async {
+        let (client, mut notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        let mut printed = String::new();
+        // Wait for the first lines, so that there is something to catch up with.
+        while printed.is_empty() {
+            let params = json!({ "thread_id": id, "subscription": 5 });
+            let followed = client.call_raw("thread.events", params).await.unwrap();
+            if let Some(output) = followed["outputs"].get(0) {
+                printed = output["text"].as_str().unwrap().to_owned();
+            } else {
+                client.call_raw("thread.unsubscribe", json!({ "subscription": 5 })).await.unwrap();
+                while notifications.try_recv().is_ok() {}
+            }
+        }
+        let mut pushes = 0;
+        loop {
+            let notification = tokio::time::timeout(Duration::from_secs(30), notifications.recv())
+                .await
+                .expect("the command ends")
+                .unwrap();
+            match notification.method.as_str() {
+                "thread.output" => {
+                    assert!(notification.params.get("skipped_lines").is_none());
+                    printed.push_str(notification.params["text"].as_str().unwrap());
+                    pushes += 1;
+                }
+                "thread.event" if notification.params["event"]["type"] == "item/completed" => {
+                    let output = notification.params["event"]["item"]["output"].as_str().unwrap();
+                    assert!(output.starts_with(&printed), "{printed:?} is not in {output:?}");
+                    assert!(output.ends_with("line 200\n"));
+                    return (printed, pushes);
+                }
+                _ => {}
+            }
+        }
+    });
+    assert!(printed.starts_with("line 1\nline 2\n"), "{printed:?}");
+    // A line every few milliseconds, told a few times a second.
+    let lines = printed.lines().count();
+    assert!(pushes > 0 && pushes < lines / 4, "{pushes} pushes for {lines} lines");
+
+    let events = daemon.events(&id);
+    let started = events.iter().find(|e| e["type"] == "item/started").unwrap();
+    assert_eq!(started["item"]["task"]["background"], true);
+    let mentions = events.iter().filter(|event| event.to_string().contains("line 3")).count();
+    assert_eq!(mentions, 1, "only the completed item holds the output");
+    daemon.stop();
+}
+
 /// What the desktop app does: one raw connection that watches every thread and
 /// receives notifications untouched.
 #[test]

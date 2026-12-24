@@ -1,5 +1,5 @@
 use qcc_domain::{
-    Delta, EventPayload, InteractionRequest, InteractionResolution, ItemKey, ItemShape,
+    Delta, EventPayload, InteractionRequest, InteractionResolution, ItemKey, ItemShape, ItemTask,
     McpServerStatus, McpState, Question, QuestionAnswer, TextChannel, Thread, ThreadEvent,
     ThreadStatus, TurnStatus, WaitKind, WaitReport,
 };
@@ -687,4 +687,69 @@ fn a_request_of_the_core_waits_like_a_providers_and_a_turn_end_cancels_it() {
     )));
     journal.extend(events);
     assert_projection(&journal, supervisor.thread(&id).unwrap());
+}
+
+fn print(text: &str) -> Delta {
+    Delta::ItemOutputDelta { key: ItemKey::Provider("run".into()), text: text.into() }
+}
+
+#[test]
+fn what_a_command_prints_is_told_live_and_not_journaled() {
+    let command =
+        || ItemShape::Command { command: "serve".into(), cwd: None, output: None, exit_code: None };
+    let key = || ItemKey::Provider("run".into());
+    let mut supervisor = supervisor();
+    let mut journal = supervisor.create(new_thread("t1"), 0).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    engine.set_redactor(std::sync::Arc::new(qcc_domain::Redactor::new([(
+        "TOKEN".to_owned(),
+        "glpat-abc123".to_owned(),
+    )])));
+    let task = ItemTask { id: "7".into(), background: true };
+    journal.extend(engine.apply_deltas(
+        [
+            Delta::TurnOpen,
+            Delta::ItemOpen { key: key(), shape: command(), parent: None },
+            Delta::ItemTask { key: key(), task: task.clone() },
+        ],
+        1,
+    ));
+    // Known from the start: no event of its own.
+    assert_eq!(types(&journal[1..]), ["turn/started", "item/started", "thread/status"]);
+    assert!(matches!(&journal[2].payload, EventPayload::ItemStarted { item, .. }
+        if item.task.as_ref() == Some(&task)));
+
+    // A secret cut in two by the chunks is still found.
+    for chunk in ["up with glp", "at-abc123\n", "ready\n"] {
+        assert_eq!(engine.apply_deltas([print(chunk)], 2), []);
+    }
+    let live = engine.live_outputs();
+    assert_eq!((live.len(), live[0].text.as_str()), (1, "up with [secret:TOKEN]\nready\n"));
+
+    journal.extend(engine.apply_deltas(
+        [Delta::TurnBoundary {
+            status: TurnStatus::Completed,
+            error: None,
+            claim_if_idle: false,
+            point: None,
+        }],
+        3,
+    ));
+    assert_eq!(engine.apply_deltas([print("a request\n")], 4), []);
+    assert_eq!(engine.live_outputs()[0].text.lines().last(), Some("a request"));
+    let before = engine.thread().clone();
+
+    let closed = Delta::ItemClose {
+        key: key(),
+        shape: command(),
+        status: qcc_domain::ItemStatus::Completed,
+        parent: None,
+    };
+    // Nothing is open to print any more.
+    journal.extend(engine.apply_deltas([closed, print("late\n")], 5));
+    assert!(engine.live_outputs().is_empty() && !engine.has_output_updates());
+    assert_eq!(types(&journal[4..]), ["turn/completed", "thread/status", "item/completed"]);
+    // An old command that ends is not what the thread did last.
+    assert_eq!(engine.thread().activity, before.activity);
+    assert_projection(&journal, engine.thread());
 }

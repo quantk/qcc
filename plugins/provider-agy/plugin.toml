@@ -2,7 +2,7 @@ id = "provider-agy"
 name = "Antigravity"
 description = "Runs local Antigravity CLI sessions through agy acp."
 version = "0.1.0"
-api = "0.19"
+api = "0.20"
 wasm = "plugin.wasm"
 
 [permissions]

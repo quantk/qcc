@@ -993,8 +993,13 @@ impl Core {
                     .reply::<Empty>(Err(RpcError::new(codes::INTERNAL_ERROR, error.to_string())));
             }
         };
+        // Those who follow already get what they miss first: what is printed from here
+        // on goes to all alike.
+        self.flush_output(&p.thread_id);
+        let outputs =
+            self.supervisor.engine(&p.thread_id).map_or_else(|_| Vec::new(), |e| e.live_outputs());
         let out = responder.out();
-        responder.reply(Ok(ThreadEventsResult { events }));
+        responder.reply(Ok(ThreadEventsResult { events, outputs }));
         // Registered in the same step as the read: nothing can be appended in
         // between, so the backlog and the live stream meet without a gap.
         if let (Some(subscription), Some(out)) = (p.subscription, out) {

@@ -538,3 +538,18 @@ fn the_session_names_the_thread_and_says_its_model_and_commands() {
         &["init", "review", "hello", "compact"],
     );
 }
+
+/// opencode sends the whole output again with every update; only what is new is passed on.
+#[test]
+fn a_running_command_prints_live() {
+    let (mut harness, _) = replay(&["live-output", "export"]);
+    harness.set_model(Some("zai-coding-plan/glm-5.3-flash"));
+    harness.start(Some("Print five lines, one a second")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "live-output");
+    let command = items(&harness, |shape| matches!(shape, ItemShape::Command { .. })).remove(0);
+    let ItemShape::Command { output, exit_code, .. } = &command.shape else { unreachable!() };
+    let printed = "LINE1\nLINE2\nLINE3\nLINE4\nLINE5\n";
+    assert_eq!(harness.printed(&command.id), printed);
+    assert_eq!((output.as_deref(), *exit_code), (Some(printed), Some(0)));
+}

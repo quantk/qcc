@@ -319,3 +319,64 @@ fn a_sub_agent_steps_under_the_item_that_started_it() {
     assert_eq!(harness.agent_messages().last().map(String::as_str), Some("The answer is 42."));
     assert_eq!(harness.turn_statuses(), [(TurnStatus::Completed, None)]);
 }
+
+/// Where in the timeline a command and the turns around it end.
+fn ends(harness: &Harness) -> Vec<String> {
+    harness
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ItemCompleted { item, .. }
+                if matches!(item.shape, ItemShape::Command { .. }) =>
+            {
+                Some(format!("command {:?}", item.status))
+            }
+            EventPayload::TurnCompleted { status, .. } => Some(format!("turn {status:?}")),
+            _ => None,
+        })
+        .collect()
+}
+
+fn count_to_25(harness: &Harness) {
+    let item = harness
+        .completed_items()
+        .into_iter()
+        .find(|item| matches!(item.shape, ItemShape::Command { .. }))
+        .unwrap();
+    assert!(item.in_background());
+    let ItemShape::Command { output, exit_code, .. } = &item.shape else { unreachable!() };
+    let lines = |from: usize| (from..=25).map(|n| format!("LINE{n}\n")).collect::<String>();
+    // Codex does not stream what a command printed before it reported it running.
+    assert_eq!(harness.printed(&item.id), lines(2));
+    assert_eq!((output.as_deref(), *exit_code), (Some(lines(1).as_str()), Some(0)));
+}
+
+/// Codex goes on past a command that takes long: it runs on after the turn, and what it
+/// prints and how it ends belong to the same step.
+#[test]
+fn a_command_outlives_its_turn() {
+    let (mut harness, _) = replay(&["background"]);
+    harness.start(Some("Count to 25 in the background")).unwrap();
+    harness.wait_until("the command to end", |h| ends(h).len() == 2);
+    golden(&harness, "background");
+    assert_eq!(ends(&harness), ["turn Completed", "command Completed"]);
+    count_to_25(&harness);
+}
+
+/// An interrupt ends the turn and leaves the command running.
+#[test]
+fn an_interrupt_leaves_a_background_command_running() {
+    let (mut harness, _) = replay(&["background-interrupt"]);
+    harness.start(Some("Count to 25 in the background")).unwrap();
+    harness.wait_turns(1);
+    harness.input("Without tools write a 400 word story.").unwrap();
+    harness.wait_until("the second turn's text", |h| {
+        h.agent_messages().len() == 2
+            && h.count(|p| matches!(p, EventPayload::ItemTextDelta { .. })) > 60
+    });
+    harness.interrupt().unwrap();
+    harness.wait_until("the command to end", |h| ends(h).len() == 3);
+    golden(&harness, "background-interrupt");
+    assert_eq!(ends(&harness), ["turn Completed", "turn Interrupted", "command Completed"]);
+    count_to_25(&harness);
+}

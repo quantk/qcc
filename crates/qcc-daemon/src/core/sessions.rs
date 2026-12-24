@@ -558,6 +558,7 @@ impl Core {
             tracing::warn!(thread = %id, %violation, "bridge broke the delta grammar");
         }
         self.commit(events);
+        self.schedule_output(id);
         if reset {
             self.mcp_statuses(id);
         }

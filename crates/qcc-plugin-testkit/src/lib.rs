@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use qcc_domain::{
-    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemShape, PermissionMode,
-    ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
+    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemId, ItemShape,
+    PermissionMode, ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
 };
 use qcc_plugin_host::services::{KvStore, ProcessBackend};
 use qcc_plugin_host::{
@@ -29,7 +29,9 @@ use qcc_plugin_host::{
 };
 /// What a test asks of a provider beyond a session's own requests, and its answers.
 pub use qcc_plugin_host::{Outcome, ProviderRequest};
-use qcc_runtime::{GrammarViolation, NewThread, Resolved, SequentialMint, ThreadEngine, Timeline};
+use qcc_runtime::{
+    GrammarViolation, NewThread, OutputUpdate, Resolved, SequentialMint, ThreadEngine, Timeline,
+};
 
 pub use bench::home_folder;
 pub use bench::{Bench, BenchBuilder, Daemon, Network};
@@ -130,6 +132,7 @@ impl HarnessBuilder {
             crash,
             foreign_deltas: 0,
             rate_limits: Vec::new(),
+            printed: Vec::new(),
             model: None,
             effort: None,
             permission_mode: None,
@@ -155,6 +158,8 @@ pub struct Harness {
     /// Reports of the account's usage limits, which the daemon keeps per provider
     /// and never puts in the timeline.
     rate_limits: Vec<RateLimits>,
+    /// What items printed while they ran, which the timeline does not keep.
+    printed: Vec<(ItemId, String)>,
     model: Option<String>,
     effort: Option<String>,
     permission_mode: Option<PermissionMode>,
@@ -485,7 +490,22 @@ impl Harness {
         }));
         let events = self.engine.apply_deltas(deltas, 0);
         self.events.extend(events);
+        for update in self.engine.take_output_updates() {
+            let (item, text) = match update {
+                OutputUpdate::Append { item_id, text } => (item_id, text),
+                OutputUpdate::Replace(live) => (live.item_id, live.text),
+            };
+            match self.printed.iter_mut().find(|(known, _)| *known == item) {
+                Some((_, printed)) => printed.push_str(&text),
+                None => self.printed.push((item, text)),
+            }
+        }
         self.violations.extend(self.engine.take_violations());
+    }
+
+    /// What an item printed while it ran, as followers of the thread were told.
+    pub fn printed(&self, item: &ItemId) -> &str {
+        self.printed.iter().find(|(known, _)| known == item).map_or("", |(_, text)| text)
     }
 
     /// The rules every bridge owes the core. Returns one line per broken rule.

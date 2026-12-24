@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Automation, AutomationId, AutomationRun, AutomationSpec,
     ChangeScope, ChangedFile, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
-    EnvironmentInfo, InteractionId, InteractionResolution, LineComment, McpTransport, ModelInfo,
-    PermissionMode, Project, ProjectIcon, ProjectId, ProviderId, ProviderInfo, ProviderLimits,
-    SecretBackend, SecretInfo, SecretScope, SettingField, Thread, ThreadEvent, ThreadId,
-    ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo, UsageBucket,
+    EnvironmentInfo, InteractionId, InteractionResolution, ItemId, LineComment, LiveOutput,
+    McpTransport, ModelInfo, PermissionMode, Project, ProjectIcon, ProjectId, ProviderId,
+    ProviderInfo, ProviderLimits, SecretBackend, SecretInfo, SecretScope, SettingField, Thread,
+    ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo, UsageBucket,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1100,6 +1100,10 @@ pub struct ThreadEventsParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadEventsResult {
     pub events: Vec<ThreadEvent>,
+    /// What the items running now have printed so far. It is not among the events:
+    /// only an item's final output is kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<LiveOutput>,
 }
 
 method!(ThreadUnsubscribe, "thread.unsubscribe", ThreadUnsubscribeParams => Empty);
@@ -1116,6 +1120,21 @@ pub const THREAD_EVENT: &str = "thread.event";
 pub struct ThreadEventNotification {
     pub subscription: u64,
     pub event: ThreadEvent,
+}
+
+/// Notification: what a running item of a followed thread printed since the last one.
+/// Sent a few times a second at most, however often the command prints.
+pub const THREAD_OUTPUT: &str = "thread.output";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadOutputNotification {
+    pub subscription: u64,
+    pub item_id: ItemId,
+    pub text: String,
+    /// When present, `text` replaces everything sent before, with this many lines
+    /// before it let go; otherwise it follows what was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped_lines: Option<u64>,
 }
 
 method!(

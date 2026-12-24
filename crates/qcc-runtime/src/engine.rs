@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use qcc_domain::{
     AgentCommand, Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution,
-    PermissionMode, ProjectId, ProviderId, Redactor, Thread, ThreadEvent, ThreadStatus, TurnStatus,
-    UserInput,
+    LiveOutput, PermissionMode, ProjectId, ProviderId, Redactor, Thread, ThreadEvent, ThreadStatus,
+    TurnStatus, UserInput,
 };
 
 use crate::assembler::{DeltaAssembler, GrammarViolation};
+use crate::live::{LiveOutputs, OutputUpdate};
 use crate::mint::IdMint;
 use crate::redact::Redaction;
 use crate::timeline::Timeline;
@@ -45,6 +46,7 @@ pub struct ThreadEngine {
     redaction: Redaction,
     /// The slash commands the live session offers, once it said.
     session_commands: Option<Vec<AgentCommand>>,
+    outputs: LiveOutputs,
 }
 
 /// As long as a title from the first message may be: a title, not a paragraph.
@@ -67,6 +69,7 @@ impl ThreadEngine {
             awaiting_turn: false,
             redaction: Redaction::default(),
             session_commands: None,
+            outputs: LiveOutputs::default(),
         };
         let events = engine.emit(vec![created], now);
         (engine, events)
@@ -98,8 +101,13 @@ impl ThreadEngine {
             awaiting_turn: false,
             redaction: Redaction::default(),
             session_commands: None,
+            outputs: LiveOutputs::default(),
         };
-        let settlement = engine.timeline.settlement(TurnStatus::Interrupted, None);
+        let mut settlement = engine.timeline.settlement(TurnStatus::Interrupted, None);
+        // Whatever the agent waited on went with its session.
+        if !engine.thread.waits.is_empty() {
+            settlement.push(EventPayload::WaitsChanged { waits: Vec::new() });
+        }
         let events = engine.emit(settlement, now);
         (engine, events)
     }
@@ -124,6 +132,20 @@ impl ThreadEngine {
     /// live session or before it said.
     pub fn session_commands(&self) -> Option<&[AgentCommand]> {
         self.session_commands.as_deref().filter(|_| self.session_live)
+    }
+
+    /// What the running items have printed so far.
+    pub fn live_outputs(&self) -> Vec<LiveOutput> {
+        self.outputs.snapshot()
+    }
+
+    /// What they printed since the last call: whoever follows the thread is told.
+    pub fn take_output_updates(&mut self) -> Vec<OutputUpdate> {
+        self.outputs.take_updates()
+    }
+
+    pub fn has_output_updates(&self) -> bool {
+        self.outputs.has_updates()
     }
 
     pub fn take_violations(&mut self) -> Vec<GrammarViolation> {
@@ -402,6 +424,11 @@ impl ThreadEngine {
                         payloads.push(EventPayload::SessionModelChanged { model, effort });
                     }
                 }
+                Delta::ItemOutputDelta { key, text } => {
+                    if let Some(item) = self.assembler.printing_item(&key) {
+                        self.outputs.push(item, self.redaction.output(item, &text));
+                    }
+                }
                 Delta::SessionCommands { commands } => self.session_commands = Some(commands),
                 Delta::SessionReset => {
                     self.session_commands = None;
@@ -412,7 +439,20 @@ impl ThreadEngine {
                     }
                     payloads.extend(self.assembler.apply(Delta::SessionReset));
                 }
-                delta => payloads.extend(self.assembler.apply(delta)),
+                delta => {
+                    for payload in self.assembler.apply(delta) {
+                        // An item whose task is known from the start starts with it.
+                        if let EventPayload::ItemTaskChanged { item_id, task } = &payload
+                            && let Some(EventPayload::ItemStarted { item, .. }) =
+                                payloads.last_mut()
+                            && item.id == *item_id
+                        {
+                            item.task = Some(task.clone());
+                        } else {
+                            payloads.push(payload);
+                        }
+                    }
+                }
             }
         }
         if payloads.iter().any(|p| matches!(p, EventPayload::SessionEnded { .. })) {
@@ -507,6 +547,9 @@ impl ThreadEngine {
             debug_assert!(applied.is_ok(), "assembler broke the timeline grammar: {applied:?}");
             if matches!(payload, EventPayload::TurnStarted { .. }) {
                 self.awaiting_turn = false;
+            }
+            if let EventPayload::ItemCompleted { item, .. } = &payload {
+                self.outputs.remove(&item.id);
             }
             self.push(payload, now, &mut events);
         }

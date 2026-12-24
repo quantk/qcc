@@ -1,0 +1,24 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Print five lines, one a second"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_d5645dc59ffeJB06H0fE84RXsv"}
+{"type":"session/model","model":"zai-coding-plan/glm-5.3-flash","effort":"low"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"command","command":"bash","cwd":"/work"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"command","command":"for i in 1 2 3 4 5; do echo LINE$i; sleep 1; done","cwd":"/work","output":"LINE1\nLINE2\nLINE3\nLINE4\nLINE5\n","exit_code":0}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"LINE"}
+{"type":"item/text/delta","item_id":"item_2","text":"1"}
+{"type":"item/text/delta","item_id":"item_2","text":"–"}
+{"type":"item/text/delta","item_id":"item_2","text":"LINE"}
+{"type":"item/text/delta","item_id":"item_2","text":"5"}
+{"type":"item/text/delta","item_id":"item_2","text":" printed"}
+{"type":"item/text/delta","item_id":"item_2","text":" as"}
+{"type":"item/text/delta","item_id":"item_2","text":" expected"}
+{"type":"item/text/delta","item_id":"item_2","text":"."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"LINE1–LINE5 printed as expected."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":80,"output_tokens":11,"cached_input_tokens":14272},"model_context_window":1000000,"context_used":14352}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ses_d5645dc59ffeJB06H0fE84RXsv"}
+{"type":"thread/status","status":"idle"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":16145,"output_tokens":103,"cached_input_tokens":19592},"last":{"input_tokens":80,"output_tokens":11,"cached_input_tokens":14272},"model_context_window":1000000,"context_used":14352}}

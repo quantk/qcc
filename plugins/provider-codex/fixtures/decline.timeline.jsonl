@@ -11,10 +11,10 @@
 {"type":"item/text/delta","item_id":"item_1","text":" command"}
 {"type":"item/text/delta","item_id":"item_1","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"Running the command."}}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"command","command":"/run/current-system/sw/bin/zsh -lc 'touch made.txt'","cwd":"/work"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"exec-b401015c-fd8a-4423-b527-e83b7fad877e"},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'touch made.txt'","cwd":"/work"}}
 {"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_2","request":{"type":"approval","title":"May I run the requested command to create made.txt in the current directory?","detail":"/run/current-system/sw/bin/zsh -lc 'touch made.txt'","options":[{"id":"accept","label":"Allow","kind":"allow"},{"id":"acceptForSession","label":"Allow for this session","kind":"allow"},{"id":"decline","label":"Deny","kind":"deny"}]}}
 {"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"decline"}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"declined","type":"command","command":"/run/current-system/sw/bin/zsh -lc 'touch made.txt'","cwd":"/work"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"declined","task":{"id":"exec-b401015c-fd8a-4423-b527-e83b7fad877e"},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'touch made.txt'","cwd":"/work"}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":10139,"output_tokens":133,"cached_input_tokens":12160},"last":{"input_tokens":10139,"output_tokens":133,"cached_input_tokens":12160},"model_context_window":475000,"context_used":22432}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_3","text":"Could"}

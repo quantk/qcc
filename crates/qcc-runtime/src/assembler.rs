@@ -57,7 +57,8 @@ struct PendingInteraction {
 /// * only `turn.open` and a claiming `turn.boundary` open a turn;
 /// * every item's first event is `item/started` and it settles exactly once;
 /// * when a turn settles, nothing stays open underneath it, except the steps of a
-///   sub-agent whose call already settled: they settle with the session.
+///   sub-agent whose call already settled and what the agent runs in the
+///   background: they settle on their own or with the session.
 pub struct DeltaAssembler {
     mint: Box<dyn IdMint>,
     turn: Option<TurnId>,
@@ -249,6 +250,17 @@ impl DeltaAssembler {
                 self.remember_settled(&key, &item.id, &turn_id);
                 out.push(EventPayload::ItemCompleted { turn_id, item });
             }
+            // The engine keeps the output of running items: it is not journaled.
+            Delta::ItemOutputDelta { .. } => {}
+            Delta::ItemTask { key, task } => {
+                if let Some(index) = self.position(&key) {
+                    let item = &mut self.open[index].item;
+                    if item.task.as_ref() != Some(&task) {
+                        item.task = Some(task.clone());
+                        out.push(EventPayload::ItemTaskChanged { item_id: item.id.clone(), task });
+                    }
+                }
+            }
             Delta::Usage { usage } => out.push(EventPayload::UsageUpdated { usage }),
             Delta::ContextUsage { context } => {
                 out.push(EventPayload::ContextUsageUpdated { context });
@@ -326,6 +338,12 @@ impl DeltaAssembler {
             item_id: None,
             request,
         }
+    }
+
+    /// The open item a live output delta is about, unless it is streamed text.
+    pub(crate) fn printing_item(&self, key: &ItemKey) -> Option<&ItemId> {
+        let item = &self.open[self.position(key)?].item;
+        (!item.shape.is_text()).then_some(&item.id)
     }
 
     /// Close everything that is open: pending interactions are cancelled; open items
@@ -451,6 +469,7 @@ impl DeltaAssembler {
             id: self.id_for(key),
             status: ItemStatus::Pending,
             parent: place.parent.as_ref().map(|(_, id)| id.clone()),
+            task: None,
             shape,
         }
     }

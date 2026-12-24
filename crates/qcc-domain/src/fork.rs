@@ -336,6 +336,7 @@ mod tests {
         fn turn(&mut self, n: u32, prompt: &str, point: Option<&str>) -> &mut Self {
             let turn_id = TurnId::new(format!("u{n}"));
             let item = Item {
+                task: None,
                 parent: None,
                 id: ItemId::new(format!("i{n}")),
                 status: ItemStatus::Completed,

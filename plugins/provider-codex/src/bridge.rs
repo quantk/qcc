@@ -174,12 +174,34 @@ pub struct Config {
     pub memory_off: bool,
 }
 
+/// A command that has not ended.
+struct Running {
+    item: String,
+    /// Codex's id of the terminal it runs in.
+    process: String,
+    /// The turn it started in is over.
+    background: bool,
+}
+
+impl Running {
+    fn task(&self) -> Delta {
+        Delta::ItemTask(ItemTask {
+            key: ItemKey::Provider(self.item.clone()),
+            id: if self.process.is_empty() { self.item.clone() } else { self.process.clone() },
+            background: self.background,
+        })
+    }
+}
+
 pub struct Bridge {
     peer: Peer<Call>,
     /// The model and effort the thread runs, as Codex last said.
     running: SessionModel,
     /// The `sleep` item the agent is in, if any: what it waits on.
     sleeping: Option<String>,
+    /// The commands of the main thread still running, oldest first. Codex goes on past
+    /// one that takes long, and neither the end of a turn nor an interrupt ends it.
+    commands: Vec<Running>,
     cwd: String,
     model: Option<String>,
     mode: Option<PermissionMode>,
@@ -407,6 +429,7 @@ impl Bridge {
             waiting: VecDeque::new(),
             compacting: false,
             sleeping: None,
+            commands: Vec::new(),
             in_flight: false,
             turn_open: false,
             turn_id: None,
@@ -769,6 +792,11 @@ impl Bridge {
         self.steers_pending.clear();
         self.turn_id = None;
         if std::mem::take(&mut self.turn_open) {
+            for command in &mut self.commands {
+                if !std::mem::replace(&mut command.background, true) {
+                    deltas.push(command.task());
+                }
+            }
             deltas.push(boundary_at(status, error, turn));
         }
     }
@@ -833,6 +861,9 @@ impl Bridge {
             Some(turn) => turn,
             None => str_field(&params["turn"], "id"),
         };
+        if self.command_notification(method, params, &mut output.deltas) {
+            return;
+        }
         if self.interrupted.contains(turn) {
             if method == "turn/completed" {
                 self.interrupted.remove(turn);
@@ -871,6 +902,15 @@ impl Bridge {
                     self.sleeping = Some(id);
                 } else {
                     self.item_started(item, None, deltas);
+                    if str_field(item, "type") == "commandExecution" {
+                        let command = Running {
+                            item: str_field(item, "id").to_owned(),
+                            process: str_field(item, "processId").to_owned(),
+                            background: false,
+                        };
+                        deltas.push(command.task());
+                        self.commands.push(command);
+                    }
                 }
             }
             "item/agentMessage/delta" => {
@@ -965,6 +1005,31 @@ impl Bridge {
         }
     }
 
+    /// What a running command prints and how it ends, whatever became of the turn it
+    /// started in. Says whether the notification was about one.
+    fn command_notification(
+        &mut self,
+        method: &str,
+        params: &Value,
+        deltas: &mut Vec<Delta>,
+    ) -> bool {
+        let id = match method {
+            "item/commandExecution/outputDelta" => str_field(params, "itemId"),
+            "item/completed" => str_field(&params["item"], "id"),
+            _ => return false,
+        };
+        let Some(index) = self.commands.iter().position(|command| command.item == id) else {
+            return false;
+        };
+        if method == "item/completed" {
+            self.commands.remove(index);
+            item_completed(&params["item"], None, deltas);
+        } else {
+            output_delta(params, deltas);
+        }
+        true
+    }
+
     fn item_started(&mut self, item: &Value, parent: Option<&str>, deltas: &mut Vec<Delta>) {
         let key = ItemKey::Provider(str_field(item, "id").to_owned());
         let parent_key = parent.map(|parent| ItemKey::Provider(parent.to_owned()));
@@ -1007,6 +1072,7 @@ impl Bridge {
             "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
                 text_delta(params, TextChannel::Reasoning, Some(&spawn), deltas);
             }
+            "item/commandExecution/outputDelta" => output_delta(params, deltas),
             "item/completed" => item_completed(&params["item"], Some(&spawn), deltas),
             "turn/completed" => {
                 let turn = &params["turn"];
@@ -1112,6 +1178,16 @@ fn item_completed(item: &Value, parent: Option<&str>, deltas: &mut Vec<Delta>) {
             _ => ItemStatus::Completed,
         };
         deltas.push(Delta::ItemClose(ItemClose { key, shape, status, parent }));
+    }
+}
+
+fn output_delta(params: &Value, deltas: &mut Vec<Delta>) {
+    let text = str_field(params, "delta");
+    if !text.is_empty() {
+        deltas.push(Delta::ItemOutputDelta(OutputDelta {
+            key: ItemKey::Provider(str_field(params, "itemId").to_owned()),
+            text: text.to_owned(),
+        }));
     }
 }
 

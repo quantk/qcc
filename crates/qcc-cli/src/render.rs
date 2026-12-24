@@ -699,6 +699,9 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
                 answers.join(" | ")
             )
         }
+        EventPayload::ItemTaskChanged { task, .. } if task.background => {
+            "(a command goes on in the background)".to_owned()
+        }
         EventPayload::ProviderError { message } => format!("error: {message}"),
         EventPayload::ProviderWarning { message } => format!("warning: {message}"),
         EventPayload::SessionEnded { reason: Some(reason) } => format!("session ended: {reason}"),
@@ -776,6 +779,7 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         | EventPayload::SessionEnded { reason: None }
         | EventPayload::TurnStarted { .. }
         | EventPayload::ItemTextDelta { .. }
+        | EventPayload::ItemTaskChanged { .. }
         | EventPayload::UsageUpdated { .. }
         | EventPayload::ContextUsageUpdated { .. }
         // `thread show` lists the servers and the waits; every change is not news.

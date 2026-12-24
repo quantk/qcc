@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::attachment::Attachment;
 use crate::ids::{InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId};
 use crate::interaction::{InteractionRequest, InteractionResolution};
-use crate::item::Item;
+use crate::item::{Item, ItemTask};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
@@ -257,6 +257,11 @@ pub enum EventPayload {
     /// Carries the full terminal item.
     #[serde(rename = "item/completed")]
     ItemCompleted { turn_id: TurnId, item: Item },
+
+    /// The agent said what it runs an open item as, or that it went on without
+    /// waiting for it.
+    #[serde(rename = "item/task")]
+    ItemTaskChanged { item_id: ItemId, task: ItemTask },
 
     #[serde(rename = "usage/updated")]
     UsageUpdated { usage: UsageSnapshot },

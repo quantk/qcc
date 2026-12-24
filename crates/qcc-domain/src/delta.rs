@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::interaction::InteractionRequest;
-use crate::item::{ItemShape, ItemStatus};
+use crate::item::{ItemShape, ItemStatus, ItemTask};
 use crate::provider::McpServerStatus;
 use crate::thread::TurnStatus;
 use crate::usage::UsageSnapshot;
@@ -110,6 +110,17 @@ pub enum Delta {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<ItemKey>,
     },
+
+    /// What an open command or tool call printed since the last such delta. It is
+    /// shown while the item runs and never journaled: the item's close carries the
+    /// output that stays. One for an item that is not open is dropped.
+    #[serde(rename = "item.output-delta")]
+    ItemOutputDelta { key: ItemKey, text: String },
+
+    /// The task the agent runs an open item as. With `background`, the item stays
+    /// open past the turn, and its close may come whenever it ends.
+    #[serde(rename = "item.task")]
+    ItemTask { key: ItemKey, task: ItemTask },
 
     #[serde(rename = "usage")]
     Usage { usage: UsageSnapshot },

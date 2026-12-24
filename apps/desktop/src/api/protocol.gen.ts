@@ -44,6 +44,13 @@ export type AgentWait = {
 	at?: number | null,
 	/**  How often it fires, in the agent's words (`Every minute`), for a recurring one. */
 	every?: string | null,
+	/**  The user can stop it from qcc: its provider takes `stop-task` for it. */
+	can_stop?: boolean,
+	/**
+	 *  The agent does not come back when it ends, as with a server it left running:
+	 *  the thread is done without it.
+	 */
+	passive?: boolean,
 };
 
 /**  Which descendants the Agents list shows. */
@@ -777,6 +784,18 @@ files?: RestoredFiles | null } |
 { type: "mcp/servers"; servers: McpServerStatus[] } | 
 /**  The whole list, which replaces the one before. */
 { type: "thread/waits"; waits: AgentWait[] } | 
+/**
+ *  The user asked to stop a task the agent runs; how that went follows, unless the
+ *  session ends first.
+ */
+{ type: "task/stopping"; task: StoppedTask } | 
+/**
+ *  The task is stopped at the user's word. The agent hears of it with its next
+ *  message.
+ */
+{ type: "task/stopped"; task: StoppedTask } | 
+/**  The task was not stopped: the agent refused, did not answer, or it had ended. */
+{ type: "task/stop-failed"; task: StoppedTask; message: string } | 
 /**  The MCP servers the thread keeps off: the whole list, sorted. */
 { type: "thread/mcp-disabled"; disabled: string[] } | 
 /**
@@ -829,7 +848,9 @@ export type IconColor = "brand" | "red" | "orange" | "yellow" | "green" | "teal"
 /**  Who wrote a message qcc sends to an agent on its own. */
 export type InputOrigin = 
 /**  qcc reports on threads this one started that finished, in this order. */
-{ kind: "children_finished"; threads: ThreadId[] };
+{ kind: "children_finished"; threads: ThreadId[] } | 
+/**  The user had these stopped, and had the agent told at once. */
+{ kind: "tasks_stopped"; tasks: StoppedTask[] };
 
 /**  Minted by the delta assembler for every `interaction.request`. */
 export type InteractionId = string;
@@ -925,6 +946,8 @@ export type ItemTask = {
 	 *  until it ends by itself or its session does.
 	 */
 	background?: boolean,
+	/**  The user can stop it from qcc: its provider takes `stop-task` for it. */
+	can_stop?: boolean,
 };
 
 /**  Where a window stands, as the agent's service says. */
@@ -2058,6 +2081,25 @@ export type StopMode =
 /**  Also detach the provider session. The thread can be resumed by sending input. */
 "release";
 
+/**
+ *  A task the user stops, as it was when they asked: a command, a monitor or a
+ *  sub-agent the agent runs.
+ */
+export type StoppedTask = {
+	/**  The agent's id of it: of an [`AgentWait`], an [`crate::ItemTask`] or both. */
+	id: string,
+	kind: WaitKind,
+	/**  The command, or what the agent calls the task. */
+	label: string,
+	/**
+	 *  The timeline item that runs it. Absent when its call returned long ago, as a
+	 *  background sub-agent's does.
+	 */
+	item_id?: ItemId | null,
+	/**  The agent had gone on without waiting for it. */
+	background?: boolean,
+};
+
 /**  A sub-agent started by a tool call, as the agent describes it. */
 export type SubAgent = {
 	/**  The short task it was given (`Find the config loader`). */
@@ -2172,6 +2214,16 @@ export type Thread = {
 	 *  session runs: the waits go with the session.
 	 */
 	waits?: AgentWait[],
+	/**
+	 *  The tasks the user asked to stop that have not stopped yet. They go with the
+	 *  session, as the waits do.
+	 */
+	stopping?: StoppedTask[],
+	/**
+	 *  The tasks the user stopped that the agent has not been told of: it is, with
+	 *  its next message.
+	 */
+	stopped?: StoppedTask[],
 	/**  When the running turn started, in milliseconds since the Unix epoch. */
 	turn_started_at?: number | null,
 	/**  How the latest turn ended. Absent while one runs and before the first. */
@@ -2535,6 +2587,10 @@ export type ThreadRenameParams = {
 	title: string,
 };
 
+export type ThreadReportStoppedParams = {
+	thread_id: ThreadId,
+};
+
 export type ThreadResetParams = {
 	thread_id: ThreadId,
 };
@@ -2756,6 +2812,12 @@ export type ThreadStatus = "idle" | "active" |
 export type ThreadStopParams = {
 	thread_id: ThreadId,
 	mode?: StopMode,
+};
+
+export type ThreadStopTaskParams = {
+	thread_id: ThreadId,
+	/**  `AgentWait::id` or `ItemTask::id`. */
+	task_id: string,
 };
 
 export type ThreadTurnsParams = {
@@ -3154,6 +3216,8 @@ export type Methods = {
 	"automation.run": { params: AutomationIdParams; result: AutomationRunResult },
 	"automation.runs": { params: AutomationRunsParams; result: AutomationRunsResult },
 	"thread.stop": { params: ThreadStopParams; result: Empty },
+	"thread.stop_task": { params: ThreadStopTaskParams; result: Empty },
+	"thread.report_stopped": { params: ThreadReportStoppedParams; result: ThreadSendResult },
 	"thread.list": { params: ThreadListParams; result: ThreadListResult },
 	"thread.watch": { params: ThreadWatchParams; result: ThreadListResult },
 	"thread.get": { params: ThreadGetParams; result: ThreadResult },

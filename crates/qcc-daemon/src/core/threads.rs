@@ -641,6 +641,7 @@ impl Core {
 
     fn with_pending_notes(&mut self, id: &ThreadId, mut input: UserInput) -> UserInput {
         input.notes.extend(self.take_notes(id));
+        input.notes.extend(self.stopped_note(id, input.origin.as_ref()));
         input
     }
 
@@ -721,8 +722,11 @@ impl Core {
                 continue;
             }
             let notes = self.take_notes(&id);
+            let stopped = self.stopped_note(&id, None);
             let Ok(engine) = self.supervisor.engine(&id) else { continue };
-            let delivery = engine.deliver_queued(&notes, now);
+            let mut all = notes.clone();
+            all.extend(stopped);
+            let delivery = engine.deliver_queued(&all, now);
             if !engine.has_queued_input() {
                 self.queued.remove(&id);
             }
@@ -1027,7 +1031,9 @@ impl Core {
             engine.resolve_interaction(interaction_id, resolution, now_ms()).map_err(|error| {
                 let code = match error {
                     EngineError::InteractionNotPending(_) => codes::INTERACTION_NOT_PENDING,
-                    EngineError::InvalidAnswer(_) => codes::INVALID_PARAMS,
+                    EngineError::InvalidAnswer(_)
+                    | EngineError::NoSuchTask(_)
+                    | EngineError::CannotStop(_) => codes::INVALID_PARAMS,
                 };
                 RpcError::new(code, error.to_string())
             })?;

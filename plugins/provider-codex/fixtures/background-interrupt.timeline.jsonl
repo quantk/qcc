@@ -24,7 +24,7 @@
 {"type":"item/text/delta","item_id":"item_1","text":" session"}
 {"type":"item/text/delta","item_id":"item_1","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"I’ll run the command once and won’t wait if it returns a running session."}}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"30609"},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"30609","can_stop":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work"}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":958,"output_tokens":91,"cached_input_tokens":15744},"last":{"input_tokens":958,"output_tokens":91,"cached_input_tokens":15744},"model_context_window":475000,"context_used":16793}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_3","text":"The"}
@@ -42,7 +42,8 @@
 {"type":"item/text/delta","item_id":"item_3","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"The command started and is still running in session 30609."}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":1103,"output_tokens":108,"cached_input_tokens":32443},"last":{"input_tokens":145,"output_tokens":17,"cached_input_tokens":16699},"model_context_window":475000,"context_used":16861}}
-{"type":"item/task","item_id":"item_2","task":{"id":"30609","background":true}}
+{"type":"item/task","item_id":"item_2","task":{"id":"30609","background":true,"can_stop":true}}
+{"type":"thread/waits","waits":[{"id":"30609","kind":"command","label":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","can_stop":true,"passive":true}]}
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"01a2a9b1-76bc-72c1-9bd3-224938af0bd7"}
 {"type":"thread/status","status":"idle"}
 {"type":"input/submitted","text":"Without tools write a 400 word story."}
@@ -352,4 +353,5 @@
 {"type":"item/completed","turn_id":"turn_2","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"Mara found the key on a Tuesday, inside a loaf of bread.\n\nShe had bitten into her breakfast while hurrying to open the shop. Something struck her tooth with a sharp click. She spat the mouthful into her palm and found a small brass key, warm from the oven.\n\nHer father, who had baked the loaf before dawn, examined it under the counter light.\n\n“Never seen it,” he said.\n\nMara washed it and put it in the drawer beside the till. Customers came and went. By evening she had nearly forgotten it, until an old woman bought a single roll and asked, “Did my key turn up?”\n\nThe woman explained that she lived above the bakery, in rooms her family had rented for forty years. The key opened a small wooden box her husband had made. She kept it on a ribbon around her neck, but the ribbon had broken that morning while she was kneading dough for the baker downstairs.\n\n“I thought it had fallen into the flour,” she said. “Your father told me I was imagining things.”\n\nHer father looked away. Mara opened the drawer and gave the key back.\n\nThe next afternoon, the woman returned with the wooden box. Its lid was scratched, and one hinge had been repaired with a strip of leather. She set it on the counter.\n\n“My husband made this when we were first married,” she said. “He was a dreadful carpenter. The lid never fit properly.”\n\nInside lay a stack of paper slips, folded into squares"}}
 {"type":"turn/completed","turn_id":"turn_2","status":"interrupted","point":"01a2a9b1-89ff-7c63-add3-9e37b1d0ea32"}
 {"type":"thread/status","status":"idle"}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"30609","background":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work","output":"LINE1\nLINE2\nLINE3\nLINE4\nLINE5\nLINE6\nLINE7\nLINE8\nLINE9\nLINE10\nLINE11\nLINE12\nLINE13\nLINE14\nLINE15\nLINE16\nLINE17\nLINE18\nLINE19\nLINE20\nLINE21\nLINE22\nLINE23\nLINE24\nLINE25\n","exit_code":0}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"30609","background":true,"can_stop":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work","output":"LINE1\nLINE2\nLINE3\nLINE4\nLINE5\nLINE6\nLINE7\nLINE8\nLINE9\nLINE10\nLINE11\nLINE12\nLINE13\nLINE14\nLINE15\nLINE16\nLINE17\nLINE18\nLINE19\nLINE20\nLINE21\nLINE22\nLINE23\nLINE24\nLINE25\n","exit_code":0}}
+{"type":"thread/waits","waits":[]}

@@ -240,6 +240,8 @@ impl Waits {
                 at: None,
                 after_ms: monitor.and_then(|monitor| monitor.timeout_ms),
                 every: None,
+                can_stop: true,
+                passive: false,
             }
         });
         let wakeup = self.wakeup.iter().map(|(at, why)| AgentWait {
@@ -249,6 +251,9 @@ impl Waits {
             at: Some(*at),
             after_ms: None,
             every: None,
+            // Only the agent itself can call off a wakeup or a job.
+            can_stop: false,
+            passive: false,
         });
         let jobs = self.jobs.iter().map(|job| AgentWait {
             id: job.id.clone(),
@@ -257,6 +262,8 @@ impl Waits {
             at: job.next_at,
             after_ms: None,
             every: job.every.clone(),
+            can_stop: false,
+            passive: false,
         });
         tasks.chain(wakeup).chain(jobs).collect()
     }

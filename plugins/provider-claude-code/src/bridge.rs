@@ -51,6 +51,8 @@ use serde_json::{Value, json};
 
 /// Prefixes of the ids of our own control requests.
 const MCP_QUERY: &str = "qcc-mcp-";
+/// Before the id of the task to stop.
+const STOP_TASK: &str = "qcc-stop-";
 const MCP_SET: &str = "qcc-set-mcp-";
 const CONTEXT_QUERY: &str = "qcc-context-";
 const USAGE_QUERY: &str = "qcc-usage-";
@@ -606,6 +608,13 @@ impl Bridge {
         Ok(Output { writes: vec![line.to_string()], ..Output::default() })
     }
 
+    /// Works on whatever has a task, between turns and within one, which goes on.
+    pub fn stop_task(&mut self, task: &str) -> Output {
+        let request = json!({"type": "control_request", "request_id": format!("{STOP_TASK}{task}"),
+            "request": {"subtype": "stop_task", "task_id": task}});
+        Output { writes: vec![request.to_string()], ..Output::default() }
+    }
+
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -877,6 +886,16 @@ impl Bridge {
             }
             return;
         }
+        if let Some(task) = str_field(response, "request_id").strip_prefix(STOP_TASK) {
+            // That it is stopped, the task's own messages say.
+            if str_field(response, "subtype") != "success" {
+                output.deltas.push(Delta::TaskStopFailed(TaskStopFailure {
+                    id: task.to_owned(),
+                    message: str_field(response, "error").to_owned(),
+                }));
+            }
+            return;
+        }
         if str_field(response, "request_id").starts_with(MCP_SET) {
             self.mcp_servers_set(response, output);
             return;
@@ -1044,6 +1063,8 @@ impl Bridge {
                         key: ItemKey::Provider(id.to_owned()),
                         id: task.to_owned(),
                         background: false,
+                        // A sub-agent is stopped as a whole, not step by step.
+                        can_stop: !self.sub_tools.contains_key(id),
                     }));
                 }
                 if !is_agent_tool(name) {

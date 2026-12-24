@@ -187,6 +187,11 @@ pub enum Delta {
     #[serde(rename = "waits")]
     Waits { waits: Vec<WaitReport> },
 
+    /// The agent would not stop the task it was asked to (`stop-task`). That it did
+    /// needs no word of its own: the item closes and the wait goes.
+    #[serde(rename = "task.stop-failed")]
+    TaskStopFailed { id: String, message: String },
+
     #[serde(rename = "context.usage")]
     ContextUsage { context: crate::context::ContextUsage },
 

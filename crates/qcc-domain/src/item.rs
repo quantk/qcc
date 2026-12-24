@@ -185,6 +185,9 @@ pub struct ItemTask {
     /// until it ends by itself or its session does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
+    /// The user can stop it from qcc: its provider takes `stop-task` for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_stop: bool,
 }
 
 /// What a running item has printed so far, as the core keeps it in memory: never

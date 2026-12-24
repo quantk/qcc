@@ -23,7 +23,7 @@
 {"type":"item/text/delta","item_id":"item_1","text":" session"}
 {"type":"item/text/delta","item_id":"item_1","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"I’ll run the command once and leave it running if it yields a session."}}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"49594"},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"49594","can_stop":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work"}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":6206,"output_tokens":91,"cached_input_tokens":10496},"last":{"input_tokens":6206,"output_tokens":91,"cached_input_tokens":10496},"model_context_window":475000,"context_used":16793}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_3","text":"The"}
@@ -38,7 +38,9 @@
 {"type":"item/text/delta","item_id":"item_3","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"The command is running in session 49594."}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":6351,"output_tokens":105,"cached_input_tokens":27195},"last":{"input_tokens":145,"output_tokens":14,"cached_input_tokens":16699},"model_context_window":475000,"context_used":16858}}
-{"type":"item/task","item_id":"item_2","task":{"id":"49594","background":true}}
+{"type":"item/task","item_id":"item_2","task":{"id":"49594","background":true,"can_stop":true}}
+{"type":"thread/waits","waits":[{"id":"49594","kind":"command","label":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","can_stop":true,"passive":true}]}
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"01a2a9b1-77f8-7803-aaf2-639bdd6d1c40"}
 {"type":"thread/status","status":"idle"}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"49594","background":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work","output":"LINE1\nLINE2\nLINE3\nLINE4\nLINE5\nLINE6\nLINE7\nLINE8\nLINE9\nLINE10\nLINE11\nLINE12\nLINE13\nLINE14\nLINE15\nLINE16\nLINE17\nLINE18\nLINE19\nLINE20\nLINE21\nLINE22\nLINE23\nLINE24\nLINE25\n","exit_code":0}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"49594","background":true,"can_stop":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work","output":"LINE1\nLINE2\nLINE3\nLINE4\nLINE5\nLINE6\nLINE7\nLINE8\nLINE9\nLINE10\nLINE11\nLINE12\nLINE13\nLINE14\nLINE15\nLINE16\nLINE17\nLINE18\nLINE19\nLINE20\nLINE21\nLINE22\nLINE23\nLINE24\nLINE25\n","exit_code":0}}
+{"type":"thread/waits","waits":[]}

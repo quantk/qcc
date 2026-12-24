@@ -86,6 +86,8 @@ impl NewThread {
             activity: None,
             todos: Vec::new(),
             waits: Vec::new(),
+            stopping: Vec::new(),
+            stopped: Vec::new(),
             turn_started_at: None,
             last_turn_status: None,
             last_turn_at: None,

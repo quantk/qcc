@@ -13,14 +13,14 @@ use qcc_protocol::methods::{
     SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, SkillRead, ThreadArchive,
     ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
     ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
-    ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset,
-    ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
-    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
-    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue,
-    ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams,
-    UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender,
-    UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadRename,
+    ThreadReportStopped, ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend,
+    ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent,
+    ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask,
+    ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait,
+    ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
+    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
+    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -239,6 +239,15 @@ impl Core {
                 Ok(p) => self.thread_stop(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            ThreadStopTask::NAME => match params::<ThreadStopTask>(raw) {
+                Ok(p) => self.thread_stop_task(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadReportStopped::NAME => {
+                let result =
+                    params::<ThreadReportStopped>(raw).and_then(|p| self.thread_report_stopped(p));
+                responder.reply(result);
+            }
             ThreadList::NAME => {
                 let result = params::<ThreadList>(raw).map(
                     |ThreadListParams { include_archived, state }| {

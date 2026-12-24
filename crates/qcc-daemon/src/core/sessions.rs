@@ -426,6 +426,10 @@ impl Core {
         result: Result<Outcome, PluginError>,
         responder: Option<Responder>,
     ) {
+        if let (Action::StopTask(task), Err(error)) = (&action, &result) {
+            // The session, if it is gone, is settled by whoever took it down.
+            return self.task_not_stopped(&id, task, &error.to_string());
+        }
         match &result {
             Ok(_) => {}
             // The provider refused; it is still alive and the user should see why.
@@ -461,6 +465,7 @@ impl Core {
             | Action::Steer
             | Action::Resolve
             | Action::UpdateMcp
+            | Action::StopTask(_)
             | Action::Compact
             | Action::Rewind(_) => {}
             Action::Interrupt => {

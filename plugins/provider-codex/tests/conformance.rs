@@ -380,3 +380,42 @@ fn an_interrupt_leaves_a_background_command_running() {
     assert_eq!(ends(&harness), ["turn Completed", "turn Interrupted", "command Completed"]);
     count_to_25(&harness);
 }
+
+/// The user stops the command the turn waits for: Codex is told how it ended, and the turn
+/// goes on.
+#[test]
+fn a_command_is_stopped_within_its_turn() {
+    let (mut harness, processes) = replay(&["stop-command"]);
+    harness.start(Some("Count to 25")).unwrap();
+    harness.wait_until("the command to run", |h| h.running_task().is_some());
+    let task = harness.running_task().unwrap();
+    assert!(task.can_stop && !task.background);
+    harness.stop_task(&task.id).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "stop-command");
+    assert!(sent_methods(&processes).contains(&"thread/backgroundTerminals/terminate".to_owned()));
+    let stopped = &harness.thread().stopped;
+    assert_eq!((stopped.len(), &stopped[0].id, stopped[0].background), (1, &task.id, false));
+    assert_eq!(command(&harness).2, ItemStatus::Failed);
+    assert_eq!(harness.turn_statuses(), [(TurnStatus::Completed, None)]);
+}
+
+/// A terminal left running is shown and can be stopped, but the thread is done without it:
+/// nothing brings Codex back when it ends.
+#[test]
+fn a_terminal_left_running_does_not_keep_the_thread_from_being_done() {
+    let (mut harness, _) = replay(&["background"]);
+    harness.start(Some("Count to 25 in the background")).unwrap();
+    harness.wait_until("the command to end", |h| ends(h).len() == 2);
+    let waits: Vec<Vec<(bool, bool)>> = harness
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::WaitsChanged { waits } => {
+                Some(waits.iter().map(|wait| (wait.passive, wait.can_stop)).collect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, [vec![(true, true)], vec![]]);
+}

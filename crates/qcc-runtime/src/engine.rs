@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use qcc_domain::{
     AgentCommand, Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution,
-    Item, ItemShape, LiveOutput, PermissionMode, ProjectId, ProviderId, Redactor, Thread,
-    ThreadEvent, ThreadStatus, TurnStatus, UserInput,
+    Item, ItemShape, ItemStatus, LiveOutput, PermissionMode, ProjectId, ProviderId, Redactor,
+    StoppedTask, Thread, ThreadEvent, ThreadStatus, TurnStatus, UserInput, WaitKind,
 };
 
 use crate::assembler::{DeltaAssembler, GrammarViolation};
@@ -18,6 +18,10 @@ pub enum EngineError {
     InteractionNotPending(InteractionId),
     #[error("{0}")]
     InvalidAnswer(String),
+    #[error("the agent runs no task {0:?} now")]
+    NoSuchTask(String),
+    #[error("{0:?} cannot be stopped from qcc: its agent offers no way to")]
+    CannotStop(String),
 }
 
 /// An answer the engine recorded.
@@ -47,6 +51,9 @@ pub struct ThreadEngine {
     /// The slash commands the live session offers, once it said.
     session_commands: Option<Vec<AgentCommand>>,
     outputs: LiveOutputs,
+    /// Of the tasks being stopped, those whose items completed: they ended by
+    /// themselves before the stop got to them.
+    ended_first: Vec<String>,
 }
 
 /// As long as a title from the first message may be: a title, not a paragraph.
@@ -70,6 +77,7 @@ impl ThreadEngine {
             redaction: Redaction::default(),
             session_commands: None,
             outputs: LiveOutputs::default(),
+            ended_first: Vec::new(),
         };
         let events = engine.emit(vec![created], now);
         (engine, events)
@@ -102,8 +110,18 @@ impl ThreadEngine {
             redaction: Redaction::default(),
             session_commands: None,
             outputs: LiveOutputs::default(),
+            ended_first: Vec::new(),
         };
-        let mut settlement = engine.timeline.settlement(TurnStatus::Interrupted, None);
+        let mut settlement: Vec<EventPayload> = engine
+            .thread
+            .stopping
+            .iter()
+            .map(|task| EventPayload::TaskStopFailed {
+                task: task.clone(),
+                message: "qcc was restarted meanwhile, and the agent's session ended".into(),
+            })
+            .collect();
+        settlement.extend(engine.timeline.settlement(TurnStatus::Interrupted, None));
         // Whatever the agent waited on went with its session.
         if !engine.thread.waits.is_empty() {
             settlement.push(EventPayload::WaitsChanged { waits: Vec::new() });
@@ -407,6 +425,11 @@ impl ThreadEngine {
                         payloads.push(EventPayload::WaitsChanged { waits: reported });
                     }
                 }
+                Delta::TaskStopFailed { id, message } => {
+                    if let Some(task) = self.stopping(&id) {
+                        payloads.push(EventPayload::TaskStopFailed { task, message });
+                    }
+                }
                 Delta::SessionTitle { title } => {
                     let title: String = title.trim().chars().take(AGENT_TITLE_MAX_CHARS).collect();
                     let title = title.trim_end().to_owned();
@@ -460,6 +483,78 @@ impl ThreadEngine {
             self.awaiting_turn = false;
         }
         self.emit(payloads, now)
+    }
+
+    /// The user wants a task the agent runs stopped. Nothing to journal when that is
+    /// under way already. The caller asks the provider; the engine tells by the
+    /// task's item and wait when it is done.
+    pub fn stop_task(&mut self, id: &str, now: u64) -> Result<Vec<ThreadEvent>, EngineError> {
+        if self.stopping(id).is_some() {
+            return Ok(Vec::new());
+        }
+        let (task, can_stop) =
+            self.running_task(id).ok_or_else(|| EngineError::NoSuchTask(id.to_owned()))?;
+        if !can_stop {
+            return Err(EngineError::CannotStop(task.label));
+        }
+        Ok(self.emit(vec![EventPayload::TaskStopping { task }], now))
+    }
+
+    pub fn task_stop_failed(&mut self, id: &str, message: String, now: u64) -> Vec<ThreadEvent> {
+        self.apply_deltas([Delta::TaskStopFailed { id: id.to_owned(), message }], now)
+    }
+
+    fn stopping(&self, id: &str) -> Option<StoppedTask> {
+        self.thread.stopping.iter().find(|task| task.id == id).cloned()
+    }
+
+    /// A task as it runs now, and whether it can be stopped.
+    fn running_task(&self, id: &str) -> Option<(StoppedTask, bool)> {
+        let item = self.timeline.item_of_task(id);
+        let wait = self.thread.waits.iter().find(|wait| wait.id == id);
+        if item.is_none() && wait.is_none() {
+            return None;
+        }
+        let own = item.map(|item| describe_task(&item.shape));
+        let kind = wait.map(|wait| wait.kind).or(own.as_ref().map(|(kind, _)| *kind));
+        let label = match (own, wait) {
+            // A command says more than what the agent calls it.
+            (Some((WaitKind::Command, command)), _) => command,
+            (_, Some(wait)) => wait.label.clone(),
+            (Some((_, name)), None) => name,
+            (None, None) => String::new(),
+        };
+        let task = StoppedTask {
+            id: id.to_owned(),
+            kind: kind.unwrap_or(WaitKind::Other),
+            label,
+            item_id: item.map(|item| item.id.clone()),
+            background: wait.is_some() || item.is_some_and(Item::in_background),
+        };
+        let can_stop = wait.is_some_and(|wait| wait.can_stop)
+            || item.and_then(|item| item.task.as_ref()).is_some_and(|task| task.can_stop);
+        Some((task, can_stop))
+    }
+
+    /// The tasks being stopped that run no more.
+    fn settled_stops(&mut self) -> Vec<EventPayload> {
+        let over: Vec<StoppedTask> = self
+            .thread
+            .stopping
+            .iter()
+            .filter(|task| self.running_task(&task.id).is_none())
+            .cloned()
+            .collect();
+        over.into_iter()
+            .map(|task| {
+                if self.ended_first.contains(&task.id) {
+                    let message = "it had ended before it could be stopped".to_owned();
+                    EventPayload::TaskStopFailed { task, message }
+                } else {
+                    EventPayload::TaskStopped { task }
+                }
+            })
+            .collect()
     }
 
     pub fn set_mcp_disabled(&mut self, disabled: Vec<String>, now: u64) -> Vec<ThreadEvent> {
@@ -542,10 +637,16 @@ impl ThreadEngine {
     fn emit(&mut self, payloads: Vec<EventPayload>, now: u64) -> Vec<ThreadEvent> {
         let mut events = Vec::with_capacity(payloads.len() + 1);
         for mut payload in payloads {
-            if let EventPayload::ItemCompleted { item, .. } = &mut payload
-                && let Some(printed) = self.outputs.remove(&item.id)
-            {
-                keep_printed(item, printed);
+            if let EventPayload::ItemCompleted { item, .. } = &mut payload {
+                if let Some(printed) = self.outputs.remove(&item.id) {
+                    keep_printed(item, printed);
+                }
+                if item.status == ItemStatus::Completed
+                    && let Some(task) = &item.task
+                    && self.stopping(&task.id).is_some()
+                {
+                    self.ended_first.push(task.id.clone());
+                }
             }
             let payload = self.redaction.payload(payload);
             let applied = self.timeline.apply(&payload);
@@ -554,6 +655,12 @@ impl ThreadEngine {
                 self.awaiting_turn = false;
             }
             self.push(payload, now, &mut events);
+        }
+        for payload in self.settled_stops() {
+            self.push(payload, now, &mut events);
+        }
+        if self.thread.stopping.is_empty() {
+            self.ended_first.clear();
         }
         let status = if self.timeline.open_turn().is_some() {
             ThreadStatus::Active
@@ -577,6 +684,21 @@ impl ThreadEngine {
         };
         self.thread.apply(&event);
         events.push(event);
+    }
+}
+
+/// What kind of task an item is, and what it is called.
+fn describe_task(shape: &ItemShape) -> (WaitKind, String) {
+    match shape {
+        ItemShape::Command { command, .. } => (WaitKind::Command, command.trim().to_owned()),
+        ItemShape::Tool { subagent: Some(agent), .. } => {
+            (WaitKind::Agent, agent.description.clone())
+        }
+        ItemShape::Tool { name, input, .. } => {
+            let said = input.get("description").and_then(serde_json::Value::as_str);
+            (WaitKind::Other, said.unwrap_or(name).to_owned())
+        }
+        _ => (WaitKind::Other, String::new()),
     }
 }
 

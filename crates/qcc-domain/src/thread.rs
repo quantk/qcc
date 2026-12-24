@@ -7,7 +7,7 @@ use crate::interaction::InteractionRequest;
 use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::usage::ThreadUsage;
-use crate::wait::AgentWait;
+use crate::wait::{AgentWait, StoppedTask};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -112,13 +112,13 @@ impl ThreadState {
     }
 
     /// Settled, and nothing brings the agent back by itself: it waits on nothing in
-    /// the background, or its last turn was cut short, which leaves what it waited
+    /// the background (a wait that is `passive` does not count), or its last turn was cut short, which leaves what it waited
     /// on without a turn to report to.
     pub fn is_done(self, thread: &Thread) -> bool {
         match self {
             Self::Failed | Self::Archived => true,
             Self::Idle => {
-                thread.waits.is_empty()
+                thread.waits.iter().all(|wait| wait.passive)
                     || matches!(
                         thread.last_turn_status,
                         Some(TurnStatus::Failed | TurnStatus::Interrupted)
@@ -314,6 +314,14 @@ pub struct Thread {
     /// session runs: the waits go with the session.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<AgentWait>,
+    /// The tasks the user asked to stop that have not stopped yet. They go with the
+    /// session, as the waits do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stopping: Vec<StoppedTask>,
+    /// The tasks the user stopped that the agent has not been told of: it is, with
+    /// its next message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stopped: Vec<StoppedTask>,
     /// When the running turn started, in milliseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_at: Option<u64>,
@@ -386,6 +394,9 @@ impl Thread {
                 | EventPayload::ParentChanged { .. }
                 | EventPayload::McpServersChanged { .. }
                 | EventPayload::WaitsChanged { .. }
+                | EventPayload::TaskStopping { .. }
+                | EventPayload::TaskStopped { .. }
+                | EventPayload::TaskStopFailed { .. }
         ) {
             self.updated_at = event.ts;
         }
@@ -411,12 +422,19 @@ impl Thread {
         ) {
             self.pending_resume = None;
         }
+        // Every message to the agent tells it what was stopped since the last one.
+        if matches!(
+            event.payload,
+            EventPayload::InputSubmitted { .. } | EventPayload::ConversationReset
+        ) {
+            self.stopped.clear();
+        }
         match &event.payload {
             EventPayload::ThreadStatusChanged { status } => {
                 self.status = *status;
                 // The session died: nothing it waited on will come back.
                 if *status == ThreadStatus::Failed {
-                    self.waits.clear();
+                    self.session_gone();
                 }
             }
             EventPayload::SessionStarted { provider_session, .. } => {
@@ -425,9 +443,9 @@ impl Thread {
                 }
                 self.handover = false;
                 // A new process: whatever the old one waited on went with it.
-                self.waits.clear();
+                self.session_gone();
             }
-            EventPayload::SessionEnded { .. } => self.waits.clear(),
+            EventPayload::SessionEnded { .. } => self.session_gone(),
             EventPayload::ProjectChanged { project } => self.project.clone_from(project),
             EventPayload::ParentChanged { parent } => self.parent.clone_from(parent),
             EventPayload::TitleChanged { title } => {
@@ -541,6 +559,14 @@ impl Thread {
             EventPayload::EnvironmentRemoved => self.set_environment(EnvironmentState::Removed),
             EventPayload::McpServersChanged { servers } => self.mcp_servers.clone_from(servers),
             EventPayload::WaitsChanged { waits } => self.waits.clone_from(waits),
+            EventPayload::TaskStopping { task } => self.stopping.push(task.clone()),
+            EventPayload::TaskStopped { task } => {
+                self.stopping.retain(|stopping| stopping.id != task.id);
+                self.stopped.push(task.clone());
+            }
+            EventPayload::TaskStopFailed { task, .. } => {
+                self.stopping.retain(|stopping| stopping.id != task.id);
+            }
             EventPayload::McpDisabledChanged { disabled } => self.mcp_disabled.clone_from(disabled),
             EventPayload::SkillsChanged { enabled, disabled } => {
                 self.skills_enabled.clone_from(enabled);
@@ -588,6 +614,11 @@ impl Thread {
             self.fork_at = None;
         }
         self.provider_session = Some(session.to_owned());
+    }
+
+    fn session_gone(&mut self) {
+        self.waits.clear();
+        self.stopping.clear();
     }
 
     /// What the session knew and planned is not what the conversation it goes on
@@ -659,6 +690,8 @@ mod tests {
             activity: None,
             todos: Vec::new(),
             waits: Vec::new(),
+            stopping: Vec::new(),
+            stopped: Vec::new(),
             turn_started_at: None,
             last_turn_status: None,
             last_turn_at: None,

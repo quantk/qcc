@@ -6104,3 +6104,140 @@ fn reports_can_be_turned_off_in_the_settings() {
     assert_eq!(child_reports(&events), [vec![loud]]);
     daemon.stop();
 }
+
+fn stopped_labels(thread: &Value) -> Vec<&str> {
+    thread["stopped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|task| task["label"].as_str().unwrap())
+        .collect()
+}
+
+/// Stopping a background command wakes nobody; the agent hears with the next message, even
+/// after a restart, and the message stays the user's own words.
+#[test]
+fn a_background_command_is_stopped_and_the_agent_hears_of_it_with_the_next_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run-bg 20 100000 npm run dev");
+    daemon.wait_for(&id, "turn/completed");
+    let listed = daemon.qcc(&["thread", "stop-task", &id]);
+    assert!(listed.ok && listed.stdout.contains("npm run dev"), "{}", listed.stdout);
+    let task = daemon.thread(&id)["waits"][0]["id"].as_str().unwrap().to_owned();
+    assert!(listed.stdout.starts_with(&task), "{}", listed.stdout);
+    assert!(daemon.qcc(&["thread", "show", &id]).stdout.contains(&format!("[task {task}]")));
+
+    let stopped = daemon.qcc(&["thread", "stop-task", &id, &task]);
+    assert!(stopped.ok, "{}", stopped.stderr);
+    let thread = daemon.thread(&id);
+    assert_eq!(stopped_labels(&thread), ["npm run dev"], "{thread}");
+    assert!(thread.get("waits").is_none() && thread.get("stopping").is_none(), "{thread}");
+    let events = daemon.events(&id);
+    let from = events.iter().position(|e| e["type"] == "task/stopping").unwrap();
+    assert_eq!(
+        types(&events[from..]),
+        ["task/stopping", "item/completed", "thread/waits", "task/stopped"]
+    );
+    assert_eq!(events[from + 1]["item"]["status"], "interrupted");
+    assert!(events[from + 1]["item"]["output"].as_str().unwrap().starts_with("line 1\n"));
+    assert!(daemon.qcc(&["thread", "wait", &id]).ok, "nothing is waited on any more");
+    let again = daemon.qcc(&["thread", "stop-task", &id, &task]);
+    assert!(!again.ok && again.stderr.contains("runs no task"), "{}", again.stderr);
+    daemon.stop();
+
+    let daemon = Daemon::start(dir.path());
+    assert!(daemon.qcc(&["thread", "send", &id, "/notes", "--follow"]).ok);
+    let events = daemon.events(&id);
+    let told = *messages(&events).last().unwrap();
+    assert!(told.contains("The user stopped the background command `npm run dev`"), "{told}");
+    assert_eq!(inputs(&events).last(), Some(&"/notes"));
+    assert!(stopped_labels(&daemon.thread(&id)).is_empty());
+    // Told once.
+    assert!(daemon.qcc(&["thread", "send", &id, "/notes", "--follow"]).ok);
+    assert_eq!(messages(&daemon.events(&id)).last(), Some(&"no notes"));
+    daemon.stop();
+}
+
+/// The user may have the agent told at once: a message of qcc's own, marked as such.
+#[test]
+fn the_agent_is_told_of_stopped_tasks_at_once_when_asked_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run-bg 20 100000 qcc thread wait thr_1");
+    daemon.wait_for(&id, "turn/completed");
+    assert!(daemon.qcc(&["thread", "send", &id, "/subagent-bg 5000 Review it", "--follow"]).ok);
+    let stopped = daemon.qcc(&["thread", "stop-task", &id, "--all", "--tell"]);
+    assert!(stopped.ok, "{}", stopped.stderr);
+    let events = daemon.eventually(&id, "told the agent", |events| {
+        events.iter().filter(|e| e["type"] == "turn/completed").count() == 3
+    });
+    let told = events.iter().rfind(|e| e["type"] == "input/submitted").unwrap();
+    assert_eq!(told["origin"]["kind"], "tasks_stopped", "{told}");
+    assert_eq!(told["origin"]["tasks"].as_array().unwrap().len(), 2);
+    let text = told["text"].as_str().unwrap();
+    assert!(text.starts_with("[qcc] A notification from qcc, not a message from the user"));
+    assert!(text.contains("The user stopped 2 tasks"), "{text}");
+    assert!(text.contains("the sub-agent \"Review it\""), "{text}");
+    assert!(text.contains("the threads themselves go on working"), "{text}");
+    assert!(told.get("notes").is_none(), "said twice: {told}");
+    let nothing = daemon.qcc(&["thread", "stop-task", &id, "--tell"]);
+    assert!(!nothing.ok, "there is nothing left to tell");
+    daemon.stop();
+}
+
+/// A command the turn waits for is stopped alone: the turn goes on without it.
+#[test]
+fn a_turn_goes_on_after_the_command_it_waits_for_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run 20 100000 make");
+    let started = daemon.wait_for(&id, "item/started");
+    let task = started["item"]["task"]["id"].as_str().unwrap();
+    let stopped = daemon.qcc(&["thread", "stop-task", &id, task]);
+    assert!(stopped.ok, "{}", stopped.stderr);
+    let done = daemon.wait_for(&id, "turn/completed");
+    assert_eq!(done["status"], "completed");
+    let events = daemon.events(&id);
+    assert_eq!(messages(&events), ["The command was killed."]);
+    let stopped = events.iter().find(|e| e["type"] == "task/stopped").unwrap();
+    assert_eq!(stopped["task"]["item_id"], started["item"]["id"]);
+    daemon.stop();
+}
+
+/// An agent that will not stop a task says why, and the task goes on; a timer cannot be
+/// stopped at all.
+#[test]
+fn a_task_that_does_not_stop_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run-bg 20 100000 stubborn server");
+    daemon.wait_for(&id, "turn/completed");
+    let refused = daemon.qcc(&["thread", "stop-task", &id, "--all"]);
+    assert!(!refused.ok && refused.stderr.contains("it is stubborn"), "{}", refused.stderr);
+    let thread = daemon.thread(&id);
+    assert!(thread.get("stopping").is_none() && thread.get("stopped").is_none(), "{thread}");
+    assert_eq!(thread["waits"].as_array().unwrap().len(), 1);
+
+    let id = daemon.spawn("/wake 60 later");
+    daemon.wait_for(&id, "turn/completed");
+    let refused = daemon.qcc(&["thread", "stop-task", &id, "wakeup"]);
+    assert!(!refused.ok && refused.stderr.contains("cannot be stopped"), "{}", refused.stderr);
+    daemon.stop();
+}
+
+/// A server left running does not keep whoever waits on the thread waiting.
+#[test]
+fn a_thread_is_done_without_a_server_it_left_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/serve 20 100000 npm run dev");
+    let waited = daemon.qcc(&["thread", "wait", &id, "--timeout", "10"]);
+    assert!(waited.ok, "{}{}", waited.stdout, waited.stderr);
+    assert!(!waited.stdout.contains("still waits on"), "{}", waited.stdout);
+    let listed = daemon.qcc(&["thread", "list"]).stdout;
+    assert!(listed.contains("(left running: command)"), "{listed}");
+    assert!(daemon.qcc(&["thread", "stop-task", &id, "--all"]).ok);
+    assert!(!daemon.qcc(&["thread", "list"]).stdout.contains("left running"));
+    daemon.stop();
+}

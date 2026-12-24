@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use qcc_domain::{
-    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemId, ItemShape,
+    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemId, ItemShape, ItemTask,
     PermissionMode, ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
 };
 use qcc_plugin_host::services::{KvStore, ProcessBackend};
@@ -365,6 +365,36 @@ impl Harness {
     pub fn interrupt(&mut self) -> Result<(), PluginError> {
         let thread = self.thread_id.clone();
         self.call(ProviderRequest::Interrupt { thread })?;
+        self.pump();
+        Ok(())
+    }
+
+    /// The latest open item's task.
+    pub fn running_task(&self) -> Option<ItemTask> {
+        let mut open: Vec<(ItemId, Option<ItemTask>)> = Vec::new();
+        for event in &self.events {
+            match &event.payload {
+                EventPayload::ItemStarted { item, .. } => {
+                    open.push((item.id.clone(), item.task.clone()));
+                }
+                EventPayload::ItemTaskChanged { item_id, task } => {
+                    open.iter_mut()
+                        .filter(|(id, _)| id == item_id)
+                        .for_each(|(_, known)| *known = Some(task.clone()));
+                }
+                EventPayload::ItemCompleted { item, .. } => open.retain(|(id, _)| *id != item.id),
+                _ => {}
+            }
+        }
+        open.into_iter().rev().find_map(|(_, task)| task)
+    }
+
+    /// Stop a task the agent runs, as the user does from qcc.
+    pub fn stop_task(&mut self, task: &str) -> Result<(), PluginError> {
+        let events = self.engine.stop_task(task, 0).expect("a task that can be stopped runs");
+        self.events.extend(events);
+        let thread = self.thread_id.clone();
+        self.call(ProviderRequest::StopTask { thread, task: task.to_owned() })?;
         self.pump();
         Ok(())
     }

@@ -205,6 +205,10 @@ impl Provider for ClaudeCode {
         })
     }
 
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        self.sessions.run(&stop.thread, |bridge| bridge.stop_task(&stop.task))
+    }
+
     fn interrupt(&mut self, thread: String) -> Result<(), String> {
         let Ok(bridge) = self.sessions.bridge(&thread) else {
             return Ok(());

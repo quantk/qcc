@@ -9,6 +9,9 @@
 //! `account/rateLimits/read` and come again in `account/rateLimits/updated` after each turn (see
 //! [`crate::limits`]). A `sleep` item (from its sleep tool, on by default) is the agent pausing
 //! within its turn: it is a wait from `item/started` until `item/completed` or the turn's end.
+//! A command still running when its turn ends stays in its terminal (`processId`) until it ends
+//! or `thread/backgroundTerminals/terminate` ends it; `item/completed` comes either way, and no
+//! turn: Codex looks at it only when it next has a reason to.
 //! A sub-agent (multi-agent, on by default) is a thread of its own whose `turn/*` and `item/*`
 //! notifications come on the same connection with its `threadId`; a `subAgentActivity` item of
 //! kind `started` in the thread that spawned it names it (`agentThreadId`), and its turn's end
@@ -24,7 +27,7 @@ use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{Message, boundary_at, option, slash_command};
 use serde_json::{Value, json};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Call {
     Initialize,
     Thread,
@@ -33,6 +36,8 @@ enum Call {
     Compact,
     Steer,
     Interrupt,
+    /// With the id of the terminal.
+    StopTerminal(String),
 }
 
 /// A string id outside the peer's numbering, so the session's requests keep their numbers.
@@ -179,17 +184,41 @@ struct Running {
     item: String,
     /// Codex's id of the terminal it runs in.
     process: String,
+    command: String,
     /// The turn it started in is over.
     background: bool,
 }
 
 impl Running {
+    fn id(&self) -> &str {
+        if self.process.is_empty() { &self.item } else { &self.process }
+    }
+
+    fn can_stop(&self) -> bool {
+        !self.process.is_empty()
+    }
+
     fn task(&self) -> Delta {
         Delta::ItemTask(ItemTask {
             key: ItemKey::Provider(self.item.clone()),
-            id: if self.process.is_empty() { self.item.clone() } else { self.process.clone() },
+            id: self.id().to_owned(),
             background: self.background,
+            can_stop: self.can_stop(),
         })
+    }
+
+    /// Codex starts no turn when a terminal it left running ends.
+    fn wait(&self) -> AgentWait {
+        AgentWait {
+            id: self.id().to_owned(),
+            kind: WaitKind::Command,
+            label: self.command.clone(),
+            at: None,
+            after_ms: None,
+            every: None,
+            can_stop: self.can_stop(),
+            passive: true,
+        }
     }
 }
 
@@ -197,8 +226,8 @@ pub struct Bridge {
     peer: Peer<Call>,
     /// The model and effort the thread runs, as Codex last said.
     running: SessionModel,
-    /// The `sleep` item the agent is in, if any: what it waits on.
-    sleeping: Option<String>,
+    /// The `sleep` item the agent is in, if any.
+    sleeping: Option<AgentWait>,
     /// The commands of the main thread still running, oldest first. Codex goes on past
     /// one that takes long, and neither the end of a turn nor an interrupt ends it.
     commands: Vec<Running>,
@@ -446,10 +475,8 @@ impl Bridge {
             children: HashMap::new(),
         };
         let mut params = json!({"clientInfo": client_info()});
-        // `thread/memoryMode/set` is behind it; nothing else is asked of it.
-        if bridge.memory_off {
-            params["capabilities"] = json!({"experimentalApi": true});
-        }
+        // `thread/memoryMode/set` and `thread/backgroundTerminals/terminate` are behind it.
+        params["capabilities"] = json!({"experimentalApi": true});
         let initialize = bridge.peer.request("initialize", params, Call::Initialize);
         (bridge, Output { writes: vec![initialize], ..Output::default() })
     }
@@ -598,6 +625,26 @@ impl Bridge {
         Ok(Output { writes: vec![response], ..Output::default() })
     }
 
+    /// Ends the terminal a command runs in, within a turn, which goes on, or after it.
+    pub fn stop_task(&mut self, task: &str) -> Result<Output, String> {
+        let running = self.commands.iter().any(|command| command.process == task);
+        let (Some(thread), true) = (&self.thread, running) else {
+            return Err("the command is not running any more".into());
+        };
+        let request = self.peer.request(
+            "thread/backgroundTerminals/terminate",
+            json!({"threadId": thread, "processId": task}),
+            Call::StopTerminal(task.to_owned()),
+        );
+        Ok(Output { writes: vec![request], ..Output::default() })
+    }
+
+    /// What it waits on, and the commands that outlived their turn.
+    fn waits(&self) -> Delta {
+        let left = self.commands.iter().filter(|command| command.background).map(Running::wait);
+        Delta::Waits(self.sleeping.iter().cloned().chain(left).collect())
+    }
+
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -692,6 +739,15 @@ impl Bridge {
             // The turn's own `turn/completed` is what counts.
             (Call::Interrupt, _) => {}
             (Call::MemoryMode, Ok(_)) => {}
+            // The command's own `item/completed` says that it ended.
+            (Call::StopTerminal(_), Ok(result)) if result["terminated"] == true => {}
+            (Call::StopTerminal(id), result) => {
+                let message = match result {
+                    Ok(_) => "Codex found no such terminal".to_owned(),
+                    Err(error) => error.message,
+                };
+                output.deltas.push(Delta::TaskStopFailed(TaskStopFailure { id, message }));
+            }
             (Call::MemoryMode, Err(error)) => {
                 output.deltas.push(Delta::ProviderWarning(format!(
                     "Codex may still learn from this thread for its own memory: {}",
@@ -785,9 +841,7 @@ impl Bridge {
     ) {
         self.compacting = false;
         // A sleep never outlasts its turn.
-        if self.sleeping.take().is_some() {
-            deltas.push(Delta::Waits(Vec::new()));
-        }
+        let mut changed = self.sleeping.take().is_some();
         self.approvals.clear();
         self.steers_pending.clear();
         self.turn_id = None;
@@ -795,7 +849,11 @@ impl Bridge {
             for command in &mut self.commands {
                 if !std::mem::replace(&mut command.background, true) {
                     deltas.push(command.task());
+                    changed = true;
                 }
+            }
+            if changed {
+                deltas.push(self.waits());
             }
             deltas.push(boundary_at(status, error, turn));
         }
@@ -886,9 +944,8 @@ impl Bridge {
             "item/started" => {
                 let item = &params["item"];
                 if str_field(item, "type") == "sleep" {
-                    let id = str_field(item, "id").to_owned();
-                    deltas.push(Delta::Waits(vec![AgentWait {
-                        id: id.clone(),
+                    self.sleeping = Some(AgentWait {
+                        id: str_field(item, "id").to_owned(),
                         kind: WaitKind::Timer,
                         label: "Sleeping".to_owned(),
                         // Exact when the item says when it started.
@@ -898,14 +955,17 @@ impl Bridge {
                             .map(|(start, duration)| start + duration),
                         after_ms: item["durationMs"].as_u64(),
                         every: None,
-                    }]));
-                    self.sleeping = Some(id);
+                        can_stop: false,
+                        passive: false,
+                    });
+                    deltas.push(self.waits());
                 } else {
                     self.item_started(item, None, deltas);
                     if str_field(item, "type") == "commandExecution" {
                         let command = Running {
                             item: str_field(item, "id").to_owned(),
                             process: str_field(item, "processId").to_owned(),
+                            command: str_field(item, "command").to_owned(),
                             background: false,
                         };
                         deltas.push(command.task());
@@ -924,7 +984,7 @@ impl Bridge {
                 let item = &params["item"];
                 if str_field(item, "type") == "sleep" {
                     if self.sleeping.take().is_some() {
-                        deltas.push(Delta::Waits(Vec::new()));
+                        deltas.push(self.waits());
                     }
                 } else if str_field(item, "type") == "contextCompaction" {
                     deltas.push(Delta::ContextCompacted(Compaction {
@@ -1022,8 +1082,11 @@ impl Bridge {
             return false;
         };
         if method == "item/completed" {
-            self.commands.remove(index);
+            let ended = self.commands.remove(index);
             item_completed(&params["item"], None, deltas);
+            if ended.background {
+                deltas.push(self.waits());
+            }
         } else {
             output_delta(params, deltas);
         }
@@ -1521,6 +1584,8 @@ mod tests {
                 at: Some(241000),
                 after_ms: Some(240000),
                 every: None,
+                can_stop: false,
+                passive: false,
             }])]
         );
         let woke = bridge.on_line(&notify("item/completed", json!({"turnId": "t", "item": sleep})));
@@ -1647,8 +1712,7 @@ mod tests {
             refused.deltas
         );
 
-        let (mut plain, handshake) = Bridge::new(config());
-        assert!(!handshake.writes[0].contains("experimentalApi"));
+        let (mut plain, _) = Bridge::new(config());
         let initialized = plain.on_line(r#"{"id":1,"result":{}}"#);
         assert!(!initialized.writes[1].contains("memories"));
         let ready = plain.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);

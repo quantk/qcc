@@ -216,7 +216,7 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
         wit::Delta::ItemOutputDelta(d) => Delta::ItemOutputDelta { key: key(d.key), text: d.text },
         wit::Delta::ItemTask(t) => Delta::ItemTask {
             key: key(t.key),
-            task: ItemTask { id: t.id, background: t.background },
+            task: ItemTask { id: t.id, background: t.background, can_stop: t.can_stop },
         },
         wit::Delta::Usage(u) => Delta::Usage {
             usage: UsageSnapshot {
@@ -257,6 +257,9 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
             },
         },
         wit::Delta::McpRemoved(name) => Delta::McpRemoved { name },
+        wit::Delta::TaskStopFailed(failure) => {
+            Delta::TaskStopFailed { id: failure.id, message: failure.message }
+        }
         wit::Delta::Waits(waits) => Delta::Waits { waits: waits.into_iter().map(wait).collect() },
         wit::Delta::ContextUsage(c) => Delta::ContextUsage { context: context_usage(c) },
         wit::Delta::ContextCompacted(c) => Delta::ContextCompacted {
@@ -901,6 +904,9 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                         servers: servers.into_iter().map(mcp_server).collect(),
                     })
                 }
+                ProviderRequest::StopTask { thread, task } => {
+                    wit::ProviderRequest::StopTask(wit::TaskStop { thread: thread.0, task })
+                }
                 ProviderRequest::ResolveInteraction { thread, request_id, resolution: r } => {
                     wit::ProviderRequest::ResolveInteraction(wit::InteractionAnswer {
                         thread: thread.0,
@@ -1131,6 +1137,8 @@ fn wait(wait: wit::AgentWait) -> WaitReport {
         at: wait.at,
         after_ms: wait.after_ms,
         every: wait.every,
+        can_stop: wait.can_stop,
+        passive: wait.passive,
     }
 }
 

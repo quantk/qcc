@@ -74,4 +74,4 @@ pub use thread::{
     ThreadActivity, ThreadEnvironment, ThreadState, ThreadStatus, TranscriptEntry, TurnStatus,
 };
 pub use usage::{ThreadUsage, TokenUsage, UsageBucket, UsageSnapshot};
-pub use wait::{AgentWait, WaitKind, WaitReport};
+pub use wait::{AgentWait, StoppedTask, WaitKind, WaitReport};

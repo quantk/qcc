@@ -1,0 +1,66 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"codex","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Count to 25"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"01a2a9b1-6f3f-7e30-9947-d8db220219b3"}
+{"type":"session/model","model":"gpt-6.1-terra","effort":"xhigh"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"I"}
+{"type":"item/text/delta","item_id":"item_1","text":"’ll"}
+{"type":"item/text/delta","item_id":"item_1","text":" run"}
+{"type":"item/text/delta","item_id":"item_1","text":" the"}
+{"type":"item/text/delta","item_id":"item_1","text":" command"}
+{"type":"item/text/delta","item_id":"item_1","text":" once"}
+{"type":"item/text/delta","item_id":"item_1","text":" and"}
+{"type":"item/text/delta","item_id":"item_1","text":" wait"}
+{"type":"item/text/delta","item_id":"item_1","text":" for"}
+{"type":"item/text/delta","item_id":"item_1","text":" it"}
+{"type":"item/text/delta","item_id":"item_1","text":" to"}
+{"type":"item/text/delta","item_id":"item_1","text":" finish"}
+{"type":"item/text/delta","item_id":"item_1","text":"."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"I’ll run the command once and wait for it to finish."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"99422","can_stop":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work"}}
+{"type":"task/stopping","task":{"id":"99422","kind":"command","label":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","item_id":"item_2"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"failed","task":{"id":"99422","can_stop":true},"type":"command","command":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","cwd":"/work","output":"LINE1\nLINE2\nLINE3\nLINE4\nLINE5\n","exit_code":-1}}
+{"type":"task/stopped","task":{"id":"99422","kind":"command","label":"/run/current-system/sw/bin/zsh -lc 'for i in $(seq 1 25); do echo LINE$i; sleep 1; done'","item_id":"item_2"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":195,"output_tokens":73,"cached_input_tokens":16512},"last":{"input_tokens":195,"output_tokens":73,"cached_input_tokens":16512},"model_context_window":475000,"context_used":16780}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"The"}
+{"type":"item/text/delta","item_id":"item_3","text":" command"}
+{"type":"item/text/delta","item_id":"item_3","text":" printed"}
+{"type":"item/text/delta","item_id":"item_3","text":" `"}
+{"type":"item/text/delta","item_id":"item_3","text":"LINE"}
+{"type":"item/text/delta","item_id":"item_3","text":"1"}
+{"type":"item/text/delta","item_id":"item_3","text":"`"}
+{"type":"item/text/delta","item_id":"item_3","text":" through"}
+{"type":"item/text/delta","item_id":"item_3","text":" `"}
+{"type":"item/text/delta","item_id":"item_3","text":"LINE"}
+{"type":"item/text/delta","item_id":"item_3","text":"5"}
+{"type":"item/text/delta","item_id":"item_3","text":"`,"}
+{"type":"item/text/delta","item_id":"item_3","text":" but"}
+{"type":"item/text/delta","item_id":"item_3","text":" the"}
+{"type":"item/text/delta","item_id":"item_3","text":" tool"}
+{"type":"item/text/delta","item_id":"item_3","text":" returned"}
+{"type":"item/text/delta","item_id":"item_3","text":" without"}
+{"type":"item/text/delta","item_id":"item_3","text":" an"}
+{"type":"item/text/delta","item_id":"item_3","text":" exit"}
+{"type":"item/text/delta","item_id":"item_3","text":" status"}
+{"type":"item/text/delta","item_id":"item_3","text":" or"}
+{"type":"item/text/delta","item_id":"item_3","text":" a"}
+{"type":"item/text/delta","item_id":"item_3","text":" session"}
+{"type":"item/text/delta","item_id":"item_3","text":" ID"}
+{"type":"item/text/delta","item_id":"item_3","text":","}
+{"type":"item/text/delta","item_id":"item_3","text":" so"}
+{"type":"item/text/delta","item_id":"item_3","text":" I"}
+{"type":"item/text/delta","item_id":"item_3","text":" could"}
+{"type":"item/text/delta","item_id":"item_3","text":" not"}
+{"type":"item/text/delta","item_id":"item_3","text":" confirm"}
+{"type":"item/text/delta","item_id":"item_3","text":" that"}
+{"type":"item/text/delta","item_id":"item_3","text":" it"}
+{"type":"item/text/delta","item_id":"item_3","text":" finished"}
+{"type":"item/text/delta","item_id":"item_3","text":"."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"The command printed `LINE1` through `LINE5`, but the tool returned without an exit status or a session ID, so I could not confirm that it finished."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":337,"output_tokens":142,"cached_input_tokens":33216},"last":{"input_tokens":142,"output_tokens":69,"cached_input_tokens":16704},"model_context_window":475000,"context_used":16915}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"01a2a9b1-7718-7e63-9bb1-507041ffe48b"}
+{"type":"thread/status","status":"idle"}

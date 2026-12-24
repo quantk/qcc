@@ -60,6 +60,14 @@ impl Timeline {
         &self.pending_interactions
     }
 
+    /// The open item the agent runs as the task `id`.
+    pub fn item_of_task(&self, id: &str) -> Option<&Item> {
+        self.open_items
+            .values()
+            .map(|(_, item)| item)
+            .find(|item| item.task.as_ref().is_some_and(|task| task.id == id))
+    }
+
     pub fn queued_inputs(&self) -> &[(String, UserInput)] {
         &self.queued
     }
@@ -231,6 +239,9 @@ impl Timeline {
             | EventPayload::UsageUpdated { .. }
             | EventPayload::McpServersChanged { .. }
             | EventPayload::WaitsChanged { .. }
+            | EventPayload::TaskStopping { .. }
+            | EventPayload::TaskStopped { .. }
+            | EventPayload::TaskStopFailed { .. }
             | EventPayload::McpDisabledChanged { .. }
             | EventPayload::SkillsChanged { .. }
             | EventPayload::ContextCompacted { .. }

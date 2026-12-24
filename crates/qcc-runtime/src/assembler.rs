@@ -314,6 +314,7 @@ impl DeltaAssembler {
             Delta::McpStatus { .. }
             | Delta::McpRemoved { .. }
             | Delta::Waits { .. }
+            | Delta::TaskStopFailed { .. }
             | Delta::SessionTitle { .. }
             | Delta::SessionModel { .. }
             | Delta::SessionCommands { .. } => {}

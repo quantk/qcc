@@ -13,19 +13,21 @@ use qcc_client::protocol::methods::{
     ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams,
     ThreadList, ThreadListDir, ThreadListDirParams, ThreadListParams, ThreadPaths,
     ThreadPathsParams, ThreadReadFile, ThreadReadFileParams, ThreadRename, ThreadRenameParams,
-    ThreadReset, ThreadResetParams, ThreadRewind, ThreadRewindParams, ThreadRewindPreview,
-    ThreadSearch, ThreadSearchParams, ThreadSend, ThreadSendParams, ThreadSetAgent,
-    ThreadSetAgentParams, ThreadSetAutoResume, ThreadSetAutoResumeParams, ThreadSetMcp,
-    ThreadSetMcpParams, ThreadSetMode, ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams,
-    ThreadSetProject, ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn,
-    ThreadSpawnParams, ThreadStop, ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
-    ThreadUnqueueParams, ThreadWait, ThreadWaitParams, TurnFiles,
+    ThreadReportStopped, ThreadReportStoppedParams, ThreadReset, ThreadResetParams, ThreadRewind,
+    ThreadRewindParams, ThreadRewindPreview, ThreadSearch, ThreadSearchParams, ThreadSend,
+    ThreadSendParams, ThreadSetAgent, ThreadSetAgentParams, ThreadSetAutoResume,
+    ThreadSetAutoResumeParams, ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode,
+    ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
+    ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams,
+    ThreadStop, ThreadStopParams, ThreadStopTask, ThreadStopTaskParams, ThreadTurns,
+    ThreadTurnsParams, ThreadUnqueue, ThreadUnqueueParams, ThreadWait, ThreadWaitParams, TurnFiles,
 };
 use qcc_client::protocol::paths;
 use qcc_client::{Client, EventStream};
 use qcc_domain::{
-    ChangeKind, ChangeScope, ChangedFile, CommentId, DeliverMode, EventPayload, PermissionMode,
-    ProviderId, ThreadEvent, ThreadId, ThreadState, ThreadStatus, TurnId, TurnStatus,
+    ChangeKind, ChangeScope, ChangedFile, CommentId, DeliverMode, EventPayload, Item, ItemShape,
+    PermissionMode, ProviderId, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus, TurnId,
+    TurnStatus, WaitKind,
 };
 use serde::Serialize;
 
@@ -330,6 +332,22 @@ pub(crate) enum ThreadCommand {
         #[arg(long)]
         release: bool,
     },
+    /// Stop single tasks the agent of a thread runs: a command, a monitor, a sub-agent.
+    /// A running turn goes on, and an idle agent is not woken: it is told that the
+    /// user stopped them with the next message, or at once with `--tell`. Without
+    /// tasks, lists what runs.
+    StopTask {
+        thread: String,
+        /// Task ids, from the list or from `qcc thread show`.
+        #[arg(value_name = "TASK")]
+        tasks: Vec<String>,
+        /// Every task in the background that can be stopped.
+        #[arg(long, conflicts_with = "tasks")]
+        all: bool,
+        /// Tell the agent now, which starts a turn.
+        #[arg(long)]
+        tell: bool,
+    },
     /// Wait until threads finish and print each one's state and last message. A
     /// thread has finished when it is idle, failed or archived and its agent waits on
     /// nothing in the background, or when it waits for the user to answer. Exit code
@@ -469,6 +487,56 @@ pub(crate) enum ThreadCommand {
         #[arg(long)]
         follow: bool,
     },
+}
+
+/// One task the agent runs now, as `thread stop-task` lists it.
+#[derive(Debug, Serialize)]
+pub struct RunningTask {
+    pub id: String,
+    pub kind: WaitKind,
+    pub label: String,
+    pub can_stop: bool,
+}
+
+/// What runs in the background, and the commands the running turn waits for.
+fn running_tasks(thread: &Thread, events: &[ThreadEvent]) -> Vec<RunningTask> {
+    let mut open: Vec<Item> = Vec::new();
+    for event in events {
+        match &event.payload {
+            EventPayload::ItemStarted { item, .. } => open.push(item.clone()),
+            EventPayload::ItemTaskChanged { item_id, task } => {
+                if let Some(item) = open.iter_mut().find(|item| &item.id == item_id) {
+                    item.task = Some(task.clone());
+                }
+            }
+            EventPayload::ItemCompleted { item, .. } => open.retain(|known| known.id != item.id),
+            _ => {}
+        }
+    }
+    let mut tasks: Vec<RunningTask> = thread
+        .waits
+        .iter()
+        .map(|wait| RunningTask {
+            id: wait.id.clone(),
+            kind: wait.kind,
+            label: wait.label.clone(),
+            can_stop: wait.can_stop,
+        })
+        .collect();
+    for item in open {
+        let Some(task) = item.task else { continue };
+        if tasks.iter().any(|known| known.id == task.id) {
+            continue;
+        }
+        let (kind, label) = match item.shape {
+            ItemShape::Command { command, .. } => (WaitKind::Command, command),
+            ItemShape::Tool { subagent: Some(agent), .. } => (WaitKind::Agent, agent.description),
+            ItemShape::Tool { name, .. } => (WaitKind::Other, name),
+            _ => continue,
+        };
+        tasks.push(RunningTask { id: task.id, kind, label, can_stop: task.can_stop });
+    }
+    tasks
 }
 
 /// Files to attach, by absolute path: the daemon reads them, from wherever it runs.
@@ -991,6 +1059,52 @@ pub(crate) async fn run(
                 .await?;
             if json {
                 print_json(&Empty {})?;
+            }
+        }
+
+        ThreadCommand::StopTask { thread, tasks, all, tell } => {
+            let thread_id = ThreadId::new(thread);
+            let result =
+                client.call::<ThreadGet>(ThreadGetParams { thread_id: thread_id.clone() }).await?;
+            if tasks.is_empty() && !all && !tell {
+                let mut stream = client.events(thread_id, 0, false).await?;
+                let mut events = Vec::new();
+                while let Some(event) = stream.next().await {
+                    events.push(event);
+                }
+                let running = running_tasks(&result.thread, &events);
+                if json {
+                    print_json(&running)?;
+                } else if running.is_empty() {
+                    out("nothing runs");
+                } else {
+                    running.iter().for_each(|task| out(render::task(task)));
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let tasks = if all {
+                let waits = result.thread.waits.iter().filter(|wait| wait.can_stop);
+                waits.map(|wait| wait.id.clone()).collect()
+            } else {
+                tasks
+            };
+            let mut failed = false;
+            for task_id in tasks {
+                let params = ThreadStopTaskParams { thread_id: thread_id.clone(), task_id };
+                let task = params.task_id.clone();
+                if let Err(error) = client.call::<ThreadStopTask>(params).await {
+                    failed = true;
+                    eprintln!("{task}: {error}");
+                }
+            }
+            if tell {
+                client.call::<ThreadReportStopped>(ThreadReportStoppedParams { thread_id }).await?;
+            }
+            if json {
+                print_json(&Empty {})?;
+            }
+            if failed {
+                return Ok(ExitCode::FAILURE);
             }
         }
 

@@ -25,6 +25,9 @@
 //! |                      | <n>`, one every `<ms>`, and is over with the last one        |
 //! | `/run-bg <ms> <n> <command>` | the same in the background: the turn ends at     |
 //! |                      | once and the command is waited on                            |
+//! | `/serve <ms> <n> <command>` | as `/run-bg`, but nothing waits on it, as with a |
+//! |                      | server left running; like the others it can be stopped,      |
+//! |                      | unless the command has the word `stubborn` in it             |
 //! | `/kv`                | counts invocations in the plugin's key-value store           |
 //! | `/secret <NAME>`     | says how long the secret is, for the thread's project; only  |
 //! |                      | names starting with `ECHO_` are allowed                      |
@@ -158,20 +161,25 @@ struct Run {
     output: String,
     printed: u64,
     background: bool,
+    /// `/serve`: echo does not come back when it ends.
+    passive: bool,
 }
+
+/// A command with this word in it does not let itself be stopped.
+const STUBBORN: &str = "stubborn";
 
 impl Run {
     fn key(&self) -> ItemKey {
         ItemKey::Provider(self.task.clone())
     }
 
-    fn close(self, status: ItemStatus, exit_code: i32) -> Delta {
+    fn close(self, status: ItemStatus, exit_code: Option<i32>) -> Delta {
         let key = self.key();
         let shape = ItemShape::Command(CommandItem {
             command: self.command,
             cwd: None,
             output: Some(self.output),
-            exit_code: Some(exit_code),
+            exit_code,
         });
         Delta::ItemClose(ItemClose { key, shape, status, parent: None })
     }
@@ -426,20 +434,22 @@ impl Session {
             at: None,
             after_ms: None,
             every: None,
+            can_stop: true,
+            passive: false,
         };
         let wakeup = self.wakeup.iter().map(|wakeup| AgentWait {
             after_ms: Some(wakeup.ms),
+            can_stop: false,
             ..wait("wakeup", WaitKind::Timer, &wakeup.says)
         });
         let agent = self
             .background
             .iter()
             .map(|agent| wait(&format!("wait-{}", agent.call), WaitKind::Agent, &agent.task));
-        let runs = self
-            .runs
-            .iter()
-            .filter(|run| run.background)
-            .map(|run| wait(&run.task, WaitKind::Command, &run.command));
+        let runs = self.runs.iter().filter(|run| run.background).map(|run| AgentWait {
+            passive: run.passive,
+            ..wait(&run.task, WaitKind::Command, &run.command)
+        });
         Delta::Waits(wakeup.chain(agent).chain(runs).collect())
     }
 
@@ -463,7 +473,7 @@ impl Session {
         }
         let run = self.runs.remove(index);
         let background = run.background;
-        out.push(run.close(ItemStatus::Completed, 0));
+        out.push(run.close(ItemStatus::Completed, Some(0)));
         if background {
             out.push(self.waits());
         } else {
@@ -472,6 +482,39 @@ impl Session {
             self.mark_points(&mut out);
         }
         Some(out)
+    }
+
+    /// The task ends as if killed; a turn that waited for it goes on to its end.
+    fn stop_task(&mut self, task: &str) -> Result<Vec<Delta>, String> {
+        if let Some(agent) =
+            self.background.take_if(|agent| task.strip_prefix("wait-") == Some(&agent.call))
+        {
+            timers::cancel(agent.timer);
+            return Ok(vec![self.waits()]);
+        }
+        let index = self
+            .runs
+            .iter()
+            .position(|run| run.task == task)
+            .ok_or_else(|| format!("no task {task:?} runs"))?;
+        if self.runs[index].command.contains(STUBBORN) {
+            return Ok(vec![Delta::TaskStopFailed(TaskStopFailure {
+                id: task.to_owned(),
+                message: "it is stubborn".into(),
+            })]);
+        }
+        let run = self.runs.remove(index);
+        timers::cancel(run.timer);
+        let background = run.background;
+        let mut out = vec![run.close(ItemStatus::Interrupted, None)];
+        if background {
+            out.push(self.waits());
+        } else {
+            self.turn = None;
+            out.extend([text("The command was killed."), text_close(), completed()]);
+            self.mark_points(&mut out);
+        }
+        Ok(out)
     }
 
     fn request_id(&mut self) -> String {
@@ -759,8 +802,8 @@ impl Echo {
                     }
                 }
             }
-            "/run" | "/run-bg" => {
-                let background = command == "/run-bg";
+            "/run" | "/run-bg" | "/serve" => {
+                let background = command != "/run";
                 let mut words = rest.splitn(3, char::is_whitespace);
                 let mut number = || words.next().and_then(|word| word.parse::<u64>().ok());
                 let (Some(tick_ms), Some(lines)) = (number(), number()) else {
@@ -775,6 +818,7 @@ impl Echo {
                     output: String::new(),
                     printed: 0,
                     background,
+                    passive: command == "/serve",
                 };
                 let key = run.key();
                 out.push(Delta::ItemOpen(ItemOpen {
@@ -782,7 +826,12 @@ impl Echo {
                     key: key.clone(),
                     shape: command_item(&run.command, None),
                 }));
-                out.push(Delta::ItemTask(ItemTask { key, id: run.task.clone(), background }));
+                out.push(Delta::ItemTask(ItemTask {
+                    key,
+                    id: run.task.clone(),
+                    background,
+                    can_stop: true,
+                }));
                 session.runs.push(run);
                 if background {
                     out.push(session.waits());
@@ -1105,6 +1154,12 @@ impl Provider for Echo {
 
     fn interrupt(&mut self, thread: String) -> Result<(), String> {
         self.interrupt_turn(&thread)
+    }
+
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        let session = self.sessions.get_mut(&stop.thread).ok_or("the session was not started")?;
+        let out = session.stop_task(&stop.task)?;
+        deltas::emit(&stop.thread, &out)
     }
 
     fn stop(&mut self, thread: String) -> Result<(), String> {

@@ -57,6 +57,7 @@ Create, drive and inspect threads.
 - [`qcc thread unqueue`](#qcc-thread-unqueue) — Take a queued message back before it is delivered and print it. The id is the `queue_id` that `thread send --json` printed.
 - [`qcc thread agent`](#qcc-thread-agent) — Go on with another agent, model or effort. Another agent starts a new session and is told the conversation so far; `qcc provider models` lists the models and their effort levels.
 - [`qcc thread stop`](#qcc-thread-stop) — Interrupt the running turn of a thread.
+- [`qcc thread stop-task`](#qcc-thread-stop-task) — Stop single tasks the agent of a thread runs: a command, a monitor, a sub-agent. A running turn goes on, and an idle agent is not woken: it is told that the user stopped them with the next message, or at once with `--tell`. Without tasks, lists what runs.
 - [`qcc thread wait`](#qcc-thread-wait) — Wait until threads finish and print each one's state and last message. A thread has finished when it is idle, failed or archived and its agent waits on nothing in the background, or when it waits for the user to answer. Exit code 0: every last turn completed (or the thread waits for the user); 1: one failed or was interrupted; 124: the timeout ran out first.
 - [`qcc thread list`](#qcc-thread-list) — List threads, oldest first, children under their parents.
 - [`qcc thread changes`](#qcc-thread-changes) — List the files a thread changed in its environment, and the commits it made there.
@@ -335,6 +336,19 @@ qcc thread stop [OPTIONS] <THREAD>
 
 - `<THREAD>`
 - `--release` — Also release the provider session.
+
+### qcc thread stop-task
+
+Stop single tasks the agent of a thread runs: a command, a monitor, a sub-agent. A running turn goes on, and an idle agent is not woken: it is told that the user stopped them with the next message, or at once with `--tell`. Without tasks, lists what runs.
+
+```sh
+qcc thread stop-task [OPTIONS] <THREAD> [TASK]...
+```
+
+- `<THREAD>`
+- `<TASK>` — Task ids, from the list or from `qcc thread show`.
+- `--all` — Every task in the background that can be stopped.
+- `--tell` — Tell the agent now, which starts a turn.
 
 ### qcc thread wait
 

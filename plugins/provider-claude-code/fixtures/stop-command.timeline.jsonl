@@ -1,0 +1,30 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Count to 30"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"bcc60ff5-4c57-44f4-8bb5-cf968d12eb0b"}
+{"type":"session/model","model":"claude-haiku-5-5"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":24969},"context_used":24971}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"command","command":"for i in $(seq 1 30); do echo LINE$i; sleep 1; done"}}
+{"type":"item/task","item_id":"item_1","task":{"id":"bd1qw6k7q","can_stop":true}}
+{"type":"task/stopping","task":{"id":"bd1qw6k7q","kind":"command","label":"for i in $(seq 1 30); do echo LINE$i; sleep 1; done","item_id":"item_1"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"failed","task":{"id":"bd1qw6k7q","can_stop":true},"type":"command","command":"for i in $(seq 1 30); do echo LINE$i; sleep 1; done","output":"Exit code 137\nLINE1\nLINE2\nLINE3\nLINE4\nLINE5\nLINE6"}}
+{"type":"task/stopped","task":{"id":"bd1qw6k7q","kind":"command","label":"for i in $(seq 1 30); do echo LINE$i; sleep 1; done","item_id":"item_1"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":5,"cached_input_tokens":25594},"context_used":25596}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"The"}
+{"type":"item/text/delta","item_id":"item_2","text":" command was"}
+{"type":"item/text/delta","item_id":"item_2","text":" killed ("}
+{"type":"item/text/delta","item_id":"item_2","text":"exit "}
+{"type":"item/text/delta","item_id":"item_2","text":"137) after printing LINE"}
+{"type":"item/text/delta","item_id":"item_2","text":"1 through LINE6,"}
+{"type":"item/text/delta","item_id":"item_2","text":" so the"}
+{"type":"item/text/delta","item_id":"item_2","text":" loop did"}
+{"type":"item/text/delta","item_id":"item_2","text":" not finish all"}
+{"type":"item/text/delta","item_id":"item_2","text":" 30 i"}
+{"type":"item/text/delta","item_id":"item_2","text":"terations."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"The command was killed (exit 137) after printing LINE1 through LINE6, so the loop did not finish all 30 iterations."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":4,"output_tokens":355,"cached_input_tokens":50563},"last":{"input_tokens":2,"output_tokens":217,"cached_input_tokens":25594},"model_context_window":1000000,"context_used":25596}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"165db420-a6f8-4329-8322-61bf05332bfa"}
+{"type":"thread/status","status":"idle"}

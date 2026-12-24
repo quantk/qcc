@@ -4,11 +4,13 @@ use qcc_client::protocol::methods::{
     CommandContribution, PluginInfo, ThreadArchiveResult, WaitedThread,
 };
 use qcc_domain::{
-    Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState, EventPayload,
-    InteractionId, InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState,
-    PermissionMode, ProviderLimits, Question, SettingKind, SubAgent, Thread, ThreadEvent, ThreadId,
-    ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
+    AgentWait, Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState,
+    EventPayload, InteractionId, InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus,
+    McpState, PermissionMode, ProviderLimits, Question, SettingKind, SubAgent, Thread, ThreadEvent,
+    ThreadId, ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
 };
+
+use crate::thread::RunningTask;
 
 fn status(status: ThreadStatus) -> &'static str {
     match status {
@@ -27,9 +29,16 @@ pub fn thread_line(thread: &Thread) -> String {
         thread.title.as_deref().unwrap_or("(untitled)")
     );
     // An idle thread may still come back on its own: say what it waits on.
-    if !thread.waits.is_empty() {
-        let kinds: Vec<&str> = thread.waits.iter().map(|wait| wait_kind(wait.kind)).collect();
-        line.push_str(&format!("  (waits on {})", kinds.join(", ")));
+    for (does, passive) in [("waits on", false), ("left running:", true)] {
+        let kinds: Vec<&str> = thread
+            .waits
+            .iter()
+            .filter(|wait| wait.passive == passive)
+            .map(|wait| wait_kind(wait.kind))
+            .collect();
+        if !kinds.is_empty() {
+            line.push_str(&format!("  ({does} {})", kinds.join(", ")));
+        }
     }
     line
 }
@@ -52,17 +61,19 @@ fn utc_clock(ms: u64) -> String {
 }
 
 fn waits(thread: &Thread, now: u64) -> Vec<String> {
-    thread
-        .waits
-        .iter()
-        .enumerate()
-        .map(|(at, wait)| {
-            let mut line = format!(
-                "{:<10}{:<10} {}",
-                if at == 0 { "waits" } else { "" },
-                wait_kind(wait.kind),
-                clip(&wait.label, 80)
-            );
+    // What brings the agent back, then what it only left running.
+    let (left, awaited): (Vec<_>, Vec<_>) = thread.waits.iter().partition(|wait| wait.passive);
+    let headed = |heading, waits: Vec<_>| {
+        waits
+            .into_iter()
+            .enumerate()
+            .map(move |(at, wait)| (if at == 0 { heading } else { "" }, wait))
+    };
+    headed("waits", awaited)
+        .chain(headed("runs", left))
+        .map(|(heading, wait): (&str, &AgentWait)| {
+            let mut line =
+                format!("{:<10}{:<10} {}", heading, wait_kind(wait.kind), clip(&wait.label, 80));
             if let Some(every) = &wait.every {
                 line.push_str(&format!("  ({})", every.to_lowercase()));
             }
@@ -75,9 +86,20 @@ fn waits(thread: &Thread, now: u64) -> Vec<String> {
             if let Some(when) = when {
                 line.push_str(&format!("  {when}"));
             }
+            if thread.stopping.iter().any(|task| task.id == wait.id) {
+                line.push_str("  (stopping)");
+            } else if wait.can_stop {
+                line.push_str(&format!("  [task {}]", wait.id));
+            }
             line
         })
         .collect()
+}
+
+/// A task the agent runs, for the list of what can be stopped.
+pub fn task(task: &RunningTask) -> String {
+    let id = if task.can_stop { task.id.as_str() } else { "(cannot be stopped)" };
+    format!("{id:<20}  {:<10} {}", wait_kind(task.kind), clip(&task.label, 80))
 }
 
 /// Threads as a tree: children under their parents, oldest first at each level.
@@ -159,7 +181,7 @@ pub fn waited(waited: &WaitedThread) -> String {
         text.push_str(&format!(
             "
 (still waits on {} in the background and goes on by itself)",
-            plural_waits(thread.waits.len())
+            plural_waits(thread.waits.iter().filter(|wait| !wait.passive).count())
         ));
     }
     if let Some(message) = &waited.last_message {
@@ -705,6 +727,12 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         EventPayload::ItemTaskChanged { task, .. } if task.background => {
             "(a command goes on in the background)".to_owned()
         }
+        EventPayload::TaskStopped { task } => {
+            format!("(the user stopped: {})", clip(&task.label, 80))
+        }
+        EventPayload::TaskStopFailed { task, message } => {
+            format!("(could not stop {}: {message})", clip(&task.label, 80))
+        }
         EventPayload::ProviderError { message } => format!("error: {message}"),
         EventPayload::ProviderWarning { message } => format!("warning: {message}"),
         EventPayload::SessionEnded { reason: Some(reason) } => format!("session ended: {reason}"),
@@ -788,6 +816,7 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         // `thread show` lists the servers and the waits; every change is not news.
         | EventPayload::McpServersChanged { .. }
         | EventPayload::WaitsChanged { .. }
+        | EventPayload::TaskStopping { .. }
         | EventPayload::InteractionResolved { .. }
         // `thread turns` tells which turn's files a checkpoint holds.
         | EventPayload::CheckpointSaved { .. }

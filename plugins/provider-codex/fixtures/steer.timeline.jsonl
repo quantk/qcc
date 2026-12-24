@@ -25,10 +25,10 @@
 {"type":"item/text/delta","item_id":"item_1","text":" numbers"}
 {"type":"item/text/delta","item_id":"item_1","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"I’ll read the two files in the requested order, then list the numbers."}}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"2617"},"type":"fileRead","path":"/work/note.txt"}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"2617"},"type":"fileRead","path":"/work/note.txt"}}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","task":{"id":"35561"},"type":"fileRead","path":"/work/other.txt"}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","task":{"id":"35561"},"type":"fileRead","path":"/work/other.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","task":{"id":"2617","can_stop":true},"type":"fileRead","path":"/work/note.txt"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","task":{"id":"2617","can_stop":true},"type":"fileRead","path":"/work/note.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","task":{"id":"35561","can_stop":true},"type":"fileRead","path":"/work/other.txt"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","task":{"id":"35561","can_stop":true},"type":"fileRead","path":"/work/other.txt"}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":11396,"output_tokens":84,"cached_input_tokens":35456},"last":{"input_tokens":137,"output_tokens":83,"cached_input_tokens":23296},"model_context_window":475000,"context_used":23516}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_4","text":"1"}

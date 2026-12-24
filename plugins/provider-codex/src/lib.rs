@@ -108,6 +108,11 @@ impl Provider for Codex {
         self.sessions.apply(&thread, output)
     }
 
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        let output = self.sessions.bridge(&stop.thread)?.stop_task(&stop.task)?;
+        self.sessions.apply(&stop.thread, output)
+    }
+
     fn stop(&mut self, thread: String) -> Result<(), String> {
         let Some(mut bridge) = self.sessions.kill(&thread) else { return Ok(()) };
         deltas::emit(&thread, &bridge.stopped())

@@ -72,6 +72,8 @@ fn generate() -> String {
         .method::<AutomationRunNow>()
         .method::<AutomationRuns>()
         .method::<ThreadStop>()
+        .method::<ThreadStopTask>()
+        .method::<ThreadReportStopped>()
         .method::<ThreadList>()
         .method::<ThreadWatch>()
         .method::<ThreadGet>()

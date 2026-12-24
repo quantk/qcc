@@ -390,6 +390,11 @@ interface types {
     after-ms: option<u64>,
     /// How often it fires, in the agent's words (`Every minute`), for a recurring one.
     every: option<string>,
+    /// The provider takes `stop-task` with this `id`: qcc offers the user to stop it.
+    can-stop: bool,
+    /// The agent does not come back when it ends, as with a server it left running:
+    /// the thread counts as done without it.
+    passive: bool,
   }
 
   record session-model {
@@ -416,6 +421,14 @@ interface types {
     /// end; close it when the task ends, in whatever turn or none. Whatever is still
     /// open when the session ends is settled by the core.
     background: bool,
+    /// The provider takes `stop-task` with this `id`: qcc offers the user to stop it.
+    can-stop: bool,
+  }
+
+  /// A task the agent would not stop, and why, for the user.
+  record task-stop-failure {
+    id: string,
+    message: string,
   }
 
   variant delta {
@@ -463,6 +476,9 @@ interface types {
     /// the one before. The waits end with the session; an agent that keeps none
     /// never sends this.
     waits(list<agent-wait>),
+    /// The agent would not stop a task (`stop-task`). When it did, close the item and
+    /// report the waits without it: the core tells by them that it is stopped.
+    task-stop-failed(task-stop-failure),
     /// What the context window holds now, part by part. Only from a provider that
     /// declares `context-usage`.
     context-usage(context-usage),
@@ -1053,6 +1069,12 @@ interface types {
     resolution: interaction-resolution,
   }
 
+  record task-stop {
+    thread: thread-id,
+    /// The `id` of an `item-task` or an `agent-wait`.
+    task: string,
+  }
+
   variant provider-request {
     start(session-start),
     /// A user message that starts a turn. The core sends it only while no turn runs.
@@ -1065,6 +1087,10 @@ interface types {
     /// Release the session. After returning, the plugin holds nothing for the thread.
     stop(thread-id),
     resolve-interaction(interaction-answer),
+    /// The user stops one task, during a turn or between turns; the turn goes on. Sent
+    /// only for one reported with `can-stop`. Ask the agent and return: the core waits
+    /// for the task to end, or for `task-stop-failed`. An error refuses at once.
+    stop-task(task-stop),
     /// The models the agent offers. Usually answered `deferred`: asking the agent
     /// means running it.
     list-models,

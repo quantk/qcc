@@ -1,9 +1,11 @@
 use qcc_domain::{
-    Delta, EventPayload, InteractionRequest, InteractionResolution, ItemKey, ItemShape, ItemTask,
-    McpServerStatus, McpState, Question, QuestionAnswer, TextChannel, Thread, ThreadEvent,
-    ThreadStatus, TurnStatus, WaitKind, WaitReport,
+    Delta, EventPayload, InteractionRequest, InteractionResolution, ItemKey, ItemShape, ItemStatus,
+    ItemTask, McpServerStatus, McpState, Question, QuestionAnswer, TextChannel, Thread,
+    ThreadEvent, ThreadStatus, TurnStatus, WaitKind, WaitReport,
 };
-use qcc_runtime::{EngineError, NewThread, SequentialMint, Supervisor, SupervisorError, Timeline};
+use qcc_runtime::{
+    EngineError, NewThread, SequentialMint, Supervisor, SupervisorError, ThreadEngine, Timeline,
+};
 
 fn supervisor() -> Supervisor {
     Supervisor::new(|| Box::new(SequentialMint::default()))
@@ -229,7 +231,16 @@ fn the_session_s_commands_last_as_long_as_it() {
 }
 
 fn wait(id: &str, kind: WaitKind, at: Option<u64>, after_ms: Option<u64>) -> WaitReport {
-    WaitReport { id: id.into(), kind, label: format!("wait {id}"), at, after_ms, every: None }
+    WaitReport {
+        id: id.into(),
+        kind,
+        label: format!("wait {id}"),
+        at,
+        after_ms,
+        every: None,
+        can_stop: true,
+        passive: false,
+    }
 }
 
 #[test]
@@ -689,6 +700,80 @@ fn a_request_of_the_core_waits_like_a_providers_and_a_turn_end_cancels_it() {
     assert_projection(&journal, supervisor.thread(&id).unwrap());
 }
 
+#[test]
+fn a_task_is_stopped_once_its_item_and_its_wait_are_gone() {
+    let command = || ItemShape::Command {
+        command: "npm run dev".into(),
+        cwd: None,
+        output: None,
+        exit_code: None,
+    };
+    let key = || ItemKey::Provider("run".into());
+    let close = |status| Delta::ItemClose { key: key(), shape: command(), status, parent: None };
+    let run = |engine: &mut ThreadEngine, can_stop: bool, at: u64| {
+        let task = ItemTask { id: "7".into(), background: true, can_stop };
+        let mut waits = vec![wait("7", WaitKind::Command, None, None)];
+        waits[0].can_stop = can_stop;
+        engine.apply_deltas(
+            [
+                Delta::TurnOpen,
+                Delta::ItemOpen { key: key(), shape: command(), parent: None },
+                Delta::ItemTask { key: key(), task },
+                Delta::Waits { waits },
+                Delta::TurnBoundary {
+                    status: TurnStatus::Completed,
+                    error: None,
+                    claim_if_idle: false,
+                    point: None,
+                },
+            ],
+            at,
+        )
+    };
+    let mut supervisor = supervisor();
+    let mut journal = supervisor.create(new_thread("t1"), 0).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    journal.extend(run(engine, true, 1));
+    assert_eq!(engine.stop_task("8", 2), Err(EngineError::NoSuchTask("8".into())));
+
+    let asked = engine.stop_task("7", 2).unwrap();
+    assert_eq!(types(&asked), ["task/stopping"]);
+    let task = engine.thread().stopping[0].clone();
+    // The command itself, not what the agent calls it.
+    assert_eq!((task.label.as_str(), task.background), ("npm run dev", true));
+    assert!(task.item_id.is_some());
+    journal.extend(asked);
+    assert_eq!(engine.stop_task("7", 3).unwrap(), [], "asked already");
+    journal.extend(engine.apply_deltas([Delta::Waits { waits: Vec::new() }], 4));
+    assert_eq!(engine.thread().stopping.len(), 1, "its item is still open");
+    let over = engine.apply_deltas([close(ItemStatus::Interrupted)], 5);
+    assert_eq!(types(&over), ["item/completed", "task/stopped"]);
+    journal.extend(over);
+    assert_eq!(engine.thread().stopped, [task]);
+    // The next message to the agent tells it.
+    journal.extend(engine.submit_input("go on".into(), 6));
+    assert!(engine.thread().stopped.is_empty());
+
+    // One that ends by itself first was not stopped, and one refused goes on.
+    journal.extend(run(engine, true, 7));
+    journal.extend(engine.stop_task("7", 8).unwrap());
+    let refused = engine.task_stop_failed("7", "no".into(), 9);
+    assert_eq!(types(&refused), ["task/stop-failed"]);
+    journal.extend(refused);
+    assert!(engine.thread().stopping.is_empty());
+    journal.extend(engine.stop_task("7", 10).unwrap());
+    let ended =
+        engine.apply_deltas([close(ItemStatus::Completed), Delta::Waits { waits: Vec::new() }], 11);
+    assert_eq!(types(&ended), ["item/completed", "thread/waits", "task/stop-failed"]);
+    journal.extend(ended);
+    assert!(engine.thread().stopped.is_empty());
+
+    journal.extend(engine.submit_input("again".into(), 12));
+    journal.extend(run(engine, false, 13));
+    assert_eq!(engine.stop_task("7", 14), Err(EngineError::CannotStop("npm run dev".into())));
+    assert_projection(&journal, engine.thread());
+}
+
 fn print(text: &str) -> Delta {
     Delta::ItemOutputDelta { key: ItemKey::Provider("run".into()), text: text.into() }
 }
@@ -705,7 +790,7 @@ fn what_a_command_prints_is_told_live_and_not_journaled() {
         "TOKEN".to_owned(),
         "glpat-abc123".to_owned(),
     )])));
-    let task = ItemTask { id: "7".into(), background: true };
+    let task = ItemTask { id: "7".into(), background: true, can_stop: true };
     journal.extend(engine.apply_deltas(
         [
             Delta::TurnOpen,

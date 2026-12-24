@@ -51,6 +51,7 @@ mod rpc;
 mod secrets;
 mod sessions;
 mod skills;
+mod stops;
 mod thread_events;
 mod threads;
 mod toggle;
@@ -119,6 +120,8 @@ pub(crate) enum Action {
     Interrupt,
     Release,
     UpdateMcp,
+    /// Stop the task with this id.
+    StopTask(String),
     /// Compact the session's context, in a turn of the provider's own.
     Compact,
     /// Release, then start the conversation afresh: the old session's end belongs
@@ -316,6 +319,15 @@ struct Waiter {
     responder: Responder,
 }
 
+/// Someone who asked to stop a task and hears once it ended.
+struct StopWaiter {
+    thread: ThreadId,
+    task: String,
+    /// The `task/stopping` event of their request, unless one was under way.
+    asked_at: Option<u64>,
+    responder: Responder,
+}
+
 struct Watch {
     plugin: String,
     thread: ThreadId,
@@ -387,6 +399,7 @@ pub(crate) struct Core {
     connection_devices: HashMap<u64, String>,
     waiters: Vec<Waiter>,
     next_waiter: u64,
+    stop_waiters: Vec<StopWaiter>,
     watches: Vec<Watch>,
     child_reports: children::ChildReports,
     /// Turns that ended since plugins were last told, oldest first.
@@ -558,6 +571,7 @@ impl Core {
             connection_devices: HashMap::new(),
             waiters: Vec::new(),
             next_waiter: 0,
+            stop_waiters: Vec::new(),
             watches: Vec::new(),
             child_reports: Default::default(),
             turn_ends: Vec::new(),
@@ -622,6 +636,7 @@ impl Core {
             self.drain_queues();
             self.schedule_resumes();
             self.settle_waits();
+            self.settle_stops();
             self.report_children();
             self.announce_turn_ends();
             if !streamed {
@@ -768,6 +783,7 @@ impl Core {
             }
         }
         let mut resolved = Vec::new();
+        let mut refused = Vec::new();
         for event in &events {
             match &event.payload {
                 EventPayload::TurnCompleted { status, .. } => {
@@ -780,6 +796,9 @@ impl Core {
                     if self.secret_asks.contains_key(interaction_id) =>
                 {
                     resolved.push((interaction_id.clone(), resolution.clone()));
+                }
+                EventPayload::TaskStopFailed { task, message } => {
+                    refused.push((event.thread_id.clone(), task.id.clone(), message.clone()));
                 }
                 _ => {}
             }
@@ -795,5 +814,8 @@ impl Core {
             });
         }
         self.settle_secret_asks(resolved);
+        for (thread, task, message) in refused {
+            self.stop_refused(&thread, &task, &message);
+        }
     }
 }

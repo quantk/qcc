@@ -549,6 +549,32 @@ pub struct ThreadStopParams {
     pub mode: StopMode,
 }
 
+method!(
+    /// Stop one task the agent runs — a command, a monitor, a sub-agent — and nothing
+    /// else: a running turn goes on, and an idle agent is not woken. It is told with
+    /// its next message, or by `thread.report_stopped`. Only for a wait or an item's
+    /// task with `can_stop`. Returns once the task ended; an error says why it did not.
+    ThreadStopTask, "thread.stop_task", ThreadStopTaskParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadStopTaskParams {
+    pub thread_id: ThreadId,
+    /// `AgentWait::id` or `ItemTask::id`.
+    pub task_id: String,
+}
+
+method!(
+    /// Tell the agent now, in a turn of its own, of the tasks the user stopped
+    /// (`Thread::stopped`) instead of with its next message. Refused while it works.
+    ThreadReportStopped, "thread.report_stopped", ThreadReportStoppedParams => ThreadSendResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadReportStoppedParams {
+    pub thread_id: ThreadId,
+}
+
 method!(ThreadList, "thread.list", ThreadListParams => ThreadListResult);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

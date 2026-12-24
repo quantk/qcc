@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ids::ItemId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WaitKind {
@@ -32,6 +34,13 @@ pub struct AgentWait {
     /// How often it fires, in the agent's words (`Every minute`), for a recurring one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub every: Option<String>,
+    /// The user can stop it from qcc: its provider takes `stop-task` for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_stop: bool,
+    /// The agent does not come back when it ends, as with a server it left running:
+    /// the thread is done without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passive: bool,
 }
 
 /// One wait as a bridge reports it. Some agents say when a wait fires, others only
@@ -50,6 +59,10 @@ pub struct WaitReport {
     pub after_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub every: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_stop: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passive: bool,
 }
 
 impl WaitReport {
@@ -61,8 +74,34 @@ impl WaitReport {
             let before = known.iter().find(|wait| wait.id == self.id && wait.kind == self.kind);
             Some(before.and_then(|wait| wait.at).unwrap_or(now.saturating_add(after)))
         });
-        AgentWait { id: self.id, kind: self.kind, label: self.label, at, every: self.every }
+        AgentWait {
+            id: self.id,
+            kind: self.kind,
+            label: self.label,
+            at,
+            every: self.every,
+            can_stop: self.can_stop,
+            passive: self.passive,
+        }
     }
+}
+
+/// A task the user stops, as it was when they asked: a command, a monitor or a
+/// sub-agent the agent runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct StoppedTask {
+    /// The agent's id of it: of an [`AgentWait`], an [`crate::ItemTask`] or both.
+    pub id: String,
+    pub kind: WaitKind,
+    /// The command, or what the agent calls the task.
+    pub label: String,
+    /// The timeline item that runs it. Absent when its call returned long ago, as a
+    /// background sub-agent's does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<ItemId>,
+    /// The agent had gone on without waiting for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
 }
 
 #[cfg(test)]
@@ -77,6 +116,8 @@ mod tests {
             at,
             after_ms,
             every: None,
+            can_stop: false,
+            passive: false,
         }
     }
 

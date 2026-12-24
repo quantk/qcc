@@ -106,7 +106,7 @@ use types::{
     InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport,
     OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionContext,
     SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
-    ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
+    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
     TranscriberStatus, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
     UiRender, UiRequest, UiViewInfo,
 };
@@ -173,6 +173,17 @@ pub trait Provider {
     fn stop(&mut self, thread: String) -> Result<(), String> {
         let _ = thread;
         Ok(())
+    }
+
+    /// Stop one task the agent runs, by the `id` it was reported with; called only for
+    /// one reported with `can_stop`. The turn, if one runs, goes on. The core tells by
+    /// the task's item and wait that it stopped; report [`Delta::TaskStopFailed`] when
+    /// the agent answers that it will not.
+    ///
+    /// [`Delta::TaskStopFailed`]: types::Delta::TaskStopFailed
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        let _ = stop;
+        Err("this provider cannot stop a single task".into())
     }
 
     /// The user answered an `interaction-request` this provider emitted.
@@ -768,6 +779,7 @@ pub mod __private {
                     ProviderRequest::Steer(input) => provider.steer(input).map(done),
                     ProviderRequest::Interrupt(thread) => provider.interrupt(thread).map(done),
                     ProviderRequest::Stop(thread) => provider.stop(thread).map(done),
+                    ProviderRequest::StopTask(stop) => provider.stop_task(stop).map(done),
                     ProviderRequest::ResolveInteraction(answer) => {
                         provider.resolve_interaction(answer).map(done)
                     }

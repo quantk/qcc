@@ -7,8 +7,8 @@
 {"type":"session/model","model":"claude-haiku-5-5"}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":24933},"context_used":24935}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"command","command":"sleep 15; echo finished"}}
-{"type":"thread/waits","waits":[{"id":"bwl6mh2v4","kind":"command","label":"Run sleep 15 then echo finished in background"}]}
-{"type":"item/task","item_id":"item_1","task":{"id":"bwl6mh2v4","background":true}}
+{"type":"thread/waits","waits":[{"id":"bwl6mh2v4","kind":"command","label":"Run sleep 15 then echo finished in background","can_stop":true}]}
+{"type":"item/task","item_id":"item_1","task":{"id":"bwl6mh2v4","background":true,"can_stop":true}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_2","text":"Started the background job ("}
 {"type":"item/text/delta","item_id":"item_2","text":"`sleep 15; ech"}
@@ -22,7 +22,7 @@
 {"type":"usage/updated","usage":{"total":{"input_tokens":4,"output_tokens":158,"cached_input_tokens":51826},"last":{"input_tokens":2,"output_tokens":42,"cached_input_tokens":26893},"model_context_window":1000000,"context_used":26895}}
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"2d485c8d-31b3-46c0-8aea-3b4aba1db10e"}
 {"type":"thread/status","status":"idle"}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","task":{"id":"bwl6mh2v4","background":true},"type":"command","command":"sleep 15; echo finished","output":"Command running in background with ID: bwl6mh2v4. Output is being written to: /tmp/claude/-work/4dca7928-b4ca-45c5-ba6c-0df4e4a1e90c/tasks/bwl6mh2v4.output. You will be notified when it completes. To check interim output, use Read on that file path.","exit_code":0}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","task":{"id":"bwl6mh2v4","background":true,"can_stop":true},"type":"command","command":"sleep 15; echo finished","output":"Command running in background with ID: bwl6mh2v4. Output is being written to: /tmp/claude/-work/4dca7928-b4ca-45c5-ba6c-0df4e4a1e90c/tasks/bwl6mh2v4.output. You will be notified when it completes. To check interim output, use Read on that file path.","exit_code":0}}
 {"type":"thread/waits","waits":[]}
 {"type":"turn/started","turn_id":"turn_2"}
 {"type":"thread/status","status":"active"}

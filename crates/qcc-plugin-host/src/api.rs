@@ -117,6 +117,11 @@ pub enum ProviderRequest {
         thread: ThreadId,
         servers: Vec<McpServer>,
     },
+    /// Stop one task the agent runs; only for one it reported as `can_stop`.
+    StopTask {
+        thread: ThreadId,
+        task: String,
+    },
     ResolveInteraction {
         thread: ThreadId,
         request_id: String,

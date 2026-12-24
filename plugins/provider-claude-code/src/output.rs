@@ -123,12 +123,13 @@ impl Outputs {
     /// The call of a background task returned: its item stays open for as long as the task.
     pub fn left_running(&mut self, task: &str, call: Call, path: &str, said: String) -> Delta {
         let key = ItemKey::Provider(call.id.clone());
+        let can_stop = call.parent.is_none();
         let running = self.follow(task, call);
         running.background = Some(said);
         if !path.is_empty() {
             running.paths.insert(0, path.to_owned());
         }
-        Delta::ItemTask(ItemTask { key, id: task.to_owned(), background: true })
+        Delta::ItemTask(ItemTask { key, id: task.to_owned(), background: true, can_stop })
     }
 
     /// The call returned with all it has to say.

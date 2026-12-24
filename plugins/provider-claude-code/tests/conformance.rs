@@ -707,3 +707,41 @@ fn a_report_handed_back_from_the_background_is_its_last_word() {
     // The call's own result only tells the model how to wait for it.
     assert_eq!(agent_call(&harness).0, None);
 }
+
+/// The user stops the command the turn waits for: Claude sees it killed and goes on.
+#[test]
+fn a_command_is_stopped_within_its_turn() {
+    let (mut harness, _) = replay(&["stop-command"]);
+    harness.start(Some("Count to 30")).unwrap();
+    harness.wait_until("the command to have a task", |h| h.running_task().is_some());
+    let task = harness.running_task().unwrap();
+    assert!(task.can_stop && !task.background);
+    harness.stop_task(&task.id).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "stop-command");
+    let stopped = &harness.thread().stopped;
+    assert_eq!((stopped.len(), &stopped[0].id), (1, &task.id));
+    assert_eq!(stopped[0].label, "for i in $(seq 1 30); do echo LINE$i; sleep 1; done");
+    assert_eq!(harness.turn_statuses(), [(TurnStatus::Completed, None)]);
+}
+
+/// A sub-agent in the background is stopped with whatever it runs. Claude takes that up in a
+/// turn of its own, as it does when one ends by itself.
+#[test]
+fn a_sub_agent_in_the_background_is_stopped() {
+    let (mut harness, _) = replay(&["stop-subagent"]);
+    harness.start(Some("Count slowly in a sub-agent")).unwrap();
+    harness.wait_until("the sub-agent's command to run", |h| h.running_task().is_some());
+    // Its steps are not stopped one by one.
+    assert!(!harness.running_task().unwrap().can_stop);
+    let wait = harness.thread().waits[0].clone();
+    assert_eq!((wait.kind, wait.can_stop, wait.passive), (WaitKind::Agent, true, false));
+    harness.stop_task(&wait.id).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "stop-subagent");
+    assert!(harness.thread().waits.is_empty() && harness.thread().stopping.is_empty());
+    let stopped = &harness.thread().stopped;
+    assert_eq!((stopped.len(), stopped[0].label.as_str()), (1, "Count slowly"));
+    assert!(stopped[0].background && stopped[0].item_id.is_none());
+    assert_eq!(turns_of_its_own(&harness), 1);
+}

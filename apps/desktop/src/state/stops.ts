@@ -2,6 +2,7 @@
 // said of the stopped ones. The timeline and the bar over the composer read the same thread.
 
 import type { AgentWait, Item, StoppedTask, Thread } from "../api/protocol.gen";
+import { commandLabel } from "./shell";
 
 export type TaskStop = {
   /** The agent's id of the task, to stop it by. */
@@ -47,7 +48,12 @@ export function untoldStops(thread: Thread): readonly StoppedTask[] {
   return (thread.stopped ?? []).filter((task) => task.background);
 }
 
+/** What the agent calls a task, or the command it is. */
+export function taskLabel(task: Pick<StoppedTask, "kind" | "label">): string {
+  return task.kind === "command" ? commandLabel(task.label) : task.label.trim().split("\n")[0]!;
+}
+
 export function stoppedTitle(tasks: readonly StoppedTask[]): string {
   if (tasks.length !== 1) return `Stopped ${tasks.length} background tasks`;
-  return `Stopped ${tasks[0]!.label.split("\n")[0]!.trim() || "a background task"}`;
+  return `Stopped ${taskLabel(tasks[0]!) || "a background task"}`;
 }

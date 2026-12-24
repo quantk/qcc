@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseShell, shellSteps, unwrap } from "./shell";
+import { commandLabel, parseShell, shellSteps, unwrap } from "./shell";
 
 const commands = (text: string) => parseShell(text).commands.map((command) => [command.words, command.next]);
 
@@ -41,6 +41,16 @@ describe("parseShell", () => {
       expect(parseShell(text).opaque, text).toBe(true);
     }
     expect(parseShell("set -e; ls").opaque).toBe(false);
+  });
+});
+
+describe("a command's label", () => {
+  it("is what an agent's own shell was given, on one line", () => {
+    expect(commandLabel("/run/current-system/sw/bin/zsh -lc 'npm run dev'")).toBe("npm run dev");
+    expect(commandLabel(`bash -lc "for i in 1 2; do echo $i; done"`)).toBe("for i in 1 2; do echo $i; done");
+    expect(commandLabel("cd web && npm run dev\n# more")).toBe("cd web && npm run dev");
+    expect(commandLabel("bash ./check.sh")).toBe("bash ./check.sh");
+    expect(commandLabel("")).toBe("");
   });
 });
 

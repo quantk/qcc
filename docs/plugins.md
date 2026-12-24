@@ -436,7 +436,8 @@ never writes them to the journal, so the item's close must still carry the whole
 the `background` is one the agent went on without waiting for: it stays open past its turn until the
 bridge closes it or its session ends, and its output and its close may come when no turn is open. When
 the agent also [waits](#what-the-agent-waits-on) on that task, use the same id for both, so that the
-wait leads to the item. In tests, `qcc_plugin_testkit::Harness::printed` is what an item has printed so
+wait leads to the item. `can_stop` says that the user can have the task
+[stopped](#stopping-a-task). In tests, `qcc_plugin_testkit::Harness::printed` is what an item has printed so
 far. `plugins/provider-codex` does this, and `plugins/provider-echo` with `/run` and `/run-bg`.
 
 ## What the agent waits on
@@ -451,6 +452,22 @@ wait ends. The waits go with the session: qcc forgets them when it ends or a new
 bridge need not clear them on exit. `plugins/provider-claude-code/src/waits.rs` follows Claude
 Code's background tasks, wakeups and scheduled prompts; `plugins/provider-echo` sets one with
 `/wake`.
+
+`passive` marks a wait the agent does not come back for when it ends, such as a server it left
+running: it is shown and can be stopped, but the thread is done without it. `can_stop` says that the
+user can have it [stopped](#stopping-a-task).
+
+## Stopping a task
+
+A user can stop one task of an agent and leave its turn and its other tasks alone. Declare it per
+task, with `can_stop` on `Delta::ItemTask` and on `AgentWait`; qcc asks only for those. The request
+is `Provider::stop_task(TaskStop { thread, task })`, with the id the task was declared by. Pass it on
+to the agent and return; an `Err` refuses it at once. That the task stopped qcc learns the way it
+learns that any task ended: its item closes and its wait leaves the list. If the agent refuses later,
+send `Delta::TaskStopFailed { id, message }`; one that says nothing for 15 seconds counts as refused.
+Do not tell the agent who stopped the task: qcc does, for every provider, with the next message. In
+tests, `qcc_plugin_testkit::Harness::stop_task` asks for it. `plugins/provider-claude-code` and
+`plugins/provider-codex` pass it to the agent, `plugins/provider-echo` shows it without one.
 
 ## Sub-agents
 

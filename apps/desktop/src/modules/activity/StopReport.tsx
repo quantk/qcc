@@ -1,6 +1,7 @@
 import { SquareIcon } from "lucide-react";
 
 import type { StoppedTask } from "../../api/protocol.gen";
+import { taskLabel } from "../../state/stops";
 import { kindName } from "../../state/waits";
 import { plural } from "../../util/format";
 import { AgentReport } from "../timeline/AgentReport";
@@ -24,7 +25,7 @@ export function StopReport(props: { tasks: readonly StoppedTask[]; text: string 
               <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="shrink-0 text-muted-foreground">{kindName(task.kind)}</span>
               <span className="min-w-0 truncate" title={task.label}>
-                {task.label}
+                {taskLabel(task)}
               </span>
             </li>
           );

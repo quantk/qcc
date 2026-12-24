@@ -234,6 +234,15 @@ export function unwrap(words: readonly string[]): { words: readonly string[] } |
   }
 }
 
+/** A command on one line, as the user would type it: some agents hand each one to a shell of their own. */
+export function commandLabel(command: string): string {
+  const { commands, opaque } = parseShell(command);
+  const [only] = commands;
+  const inner = !opaque && commands.length === 1 && SHELLS.test(only!.words[0] ?? "") ? unwrap(only!.words) : null;
+  const line = inner && "script" in inner ? inner.script : command;
+  return line.trim().split("\n")[0]!.trim();
+}
+
 export type Step = {
   words: readonly string[];
   /** Exit code 0 of the whole line means this command ran and succeeded. */

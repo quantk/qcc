@@ -250,8 +250,14 @@ long (a completed wait for `COMPLETED_SHOWN_MS`, a failed one until dismissed or
 message) is decided in `state/subthreads.ts` (`backgroundActivities`), tested beside it. A block
 in this slot may render nothing once its moment passes; `BlockStack` then leaves no gap for it.
 `modules/waits` keeps the hourglass with the soonest countdown, or the count, on the thread's card
-and sidebar row; the wording and how often the clock ticks (`tickMs`: every second in the last two
+and sidebar row (`passive` waits, which do not bring the agent back, are left out of it); the wording and how often the clock ticks (`tickMs`: every second in the last two
 minutes, else every 15 s) are in `state/waits.ts`.
+
+Stopping one task is `store().stopTask`: which steps and waits offer it, and which are being
+stopped, `state/stops.ts` reads from the `Thread` (`waits`, `stopping`, `stopped`), so the timeline
+(`modules/timeline/stopStep.tsx`) and the bar always agree. The button (`StopButton` from the kit)
+goes in `ItemTrace`'s `actions`, beside what folds the line, never in it. A stopped step keeps
+`stoppedTs` in its timeline entry, which also keeps it out of step groups.
 
 Threads an agent starts through `qcc thread spawn` are drawn in the timeline as a **Subthreads**
 card (`modules/subthreads/SubthreadsTrace.tsx`) instead of the commands. Which threads a step

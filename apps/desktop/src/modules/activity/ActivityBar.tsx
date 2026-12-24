@@ -15,7 +15,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import type { AgentWait, Thread } from "../../api/protocol.gen";
 import { store, useApp } from "../../state/store";
-import { waitStop } from "../../state/stops";
+import { taskLabel, waitStop } from "../../state/stops";
 import {
   type Activity,
   type ActivityInput,
@@ -124,7 +124,7 @@ function tasksOf(activity: Activity): readonly AgentWait[] {
 }
 
 function nameOf(task: AgentWait): string {
-  return task.label || kindName(task.kind).toLowerCase();
+  return taskLabel(task) || kindName(task.kind).toLowerCase();
 }
 
 /** Stops what the line stands for: the one task, or all that can be stopped. */
@@ -190,7 +190,7 @@ function WaitRow({ background, thread, now }: { background: BackgroundWait; thre
   const { wait, command, entryKey, startedAt } = background;
   const Icon = WAIT_ICONS[wait.kind];
   const stop = waitStop(wait, thread);
-  const label = wait.label || command;
+  const label = taskLabel(wait) || command;
   const when = stop?.stopping
     ? "Stopping…"
     : whenText(wait, now) || (startedAt !== undefined ? elapsed(now - startedAt) : "");
@@ -264,7 +264,7 @@ function ActivityDetails({ activity, thread, now }: { activity: Activity; thread
             <li key={task.id} className="flex min-w-0 items-center gap-2 px-2 py-1">
               <span className="shrink-0 text-muted-foreground">{kindName(task.kind)}</span>
               <span className="min-w-0 truncate" title={task.label}>
-                {task.label}
+                {taskLabel(task)}
               </span>
             </li>
           ))}
@@ -342,7 +342,7 @@ export function ActivityBar(context: ThreadContext) {
           {title}
         </span>
         {lead.kind === "stopped" && (
-          <span className="min-w-0 truncate text-muted-foreground @max-xl/activity:text-meta @max-xl/activity:whitespace-normal">
+          <span className="min-w-0 shrink-[99] truncate text-muted-foreground @max-xl/activity:text-meta @max-xl/activity:whitespace-normal">
             <span className="@max-xl/activity:hidden">· </span>
             {HEARS_LATER}
           </span>

@@ -8,7 +8,8 @@
 
 import type { AgentWait, Item, StoppedTask, Thread } from "../api/protocol.gen";
 import { activityText, failureText } from "./selectors";
-import { stoppedTitle, untoldStops } from "./stops";
+import { stoppedTitle, taskLabel, untoldStops } from "./stops";
+import { commandLabel } from "./shell";
 import { splitThreadIds } from "./threadRefs";
 import type { Entry, ItemEntry } from "./timeline";
 import type { TimelineRow } from "./traceGroups";
@@ -543,7 +544,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
         return {
           wait,
           startedAt: entry?.ts,
-          command: entry?.item.type === "command" ? entry.item.command.split("\n")[0]!.trim() : undefined,
+          command: entry?.item.type === "command" ? commandLabel(entry.item.command) : undefined,
           entryKey: entry?.key,
         };
       }),
@@ -621,7 +622,7 @@ export function activityTitle(activity: Activity): string {
       const { wait, command } = activity.waits[0]!;
       if (wait.kind !== "command") return wait.label || "Waiting in the background";
       if (command) return `Running ${command}`;
-      return wait.label || "Waiting for background command";
+      return taskLabel(wait) || "Waiting for background command";
     }
     case "stopped":
       return stoppedTitle(activity.tasks);

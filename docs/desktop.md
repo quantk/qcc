@@ -258,6 +258,15 @@ the end and says how many lines came before. The wheel scrolls the box once you 
 into it; while you scroll the timeline past it, the timeline keeps going. A command the agent left
 running when it went on stays in the timeline as running, "in the background", until it ends.
 
+### Stopping what an agent runs
+
+A command, monitor or sub-agent that runs has a square after its line; under the pointer it turns
+into a red **Stop**. It stops that one task, without asking again, and the agent's turn goes on. The
+line says "stopping…" until the agent confirms, then "stopped by you" and how long it ran; what it
+printed stays. If it could not be stopped, a message says why. A sub-agent is stopped on its own
+line, not on its steps. The square is there only where the agent can do it
+([which tasks of which agents](agents.md#stopping-one-task)).
+
 A tool's output unfolds to its first 12 lines with "Show all N lines" under them. What you open or
 close stays where it is on the screen: the timeline stops following the end until you scroll.
 
@@ -416,12 +425,19 @@ Right over the composer stands the **background activity** line, while there is 
 - the agent asking you something in the timeline ("Waiting for approval");
 - what the agent itself [waits on in the background](agents.md#background-waits): a command it left
   running ("Running cargo build", with its time when the command is in the timeline), a monitor, a
-  sub-agent, a timer or a scheduled prompt, or "3 background tasks" for several.
+  sub-agent, a timer or a scheduled prompt, or "3 background tasks" for several;
+- background tasks [you stopped](#stopping-what-an-agent-runs), while the agent is at rest:
+  "Stopped cargo test · the agent will know with your next message". **Tell agent now** sends the
+  agent a message about it at once, which starts a turn; × only puts the line away.
+
+A background task has a square that stops it, on the line itself when it is the only one and on its
+row in the details; **Stop all** stops every one that can be. On "Waiting on 2 subthreads" the
+square stops the waiting, not the threads.
 
 The most pressing one leads the line (a failure, then what waits for you, then work under way),
 and `+2` counts the others. A click unfolds the details of each: a row per thread (a click opens
 it), and per background task its kind, label and when it fires ("fires in 4m", "gives up in 5m" for
-a monitor, "every minute, next in 30s"). Moved to the chips, it shows the leading line.
+a monitor, "every minute, next in 30s") or how long it has run. Moved to the chips, it shows the leading line.
 
 ### What agents are told
 

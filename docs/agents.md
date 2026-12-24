@@ -498,7 +498,7 @@ starts a turn on its own. Until then the thread looks idle, so qcc shows what it
 | Agent       | What it waits on                                                              |
 | ----------- | ----------------------------------------------------------------------------- |
 | Claude Code | `Bash` with `run_in_background`, `Monitor`, `Agent` with `run_in_background`, `ScheduleWakeup`, `CronCreate` |
-| Codex       | its sleep tool, while it sleeps within a turn                                 |
+| Codex       | its sleep tool, while it sleeps within a turn; commands it left running, though it does not come back for them |
 | opencode    | nothing: ACP has no background work                                           |
 | Antigravity | nothing: ACP has no background work                                           |
 | echo        | `/wake <seconds> <text>` sets a wakeup that starts a turn saying `<text>`     |
@@ -526,6 +526,37 @@ What ends a wait:
   agent exits or fails, the daemon restarts), its waits are gone, and so are they in qcc. A
   background sub-agent's own steps between turns go under its call in the timeline (see
   [Sub-agents](#sub-agents)); the agent hears how it went and says so in the turn that follows.
+
+Codex does not start a turn when a command it left running ends, so that command is shown but does
+not count as something the thread waits on: a development server left running does not keep the
+thread from being done, for `qcc thread wait` and for the parent alike. `qcc thread list` says
+`(left running: command)` instead of `waits on`.
+
+## Stopping one task
+
+You can stop one thing the agent runs and leave the rest of its work alone: in the app
+([what it looks like](desktop.md#stopping-what-an-agent-runs)) or with
+`qcc thread stop-task <thread> <task>`; without a task it lists what runs, and `--all` stops
+everything that can be stopped.
+
+| Agent       | What can be stopped                                                           |
+| ----------- | ----------------------------------------------------------------------------- |
+| Claude Code | commands, in the background and, from some 3 seconds in, within a turn; monitors; sub-agents. Not timers and scheduled prompts |
+| Codex       | commands, within a turn and left running                                      |
+| opencode, Antigravity | nothing: ACP has no way to stop less than the turn                  |
+| echo        | `/run`, `/run-bg`, `/serve`, `/subagent-bg`                                   |
+
+- A task is **stopping** until the agent confirms that it ended. If the agent refuses, or says
+  nothing for 15 seconds, the task is shown as running again and you are told why.
+- Stopping a command within a turn does not end the turn: the agent sees the command fail and goes
+  on.
+- The agent is not started because a task was stopped. qcc adds a note to the next message it gets,
+  whoever sends it: what the user stopped, and that it should not be started again unless the user
+  asks. `--tell`, or **Tell agent now** in the app, sends that as a message of its own, once the
+  agent is at rest. (Claude Code itself starts a turn when a background *sub-agent* of its was
+  stopped.)
+- Stopping a `qcc thread wait` the agent runs stops only the waiting; the threads go on working,
+  and the agent is told so.
 
 ## Output while a command runs
 

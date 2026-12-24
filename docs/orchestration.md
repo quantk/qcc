@@ -54,7 +54,8 @@ A thread **has finished** when it is done or waits for the user:
 
 - **done**: idle, failed or archived, and its agent waits on nothing in the background that would
   bring it back on its own (the `waits on …` that `qcc thread list` shows: a background command, a
-  monitor, a timer). A thread whose last turn was interrupted or failed is done even so. A thread
+  monitor, a timer). A command that is only `left running`, such as a development server of Codex,
+  does not count: the agent does not come back for it. A thread whose last turn was interrupted or failed is done even so. A thread
   waiting for a usage limit to reset (`pending_resume`) is working.
 - **waiting for the user**: it cannot go on until the user answers an approval or a question, so
   whoever waits on it should hear about it now.

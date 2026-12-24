@@ -41,6 +41,13 @@ function outcome(status: ItemStatus): string | null {
   return status === "declined" || status === "interrupted" ? status : null;
 }
 
+/** The user had what the item runs stopped; `stopping` until the agent confirms it. */
+export type StopState = "stopping" | "stopped";
+
+function stopText(stop: StopState): ReactNode {
+  return stop === "stopping" ? "stopping…" : <span className="text-destructive">stopped by you</span>;
+}
+
 function hasContent(children: ReactNode): boolean {
   return children !== undefined && children !== null && children !== false;
 }
@@ -57,6 +64,8 @@ export function ItemTrace(props: {
   /** Marks the item failed even when its status does not, as a non-zero exit does. */
   failed?: boolean;
   description?: ReactNode;
+  /** Said instead of the description and of how the item ended. */
+  stop?: StopState;
   timing?: Timing;
   open?: boolean;
   titleClassName?: string;
@@ -72,18 +81,20 @@ export function ItemTrace(props: {
   // its end; keeping it in place also stops that.
   const keep = useKeepInPlace();
   const trigger = useRef<HTMLButtonElement>(null);
-  const end = outcome(props.status);
+  const stopped = props.stop === "stopped";
+  const end = stopped ? null : outcome(props.status);
+  const description = props.stop ? stopText(props.stop) : props.description;
   const line = (
-    <TraceLine status={lineStatus(props.status, props.failed)}>
+    <TraceLine status={stopped ? undefined : lineStatus(props.status, props.failed)}>
       <TraceIcon>{props.icon}</TraceIcon>
       <TraceTitle className={props.titleClassName} title={props.hint}>
         {props.title}
       </TraceTitle>
-      {props.description && <TraceDescription>{props.description}</TraceDescription>}
+      {description && <TraceDescription>{description}</TraceDescription>}
       <Duration
-        timing={props.timing}
+        timing={props.stop === "stopping" ? undefined : props.timing}
         running={props.status === "pending"}
-        prefix={props.description ? "· " : undefined}
+        prefix={description ? "· " : undefined}
         as={DurationSlot}
       />
       {end && <TraceDescription>{end}</TraceDescription>}
@@ -168,11 +179,14 @@ export function CommandTrace(props: {
   background?: boolean;
   exitCode?: number | null;
   status: ItemStatus;
+  stop?: StopState;
   timing?: Timing;
+  actions?: ReactNode;
   /** What the command did, shown under its output: the files it changed. */
   children?: ReactNode;
 }) {
-  const failed = props.exitCode !== undefined && props.exitCode !== null && props.exitCode !== 0;
+  // The code of a killed command says nothing: the user stopped it.
+  const failed = props.stop !== "stopped" && props.exitCode !== undefined && props.exitCode !== null && props.exitCode !== 0;
   const running = props.status === "pending";
   const verb = running ? "Running" : "Ran";
   const printed = useMemo(() => props.live ?? (props.output ? { text: props.output, skipped: 0 } : null), [props.live, props.output]);
@@ -195,6 +209,8 @@ export function CommandTrace(props: {
       failed={failed}
       timing={props.timing}
       description={running && props.background && "in the background"}
+      stop={props.stop}
+      actions={props.actions}
       open={!!props.children}
       glimpse={running && printed && <LastLine text={printed.text} />}
     >
@@ -221,6 +237,7 @@ export function ToolTrace(props: {
   task?: boolean;
   /** Said beside how long it has run. */
   description?: string;
+  stop?: StopState;
   timing?: Timing;
   actions?: ReactNode;
 }) {
@@ -242,6 +259,7 @@ export function ToolTrace(props: {
       status={props.status}
       timing={props.timing}
       description={props.description}
+      stop={props.stop}
       actions={props.actions}
       glimpse={running && printed && <LastLine text={printed.text} />}
     >
@@ -249,7 +267,7 @@ export function ToolTrace(props: {
         <div className="flex flex-col gap-2">
           {hasInput && <Code name="input" text={JSON.stringify(props.input, null, 2)} language="json" />}
           {printed ? (
-            <OutputBlock output={printed} live={running} failed={props.status === "failed"} />
+            <OutputBlock output={printed} live={running} failed={props.status === "failed" && props.stop !== "stopped"} />
           ) : props.output ? (
             <Code name="output" text={props.output} language="ansi" failed={props.status === "failed"} />
           ) : null}

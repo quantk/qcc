@@ -4,8 +4,9 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
+/** What brings the agent back when it ends; not a server it merely left running. */
 export function waitsOf(thread: Thread): readonly AgentWait[] {
-  return thread.waits ?? [];
+  return (thread.waits ?? []).filter((wait) => !wait.passive);
 }
 
 export function showsWaits(thread: Thread): boolean {

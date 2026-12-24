@@ -36,6 +36,7 @@ export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
     case "user":
       // qcc's report on finished children is a card: a head, a row per thread, the folded text.
       if (entry.origin?.kind === "children_finished") return 100 + entry.origin.threads.length * 30;
+      if (entry.origin?.kind === "tasks_stopped") return 100 + entry.origin.tasks.length * 26;
       return textHeight(entry.text) + 20 + entry.notes.length * 20 + (entry.attachments.length > 0 ? ATTACHMENTS : 0);
     case "notice":
     case "conversation":

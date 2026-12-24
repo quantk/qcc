@@ -1181,6 +1181,20 @@ export class AppStore {
     return this.attempt(() => this.api.call("thread.stop", { thread_id: threadId, mode: "interrupt" }));
   }
 
+  /** Resolves once the task ended; until then the thread itself says that it is stopping. */
+  async stopTask(threadId: ThreadId, task: string, what: string) {
+    try {
+      await this.api.call("thread.stop_task", { thread_id: threadId, task_id: task });
+    } catch (error) {
+      this.showError(`Could not stop ${what}: ${errorMessage(error)}`);
+    }
+  }
+
+  /** Has the agent told now of what the user stopped, instead of with the next message. */
+  reportStopped(threadId: ThreadId) {
+    return this.attempt(() => this.api.call("thread.report_stopped", { thread_id: threadId }));
+  }
+
   resolve(threadId: ThreadId, interactionId: InteractionId, resolution: InteractionResolution) {
     return this.attempt(() =>
       this.api.call("interaction.resolve", {

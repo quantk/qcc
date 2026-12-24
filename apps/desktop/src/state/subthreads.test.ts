@@ -235,6 +235,24 @@ describe("the activity bar", () => {
     expect(backgroundActivities({ thread: parent, entries: [spawnDone, wait, user(9000)], threads, now: later })).toEqual([]);
   });
 
+  it("says what the user stopped, until the agent hears of it or the line is put away", () => {
+    const task = { id: "t1", kind: "command" as const, label: "npm run dev", background: true };
+    const parent = thread(P, { parent: null, stopped: [task] });
+    const [stopped] = backgroundActivities({ thread: parent, entries: [], threads: {}, now: 3000 });
+    expect(activityTitle(stopped!)).toBe("Stopped npm run dev");
+    expect(isDismissible(stopped!)).toBe(true);
+    const dismissed = new Set([stopped!.key]);
+    expect(backgroundActivities({ thread: parent, entries: [], threads: {}, now: 3000, dismissed })).toEqual([]);
+    // Another one stopped after that is news; what still runs comes first.
+    const more = thread(P, {
+      parent: null,
+      stopped: [task, { ...task, id: "t2" }],
+      waits: [{ id: "t3", kind: "command", label: "make", passive: true, can_stop: true }],
+    });
+    const both = backgroundActivities({ thread: more, entries: [], threads: {}, now: 3000, dismissed });
+    expect(both.map(activityTitle)).toEqual(["make", "Stopped 2 background tasks"]);
+  });
+
   it("follows a wait sent to the background while the agent says it waits on that task", () => {
     const task: AgentWait = { id: "bwl6mh2v4", kind: "command", label: "Wait for the subthreads" };
     const wait = entry(

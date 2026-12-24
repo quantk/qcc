@@ -30,7 +30,7 @@ export const GROUP_MIN_STEPS = 3;
 const NO_STEPS: StepCounts = { command: 0, read: 0, search: 0, tool: 0, thought: 0 };
 
 function stepKind(entry: Entry): StepKind | "silent" | null {
-  if (entry.kind !== "item") return null;
+  if (entry.kind !== "item" || entry.stoppedTs !== undefined) return null;
   const known = kinds.get(entry.item);
   if (known !== undefined) return known;
   const kind = itemStepKind(entry.item);
@@ -42,8 +42,8 @@ function stepKind(entry: Entry): StepKind | "silent" | null {
 const kinds = new WeakMap<Item, StepKind | "silent" | null>();
 
 /**
- * `null` for what stays a line of its own: anything still running, anything that failed or
- * was declined (so it is not hidden), what links to threads, edits and sub-agents, which
+ * `null` for what stays a line of its own: anything still running, anything that failed, was
+ * declined or was stopped by the user (so it is not hidden), what links to threads, edits and sub-agents, which
  * are what the work is about. `"silent"` for thinking with nothing to show.
  */
 function itemStepKind(item: Item): StepKind | "silent" | null {

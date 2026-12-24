@@ -28,6 +28,7 @@ import { useNow } from "../../util/useNow";
 import type { Timing } from "../../state/durations";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { stopStep } from "../timeline/stopStep";
 import { PhaseIcon, Segments, StateDot, phaseText, stateText } from "./Progress";
 
 /** The Agents tab's block id (`modules/lineage`), where "View all subthreads" leads. */
@@ -209,8 +210,8 @@ export function SubthreadsTrace(props: { steps: readonly SpawnStep[]; thread: Th
  * the background goes on after its command returned, as long as the agent says it waits on
  * that task; the output (each thread's state and last message) unfolds below.
  */
-export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; timing?: Timing }) {
-  const { item, thread } = props;
+export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; timing?: Timing; stoppedAt?: number }) {
+  const { item, thread, stoppedAt } = props;
   const known = useApp((state) => state.threads);
   const live = useApp((state) => state.outputs[thread.id]?.[item.id]);
   const ids = waitedIds(item.command) ?? [];
@@ -220,6 +221,7 @@ export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; 
   const settled = waited.length > 0 && waited.every((child) => isSettled(subthreadState(child)));
   const timing = useMemo<Timing | undefined>(() => {
     if (!props.timing) return undefined;
+    if (stoppedAt !== undefined) return { startedAt: props.timing.startedAt, endedAt: stoppedAt };
     if (running) return { startedAt: props.timing.startedAt };
     if (settled && props.timing.endedAt !== undefined && !/\s--any\b/.test(item.command)) {
       // Waiting on all of them is over when the last one settled; a wait sent to the
@@ -228,11 +230,12 @@ export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; 
       return { startedAt: props.timing.startedAt, endedAt: Math.max(end, props.timing.endedAt) };
     }
     return props.timing;
-  }, [props.timing, running, settled, waited, item.command]);
-  const failed = item.exit_code !== undefined && item.exit_code !== null && item.exit_code !== 0 && item.exit_code !== 124;
+  }, [props.timing, stoppedAt, running, settled, waited, item.command]);
+  const { stop, button } = stopStep({ item, thread, stoppedAt, what: "waiting; the subthreads go on" });
+  const failed = stoppedAt === undefined && item.exit_code !== undefined && item.exit_code !== null && item.exit_code !== 0 && item.exit_code !== 124;
   const title = running
     ? "Waiting for subthreads to finish"
-    : item.exit_code === 124
+    : item.exit_code === 124 || stoppedAt !== undefined
       ? `Stopped waiting for ${plural(ids.length, "subthread")}`
       : `Waited for ${plural(ids.length, "subthread")}`;
   return (
@@ -242,7 +245,9 @@ export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; 
       hint={item.command}
       status={running ? "pending" : item.status}
       failed={failed}
+      stop={stop}
       timing={timing}
+      actions={button}
     >
       <RememberedScope name="command">
         <CommandTrace
@@ -252,6 +257,7 @@ export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; 
           background={item.task?.background}
           exitCode={item.exit_code}
           status={item.status}
+          stop={stop}
           timing={props.timing}
         />
       </RememberedScope>

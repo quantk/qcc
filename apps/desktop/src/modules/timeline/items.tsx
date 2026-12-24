@@ -34,6 +34,7 @@ import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
 import { InStepGroup } from "./StepGroup";
 import { SubAgentTrace } from "./SubAgent";
+import { stopStep } from "./stopStep";
 import { isSpawnItem, isWaitItem } from "../../state/subthreads";
 import { SubthreadsTrace, SubthreadsWaitTrace } from "../subthreads/SubthreadsTrace";
 
@@ -52,6 +53,11 @@ function summarize(value: unknown): string {
   if (value === null || value === undefined) return "";
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
+}
+
+function taskDescription(input: unknown): string | null {
+  const said = input && typeof input === "object" && "description" in input ? input.description : null;
+  return typeof said === "string" && said.trim() !== "" ? said : null;
 }
 
 /** The path opens the file at the lines read. */
@@ -100,7 +106,7 @@ function FileReadTrace(props: {
 }
 
 /** Registered per type, so any one can be replaced. */
-export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProps) {
+export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemRendererProps) {
   const live = useApp((state) => state.outputs[thread.id]?.[item.id]);
   switch (item.type) {
     case "agentMessage":
@@ -163,6 +169,7 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
         </ItemTrace>
       );
     case "command": {
+      const { stop, button } = stopStep({ item, thread, stoppedAt, what: item.command });
       const plain = (
         <CommandTrace
           command={item.command}
@@ -171,7 +178,9 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           live={live}
           background={item.task?.background}
           status={item.status}
+          stop={stop}
           timing={timing}
+          actions={button}
         >
           {steps?.length
             ? steps.map((entry) => (
@@ -186,7 +195,9 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
         const spawn = [{ item, ts: timing?.startedAt ?? 0, endTs: timing?.endedAt }];
         return <SubthreadsTrace steps={spawn} thread={thread} fallback={plain} />;
       }
-      if (isWaitItem(item)) return <SubthreadsWaitTrace item={item} thread={thread} timing={timing} />;
+      if (isWaitItem(item)) {
+        return <SubthreadsWaitTrace item={item} thread={thread} timing={timing} stoppedAt={stoppedAt} />;
+      };
       return plain;
     }
     case "fileChange": {
@@ -237,16 +248,20 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           } hint={item.query} status={item.status} timing={timing} />;
     case "tool": {
       if (item.subagent) {
-        return <SubAgentTrace item={item} subagent={item.subagent} thread={thread} timing={timing} steps={steps} />;
+        return <SubAgentTrace item={item} subagent={item.subagent} thread={thread} timing={timing} steps={steps} stoppedAt={stoppedAt} />;
       }
       // Whatever the agent calls the tool, a key of its input names the file.
       const file = toolFileRef(item.input);
+      // A task it runs is known by what the agent says of it, better than by its input.
+      const about = item.task ? taskDescription(item.input) : null;
+      const { stop, button } = stopStep({ item, thread, stoppedAt, what: about ?? item.name });
+      const watching = (thread.waits ?? []).some((wait) => wait.kind === "monitor" && wait.id === item.task?.id);
       return (
         <ToolTrace
           icon={<WrenchIcon />}
           title={
             <>
-              {item.name} <TraceCode>{summarize(item.input)}</TraceCode>
+              {item.name} {about ?? <TraceCode>{summarize(item.input)}</TraceCode>}
             </>
           }
           hint={item.name}
@@ -255,9 +270,17 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           output={item.output}
           live={live}
           task={!!item.task}
-          description={item.status === "pending" && item.task?.background ? "in the background" : undefined}
+          description={item.status !== "pending" ? undefined : watching ? "watching" : item.task?.background ? "in the background" : undefined}
+          stop={stop}
           timing={timing}
-          actions={file && <OpenFileButton path={file.path} line={file.line} lines={file.lines} />}
+          actions={
+            (file || button) && (
+              <>
+                {file && <OpenFileButton path={file.path} line={file.line} lines={file.lines} />}
+                {button}
+              </>
+            )
+          }
         />
       );
     }

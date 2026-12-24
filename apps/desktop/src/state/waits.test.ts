@@ -14,6 +14,8 @@ describe("waits", () => {
     expect(showsWaits({ waits: [] } as unknown as Thread)).toBe(false);
     expect(showsWaits({} as Thread)).toBe(false);
     expect(showsWaits({ waits: [wait("a")] } as unknown as Thread)).toBe(true);
+    // A server it left running does not bring it back.
+    expect(showsWaits({ waits: [wait("a", { passive: true })] } as unknown as Thread)).toBe(false);
   });
 
   it("count down in a few characters", () => {

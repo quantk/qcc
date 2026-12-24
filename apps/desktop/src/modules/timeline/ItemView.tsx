@@ -26,7 +26,7 @@ export function ItemView({ entry, thread, turn }: { entry: ItemEntry; thread: Th
   const steps = useContext(StepsContext)[item.id];
   const timing = useMemo(() => ({ startedAt: entry.ts, endedAt: entry.endTs }), [entry.ts, entry.endTs]);
   return Renderer ? (
-    <Renderer item={item} thread={thread} timing={timing} turn={turn} steps={steps} />
+    <Renderer item={item} thread={thread} timing={timing} turn={turn} steps={steps} stoppedAt={entry.stoppedTs} />
   ) : (
     <UnknownItem item={item} timing={timing} />
   );

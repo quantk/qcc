@@ -13,6 +13,7 @@ import type {
   UsageSnapshot,
 } from "../api/protocol.gen";
 import { type Turns, applyTurns, emptyTurns, markRewound } from "./fork";
+import { ranTask } from "./stops";
 import { type ThreadStats, applyStats, emptyStats } from "./stats";
 
 export type Entry =
@@ -31,8 +32,8 @@ export type Entry =
       /** Set when qcc wrote the message itself. */
       origin?: InputOrigin;
     }
-  /** `endTs`: when the item settled, once it has. */
-  | { kind: "item"; key: string; ts: number; endTs?: number; item: Item }
+  /** `endTs`: when the item settled, once it has. `stoppedTs`: when the user had its task stopped. */
+  | { kind: "item"; key: string; ts: number; endTs?: number; stoppedTs?: number; item: Item }
   | {
       kind: "interaction";
       key: string;
@@ -227,6 +228,15 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
       else entries = replaceLast(entries, isItem(id), (entry) => assign(entry as ItemEntry)) ?? entries;
       break;
     }
+    case "task/stopped": {
+      const { task } = event;
+      const ran = (entry: Entry) => entry.kind === "item" && ranTask(entry.item, task);
+      const mark = (entry: ItemEntry): ItemEntry => ({ ...entry, stoppedTs: ts });
+      const parent = task.item_id ? stepOf[task.item_id] : undefined;
+      if (parent && task.item_id) updateStep(parent, task.item_id, mark);
+      else entries = replaceLast(entries, ran, (entry) => mark(entry as ItemEntry)) ?? entries;
+      break;
+    }
     case "usage/updated":
       usage = event.usage;
       break;
@@ -328,6 +338,9 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     case "provider/warning":
       notice("warning", event.message);
       break;
+    // Shown from the thread itself while it lasts; a refusal is the answer to who asked.
+    case "task/stopping":
+    case "task/stop-failed":
     case "thread/created":
     case "thread/status":
     case "session/identified":

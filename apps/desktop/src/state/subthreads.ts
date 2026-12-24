@@ -6,8 +6,9 @@
 // thread by that id started from this one. The command line only says which of the two a step
 // is, and while a spawn still runs, how many threads it is about to create.
 
-import type { AgentWait, Item, Thread } from "../api/protocol.gen";
+import type { AgentWait, Item, StoppedTask, Thread } from "../api/protocol.gen";
 import { activityText, failureText } from "./selectors";
+import { stoppedTitle, untoldStops } from "./stops";
 import { splitThreadIds } from "./threadRefs";
 import type { Entry, ItemEntry } from "./timeline";
 import type { TimelineRow } from "./traceGroups";
@@ -367,13 +368,17 @@ export type Activity =
       unknown: number;
       /** The agent waits on them (`qcc thread wait`), rather than they work on their own. */
       waiting: boolean;
+      /** The agent's background tasks that do the waiting. */
+      tasks: AgentWait[];
       startedAt: number;
       /** Set once the wait is over. */
       endedAt?: number;
     }
   | { kind: "environment"; key: string; state: "pending" | "failed" }
   | { kind: "interaction"; key: string; approvals: number; questions: number }
-  | { kind: "background"; key: string; waits: BackgroundWait[] };
+  | { kind: "background"; key: string; waits: BackgroundWait[] }
+  /** Tasks the user stopped while the agent rests: it hears of them with its next message. */
+  | { kind: "stopped"; key: string; tasks: readonly StoppedTask[] };
 
 export type BackgroundWait = {
   wait: AgentWait;
@@ -442,7 +447,9 @@ export type ActivityInput = {
  *   message. What settled before that message is not listed;
  * - besides threads: the worktree being prepared (or failed), the agent asking the user, and
  *   what the agent itself says it waits on (`thread.waits`: background commands, monitors,
- *   timers).
+ *   timers);
+ * - the background tasks the user stopped, until the agent is told of them or the user puts
+ *   the line away.
  */
 export function backgroundActivities(input: ActivityInput): Activity[] {
   const { thread, threads, now } = input;
@@ -476,6 +483,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
     waitStart = Math.min(waitStart ?? entry.ts, entry.ts);
   }
   const waiting = waitStart !== undefined;
+  const tasks = waits.filter((wait) => claimed.has(wait.id));
   const children = new Map<string, Thread>();
   for (const child of Object.values(threads)) {
     if (startedFrom(child, thread.id) && !child.archived && !shown.has(child.id)) children.set(child.id, child);
@@ -501,7 +509,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
     const summary = summarize(members);
     const startedAt = Math.min(waitStart ?? Infinity, ...members.map((child) => child.created_at));
     if (!summary.settled || unknown > 0) {
-      activities.push({ kind: "wait", key: "subthreads", threads: members, unknown, waiting, startedAt });
+      activities.push({ kind: "wait", key: "subthreads", threads: members, unknown, waiting, tasks, startedAt });
     } else {
       // A failure stays until the user puts it away; the key names what failed, so a later
       // failure is not put away with it.
@@ -509,7 +517,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
       const endedAt = Math.max(...members.map(endOf));
       const failed = summary.counts.failed > 0 || summary.counts.cancelled > 0;
       if (!dismissed.has(key) && (failed || now - endedAt < COMPLETED_SHOWN_MS)) {
-        activities.push({ kind: "wait", key, threads: members, unknown, waiting, startedAt, endedAt });
+        activities.push({ kind: "wait", key, threads: members, unknown, waiting, tasks, startedAt, endedAt });
       }
     }
   }
@@ -542,6 +550,11 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
     });
   }
 
+  const stopped = untoldStops(thread);
+  // Another task stopped later is news again.
+  const stoppedKey = `stopped:${stopped.map((task) => task.id).join(",")}`;
+  if (stopped.length > 0 && !dismissed.has(stoppedKey)) activities.push({ kind: "stopped", key: stoppedKey, tasks: stopped });
+
   return activities.sort((a, b) => rank(a) - rank(b));
 }
 
@@ -562,11 +575,13 @@ export function activityTone(activity: Activity): ActivityTone {
       return activity.state === "failed" ? "failed" : "running";
     case "background":
       return "running";
+    case "stopped":
+      return "muted";
   }
 }
 
 const TONE_RANK: Record<ActivityTone, number> = { failed: 0, attention: 1, running: 2, done: 3, muted: 4 };
-const KIND_RANK: Record<Activity["kind"], number> = { wait: 0, spawn: 1, environment: 2, interaction: 3, background: 4 };
+const KIND_RANK: Record<Activity["kind"], number> = { wait: 0, spawn: 1, environment: 2, interaction: 3, background: 4, stopped: 5 };
 
 function rank(activity: Activity): number {
   return TONE_RANK[activityTone(activity)] * 10 + KIND_RANK[activity.kind];
@@ -608,6 +623,8 @@ export function activityTitle(activity: Activity): string {
       if (command) return `Running ${command}`;
       return wait.label || "Waiting for background command";
     }
+    case "stopped":
+      return stoppedTitle(activity.tasks);
   }
 }
 
@@ -632,8 +649,9 @@ export function activityTiming(activity: Activity): { startedAt: number; endedAt
   }
 }
 
-/** Kept by the user until put away: a failure. */
+/** Kept until the user puts it away: a failure, and what they stopped. */
 export function isDismissible(activity: Activity): boolean {
+  if (activity.kind === "stopped") return true;
   return activity.kind === "wait" && activity.endedAt !== undefined && activityTone(activity) !== "done";
 }
 

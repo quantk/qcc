@@ -33,6 +33,7 @@ import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
 import { SpawnGroupView } from "./SpawnGroup";
+import { StopReport } from "../activity/StopReport";
 import { ChildReport } from "../subthreads/ChildReport";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,7 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
     case "user":
       if (entry.origin?.kind === "children_finished")
         return <ChildReport threads={entry.origin.threads} text={entry.text} />;
+      if (entry.origin?.kind === "tasks_stopped") return <StopReport tasks={entry.origin.tasks} text={entry.text} />;
       return (
         <Message align="end">
           <MessageContent className="gap-1">

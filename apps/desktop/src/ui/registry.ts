@@ -238,6 +238,8 @@ export type ItemRendererProps = {
   timing?: Timing;
   /** For the last reply of an ended turn: the whole turn's timing. */
   turn?: Timing;
+  /** When the task it ran was stopped at the user's word. */
+  stoppedAt?: number;
   /** For a call that runs a sub-agent: the sub-agent's steps so far. */
   steps?: readonly ItemEntry[];
 };

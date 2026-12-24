@@ -15,5 +15,5 @@ export function stopStep(props: { item: Item; thread: Thread; stoppedAt?: number
   const task = stepStop(item, thread);
   if (!task) return { button: null };
   if (task.stopping) return { stop: "stopping", button: null };
-  return { button: <StopButton quiet labelled what={props.what} onStop={() => void store().stopTask(thread.id, task.id, props.what)} /> };
+  return { button: <StopButton quiet labelled className="-my-1" what={props.what} onStop={() => void store().stopTask(thread.id, task.id, props.what)} /> };
 }

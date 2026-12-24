@@ -337,13 +337,13 @@ export function ActivityBar(context: ThreadContext) {
       <span className="flex size-4 shrink-0 items-center justify-center">
         <ActivityIcon activity={lead} />
       </span>
-      <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5 @max-xl/activity:flex-col">
+      <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5 @max-3xl/activity:flex-col">
         <span className="max-w-full min-w-0 truncate text-foreground" title={title}>
           {title}
         </span>
         {lead.kind === "stopped" && (
-          <span className="min-w-0 shrink-[99] truncate text-muted-foreground @max-xl/activity:text-meta @max-xl/activity:whitespace-normal">
-            <span className="@max-xl/activity:hidden">· </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground @max-3xl/activity:flex-none @max-3xl/activity:text-meta @max-3xl/activity:whitespace-normal">
+            <span className="@max-3xl/activity:hidden">· </span>
             {HEARS_LATER}
           </span>
         )}

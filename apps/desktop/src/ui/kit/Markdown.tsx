@@ -1,8 +1,9 @@
-import { Fragment, type ReactNode, createContext, memo, useContext } from "react";
+import { Fragment, type ReactNode, createContext, memo, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components, type UrlTransform, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { fenceLanguage } from "../../state/codeBlocks";
+import { markdownChunks } from "../../state/markdownChunks";
 import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
@@ -28,7 +29,7 @@ const InCode = createContext(false);
 /** In a table, where long code and links are given places to wrap at their names' boundaries. */
 const InTable = createContext(false);
 
-/** The markdown of a reply still being written, where a block may be cut off; else null. */
+/** The markdown around, of a reply still being written, where a block may be cut off; else null. */
 const Streaming = createContext<string | null>(null);
 
 /** A ```chart block, which waits while its closing fence has not arrived. */
@@ -189,18 +190,31 @@ const plugins = [remarkGfm];
 const rehypePlugins = [rehypeThreadRefs];
 
 export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const chunks = useMemo(() => markdownChunks(text), [text]);
   return (
     <div className="markdown">
-      <Streaming.Provider value={streaming ? text : null}>
-        <ReactMarkdown
-          remarkPlugins={plugins}
-          rehypePlugins={rehypePlugins}
-          urlTransform={urlTransform}
-          components={components}
-        >
-          {text}
-        </ReactMarkdown>
-      </Streaming.Provider>
+      {chunks.map((chunk, index) => (
+        <Fragment key={index}>
+          {index > 0 && "\n"}
+          <Chunk text={chunk} streaming={streaming === true && index === chunks.length - 1} />
+        </Fragment>
+      ))}
     </div>
+  );
+});
+
+/** Draws no element around its blocks, so that they stay side by side with those of the others. */
+const Chunk = memo(function Chunk({ text, streaming }: { text: string; streaming: boolean }) {
+  return (
+    <Streaming.Provider value={streaming ? text : null}>
+      <ReactMarkdown
+        remarkPlugins={plugins}
+        rehypePlugins={rehypePlugins}
+        urlTransform={urlTransform}
+        components={components}
+      >
+        {text}
+      </ReactMarkdown>
+    </Streaming.Provider>
   );
 });

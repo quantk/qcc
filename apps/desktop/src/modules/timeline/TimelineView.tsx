@@ -4,6 +4,7 @@ import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo,
 
 import type { Thread } from "../../api/protocol.gen";
 import { type Timing, turnTimings } from "../../state/durations";
+import { rowThread } from "../../state/rowThread";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import {
@@ -247,7 +248,9 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", 
  * short ones. Follows the end while the reader is there, keeps their place when they
  * scroll up, and brings each new user message near the top with the answer below it.
  */
-export function TimelineView({ thread, timeline }: { thread: Thread; timeline: Timeline }) {
+export function TimelineView({ thread: current, timeline }: { thread: Thread; timeline: Timeline }) {
+  const seen = useRef<Thread | null>(null);
+  const thread = (seen.current = rowThread(seen.current, current));
   // Keyed by thread so the choice does not carry over to the next thread shown here.
   const [shownFor, setShownFor] = useState<string | null>(null);
   const start = shownFor === thread.id ? 0 : conversationStart(timeline.entries);

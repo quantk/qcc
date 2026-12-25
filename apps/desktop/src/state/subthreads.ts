@@ -12,7 +12,7 @@ import { stoppedTitle, taskLabel, untoldStops } from "./stops";
 import { commandLabel } from "./shell";
 import { splitThreadIds } from "./threadRefs";
 import type { Entry, ItemEntry } from "./timeline";
-import type { TimelineRow } from "./traceGroups";
+import { type TimelineRow, sameEntries } from "./traceGroups";
 
 export type CommandItem = Extract<Item, { type: "command" }>;
 
@@ -309,6 +309,19 @@ export type SpawnGroup = {
   entries: readonly ItemEntry[];
 };
 
+/** The group last made of each first spawn, given again while it holds the same ones, as `groupSteps` does. */
+const spawnGroups = new WeakMap<ItemEntry, SpawnGroup>();
+
+function spawnGroup(entries: readonly ItemEntry[]): SpawnGroup {
+  const first = entries[0]!;
+  let group = spawnGroups.get(first);
+  if (!group || !sameEntries(group.entries, entries)) {
+    group = { kind: "subthreads", key: `subthreads:${first.key}`, entries };
+    spawnGroups.set(first, group);
+  }
+  return group;
+}
+
 function isSilent(entry: Entry): boolean {
   return entry.kind === "item" && entry.item.type === "reasoning" && entry.item.text.trim() === "";
 }
@@ -323,7 +336,7 @@ export function groupSpawns<Row extends TimelineRow>(rows: readonly Row[]): (Row
   let run: ItemEntry[] = [];
   let skipped: Row[] = [];
   const flush = () => {
-    if (run.length > 0) out.push({ kind: "subthreads", key: `subthreads:${run[0]!.key}`, entries: run });
+    if (run.length > 0) out.push(spawnGroup(run));
     out.push(...skipped);
     run = [];
     skipped = [];

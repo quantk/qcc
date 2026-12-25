@@ -406,6 +406,10 @@ pub(crate) struct Core {
     turn_ends: Vec<(ThreadId, TurnStatus)>,
     /// Threads whose turn failed since the usage limits were last looked at.
     failed_turns: Vec<ThreadId>,
+    /// Threads whose wait for a usage limit the user ended, by calling it off or by
+    /// starting the conversation afresh: a later report of that limit must not bring
+    /// it back. A new failed turn is a new cut-off.
+    called_off_resumes: HashSet<ThreadId>,
     /// When the next thread of a provider may be resumed after a usage limit.
     resume_slots: HashMap<ProviderId, u64>,
     thread_events: thread_events::SeenThreads,
@@ -576,6 +580,7 @@ impl Core {
             child_reports: Default::default(),
             turn_ends: Vec::new(),
             failed_turns: Vec::new(),
+            called_off_resumes: HashSet::new(),
             resume_slots: HashMap::new(),
             thread_events: None,
             skills,
@@ -789,8 +794,12 @@ impl Core {
                 EventPayload::TurnCompleted { status, .. } => {
                     self.turn_ends.push((event.thread_id.clone(), *status));
                     if *status == TurnStatus::Failed {
+                        self.called_off_resumes.remove(&event.thread_id);
                         self.failed_turns.push(event.thread_id.clone());
                     }
+                }
+                EventPayload::ConversationReset => {
+                    self.called_off_resumes.insert(event.thread_id.clone());
                 }
                 EventPayload::InteractionResolved { interaction_id, resolution }
                     if self.secret_asks.contains_key(interaction_id) =>

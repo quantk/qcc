@@ -3803,6 +3803,9 @@ fn a_thread_cut_off_by_a_usage_limit_goes_on_after_the_reset() {
     daemon.wait_for(&plain, "turn/completed");
     std::thread::sleep(Duration::from_millis(300));
     assert!(!daemon.events(&plain).iter().any(|e| e["type"] == "resume/scheduled"));
+    // The next report of the same limit would schedule this thread too once the
+    // setting is on, and threads of one provider resume half a minute apart.
+    assert!(daemon.qcc(&["thread", "auto-resume", &plain, "off"]).ok);
 
     let on = daemon.qcc(&["settings", "resume-after-limit", "on"]);
     assert!(on.ok, "{}", on.stderr);
@@ -3838,6 +3841,12 @@ fn a_thread_cut_off_by_a_usage_limit_goes_on_after_the_reset() {
     let wait = daemon.qcc(&["thread", "wait", &cancelled, "--json"]).json();
     assert_eq!(wait["threads"][0]["state"], "idle");
 
+    // Starting the conversation afresh ends the wait as well.
+    let afresh = daemon.spawn("/limit-hit 3600");
+    daemon.wait_for(&afresh, "resume/scheduled");
+    let reset = daemon.qcc(&["thread", "reset", &afresh]);
+    assert!(reset.ok, "{}", reset.stderr);
+
     let opted_out = daemon.spawn("hello");
     daemon.wait_for(&opted_out, "turn/completed");
     assert!(daemon.qcc(&["thread", "auto-resume", &opted_out, "off"]).ok);
@@ -3847,6 +3856,12 @@ fn a_thread_cut_off_by_a_usage_limit_goes_on_after_the_reset() {
     });
     std::thread::sleep(Duration::from_millis(300));
     assert!(!daemon.events(&opted_out).iter().any(|e| e["type"] == "resume/scheduled"));
+    // That turn reported the limit anew, which does not bring an ended wait back.
+    for ended in [&cancelled, &afresh] {
+        assert!(daemon.thread(ended)["pending_resume"].is_null());
+        let waits = daemon.events(ended);
+        assert_eq!(types(&waits).iter().filter(|kind| **kind == "resume/scheduled").count(), 1);
+    }
 }
 
 fn spawn_child(daemon: &Daemon, parent: &str, prompt: &str) -> String {

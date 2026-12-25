@@ -71,7 +71,10 @@ impl Core {
     }
 
     fn consider_resume(&mut self, id: &ThreadId) {
-        if !self.resumes_after_limit(id) || self.check_open(id).is_err() {
+        if !self.resumes_after_limit(id)
+            || self.called_off_resumes.contains(id)
+            || self.check_open(id).is_err()
+        {
             return;
         }
         let Some(thread) = self.supervisor.thread(id) else { return };
@@ -200,6 +203,7 @@ impl Core {
             self.drop_resume(&thread_id);
         } else {
             // Switched on after the limit already hit: the wait starts now.
+            self.called_off_resumes.remove(&thread_id);
             self.consider_resume(&thread_id);
         }
         self.thread_result(&thread_id)
@@ -212,6 +216,7 @@ impl Core {
         let ThreadCancelResumeParams { thread_id } = p;
         self.check_open(&thread_id)?;
         self.drop_resume(&thread_id);
+        self.called_off_resumes.insert(thread_id.clone());
         self.thread_result(&thread_id)
     }
 }

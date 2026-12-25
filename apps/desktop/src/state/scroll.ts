@@ -21,11 +21,24 @@ function textHeight(text: string): number {
   return lines * LINE;
 }
 
+/** Entries are replaced, never changed, so a guess holds for as long as its entry does. */
+const guesses = new WeakMap<TimelineRow | SpawnGroup, number>();
+
 /**
  * Only entries out of view are guessed and each is measured once drawn; a closer guess
- * just moves the scrollbar less.
+ * just moves the scrollbar less. Remembered, as the virtualizer asks again for every entry
+ * below the one just measured, while the reader scrolls.
  */
 export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
+  let guess = guesses.get(entry);
+  if (guess === undefined) {
+    guess = guessHeight(entry);
+    guesses.set(entry, guess);
+  }
+  return guess;
+}
+
+function guessHeight(entry: TimelineRow | SpawnGroup): number {
   switch (entry.kind) {
     case "subthreads":
       return 78;

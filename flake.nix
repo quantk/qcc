@@ -147,6 +147,16 @@
           # The daemon, the CLI and the plugins. No GUI dependencies.
           default = pkgs.mkShell { packages = core; };
 
+          # The prototype Electron window (apps/desktop/electron). Nothing of Rust: it
+          # connects to a daemon that already runs. `nix develop .#electron`.
+          electron = pkgs.mkShell {
+            packages = [
+              pkgs.nodejs
+              pkgs.pnpm
+              pkgs.electron
+            ];
+          };
+
           # The desktop app on top of that, with its GUI libraries:
           # `nix develop .#desktop`.
           desktop = pkgs.mkShell {

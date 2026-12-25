@@ -1,4 +1,3 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, FolderOpenIcon, MinusIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -10,6 +9,7 @@ import type {
   SettingField,
   Settings,
 } from "../../api/protocol.gen";
+import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
 import { useMediaQuery } from "../../hooks/use-media-query";
 import { NARROW } from "../../state/layout";
@@ -478,7 +478,7 @@ function AgentSettings(props: {
 function ProgramRow(props: { program: ProgramStatus; value: string; change: (path: string | null) => void }) {
   const { program, value, change } = props;
   const browse = async () => {
-    const picked = await open({ directory: false, multiple: false, title: `The ${program.name} program` });
+    const picked = await backend?.openDialog({ directory: false, multiple: false, title: `The ${program.name} program` });
     if (typeof picked === "string") change(picked);
   };
   return (

@@ -1,7 +1,7 @@
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, PaperclipIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
+import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
 import type { PermissionMode, ProjectId, ProviderInfo } from "../../api/protocol.gen";
 import { guessHome, recentFolders, tildePath } from "../../state/folders";
@@ -346,7 +346,7 @@ function FolderChip(props: {
     setOpen(false);
   };
   const browse = async () => {
-    const picked = await openDialog({ directory: true, defaultPath: cwd || undefined, title: "Working directory" });
+    const picked = await backend?.openDialog({ directory: true, defaultPath: cwd || undefined, title: "Working directory" });
     if (typeof picked === "string") pick(picked);
   };
   const row = (folder: string) => (

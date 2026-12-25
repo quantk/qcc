@@ -1,6 +1,6 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import { useMemo, useState } from "react";
 
+import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
 import type { Automation, PermissionMode } from "../../api/protocol.gen";
 import { type AutomationDraft, SCHEDULE_EXAMPLES, describeSchedule, draftOf, specOf } from "../../state/automations";
@@ -53,7 +53,7 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
   );
 
   const browse = async () => {
-    const picked = await open({ directory: true, defaultPath: draft.cwd || undefined, title: "Working directory" });
+    const picked = await backend?.openDialog({ directory: true, defaultPath: draft.cwd || undefined, title: "Working directory" });
     if (typeof picked === "string") update({ cwd: picked });
   };
 

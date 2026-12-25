@@ -1,7 +1,7 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import { FolderIcon, FolderOpenIcon, GitBranchIcon, HistoryIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
 import type { Project, ProjectIcon } from "../../api/protocol.gen";
 import { defaultProjectName, expandTilde, guessHome, recentFolders, tildePath } from "../../state/folders";
@@ -46,7 +46,7 @@ export function ProjectDialog(props: {
   };
 
   const browse = async () => {
-    const picked = await open({ directory: true, multiple: true, title: "Folders of the project" });
+    const picked = await backend?.openDialog({ directory: true, multiple: true, title: "Folders of the project" });
     if (Array.isArray(picked)) add(picked);
     else if (typeof picked === "string") add([picked]);
   };

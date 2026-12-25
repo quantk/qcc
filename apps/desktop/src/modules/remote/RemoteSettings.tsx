@@ -1,6 +1,7 @@
 import { CopyIcon, SmartphoneIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { backend } from "../../api/backend";
 import type { RemotePairResult, RemoteStatusResult } from "../../api/protocol.gen";
 import { qrSvg } from "../../api/qr";
 import type { WebSocketApi } from "../../api/web";
@@ -232,6 +233,7 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
   const [svg, setSvg] = useState<string | null>(null);
   const url = paired.url ?? paired.token;
   useEffect(() => {
+    if (!backend?.features.qrCodes) return;
     let live = true;
     qrSvg(url).then(
       (drawn) => live && setSvg(drawn),
@@ -252,8 +254,8 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
       )}
       <div className="flex min-w-60 flex-1 flex-col gap-2">
         <p>
-          <span className="font-medium">{paired.device.name}</span> is paired. Scan the code with the phone's camera, or
-          open the link on it:
+          <span className="font-medium">{paired.device.name}</span> is paired.{" "}
+          {svg ? "Scan the code with the phone's camera, or open the link on it:" : "Open the link on the phone:"}
         </p>
         <div className="flex items-center gap-2">
           <code className="min-w-0 flex-1 truncate" title={url}>

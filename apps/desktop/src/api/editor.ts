@@ -1,6 +1,6 @@
 // Done by the backend: the webview cannot start programs.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./invoke";
 
 /** An empty `command` uses a found editor. Resolves to what opened it. */
 export function openInEditor(path: string, command: string): Promise<string> {

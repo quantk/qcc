@@ -1,14 +1,14 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpCircleIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 
 import type { Release } from "../../state/updates";
 import { relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Button } from "@/components/ui/button";
+import { openExternal } from "../../ui/kit/openExternal";
 import { checkForUpdates, useUpdates } from "./checker";
 
 function openRelease(release: Release): void {
-  openUrl(release.url).catch((error) => console.error(`cannot open ${release.url}:`, error));
+  openExternal(release.url);
 }
 
 /** At the foot of the sidebar, only while a newer release is out. */

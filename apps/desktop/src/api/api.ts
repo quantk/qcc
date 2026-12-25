@@ -1,9 +1,7 @@
-// The backend passes requests and notifications through untouched, so everything here
+// In the app's window, the backend passes requests and notifications through untouched, so everything here
 // is typed by the generated protocol.
 
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-
+import { invoke, subscribe } from "./invoke";
 import type { Methods, Notifications, RpcError } from "./protocol.gen";
 
 export type DaemonState =
@@ -50,22 +48,10 @@ export interface Api {
   daemonState(): Promise<DaemonState>;
 }
 
-/** After the returned stop function is called, nothing reaches the handler, even an event already on its way. */
-export function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
-  let stopped = false;
-  const unlisten = listen<T>(event, ({ payload }) => {
-    if (!stopped) handler(payload);
-  });
-  return () => {
-    stopped = true;
-    void unlisten.then((stop) => stop());
-  };
-}
-
-export const tauriApi: Api = {
+export const backendApi: Api = {
   async call(method, params) {
     try {
-      return await invoke("rpc", { method, params });
+      return await invoke<Methods[typeof method]["result"]>("rpc", { method, params });
     } catch (error) {
       throw toApiError(error);
     }

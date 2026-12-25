@@ -1,4 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { backend } from "./backend";
 
 /**
  * Whether the app runs in its own window, with the backend that starts programs, shows
@@ -6,4 +6,4 @@ import { isTauri } from "@tauri-apps/api/core";
  * browser (remote access), where only the daemon's API is there: modules leave out what
  * needs the backend.
  */
-export const native: boolean = isTauri();
+export const native: boolean = backend !== null;

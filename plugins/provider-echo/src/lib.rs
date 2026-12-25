@@ -50,6 +50,7 @@
 //! | `/limit-hit <secs>`  | reports its 5-hour window exhausted, starting over in        |
 //! |                      | `<secs>` seconds, and the turn fails with a usage-limit error |
 //! | `/crash`             | the plugin traps                                             |
+//! | `/linger <ms>`       | the session, once told to stop, takes `<ms>` to do so        |
 //! | `/spin`              | a timer that restarts itself with no delay until interrupted |
 //! | `/history`           | lists the prompts of the session's turns so far              |
 //!
@@ -66,6 +67,7 @@
 //! when one is given, so voice input can be tried without a service.
 
 use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
 
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::ui;
@@ -133,6 +135,7 @@ struct Session {
     skills: Option<String>,
     /// `session-start.native-memory`: echo pretends to have a memory it can turn off.
     native_memory: bool,
+    linger: Duration,
     agent: String,
     mcp_servers: Vec<McpServer>,
     id: String,
@@ -900,6 +903,11 @@ impl Echo {
                 out.push(completed());
             }
             "/crash" => panic!("echo provider was asked to crash"),
+            "/linger" => {
+                let ms: u64 = rest.trim().parse().map_err(|_| "/linger takes milliseconds")?;
+                session.linger = Duration::from_millis(ms);
+                out.push(completed());
+            }
             "/settings" => {
                 let reply = if self.settings.is_empty() {
                     "no settings".to_owned()
@@ -1165,6 +1173,7 @@ impl Provider for Echo {
     fn stop(&mut self, thread: String) -> Result<(), String> {
         self.interrupt_turn(&thread)?;
         if let Some(session) = self.sessions.remove(&thread) {
+            std::thread::sleep(session.linger);
             // What it waited on goes with it.
             if let Some(wakeup) = session.wakeup {
                 timers::cancel(wakeup.timer);

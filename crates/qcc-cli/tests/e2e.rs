@@ -2610,7 +2610,8 @@ fn a_message_sent_during_a_release_starts_a_new_session() {
 
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    let id = daemon.spawn("hello");
+    // The release takes long enough for the message to arrive while it runs.
+    let id = daemon.spawn("/linger 2000");
     daemon.wait_for(&id, "turn/completed");
 
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

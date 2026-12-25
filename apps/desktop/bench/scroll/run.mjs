@@ -508,6 +508,10 @@ try {
   for (const child of started.reverse()) child.kill("SIGTERM");
   await sleep(500);
   for (const child of started) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-  rmSync(work, { recursive: true, force: true });
+  // Twice: Electron's helpers outlive it for a moment, and write their caches again.
+  for (let i = 0; i < 2; i++) {
+    rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+    await sleep(700);
+  }
 }
 process.exit(code);

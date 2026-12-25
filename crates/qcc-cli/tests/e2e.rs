@@ -4,6 +4,8 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -11,6 +13,24 @@ use serde_json::Value;
 /// Compiled plugins are shared by every daemon these tests start.
 fn cache_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("qcc-cache")
+}
+
+/// Compile the plugins once, before any daemon that has a deadline to be ready
+/// by: two dozen of them compiling into an empty cache at once take minutes.
+fn warm_cache() {
+    static WARM: OnceLock<Result<(), String>> = OnceLock::new();
+    let warm = WARM.get_or_init(|| {
+        let failed = |error: std::io::Error| error.to_string();
+        std::fs::create_dir_all(cache_dir()).map_err(failed)?;
+        // For runners that give every test a process of its own.
+        let lock = std::fs::File::create(cache_dir().join("warm.lock")).map_err(failed)?;
+        lock.lock().map_err(failed)?;
+        let dir = tempfile::tempdir().map_err(failed)?;
+        Daemon::launch(dir.path(), None)?.stop_inner().map_err(|error| format!("{error:#}"))
+    });
+    if let Err(error) = warm {
+        panic!("cannot compile the plugins ahead of the tests: {error}");
+    }
 }
 
 /// A daemon running on its own runtime thread, like a separate process would.
@@ -26,6 +46,14 @@ struct Daemon {
 
 impl Daemon {
     fn start(data_dir: &Path) -> Self {
+        warm_cache();
+        Self::launch(data_dir, Some(Duration::from_secs(60)))
+            .unwrap_or_else(|error| panic!("daemon did not start: {error}"))
+    }
+
+    /// Without `ready_within` the daemon may take as long as it needs; one that
+    /// gives up is reported at once either way.
+    fn launch(data_dir: &Path, ready_within: Option<Duration>) -> Result<Self, String> {
         let config = qcc_daemon::Config {
             data_dir: data_dir.to_path_buf(),
             socket: data_dir.join("qccd.sock"),
@@ -51,8 +79,20 @@ impl Daemon {
                 },
             ))
         });
-        ready_rx.recv_timeout(Duration::from_secs(60)).expect("daemon did not start");
-        Self { shutdown: Some(shutdown), thread: Some(thread), socket, work }
+        let ready = match ready_within {
+            Some(limit) => ready_rx.recv_timeout(limit),
+            None => ready_rx.recv().map_err(RecvTimeoutError::from),
+        };
+        match ready {
+            Ok(()) => Ok(Self { shutdown: Some(shutdown), thread: Some(thread), socket, work }),
+            Err(RecvTimeoutError::Timeout) => Err("not ready in time".to_owned()),
+            // The sender is gone, so the daemon is over.
+            Err(RecvTimeoutError::Disconnected) => Err(match thread.join() {
+                Ok(Ok(())) => "it stopped before it was ready".to_owned(),
+                Ok(Err(error)) => format!("{error:#}"),
+                Err(_) => "it panicked, as printed above".to_owned(),
+            }),
+        }
     }
 
     fn stop(mut self) {
@@ -2576,8 +2616,8 @@ fn a_message_sent_during_a_release_starts_a_new_session() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let client = Client::connect(&daemon.socket).await.unwrap();
-        // Both requests go out before the release can be answered: the daemon reads
-        // them in order, and the provider call runs on its own.
+        // The daemon reads the two requests in order, and the provider call runs on
+        // its own.
         let (mode, sent) = tokio::join!(
             client
                 .call_raw("thread.set_mode", json!({ "thread_id": id, "permission_mode": "ask" })),

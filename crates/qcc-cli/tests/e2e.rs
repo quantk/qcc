@@ -107,6 +107,12 @@ impl Daemon {
         output.json()["thread"]["id"].as_str().unwrap().to_owned()
     }
 
+    /// A thread spawned without a prompt still starts a session, and refuses to be
+    /// changed, moved or archived until that is over.
+    fn wait_until_started(&self, thread: &str) {
+        self.wait_for(thread, "session/started");
+    }
+
     fn events(&self, thread: &str) -> Vec<Value> {
         let output = self.qcc(&["thread", "events", thread, "--json"]);
         assert!(output.ok, "{}", output.stderr);
@@ -666,7 +672,7 @@ fn mcp_settings_reach_running_sessions() {
 
     // A server set up anew is connected again with its new configuration, even
     // while a turn runs.
-    send(&first, &format!("/slow {}", words(40)));
+    send(&first, &format!("/slow {}", words(5000)));
     daemon.wait_for(&first, "turn/started");
     mcp(&["add", "web", "--url", "https://example.com/fail"]);
     daemon.mcp_servers_become(&first, &["web failed", "docs ready"]);
@@ -1090,7 +1096,7 @@ fn words(count: usize) -> String {
 fn a_message_sent_during_a_turn_is_queued_and_runs_after_it() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    let id = daemon.spawn(&format!("/slow {}", words(60)));
+    let id = daemon.spawn(&format!("/slow {}", words(200)));
     daemon.wait_for(&id, "item/text/delta");
 
     // `--follow` on a queued message waits for the turn that takes it, not for the
@@ -1117,7 +1123,7 @@ fn a_message_sent_during_a_turn_is_queued_and_runs_after_it() {
 fn a_message_can_be_steered_into_the_running_turn() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    let id = daemon.spawn(&format!("/slow {}", words(40)));
+    let id = daemon.spawn(&format!("/slow {}", words(200)));
     daemon.wait_for(&id, "item/text/delta");
 
     let sent = daemon.qcc(&["thread", "send", &id, "LAST WORDS", "--steer", "--json"]).json();
@@ -1387,6 +1393,7 @@ fn a_thread_moves_into_a_worktree_with_its_uncommitted_work() {
         "--json",
     ]);
     let plain = plain.json()["thread"]["id"].as_str().unwrap().to_owned();
+    daemon.wait_until_started(&plain);
     assert!(daemon.qcc(&["thread", "isolate", &plain]).ok);
     daemon.wait_for(&plain, "environment/detached");
     assert!(daemon.thread(&plain).get("environment").is_none());
@@ -1451,7 +1458,8 @@ fn worktrees_of_one_task_gather_in_a_folder_on_a_branch_of_the_users_naming() {
     let worktree = task.join("auth");
     assert_eq!(ready["cwd"], worktree.to_str().unwrap());
     let second = spawn_placed(&daemon, &task, &front, "../BGT-123/./front", &branch);
-    daemon.wait_for(&second, "environment/ready");
+    daemon.wait_until_started(&first);
+    daemon.wait_until_started(&second);
     assert_eq!(daemon.thread(&second)["cwd"], task.join("front").to_str().unwrap());
     let thread = daemon.thread(&first);
     assert_eq!(thread["environment"]["dir"], worktree.to_str().unwrap());
@@ -1518,7 +1526,7 @@ fn worktrees_of_one_task_gather_in_a_folder_on_a_branch_of_the_users_naming() {
     // the changes of the thread are counted from there.
     let reuse = ["--branch", "feature/BGT-123", "--reuse-branch"];
     let again = spawn_placed(&daemon, &dev, &auth, "tasks/BGT-123/auth", &reuse);
-    daemon.wait_for(&again, "environment/ready");
+    daemon.wait_until_started(&again);
     assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), tip);
     let changes = daemon.qcc(&["thread", "changes", &again, "--json"]).json();
     assert_eq!(changes["changes"]["files"], serde_json::json!([]));
@@ -1561,7 +1569,7 @@ fn a_place_that_is_not_free_is_refused_and_nothing_is_touched() {
     assert!(!repo.join("nested").exists());
     write(repo.join(".git/info/exclude"), "nested/\n");
     let nested = spawn_placed(&daemon, &root, &repo, "app/nested", &["--branch", "nested"]);
-    daemon.wait_for(&nested, "environment/ready");
+    daemon.wait_until_started(&nested);
     assert_eq!(git(&repo, &["status", "--porcelain"]), "");
     // Nothing was done on the branch, so it goes with its worktree.
     assert!(daemon.qcc(&["thread", "archive", &nested]).ok);
@@ -1623,7 +1631,7 @@ fn a_folder_of_the_users_own_and_a_branch_from_a_remote_are_theirs_to_keep() {
     let place = root.join("tasks/T-1/app");
     std::fs::create_dir_all(&place).unwrap();
     let id = spawn_placed(&daemon, &root, &repo, "tasks/T-1/app", &["--branch", "topic"]);
-    daemon.wait_for(&id, "environment/ready");
+    daemon.wait_until_started(&id);
     assert_eq!(git(&place, &["branch", "--show-current"]).trim(), "topic");
     assert!(daemon.qcc(&["thread", "archive", &id]).ok);
     assert!(!place.exists());
@@ -1632,7 +1640,7 @@ fn a_folder_of_the_users_own_and_a_branch_from_a_remote_are_theirs_to_keep() {
 
     // Without a name the branch is qcc's, wherever the worktree is.
     let id = spawn_placed(&daemon, &root, &repo, "tasks/T-1/app", &[]);
-    daemon.wait_for(&id, "environment/ready");
+    daemon.wait_until_started(&id);
     assert_eq!(git(&place, &["branch", "--show-current"]).trim(), format!("qcc/{id}"));
     assert!(daemon.qcc(&["thread", "archive", &id]).ok);
     assert_eq!(git(&repo, &["branch", "--list", "qcc/*"]), "");
@@ -1658,7 +1666,7 @@ fn a_folder_of_the_users_own_and_a_branch_from_a_remote_are_theirs_to_keep() {
 
     let reuse = ["--branch", "feature/shared", "--reuse-branch", "--base", "main"];
     let id = spawn_placed(&daemon, &root, &repo, "tasks/T-1/app", &reuse);
-    daemon.wait_for(&id, "environment/ready");
+    daemon.wait_until_started(&id);
     assert_eq!(std::fs::read_to_string(place.join("a.txt")).unwrap(), "one\ntheirs\n");
     let upstream = git(&place, &["rev-parse", "--abbrev-ref", "feature/shared@{upstream}"]);
     assert_eq!(upstream.trim(), "origin/feature/shared");
@@ -1693,6 +1701,7 @@ fn a_thread_moves_into_a_worktree_where_the_user_says() {
         repo.to_str().unwrap(),
     ]);
     let id = spawned.json()["thread"]["id"].as_str().unwrap().to_owned();
+    daemon.wait_until_started(&id);
     write(repo.join("README.md"), "hello\nedited\n");
 
     // A place that is taken leaves the thread, and its work, where they were.
@@ -2056,7 +2065,8 @@ fn a_running_command_is_followed_live() {
 
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    let id = daemon.spawn("/run-bg 5 200 serve the docs");
+    // Long enough to be followed while it still prints.
+    let id = daemon.spawn("/run-bg 5 1000 serve the docs");
     daemon.wait_for(&id, "turn/completed");
 
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2064,7 +2074,9 @@ fn a_running_command_is_followed_live() {
         let (client, mut notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
         let mut printed = String::new();
         // Wait for the first lines, so that there is something to catch up with.
+        let deadline = Instant::now() + Duration::from_secs(20);
         while printed.is_empty() {
+            assert!(Instant::now() < deadline, "no output to follow: {:#?}", daemon.events(&id));
             let params = json!({ "thread_id": id, "subscription": 5 });
             let followed = client.call_raw("thread.events", params).await.unwrap();
             if let Some(output) = followed["outputs"].get(0) {
@@ -2089,7 +2101,7 @@ fn a_running_command_is_followed_live() {
                 "thread.event" if notification.params["event"]["type"] == "item/completed" => {
                     let output = notification.params["event"]["item"]["output"].as_str().unwrap();
                     assert!(output.starts_with(&printed), "{printed:?} is not in {output:?}");
-                    assert!(output.ends_with("line 200\n"));
+                    assert!(output.ends_with("line 1000\n"));
                     return (printed, pushes);
                 }
                 _ => {}
@@ -2842,6 +2854,7 @@ fn a_child_takes_after_its_parent_and_never_runs_looser() {
     assert_eq!(child.json()["thread"]["permission_mode"], "accept-edits");
     assert_eq!(child.json()["thread"]["model"], "echo-2");
     let child = id(&child);
+    daemon.wait_until_started(&child);
 
     let strict = spawn(&["--parent", &parent, "--permission-mode", "ask"]);
     assert!(strict.ok, "{}", strict.stderr);
@@ -5971,7 +5984,8 @@ fn a_wait_lasts_while_the_child_waits_on_background_work() {
     let turns = daemon.events(&child).iter().filter(|e| e["type"] == "turn/completed").count();
     assert_eq!(turns, 2);
 
-    let other = daemon.spawn("/wake 3 woke up");
+    // Far off: the thread is looked at while it still waits.
+    let other = daemon.spawn("/wake 600 woke up");
     let turn = daemon.qcc(&["thread", "wait", &other, "--turn"]);
     assert!(turn.ok, "{}", turn.stderr);
     assert!(turn.stdout.contains("idle, last turn completed"), "{}", turn.stdout);

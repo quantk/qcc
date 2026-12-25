@@ -49,6 +49,21 @@ starting the daemon, the update check, QR codes for pairing, a scope of its own 
 systemd. Electron comes from nixpkgs (`nix develop .#electron`); keep the version of the
 `electron` package, which is there for its types, equal to it.
 
+## Smooth scrolling
+
+A frame of a 144 Hz screen is 6.9 ms, so scrolling must not wait for the main thread:
+
+- A scroller has an opaque background of its own (`bg-background`, `var(--panel)`). Without one
+  Chromium repaints it on the main thread in every frame instead of moving a layer.
+- A row of the timeline that comes into view renders alone: the virtualizer's `getItemKey` keeps
+  its identity between renders (a new one estimates the height of every row again), and rows are
+  memoized, so what they are given must keep its identity too. `state/rowThread.ts` and
+  `state/traceGroups.ts` see to that while an answer streams.
+- An answer being written is parsed by its end only (`state/markdownChunks.ts`).
+- Code seen before is drawn in its colors at once, from the caches in `lib/highlighter.tsx`.
+
+`bench/scroll` measures it in the Electron prototype (see `bench/scroll/README.md`).
+
 ## Styling
 
 The app's own styles live in `src/styles.css`, inside Tailwind's `base` layer.

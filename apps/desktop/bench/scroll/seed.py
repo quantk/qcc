@@ -5,7 +5,7 @@
 The journal is written straight into the database the daemon made, and the projections are left
 for the daemon to fold again on its next start.
 """
-import json, os, pathlib, random, signal, sqlite3, subprocess, sys, time, uuid
+import json, os, pathlib, random, signal, sqlite3, struct, subprocess, sys, time, uuid, zlib
 
 root = pathlib.Path(sys.argv[1]).resolve()
 repo, data = root / "repo", root / "data"
@@ -102,10 +102,10 @@ def ident(kind):
 
 
 class Thread:
-    def __init__(self, title, at, cwd=repo):
+    def __init__(self, title, at, cwd=repo, **more):
         self.id, self.seq, self.at, self.events = ident("thr"), 0, at, []
         self.tokens = {"input_tokens": 0, "output_tokens": 0}
-        self.data = {"id": self.id, "provider": "echo", "cwd": str(cwd), "title": title, "status": "idle", "created_at": at, "updated_at": at, "last_seq": 0}
+        self.data = {"id": self.id, "provider": "echo", "cwd": str(cwd), "title": title, "status": "idle", "created_at": at, "updated_at": at, "last_seq": 0, **more}
         self.say("thread/created", thread=self.data)
 
     def say(self, kind, **payload):
@@ -165,5 +165,99 @@ stream = Thread("BENCH streaming thread", now - 19_000_000)
 for _ in range(60):
     stream.turn(r.randint(1, 5), r.randint(2, 14))
 stream.save()
+def picture(name, width, height):
+    """A PNG that does not compress to nothing: a gradient with noise, as heavy to decode as a screenshot."""
+    noise = r.randbytes(4096)
+    rows = b"".join(
+        b"\0" + bytes((x * 255 // width if c == 0 else y * 255 // height if c == 1 else noise[(x * 7 + y) % 4096]) for x in range(0, width, 4) for c in range(3)) for y in range(0, height, 4)
+    )
+    chunk = lambda kind, body: struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    file = root / "pictures" / name
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width // 4, height // 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+    return file
+
+
+PICTURES = [picture(f"shot-{i}.png", 4 * w, 4 * h) for i, (w, h) in enumerate([(2560, 1440), (1200, 1600), (1920, 1080), (900, 500)] * 2)]
+
+
+def fenced(language, body):
+    return f"```{language}\n{body}\n```"
+
+
+def chart():
+    n = r.randint(8, 60)
+    return fenced("chart", json.dumps({"type": r.choice(["line", "bar", "area", "scatter"]), "title": words(2, 5), "x": {"values": list(range(n))},
+                                       "series": [{"name": f"s{k}", "values": [r.randrange(1000) for _ in range(n)]} for k in range(r.randint(1, 4))]}))
+
+
+def mermaid():
+    n = r.randint(6, 18)
+    return fenced("mermaid", "flowchart TD\n" + "\n".join(f"  n{i}[{r.choice(WORDS)} {i}] --> n{r.randrange(i + 1, n + 1)}[{r.choice(WORDS)}]" for i in range(n)))
+
+
+def page():
+    return fenced("html", "<!doctype html><style>body{font:14px sans-serif;background:linear-gradient(#eef,#fee)}</style>" + "".join(f"<p>{words(5, 20)}</p>" for _ in range(8)))
+
+
+def wide():
+    columns = 16
+    line = lambda cells: "| " + " | ".join(cells) + " |"
+    return "\n".join([line(f"column {i}" for i in range(columns)), line("---" for _ in range(columns))] + [line(words(1, 4) for _ in range(columns)) for _ in range(30)])
+
+
+def one_line():
+    return fenced("ts", "\n".join(f"const data{i} = [" + ", ".join(str(r.randrange(10**6)) for _ in range(r.choice([20, 400, 2500]))) + "];" for i in range(12)))
+
+
+# A thread for each kind of content the long one has none of.
+def replies(title, block):
+    thread = Thread(title, now - 18_000_000)
+    for _ in range(40):
+        turn = ident("turn")
+        thread.say("input/submitted", text=words(6, 30))
+        thread.say("turn/started", turn_id=turn)
+        thread.item(turn, type="agentMessage", text="\n\n".join([paragraph(), block(), paragraph()]))
+        thread.say("turn/completed", turn_id=turn, status="completed", point="1")
+    thread.save()
+
+
+for title, block in [("KIND charts", chart), ("KIND mermaid", mermaid), ("KIND html", page), ("KIND tables", wide), ("KIND lines", one_line), ("KIND notes", paragraph),
+                     ("KIND pictures", lambda: f"![shot]({r.choice(PICTURES)})")]:
+    replies(title, block)
+
+attached = Thread("KIND attachments", now - 18_000_000)
+for _ in range(40):
+    turn = ident("turn")
+    files = r.sample(PICTURES, 3)
+    attached.say("input/submitted", text=words(6, 30), attachments=[{"name": f.name, "mime": "image/png", "path": str(f), "size": f.stat().st_size} for f in files])
+    attached.say("turn/started", turn_id=turn)
+    attached.item(turn, type="fileRead", path=str(files[0]))
+    attached.item(turn, type="agentMessage", text=paragraph())
+    attached.say("turn/completed", turn_id=turn, status="completed", point="1")
+attached.save()
+
+steps = Thread("KIND steps", now - 18_000_000)
+for _ in range(80):
+    steps.turn(r.randint(4, 12), 0)
+steps.save()
+
+parent = Thread("KIND subthreads", now - 18_000_000)
+for _ in range(30):
+    turn, children = ident("turn"), []
+    parent.say("input/submitted", text=words(6, 30))
+    parent.say("turn/started", turn_id=turn)
+    for _ in range(3):
+        child = Thread(words(3, 6), now - 17_000_000, parent=parent.id)
+        child.turn(1, 0)
+        child.save()
+        children.append(child.id)
+        parent.item(turn, type="command", command=f"qcc thread spawn --prompt '{words(4, 9)}'", output=child.id, exit_code=0)
+    parent.item(turn, type="agentMessage", text=paragraph())
+    parent.say("turn/completed", turn_id=turn, status="completed", point="1")
+    parent.say("input/submitted", text=words(20, 60), origin={"kind": "children_finished", "threads": children})
+parent.save()
+
+replies("KIND running", paragraph)
 db.execute("DELETE FROM meta WHERE key = 'projection'")
 db.commit()

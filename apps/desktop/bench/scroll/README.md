@@ -20,7 +20,9 @@ gestures after a start also wait for the GPU to compile its shaders.
 
 Scenarios: `metrics` (the reference: light, not virtualized), `timeline`, `sidebar`, `changes`,
 `file`, `guide` (a rendered markdown file), `tree`, `settings`, `streaming` (scrolling while a
-long answer grows). Gestures: `wheel` (a mouse's notches, animated), `glide` (1500 px/s, a
+long answer grows), and a thread of each kind of content: `charts`, `mermaid`, `html`, `tables`,
+`lines` (very long ones), `pictures`, `attachments`, `steps`, `subthreads`, `notes` (highlighted
+passages), `running` (a command that prints). Gestures: `wheel` (a mouse's notches, animated), `glide` (1500 px/s, a
 touchpad), `fast` (8000 px/s), each `up` and `down`; upwards in the timeline goes over rows not
 drawn before.
 
@@ -28,10 +30,15 @@ drawn before.
 | --- | --- |
 | `GESTURES` | only these, by commas: `glide up,fast up` |
 | `RUNS` | how many times (1) |
+| `SIZE`, `HZ` | of the screen (`1600x1000`, 144) |
+| `SET` | settings, as `qcc desktop set` takes them: `zoom=125,timeline-text=110` |
+| `PANEL` | the side panel, `open` or `closed` |
+| `LAYER=1` | print whether the compositor moves the scroller as a layer |
 | `OUT` | a directory for screenshots: at the start, at the end and in a phone's width |
 | `TRACES=1`, `PROFILE=1` | also keep the traces there, for the DevTools' Performance tab; with a CPU profile |
 | `EVAL` | a file of JavaScript run in the page once each scenario is on screen; what it gives is printed |
 | `WATCH=blank`, `WATCH=moves` | also look for parts of the view with no rows yet, and for jumps of the content; it costs time, so not for timings |
+| `WATCH=steps` | also how evenly the content moves; cheap |
 
 | Key | |
 | --- | --- |
@@ -40,4 +47,7 @@ drawn before.
 | `partial` | frames scrolled by the compositor while the main thread was still at work: smooth, rows may come late |
 | `long`, `long16`, `taskMax` | tasks of the main thread over a frame of 144 Hz, over 16.7 ms, and the longest, ms |
 | `ms` | the main thread's time by kind; much `paint` and `layerize` in every frame means the scroller is repainted, not moved, by the compositor |
+| `tiles`, `gpuMs`, `gpuMax`, `stalls` | tiles drawn and GPU process time per frame, its longest task, and tasks of 150 ms and over: a freeze, which `max` and `missedPct` leave out |
+| `jerk50` … `jerkMax` | px, how much the step of the content changes from a frame to the next; a jump of the content shows in `jerkMax` |
+| `still`, `back`, `freeze`, `writes` | frames that stood still or went back, the longest time the main thread did not move the content, and writes of the scroll position |
 | `blank`, `blankPx` | scroll events that came with a hole in the view, and the largest |

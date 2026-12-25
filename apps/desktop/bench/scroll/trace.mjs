@@ -57,12 +57,22 @@ export function summarize(events, hz) {
     self[group] += event.dur / 1000;
     stack.push({ end: event.ts + event.dur, group });
   }
+  const all = (name) => inside.filter((event) => event.ph === "X" && event.name === name);
+  const spent = (list) => list.reduce((sum, event) => sum + event.dur / 1000, 0);
+  const gpu = all("GPUTask");
+  const raster = all("RasterTask");
   return {
+    // Per frame shown: a layer the compositor only moves needs next to no tiles.
+    tiles: round(raster.length / shown.length),
+    gpuMs: round(spent(gpu) / shown.length),
+    gpuMax: round(Math.max(0, ...gpu.map((event) => event.dur / 1000))),
     frames: shown.length,
     p50: round(quantile(intervals, 0.5)),
     p95: round(quantile(intervals, 0.95)),
     p99: round(quantile(intervals, 0.99)),
     max: round(intervals.at(-1) ?? 0),
+    // A pause left out above that the GPU process was at work through: the picture froze.
+    stalls: gpu.filter((event) => event.dur >= 150_000).length,
     missedPct: round(due === 0 ? 0 : (100 * (due - intervals.length)) / due),
     // Frames shown without the main thread's part (rows late), dropped, or with holes in the content.
     partial: count("STATE_PRESENTED_PARTIAL"),

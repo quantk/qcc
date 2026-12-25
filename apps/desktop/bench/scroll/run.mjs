@@ -7,11 +7,15 @@ import { join, resolve } from "node:path";
 
 import { summarize } from "./trace.mjs";
 
-const [seed, app, ...wanted] = process.argv.slice(2);
-if (!seed || !app) throw new Error("usage: run.mjs SEED_DIR APP_DIR [SCENARIO…]");
+const [seedDir, app, ...wanted] = process.argv.slice(2);
+const seed = resolve(seedDir ?? "");
+if (!seedDir || !app) throw new Error("usage: run.mjs SEED_DIR APP_DIR [SCENARIO…]");
 const RUNS = Number(process.env.RUNS ?? 1);
 const HZ = Number(process.env.HZ ?? 144);
 const OUT = process.env.OUT;
+const [WIDTH, HEIGHT] = (process.env.SIZE ?? "1600x1000").split("x");
+/** `zoom=125,timeline-text=110`, as `qcc desktop set` takes them. */
+const SET = (process.env.SET ?? "").split(",").filter(Boolean).map((pair) => pair.split("="));
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 // Short: a unix socket's path has a limit.
@@ -79,10 +83,11 @@ class Page {
     if (exceptionDetails) throw new Error(JSON.stringify(exceptionDetails).slice(0, 500));
     return result.value;
   }
-  async trace(during) {
+  async trace(during, only) {
     this.events = [];
-    const categories = ["devtools.timeline", "disabled-by-default-devtools.timeline", "cc", "benchmark", "blink.user_timing", "toplevel"];
+    const categories = only ?? ["devtools.timeline", "disabled-by-default-devtools.timeline", "cc", "benchmark", "blink.user_timing", "toplevel"];
     if (process.env.PROFILE) categories.push("disabled-by-default-v8.cpu_profiler", "v8.execute");
+    if (process.env.CATEGORIES) categories.push(...process.env.CATEGORIES.split(","));
     await this.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: categories, excludedCategories: ["*"] } });
     await this.eval("performance.mark('bench-start')");
     await during();
@@ -213,6 +218,57 @@ const SCENARIOS = {
   },
 };
 
+/** A thread of one kind of content each, as `seed.py` makes them. */
+const threadKinds = new Set(["charts", "mermaid", "html", "tables", "lines", "pictures", "attachments", "steps", "subthreads", "notes", "running"]);
+for (const kind of threadKinds) {
+  SCENARIOS[kind] = async (page) => {
+    await click(page, `KIND ${kind}`);
+    await tab(page, "Timeline");
+    await sleep(1200);
+    await mark(page, "[aria-label=Timeline]");
+    // Commands that go on printing: spinners, a live output and a ticking clock at the end, and a badge in the sidebar.
+    if (kind === "running") {
+      cli("thread", "send", threadId("KIND running"), "/run 80 2000 make");
+      await sleep(1000);
+    }
+    // Only pictures the daemon stored itself have a preview, so these are sent, not seeded.
+    if (kind === "attachments") {
+      const files = Array.from({ length: 8 }, (_, i) => join(seed, "pictures", `shot-${i}.png`));
+      for (let i = 0; i < 12; i++) {
+        cli("thread", "send", threadId("KIND attachments"), `pictures ${i}`, ...[0, 3, 5].flatMap((k) => ["--attach", files[(i + k) % 8]]));
+        await sleep(150);
+      }
+      await sleep(1000);
+    }
+    if (kind === "notes") for (let i = 0; i < 6; i++) await note(page, i);
+  };
+}
+
+/** Leaves a note on a passage of a reply in view, which paints the passage with a highlight. */
+async function note(page, nth) {
+  const box = await page.eval(`(() => {
+    const view = document.querySelector("[data-bench]").getBoundingClientRect();
+    const passages = [...document.querySelectorAll("[data-bench] [data-index] p")].filter((p) => { const b = p.getBoundingClientRect(); return b.top > view.top + 60 && b.bottom < view.bottom - 60 && b.width > 300; });
+    const text = passages[${nth % 4}]?.firstChild;
+    if (!text) return null;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, Math.min(60, text.length));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    passages[${nth % 4}].dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return true;
+  })()`);
+  if (!box) return;
+  // The button is always there, and does nothing until the selection is offered to it.
+  await until("the offer of a note", () => page.eval(`!!document.querySelector("[aria-label^='Leave a note on the selection'][aria-hidden=false]")`));
+  await click(page, "Leave a note on the selection");
+  await until("the note's field", () => page.eval(`document.activeElement?.getAttribute("aria-label") === "Note"`));
+  await page.send("Input.insertText", { text: `note ${nth}` });
+  await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+  await sleep(300);
+}
+
 /**
  * At a constant speed, how far content strayed from where that speed takes it between two frames:
  * a jump the reader sees, though every frame was on time.
@@ -228,7 +284,8 @@ function watched({ blank, max: blankPx, moves }, gesture) {
 
 const at = (page) => page.eval(`(() => {
   const e = document.querySelector("[data-bench]"), b = e.getBoundingClientRect();
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2, top: e.scrollTop, height: e.scrollHeight, view: e.clientHeight };
+  // Off the middle: in a narrow window the side panel lies over the right part.
+  return { x: b.x + b.width / 4, y: b.y + b.height / 2, top: e.scrollTop, height: e.scrollHeight, view: e.clientHeight };
 })()`);
 
 /**
@@ -250,6 +307,22 @@ async function wheel(page, dy, everyMs, ms) {
 async function glide(page, speed, ms) {
   const { x, y } = await at(page);
   await page.send("Input.synthesizeScrollGesture", { x, y, yDistance: (-speed * ms) / 1000, speed: Math.abs(speed), gestureSourceType: "mouse", preventFling: true });
+}
+
+/**
+ * How the marked area is scrolled: a layer moved by the compositor (`composited`), or one drawn again
+ * for each frame, and why. Of a trace of its own, as the dump of the layers is slow to make.
+ */
+async function layerOf(page) {
+  const events = await page.trace(async () => {
+    await page.eval(`(async () => { const e = document.querySelector("[data-bench]"); for (const by of [-40, 40, -40, 40]) { e.scrollTop += by; await new Promise(requestAnimationFrame); } })()`);
+    await sleep(100);
+  }, ["blink.user_timing", "disabled-by-default-cc.debug"]);
+  const { width, height, bounds } = await page.eval(`(() => { const e = document.querySelector("[data-bench]"), d = devicePixelRatio; return { width: e.clientWidth * d, height: e.clientHeight * d, bounds: e.scrollHeight * d }; })()`);
+  const trees = events.filter((event) => event.name.endsWith("ReceivedPropertyTrees")).at(-1)?.args.property_trees;
+  const node = trees?.scroll_tree.nodes.find(({ container_bounds: box, bounds: all }) =>
+    Math.abs(box.height - height) < 3 && Math.abs(box.width - width) < 40 && Math.abs(all.height - bounds) < 0.02 * bounds + 40);
+  return node ? { composited: node.is_composited, reasons: node.main_thread_scrolling_reasons ?? node.main_thread_repaint_reasons } : { composited: null };
 }
 
 const MS = 1500;
@@ -307,6 +380,56 @@ const WATCH = `(() => {
   seen.stop = () => (on = false) || window.removeEventListener("scroll", look, { capture: true });
 })()`;
 
+/**
+ * WATCH=steps: where the row in the middle of the view is after each frame, and every write of the
+ * scroll position by the app. Read when the frame's layout is done, so it costs little.
+ */
+const STEPS = `(() => {
+  const e = document.querySelector("[data-bench]");
+  const seen = (window.benchSteps = { steps: [], writes: 0 });
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+  Object.defineProperty(e, "scrollTop", { configurable: true, get() { return own.get.call(this); }, set(top) { seen.writes++; own.set.call(this, top); } });
+  const to = e.scrollTo;
+  e.scrollTo = (...args) => { seen.writes++; to.apply(e, args); };
+  const { port1, port2 } = new MessageChannel();
+  let on = true, row = null, y = 0, at = 0, last = 0;
+  const pick = () => {
+    const view = e.getBoundingClientRect();
+    row = document.elementFromPoint(view.x + view.width / 4, view.y + view.height / 2)?.closest("[data-index], tr, section, .grid, .settings-row") ?? e.firstElementChild;
+    y = row.getBoundingClientRect().top;
+  };
+  port1.onmessage = () => {
+    const now = row?.isConnected ? row.getBoundingClientRect().top : null;
+    if (now !== null) seen.steps.push([at - last, now - y]);
+    last = at;
+    // Another row only when this one is far: the change of row must not hide a jump.
+    if (now === null || now < -300 || now > innerHeight + 300) pick();
+    else y = now;
+  };
+  const frame = (time) => { if (on) { at = time; port2.postMessage(0); requestAnimationFrame(frame); } };
+  pick();
+  requestAnimationFrame((time) => { last = time; requestAnimationFrame(frame); });
+  seen.stop = () => { on = false; delete e.scrollTop; delete e.scrollTo; };
+})()`;
+
+/** How even the movement was: px a frame, and the change of it from one frame to the next. */
+function evenness({ steps, writes }) {
+  if (OUT) writeFileSync(join(OUT, `steps-${(evenness.count = (evenness.count ?? 0) + 1)}.json`), JSON.stringify(steps));
+  const first = steps.findIndex(([, dy]) => dy !== 0);
+  const moving = steps.slice(first, steps.findLastIndex(([, dy]) => dy !== 0) + 1).map(([ms, dy]) => (dy / ms) * 6.944);
+  const way = Math.sign(moving.reduce((sum, dy) => sum + dy, 0));
+  const jerk = moving.slice(1).map((dy, i) => Math.abs(dy - moving[i])).sort((a, b) => a - b);
+  const px = (q) => Math.round((jerk[Math.min(jerk.length - 1, Math.floor(q * jerk.length))] ?? 0) * 10) / 10;
+  return {
+    // The longest wait for a frame that then moved the content, ms.
+    freeze: Math.round(Math.max(0, ...steps.slice(first + 1).filter(([, dy]) => dy !== 0).map(([ms]) => ms))),
+    writes, jerk50: px(0.5), jerk95: px(0.95), jerkMax: px(1),
+    // Frames that stood still or went the other way in the middle of a movement.
+    still: moving.filter((dy) => dy === 0).length,
+    back: moving.filter((dy) => dy * way < -0.5).length,
+  };
+}
+
 let code = 0;
 let page;
 /** The main process, over Node's inspector. */
@@ -319,14 +442,15 @@ try {
   // Weston, as wlroots' headless output does not tell its clients its rate and they draw at 60 Hz.
   start("weston", [
     "--backend=headless", "--renderer=gl", "--socket=wayland-1", "--no-config", "--shell=kiosk-shell.so", "--idle-time=0",
-    "--width=1600", "--height=1000", `--refresh-rate=${HZ * 1000}`,
+    `--width=${WIDTH}`, `--height=${HEIGHT}`, `--refresh-rate=${HZ * 1000}`,
   ], env, "weston");
   await until("weston", () => readFileSync("/proc/net/unix", "utf8").includes(join(runtime, "wayland-1")));
   await until("qccd", () => cli("daemon", "status"));
+  for (const [key, value] of SET) cli("desktop", "set", key, value);
   const port = 9300 + Math.floor(Math.random() * 600);
   await relay(join(work, "relay.sock"));
   const electron = start("electron", [
-    "--ozone-platform=wayland", `--user-data-dir=${join(work, "profile")}`, `--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${port + 1}`, resolve(app, "electron"),
+    "--ozone-platform=wayland", `--user-data-dir=${process.env.USER_DATA ?? join(work, "profile")}`, `--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${port + 1}`, resolve(app, "electron"),
   ], { ...env, QCC_SOCKET: join(work, "relay.sock"), WAYLAND_DISPLAY: "wayland-1" }, "electron");
   page = await Page.open(port, "page");
   shell = await Page.open(port + 1, "node");
@@ -337,9 +461,17 @@ try {
   for (const [name, prepare] of Object.entries(SCENARIOS)) {
     if (wanted.length > 0 && !wanted.includes(name)) continue;
     await prepare(page);
+    if (process.env.PANEL) {
+      const toggle = { open: "Show the side panel", closed: "Hide the side panel" }[process.env.PANEL];
+      await page.eval(`document.querySelector("header button[title^='${toggle}']")?.click()`);
+    }
     await sleep(500);
+    if (process.env.LAYER) {
+      const { dpr, view } = await page.eval(`(() => { const e = document.querySelector("[data-bench]"); return { dpr: devicePixelRatio, view: [e.clientWidth, e.clientHeight] }; })()`);
+      console.log(JSON.stringify({ layer: name, set: process.env.SET, panel: process.env.PANEL, dpr, view, ...(await layerOf(page)) }));
+    }
     if (process.env.EVAL) console.log(await page.eval(readFileSync(process.env.EVAL, "utf8")));
-    const top = name === "timeline" || name === "streaming" ? "e.scrollHeight" : "0";
+    const top = ["timeline", "streaming"].includes(name) || threadKinds.has(name) ? "e.scrollHeight" : "0";
     if (OUT) await page.shot(`${name}-start`);
     for (let run = 0; run < RUNS; run++) {
       await page.eval(`(() => { const e = document.querySelector("[data-bench]"); e.scrollTop = ${top}; })()`);
@@ -349,12 +481,12 @@ try {
       for (const gesture of order) {
         if (process.env.GESTURES && !process.env.GESTURES.split(",").includes(gesture)) continue;
         const before = await at(page);
-        if (process.env.WATCH) await page.eval(WATCH);
+        if (process.env.WATCH) await page.eval(process.env.WATCH === "steps" ? STEPS : WATCH);
         const events = await page.trace(() => GESTURES[gesture](page));
-        const seen = process.env.WATCH ? watched(await page.eval("benchBlank.stop(), { ...benchBlank, stop: null }"), gesture) : {};
+        const seen = process.env.WATCH === "steps" ? evenness(await page.eval("benchSteps.stop(), { ...benchSteps, stop: null }")) : process.env.WATCH ? watched(await page.eval("benchBlank.stop(), { ...benchBlank, stop: null }"), gesture) : {};
         const after = await at(page);
         if (OUT && process.env.TRACES) writeFileSync(join(OUT, `${name}-${gesture.replace(" ", "-")}-${run}.json`), JSON.stringify(events));
-        console.log(JSON.stringify({ name, gesture, run, moved: Math.round(after.top - before.top), ...seen, ...summarize(events, HZ) }));
+        console.log(JSON.stringify({ name, gesture, run, ...(SET.length || process.env.PANEL ? { set: process.env.SET, panel: process.env.PANEL, size: process.env.SIZE } : {}), moved: Math.round(after.top - before.top), ...seen, ...summarize(events, HZ) }));
       }
     }
     if (OUT) {

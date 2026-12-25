@@ -54,11 +54,15 @@ systemd. Electron comes from nixpkgs (`nix develop .#electron`); keep the versio
 A frame of a 144 Hz screen is 6.9 ms, so scrolling must not wait for the main thread:
 
 - A scroller has an opaque background of its own (`bg-background`, `var(--panel)`). Without one
-  Chromium repaints it on the main thread in every frame instead of moving a layer.
+  Chromium draws all of it again in every frame instead of moving a layer, and compiling shaders on
+  the way freezes it. With `scrollbar-gutter: stable` the scroller's own background does not count,
+  so the timeline has it on a box around the content. `LAYER=1` of the benchmark tells which it is.
 - A row of the timeline that comes into view renders alone: the virtualizer's `getItemKey` keeps
   its identity between renders (a new one estimates the height of every row again), and rows are
   memoized, so what they are given must keep its identity too. `state/rowThread.ts` and
   `state/traceGroups.ts` see to that while an answer streams.
+- What grows above the view after it was measured (a chart, a diagram, a page) does not move the
+  view: `modules/timeline/keepViewOnResize.ts`.
 - An answer being written is parsed by its end only (`state/markdownChunks.ts`).
 - Code seen before is drawn in its colors at once, from the caches in `lib/highlighter.tsx`.
 

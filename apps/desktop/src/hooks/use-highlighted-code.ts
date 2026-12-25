@@ -1,14 +1,15 @@
 import * as React from "react"
 
-import { loadHighlighter } from "@/lib/highlighter"
+import { type Highlighter, loadHighlighter, loadedHighlighter } from "@/lib/highlighter"
 
 export function useHighlightedCode(value: string, language: string) {
   // A trailing newline would render as an extra empty line.
   const code = value.endsWith("\n") ? value.slice(0, -1) : value
-  const [loaded, setLoaded] = React.useState<{
-    language: string
-    highlighter: Awaited<ReturnType<typeof loadHighlighter>>
-  } | null>(null)
+  const complete = code.slice(0, Math.max(0, code.lastIndexOf("\n")))
+  const [loaded, setLoaded] = React.useState<{ language: string; highlighter: Highlighter | null } | null>(() => {
+    const highlighter = loadedHighlighter(language)
+    return highlighter?.remembers(complete) ? { language, highlighter } : null
+  })
   const highlighter = loaded?.language === language ? loaded.highlighter : null
 
   React.useEffect(() => {
@@ -17,7 +18,12 @@ export function useHighlightedCode(value: string, language: string) {
     loadHighlighter(language)
       .then((next) => {
         if (!cancelled) {
-          setLoaded({ language, highlighter: next })
+          // Colors can wait for a frame of scrolling: a transition gives way to it between blocks.
+          React.startTransition(() =>
+            setLoaded((now) =>
+              now?.language === language && now.highlighter === next ? now : { language, highlighter: next }
+            )
+          )
         }
       })
       .catch(() => {})
@@ -29,10 +35,10 @@ export function useHighlightedCode(value: string, language: string) {
 
   // While the code streams only new lines are tokenized, from the last line's grammar state.
   const [done, setDone] = React.useState<{
-    highlighter: typeof highlighter
+    highlighter: Highlighter | null
     text: string
     lines: React.ReactNode[]
-    state?: Parameters<NonNullable<typeof highlighter>["highlight"]>[1]
+    state?: Parameters<Highlighter["highlight"]>[1]
   }>({ highlighter: null, text: "", lines: [] })
 
   let next = done

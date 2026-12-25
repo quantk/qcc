@@ -1,5 +1,5 @@
 import { ChevronRightIcon, MessageSquarePlusIcon } from "lucide-react";
-import { Fragment, type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { type DiffFile, highlightRuns } from "../../state/diff";
@@ -9,7 +9,7 @@ import { wordChars } from "../../state/sourceText";
 import type { SourceDocument } from "../registry";
 import { CodeText, type CodeToken, SourceStatusList, clickSource, hoverSource, keySource, leaveSource } from "./SourceCode";
 import { type SourceSurface, useSourceSurface } from "./sourceSessions";
-import { loadHighlighter } from "@/lib/highlighter";
+import { type Highlighter, loadHighlighter, loadedHighlighter } from "@/lib/highlighter";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
@@ -38,8 +38,6 @@ export function DiffStat({ additions, deletions }: { additions: number; deletion
   );
 }
 
-type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
-
 export function diffDocumentId(file: DiffFile, index: number): string {
   return `${index}:${file.path}`;
 }
@@ -55,15 +53,24 @@ export function diffDocument(thread: Thread, file: DiffFile, id: string): Source
  */
 function useHighlightedLines(file: DiffFile, open: boolean): (CodeToken[] | undefined)[] | null {
   const language = file.binary || file.lines.length > HIGHLIGHT_UP_TO ? null : languageOfPath(file.path);
-  const [loaded, setLoaded] = useState<{ language: string; highlighter: Highlighter } | null>(null);
   const wanted = open ? language : null;
+  const [loaded, setLoaded] = useState<{ language: string; highlighter: Highlighter } | null>(() => {
+    const highlighter = wanted === null ? null : loadedHighlighter(wanted);
+    return wanted !== null && highlighter && highlightRuns(file).every((run) => highlighter.remembers(run.text))
+      ? { language: wanted, highlighter }
+      : null;
+  });
 
   useEffect(() => {
     if (!wanted) return;
     let stale = false;
     loadHighlighter(wanted)
       .then((highlighter) => {
-        if (!stale && highlighter) setLoaded({ language: wanted, highlighter });
+        if (stale || !highlighter) return;
+        // Colors can wait for a frame of scrolling: a transition gives way to it.
+        startTransition(() =>
+          setLoaded((now) => (now?.language === wanted && now.highlighter === highlighter ? now : { language: wanted, highlighter })),
+        );
       })
       .catch(() => {});
     return () => {

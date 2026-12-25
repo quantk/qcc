@@ -1,5 +1,5 @@
 import { MessageSquarePlusIcon, PencilIcon, StickyNoteIcon, Trash2Icon, XIcon } from "lucide-react";
-import { type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { DRAFT_MARK, type Note, excerpt, notesOn } from "../../state/notes";
 import {
@@ -25,7 +25,8 @@ const NoteTargetContext = createContext<NoteTarget | null>(null);
 
 export function NoteTargetProvider(props: NoteTarget & { children: ReactNode }) {
   const { threadId, entryKey } = props;
-  return <NoteTargetContext value={{ threadId, entryKey }}>{props.children}</NoteTargetContext>;
+  const target = useMemo(() => ({ threadId, entryKey }), [threadId, entryKey]);
+  return <NoteTargetContext value={target}>{props.children}</NoteTargetContext>;
 }
 
 /** Null outside a timeline row. */

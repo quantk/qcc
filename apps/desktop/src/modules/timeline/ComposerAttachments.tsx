@@ -1,11 +1,9 @@
 // Composer attachments survive switching threads until sent, like the text.
 
-import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 
-import { native } from "../../api/platform";
+import { backend } from "../../api/backend";
+import { invoke } from "../../api/invoke";
 import type { Attachment, NewAttachment } from "../../api/protocol.gen";
 import {
   type DraftAttachment,
@@ -101,30 +99,16 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
   );
 
   useEffect(() => {
-    if (!native) return;
-    let stop: (() => void) | undefined;
-    let live = true;
+    if (!backend) return;
     const me = Symbol();
     dropTargets.push(me);
-    try {
-      void getCurrentWebview()
-        .onDragDropEvent(({ payload }) => {
-          if (dropTargets.at(-1) !== me) return;
-          if (payload.type === "enter" || payload.type === "over") setDragging(true);
-          else setDragging(false);
-          if (payload.type === "drop") add(payload.paths.map(fromPath));
-        })
-        .then((unlisten) => {
-          if (live) stop = unlisten;
-          else unlisten();
-        })
-        .catch(() => {});
-    } catch {
-      // Outside the app's window there is nothing to drop on.
-    }
+    const stop = backend.onFileDrop(({ type, paths }) => {
+      if (dropTargets.at(-1) !== me) return;
+      setDragging(type === "enter" || type === "over");
+      if (type === "drop") add(paths.map(fromPath));
+    });
     return () => {
-      live = false;
-      stop?.();
+      stop();
       dropTargets.splice(dropTargets.indexOf(me), 1);
     };
   }, [add]);
@@ -143,8 +127,8 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
       if (picking) return;
       picking = true;
       try {
-        if (native) {
-          const picked = await open({ multiple: true, directory: false, title: "Attach files" });
+        if (backend) {
+          const picked = await backend.openDialog({ multiple: true, directory: false, title: "Attach files" });
           if (picked !== null) add((Array.isArray(picked) ? picked : [picked]).map(fromPath));
         } else {
           const files = await pickInBrowser();

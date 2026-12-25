@@ -47,7 +47,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     };
     fetcherVersion = 4;
     # Changes with apps/desktop/pnpm-lock.yaml; see "Nix packages" in docs/development.md.
-    hash = "sha256-45GsLn566QiPWjjnabmkyfYrMK3yPJrFR/a8WlWfw74=";
+    hash = "sha256-LrmWPr8yVrPDXEP3ikwQ571NUomCjgQYr7+jvyRjvdk=";
   };
 
   nativeBuildInputs = [

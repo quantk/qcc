@@ -1,8 +1,6 @@
 // Shown by the backend: the webview's own notifications do not reach the desktop.
 
-import { invoke } from "@tauri-apps/api/core";
-
-import { subscribe } from "./api";
+import { invoke, subscribe } from "./invoke";
 import type { ThreadId } from "./protocol.gen";
 
 /** A click on it, where the system reports clicks, opens `thread`. */

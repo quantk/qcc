@@ -40,6 +40,17 @@ describe("step groups", () => {
     expect(shape(groupSteps(entries, { live: false }))).toEqual([entries[0]!.key, keys(steps), entries[4]!.key]);
   });
 
+  it("gives the same group again until its steps change", () => {
+    const entries = [user(), command(), read(), thought(), reply("Do")];
+    const [, group] = groupSteps(entries, { live: true });
+    const [, again] = groupSteps([...entries.slice(0, -1), reply("Done")], { live: true });
+    expect(again).toBe(group);
+    const [, more] = groupSteps([...entries.slice(0, -1), command(), reply()], { live: true });
+    expect(more).not.toBe(group);
+    const [, open] = groupSteps(entries.slice(0, -1), { live: true });
+    expect(open).toMatchObject({ kind: "steps", live: true });
+  });
+
   it("leaves one or two steps as they are", () => {
     const entries = [user(), command(), read(), reply(), read()];
     expect(shape(groupSteps(entries, { live: false }))).toEqual(keys(entries));

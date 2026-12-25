@@ -1,5 +1,6 @@
 // The window's one cache of the pictures shown from files.
 
+import { base64Bytes } from "@/lib/base64";
 import { PictureCache } from "../../state/pictureCache";
 import { store } from "../../state/store";
 
@@ -9,8 +10,7 @@ export const pictures = new PictureCache(
     make(mime, data) {
       // An SVG stays a `data:` URL: an object URL opened as a page is the app's own origin.
       if (mime === "image/svg+xml") return { url: `data:${mime};base64,${data}` };
-      const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      const url = URL.createObjectURL(new Blob([base64Bytes(data)], { type: mime }));
       return { url, release: () => URL.revokeObjectURL(url) };
     },
   },

@@ -9,8 +9,10 @@ src-tauri/        the backend: one connection to qccd, requests and notification
                   starting the user's editor on a directory or a file (editor.rs), and asking
                   GitHub for the latest release (releases.rs), as the webview's CSP keeps it offline;
                   QR codes as SVG (qr.rs) for pairing a phone
+electron/         a prototype second shell, in Chromium ([below](#electron-prototype))
 src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol;
-                  api.ts talks through the backend, web.ts through the gateway's WebSocket
+                  api.ts talks through the backend, web.ts through the gateway's WebSocket;
+                  backend.ts is the one door to the shell (Tauri or Electron) around the page
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
                   delegated threads (children.ts: states, counts, filters of the Agents tab)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
@@ -23,6 +25,48 @@ src/components/ui shadcn components, added with the shadcn CLI and owned by us f
 src/shell/        the frame: sidebar, thread frame, command palette
 src/modules/      every feature, each a module that registers contributions
 ```
+
+## Electron prototype
+
+A second shell around the same frontend, to judge whether Chromium draws it better than
+WebKitGTK does. It is an experiment for Linux: not packaged, not released.
+
+```sh
+./dev electron                      # production build, on the daemon that already runs
+QCC_SOCKET=/path/qccd.sock ./dev electron
+QCC_ELECTRON_FPS=1 ./dev electron   # with Chromium's FPS counter
+```
+
+It never starts, stops or updates a daemon; without one it says so and keeps trying. It
+accepts the protocol of this tree and protocol 36 (qcc 0.12.0), see `electron/daemon.cts`.
+It has an app id (`dev.qcc.electron`) and a profile (`~/.config/qcc-electron`) of its own, so
+both windows can be open at once. Ctrl+Alt+F toggles the FPS counter, F12 the developer tools,
+Alt shows the menu. The counter counts frames drawn, so read it while something moves.
+
+Modules ask the shell through `src/api/backend.ts` only. `electron/main.cts` answers the
+same command names as `src-tauri/src/main.rs`; a command it lacks is refused. Not there:
+starting the daemon, the update check, QR codes for pairing, a scope of its own under
+systemd. Electron comes from nixpkgs (`nix develop .#electron`); keep the version of the
+`electron` package, which is there for its types, equal to it.
+
+## Smooth scrolling
+
+A frame of a 144 Hz screen is 6.9 ms, so scrolling must not wait for the main thread:
+
+- A scroller has an opaque background of its own (`bg-background`, `var(--panel)`). Without one
+  Chromium draws all of it again in every frame instead of moving a layer, and compiling shaders on
+  the way freezes it. With `scrollbar-gutter: stable` the scroller's own background does not count,
+  so the timeline has it on a box around the content. `LAYER=1` of the benchmark tells which it is.
+- A row of the timeline that comes into view renders alone: the virtualizer's `getItemKey` keeps
+  its identity between renders (a new one estimates the height of every row again), and rows are
+  memoized, so what they are given must keep its identity too. `state/rowThread.ts` and
+  `state/traceGroups.ts` see to that while an answer streams.
+- What grows above the view after it was measured (a chart, a diagram, a page) does not move the
+  view: `modules/timeline/keepViewOnResize.ts`.
+- An answer being written is parsed by its end only (`state/markdownChunks.ts`).
+- Code seen before is drawn in its colors at once, from the caches in `lib/highlighter.tsx`.
+
+`bench/scroll` measures it in the Electron prototype (see `bench/scroll/README.md`).
 
 ## Styling
 

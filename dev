@@ -8,6 +8,7 @@
 #   ./dev desktop     build and open the desktop app against the dev daemon
 #   ./dev app         build a release of the app to use day to day, install it in
 #                     ~/.local/lib/qcc and open it (data in ~/.local/share/qcc)
+#   ./dev electron    the prototype Electron window, on the daemon that already runs
 #   ./dev check       fmt, clippy and all tests
 #   ./dev test [ARGS] cargo test --workspace --exclude qcc-desktop [ARGS]
 #   ./dev clean       remove ./.dev (the dev daemon's journal and plugins)
@@ -27,6 +28,25 @@ fi
 # The website needs only Node, from a shell of its own.
 if [[ "${1:-}" == site ]] && [[ -z "${QCC_SITE_SHELL:-}" ]] && command -v nix >/dev/null; then
   exec nix develop .#site --command env QCC_SITE_SHELL=1 "$0" "$@"
+fi
+
+# The prototype Electron window, on whatever daemon already runs: the user's own unless
+# QCC_SOCKET says otherwise. Nothing of the daemon is built, started or stopped here.
+if [[ "${1:-}" == electron ]]; then
+  if [[ -z "${QCC_ELECTRON_SHELL:-}" ]] && command -v nix >/dev/null; then
+    exec nix develop .#electron --command env QCC_ELECTRON_SHELL=1 "$0" "$@"
+  fi
+  shift
+  cd apps/desktop
+  pnpm install --frozen-lockfile
+  pnpm exec vite build
+  pnpm run build:electron
+  flags=()
+  # Chromium picks its windowing system before the app's code runs, so it is said here.
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    flags+=(--ozone-platform=wayland)
+  fi
+  exec electron "${flags[@]}" "$PWD/electron" "$@"
 fi
 
 if [[ -z "${IN_NIX_SHELL:-}" ]] && command -v nix >/dev/null; then
@@ -253,7 +273,7 @@ case "$command" in
     rm -rf "$QCC_DATA_DIR"
     ;;
   *)
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
     ;;
 esac

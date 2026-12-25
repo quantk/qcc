@@ -1,9 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon, GitForkIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { type Timing, turnTimings } from "../../state/durations";
+import { rowThread } from "../../state/rowThread";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
+import { keepViewOnResize } from "./keepViewOnResize";
 import { type RevealOptions, listenReveal, useThreadNotes } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
@@ -160,6 +162,78 @@ function ForkedFrom(props: { thread: Thread; origin: Origin | null; shown: boole
   );
 }
 
+/**
+ * What a row draws. Memoized, as the timeline renders each time a row comes into view, and the
+ * rows already there must not cost anything then.
+ */
+const EntryRow = memo(function EntryRow(props: {
+  /** The thread shown, whose notes these are, whichever thread an entry is of. */
+  threadId: string;
+  entryKey: string;
+  entry: TimelineRow | SpawnGroup;
+  /** The thread the entry is of. */
+  thread: Thread;
+  ofOrigin: boolean;
+  rewound: boolean;
+  flash: boolean;
+  turn?: Timing;
+  rewind: ReactNode;
+  memory: Map<string, unknown>;
+  place: Place;
+}) {
+  const { threadId, entryKey, entry, thread, memory } = props;
+  return (
+    <Remembered memory={memory} entryKey={entryKey}>
+      <KeepInPlace place={props.place}>
+        <NoteTargetProvider threadId={threadId} entryKey={entryKey}>
+          <div
+            className={cn(
+              "flex min-w-0 flex-col rounded-md transition-shadow duration-500",
+              props.flash && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
+            )}
+          >
+            <div
+              className={cn(
+                "flex min-w-0 flex-col",
+                props.ofOrigin && "opacity-75",
+                props.rewound && "opacity-50",
+              )}
+              title={props.rewound ? "Rewound: the agent no longer knows this" : undefined}
+            >
+              {entry.kind === "rewind" ? (
+                props.rewind
+              ) : entry.kind === "subthreads" ? (
+                <SpawnGroupView group={entry} thread={thread} />
+              ) : entry.kind === "steps" ? (
+                <StepGroupTrace
+                  group={entry}
+                  step={(step) => {
+                    // Keyed as it would be on a row of its own.
+                    const key = props.ofOrigin ? `origin:${step.key}` : step.key;
+                    return (
+                      <Remembered key={key} memory={memory} entryKey={key}>
+                        <NoteTargetProvider threadId={threadId} entryKey={key}>
+                          <div data-entry-key={key} className="flex min-w-0 flex-col">
+                            <EntryView thread={thread} entry={step} />
+                            <EntryNotes threadId={threadId} entryKey={key} />
+                          </div>
+                        </NoteTargetProvider>
+                      </Remembered>
+                    );
+                  }}
+                />
+              ) : (
+                <EntryView thread={thread} entry={entry} turn={props.turn} />
+              )}
+            </div>
+            <EntryNotes threadId={threadId} entryKey={entryKey} />
+          </div>
+        </NoteTargetProvider>
+      </KeepInPlace>
+    </Remembered>
+  );
+});
+
 const PADDING_START = 20;
 const GAP = 10;
 const PADDING_END = 28;
@@ -175,7 +249,9 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", 
  * short ones. Follows the end while the reader is there, keeps their place when they
  * scroll up, and brings each new user message near the top with the answer below it.
  */
-export function TimelineView({ thread, timeline }: { thread: Thread; timeline: Timeline }) {
+export function TimelineView({ thread: current, timeline }: { thread: Thread; timeline: Timeline }) {
+  const seen = useRef<Thread | null>(null);
+  const thread = (seen.current = rowThread(seen.current, current));
   // Keyed by thread so the choice does not carry over to the next thread shown here.
   const [shownFor, setShownFor] = useState<string | null>(null);
   const start = shownFor === thread.id ? 0 : conversationStart(timeline.entries);
@@ -274,6 +350,8 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   // each render from measurements and drawn on the next.
   const [room, setRoom] = useState(0);
 
+  // A new function makes the virtualizer lay out every row again, so it is new only with the rows.
+  const getItemKey = useCallback((index: number) => rows[index]!.key, [rows]);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
@@ -281,7 +359,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       const row = rows[index]!;
       return row.entry ? estimateEntryHeight(row.entry) : 32;
     },
-    getItemKey: (index) => rows[index]!.key,
+    getItemKey,
     // Open at the end, so what is drawn first is what stays in view.
     initialOffset: () => rows.reduce((sum, row) => sum + (row.entry ? estimateEntryHeight(row.entry) : 32) + GAP, 0),
     paddingStart: PADDING_START,
@@ -389,6 +467,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     [],
   );
   useLayoutEffect(() => {
+    keepViewOnResize(virtualizer);
     deferScrollWrites(virtualizer, () => {
       const current = gesture.current;
       // The first scroll event comes a little after the wheel event.
@@ -466,108 +545,77 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
         // Dragging the scrollbar: the press lands on the viewport itself.
         onPointerDown={(event) => event.target === event.currentTarget && scrolling()}
       >
-        {rows.length === 0 ? (
-          <div className="mx-auto w-full max-w-[860px] px-6 pt-5">
-            <p className="hint">Nothing here yet. Send the first message below.</p>
-          </div>
-        ) : (
-          <div className="mx-auto w-full max-w-[860px] px-6">
-            <div role="log" aria-relevant="additions" className="relative w-full" style={{ height: contentEnd }}>
-              {items.map((virtual) => {
-                const row = rows[virtual.index]!;
-                return (
-                  <div
-                    key={virtual.key}
-                    data-index={virtual.index}
-                    data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
-                    ref={virtualizer.measureElement}
-                    className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
-                    style={{ transform: `translateY(${virtual.start}px)` }}
-                  >
-                    {row.entry ? (
-                      <Remembered key={opened?.row === row.key ? opened.at : undefined} memory={memory} entryKey={row.key}>
-                        <KeepInPlace place={place}>
-                          {/* Notes are the shown thread's, whichever thread an entry is of. */}
-                          <NoteTargetProvider threadId={thread.id} entryKey={row.key}>
-                            <div
-                              className={cn(
-                                "flex min-w-0 flex-col rounded-md transition-shadow duration-500",
-                                flash === row.key && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
-                              )}
-                            >
-                              <div
-                                className={cn(
-                                  "flex min-w-0 flex-col",
-                                  row.source && "opacity-75",
-                                  row.rewound && "opacity-50",
-                                )}
-                                title={row.rewound ? "Rewound: the agent no longer knows this" : undefined}
-                              >
-                                {row.entry.kind === "rewind" ? (
-                                  <RewindMark
-                                    thread={thread}
-                                    entry={row.entry}
-                                    turns={rewoundTurns(timeline, row.entry.seq)}
-                                    shown={shown.has(row.entry.key)}
-                                    toggle={() => toggleRewind(row.key)}
-                                    undoable={!row.source && timeline.undoableRewind === row.entry.seq}
-                                  />
-                                ) : row.entry.kind === "subthreads" ? (
-                                  <SpawnGroupView group={row.entry} thread={row.source ?? thread} />
-                                ) : row.entry.kind === "steps" ? (
-                                  <StepGroupTrace
-                                    group={row.entry}
-                                    step={(entry) => {
-                                      // Keyed as it would be on a row of its own.
-                                      const key = row.source ? `origin:${entry.key}` : entry.key;
-                                      return (
-                                        <Remembered key={key} memory={memory} entryKey={key}>
-                                          <NoteTargetProvider threadId={thread.id} entryKey={key}>
-                                            <div data-entry-key={key} className="flex min-w-0 flex-col">
-                                              <EntryView thread={row.source ?? thread} entry={entry} />
-                                              <EntryNotes threadId={thread.id} entryKey={key} />
-                                            </div>
-                                          </NoteTargetProvider>
-                                        </Remembered>
-                                      );
-                                    }}
-                                  />
-                                ) : (
-                                  <EntryView
-                                    thread={row.source ?? thread}
-                                    entry={row.entry}
-                                    turn={
-                                      row.entry.kind === "item"
-                                        ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
-                                        : undefined
-                                    }
-                                  />
-                                )}
-                              </div>
-                              <EntryNotes threadId={thread.id} entryKey={row.key} />
-                            </div>
-                          </NoteTargetProvider>
-                        </KeepInPlace>
-                      </Remembered>
-                    ) : row.key === "forked" ? (
-                      <ForkedFrom
-                        thread={thread}
-                        origin={origin}
-                        shown={originShown}
-                        toggle={() => setOriginFor(originShown ? null : thread.id)}
-                      />
-                    ) : (
-                      <Button variant="ghost" size="sm" className="self-center" onClick={showEarlier}>
-                        Show {earlier === 1 ? "the earlier conversation" : `${earlier} earlier conversations`}
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
+        {/* Opaque under all of the content, so that the compositor scrolls it as a layer. The viewport's own
+            background does not count: with a stable scrollbar gutter it is painted outside the content. */}
+        <div className="min-h-full bg-background">
+          {rows.length === 0 ? (
+            <div className="mx-auto w-full max-w-[860px] px-6 pt-5">
+              <p className="hint">Nothing here yet. Send the first message below.</p>
             </div>
-            {room > 0 && <div aria-hidden style={{ height: room }} />}
-          </div>
-        )}
+          ) : (
+            <div className="mx-auto w-full max-w-[860px] px-6">
+              <div role="log" aria-relevant="additions" className="relative w-full" style={{ height: contentEnd }}>
+                {items.map((virtual) => {
+                  const row = rows[virtual.index]!;
+                  return (
+                    <div
+                      key={virtual.key}
+                      data-index={virtual.index}
+                      data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
+                      ref={virtualizer.measureElement}
+                      className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
+                      style={{ transform: `translateY(${virtual.start}px)` }}
+                    >
+                      {row.entry ? (
+                        <EntryRow
+                          key={opened?.row === row.key ? opened.at : undefined}
+                          threadId={thread.id}
+                          entryKey={row.key}
+                          entry={row.entry}
+                          thread={row.source ?? thread}
+                          ofOrigin={row.source !== undefined}
+                          rewound={row.rewound === true}
+                          flash={flash === row.key}
+                          turn={
+                            row.entry.kind === "item"
+                              ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
+                              : undefined
+                          }
+                          rewind={
+                            row.entry.kind === "rewind" ? (
+                              <RewindMark
+                                thread={thread}
+                                entry={row.entry}
+                                turns={rewoundTurns(timeline, row.entry.seq)}
+                                shown={shown.has(row.entry.key)}
+                                toggle={() => toggleRewind(row.key)}
+                                undoable={!row.source && timeline.undoableRewind === row.entry.seq}
+                              />
+                            ) : null
+                          }
+                          memory={memory}
+                          place={place}
+                        />
+                      ) : row.key === "forked" ? (
+                        <ForkedFrom
+                          thread={thread}
+                          origin={origin}
+                          shown={originShown}
+                          toggle={() => setOriginFor(originShown ? null : thread.id)}
+                        />
+                      ) : (
+                        <Button variant="ghost" size="sm" className="self-center" onClick={showEarlier}>
+                          Show {earlier === 1 ? "the earlier conversation" : `${earlier} earlier conversations`}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {room > 0 && <div aria-hidden style={{ height: room }} />}
+            </div>
+          )}
+        </div>
       </div>
       <Button
         variant="secondary"

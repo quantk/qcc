@@ -1,8 +1,7 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLinkIcon, LogInIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { native } from "../../api/platform";
+import { backend } from "../../api/backend";
 import type { McpAuthState, McpAuthStatus, McpLoginResult } from "../../api/protocol.gen";
 import { mcpAuthLabel } from "../../state/mcp";
 import type { StatusTone } from "../../state/status";
@@ -41,7 +40,7 @@ export function McpAuthBadge({ status, className }: { status: McpAuthStatus; cla
 }
 
 function openPage(url: string) {
-  if (native) openUrl(url).catch((error) => store().showError(`Cannot open the browser: ${error}`));
+  if (backend) backend.openUrl(url).catch((error) => store().showError(`Cannot open the browser: ${error}`));
   else window.open(url, "_blank", "noopener,noreferrer");
 }
 

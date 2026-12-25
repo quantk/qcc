@@ -42,6 +42,16 @@ function stepKind(entry: Entry): StepKind | "silent" | null {
 const kinds = new WeakMap<Item, StepKind | "silent" | null>();
 
 /**
+ * The group last made of each first step, given again while it holds the same steps: a new
+ * one would render its row at every streamed delta.
+ */
+const groups = new WeakMap<ItemEntry, StepGroup>();
+
+export function sameEntries(a: readonly ItemEntry[], b: readonly ItemEntry[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry === b[index]);
+}
+
+/**
  * `null` for what stays a line of its own: anything still running, anything that failed, was
  * declined or was stopped by the user (so it is not hidden), what links to threads, edits and sub-agents, which
  * are what the work is about. `"silent"` for thinking with nothing to show.
@@ -90,17 +100,23 @@ export function groupSteps(
   const flush = () => {
     if (steps >= GROUP_MIN_STEPS) {
       const first = run[0]!;
-      rows.push({
-        kind: "steps",
-        key: `steps:${first.key}`,
-        entries: run,
-        counts,
-        timing: {
-          startedAt: Math.min(...run.map((entry) => entry.ts)),
-          endedAt: Math.max(...run.map((entry) => entry.endTs ?? entry.ts)),
-        },
-        live: options.live && runStart > lastReply,
-      });
+      const live = options.live && runStart > lastReply;
+      let group = groups.get(first);
+      if (!group || group.live !== live || !sameEntries(group.entries, run)) {
+        group = {
+          kind: "steps",
+          key: `steps:${first.key}`,
+          entries: run,
+          counts,
+          timing: {
+            startedAt: Math.min(...run.map((entry) => entry.ts)),
+            endedAt: Math.max(...run.map((entry) => entry.endTs ?? entry.ts)),
+          },
+          live,
+        };
+        groups.set(first, group);
+      }
+      rows.push(group);
     } else {
       rows.push(...run);
     }

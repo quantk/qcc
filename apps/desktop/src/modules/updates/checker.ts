@@ -1,6 +1,6 @@
-import { getVersion } from "@tauri-apps/api/app";
 import { useSyncExternalStore } from "react";
 
+import { backend } from "../../api/backend";
 import { latestRelease } from "../../api/releases";
 import { type Release, newerRelease, releaseOf } from "../../state/updates";
 
@@ -15,6 +15,9 @@ export type UpdateState = {
   /** When GitHub last answered with a release. */
   checkedAt: number | null;
 };
+
+/** Checking starts only where the backend has updates. */
+const appVersion = (): Promise<string> => backend!.version();
 
 let state: UpdateState = { current: null, update: null, checking: false, checkedAt: null };
 const listeners = new Set<() => void>();
@@ -42,7 +45,7 @@ export async function checkForUpdates(): Promise<void> {
   if (state.checking) return;
   set({ checking: true });
   try {
-    const current = state.current ?? (await getVersion());
+    const current = state.current ?? (await appVersion());
     const release = releaseOf(await latestRelease());
     if (release) set({ current, update: newerRelease(current, release), checkedAt: Date.now() });
     else set({ current });
@@ -55,7 +58,7 @@ export async function checkForUpdates(): Promise<void> {
 
 /** Checks now and then every hour; the returned function stops it. */
 export function startChecking(): () => void {
-  void getVersion().then(
+  void appVersion().then(
     (current) => set({ current }),
     () => {},
   );

@@ -29,6 +29,7 @@ import {
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
+import { keepViewOnResize } from "./keepViewOnResize";
 import { type RevealOptions, listenReveal, useThreadNotes } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
@@ -466,6 +467,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     [],
   );
   useLayoutEffect(() => {
+    keepViewOnResize(virtualizer);
     deferScrollWrites(virtualizer, () => {
       const current = gesture.current;
       // The first scroll event comes a little after the wheel event.

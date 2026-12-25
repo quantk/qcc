@@ -141,7 +141,7 @@ export function ChangesDiff({
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => (index === 0 ? 120 : estimateRowHeight(rows[index - 1]!)),
     getItemKey: (index) => (index === 0 ? "lead" : rows[index - 1]!.key),
-    overscan: 12,
+    overscan: 30,
   });
   const items = virtualizer.getVirtualItems();
   const first = items[0]?.index ?? 0;
@@ -483,7 +483,8 @@ export function ChangesDiff({
       <div
         ref={scrollRef}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto outline-none [overflow-anchor:none]"
+        // The background makes the scrolled layer opaque, so Chromium scrolls it off the main thread.
+        className="min-h-0 flex-1 overflow-auto bg-background outline-none [overflow-anchor:none]"
         onScroll={remember}
         onClick={(event) => clickSource(event, sessions)}
         onMouseMove={(event) => hoverSource(event, sessions)}

@@ -545,73 +545,77 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
         // Dragging the scrollbar: the press lands on the viewport itself.
         onPointerDown={(event) => event.target === event.currentTarget && scrolling()}
       >
-        {rows.length === 0 ? (
-          <div className="mx-auto w-full max-w-[860px] px-6 pt-5">
-            <p className="hint">Nothing here yet. Send the first message below.</p>
-          </div>
-        ) : (
-          <div className="mx-auto w-full max-w-[860px] px-6">
-            <div role="log" aria-relevant="additions" className="relative w-full" style={{ height: contentEnd }}>
-              {items.map((virtual) => {
-                const row = rows[virtual.index]!;
-                return (
-                  <div
-                    key={virtual.key}
-                    data-index={virtual.index}
-                    data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
-                    ref={virtualizer.measureElement}
-                    className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
-                    style={{ transform: `translateY(${virtual.start}px)` }}
-                  >
-                    {row.entry ? (
-                      <EntryRow
-                        key={opened?.row === row.key ? opened.at : undefined}
-                        threadId={thread.id}
-                        entryKey={row.key}
-                        entry={row.entry}
-                        thread={row.source ?? thread}
-                        ofOrigin={row.source !== undefined}
-                        rewound={row.rewound === true}
-                        flash={flash === row.key}
-                        turn={
-                          row.entry.kind === "item"
-                            ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
-                            : undefined
-                        }
-                        rewind={
-                          row.entry.kind === "rewind" ? (
-                            <RewindMark
-                              thread={thread}
-                              entry={row.entry}
-                              turns={rewoundTurns(timeline, row.entry.seq)}
-                              shown={shown.has(row.entry.key)}
-                              toggle={() => toggleRewind(row.key)}
-                              undoable={!row.source && timeline.undoableRewind === row.entry.seq}
-                            />
-                          ) : null
-                        }
-                        memory={memory}
-                        place={place}
-                      />
-                    ) : row.key === "forked" ? (
-                      <ForkedFrom
-                        thread={thread}
-                        origin={origin}
-                        shown={originShown}
-                        toggle={() => setOriginFor(originShown ? null : thread.id)}
-                      />
-                    ) : (
-                      <Button variant="ghost" size="sm" className="self-center" onClick={showEarlier}>
-                        Show {earlier === 1 ? "the earlier conversation" : `${earlier} earlier conversations`}
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
+        {/* Opaque under all of the content, so that the compositor scrolls it as a layer. The viewport's own
+            background does not count: with a stable scrollbar gutter it is painted outside the content. */}
+        <div className="min-h-full bg-background">
+          {rows.length === 0 ? (
+            <div className="mx-auto w-full max-w-[860px] px-6 pt-5">
+              <p className="hint">Nothing here yet. Send the first message below.</p>
             </div>
-            {room > 0 && <div aria-hidden style={{ height: room }} />}
-          </div>
-        )}
+          ) : (
+            <div className="mx-auto w-full max-w-[860px] px-6">
+              <div role="log" aria-relevant="additions" className="relative w-full" style={{ height: contentEnd }}>
+                {items.map((virtual) => {
+                  const row = rows[virtual.index]!;
+                  return (
+                    <div
+                      key={virtual.key}
+                      data-index={virtual.index}
+                      data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
+                      ref={virtualizer.measureElement}
+                      className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
+                      style={{ transform: `translateY(${virtual.start}px)` }}
+                    >
+                      {row.entry ? (
+                        <EntryRow
+                          key={opened?.row === row.key ? opened.at : undefined}
+                          threadId={thread.id}
+                          entryKey={row.key}
+                          entry={row.entry}
+                          thread={row.source ?? thread}
+                          ofOrigin={row.source !== undefined}
+                          rewound={row.rewound === true}
+                          flash={flash === row.key}
+                          turn={
+                            row.entry.kind === "item"
+                              ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
+                              : undefined
+                          }
+                          rewind={
+                            row.entry.kind === "rewind" ? (
+                              <RewindMark
+                                thread={thread}
+                                entry={row.entry}
+                                turns={rewoundTurns(timeline, row.entry.seq)}
+                                shown={shown.has(row.entry.key)}
+                                toggle={() => toggleRewind(row.key)}
+                                undoable={!row.source && timeline.undoableRewind === row.entry.seq}
+                              />
+                            ) : null
+                          }
+                          memory={memory}
+                          place={place}
+                        />
+                      ) : row.key === "forked" ? (
+                        <ForkedFrom
+                          thread={thread}
+                          origin={origin}
+                          shown={originShown}
+                          toggle={() => setOriginFor(originShown ? null : thread.id)}
+                        />
+                      ) : (
+                        <Button variant="ghost" size="sm" className="self-center" onClick={showEarlier}>
+                          Show {earlier === 1 ? "the earlier conversation" : `${earlier} earlier conversations`}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {room > 0 && <div aria-hidden style={{ height: room }} />}
+            </div>
+          )}
+        </div>
       </div>
       <Button
         variant="secondary"

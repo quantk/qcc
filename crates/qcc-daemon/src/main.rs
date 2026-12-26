@@ -35,6 +35,7 @@ struct Args {
 
 fn main() -> anyhow::Result<()> {
     qcc_scope::gate::run_if_asked();
+    qcc_scope::app::run_if_asked();
     let args = Args::parse();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new(&args.log))

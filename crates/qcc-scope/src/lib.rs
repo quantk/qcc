@@ -10,6 +10,7 @@
 //! None of this is needed for qcc to work. Where there is no user systemd,
 //! [`Systemd::detect`] says so after looking at a few files.
 
+pub mod app;
 pub mod gate;
 
 use std::ffi::OsStr;
@@ -78,17 +79,27 @@ impl Systemd {
     ///
     /// When systemd refused; the process goes on where it was.
     pub fn isolate_self(&self, name: &str, description: &str) -> Result<(), String> {
-        let pid = std::process::id();
-        if own_cgroup().is_some_and(|cgroup| alone_in(&cgroup, pid)) {
+        self.isolate(&[std::process::id()], name, description)
+    }
+
+    /// The same for the processes of a program that has already started some; the first
+    /// names the scope.
+    ///
+    /// # Errors
+    ///
+    /// When systemd refused; the processes go on where they were.
+    pub fn isolate(&self, pids: &[u32], name: &str, description: &str) -> Result<(), String> {
+        let Some(&main) = pids.first() else { return Ok(()) };
+        if cgroup_of(main).is_some_and(|cgroup| alone_in(&cgroup, pids)) {
             return Ok(());
         }
-        let unit = unit_name(&[name], pid);
+        let unit = unit_name(&[name], main);
         // The daemon and the app are the last thing to give up when memory runs out.
         let optional = [
             Property::text("OOMPolicy", "continue"),
             Property::text("ManagedOOMPreference", "avoid"),
         ];
-        self.start_scope(&unit, description, pid, &[], &optional, false)
+        self.start_scope(&unit, description, pids, &[], &optional, false)
     }
 
     /// Put a session's process in a scope of its own. What it starts from then on is
@@ -105,7 +116,7 @@ impl Systemd {
         // compiler that asked for too much would take the agent along.
         let optional = [Property::text("OOMPolicy", "continue")];
         let description = format!("qcc session: {program} ({label})");
-        self.start_scope(&unit, &description, pid, &slice, &optional, true)?;
+        self.start_scope(&unit, &description, &[pid], &slice, &optional, true)?;
         Ok(Scope { unit, journalctl: self.journalctl.clone() })
     }
 
@@ -114,12 +125,12 @@ impl Systemd {
         &self,
         unit: &str,
         description: &str,
-        pid: u32,
+        pids: &[u32],
         required: &[Property],
         optional: &[Property],
         with_slice: bool,
     ) -> Result<(), String> {
-        let mut base = vec![Property::text("Description", description), Property::pid(pid)];
+        let mut base = vec![Property::text("Description", description), Property::pids(pids)];
         base.extend_from_slice(required);
         let full: Vec<Property> = base.iter().chain(optional).cloned().collect();
         let mut attempts = Vec::new();
@@ -134,7 +145,9 @@ impl Systemd {
         for args in attempts {
             let asked = Instant::now();
             match self.call(&args) {
-                Ok(()) => return wait_until_moved(pid, unit),
+                Ok(()) => {
+                    return pids.first().map_or(Ok(()), |&pid| wait_until_moved(pid, unit));
+                }
                 Err(refusal) => error = refusal,
             }
             if asked.elapsed() >= SLOW_CALL {
@@ -228,8 +241,10 @@ impl Property {
         Self(vec![name.to_owned(), "b".to_owned(), value.to_string()])
     }
 
-    fn pid(pid: u32) -> Self {
-        Self(vec!["PIDs".to_owned(), "au".to_owned(), "1".to_owned(), pid.to_string()])
+    fn pids(pids: &[u32]) -> Self {
+        let mut words = vec!["PIDs".to_owned(), "au".to_owned(), pids.len().to_string()];
+        words.extend(pids.iter().map(u32::to_string));
+        Self(words)
     }
 }
 
@@ -301,7 +316,12 @@ fn wait_until_moved(pid: u32, unit: &str) -> Result<(), String> {
 }
 
 fn own_cgroup() -> Option<String> {
-    unified_cgroup(&std::fs::read_to_string("/proc/self/cgroup").ok()?).map(str::to_owned)
+    cgroup_of(std::process::id())
+}
+
+fn cgroup_of(pid: u32) -> Option<String> {
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    unified_cgroup(&cgroup).map(str::to_owned)
 }
 
 /// The path in the unified hierarchy (cgroup v2); systemd-oomd knows no other.
@@ -320,9 +340,13 @@ fn user_manager(cgroup: &str) -> Option<&str> {
     Some(&cgroup[..end])
 }
 
-fn alone_in(cgroup: &str, pid: u32) -> bool {
+fn alone_in(cgroup: &str, pids: &[u32]) -> bool {
     std::fs::read_to_string(cgroup_dir(cgroup).join("cgroup.procs"))
-        .is_ok_and(|procs| procs.trim() == pid.to_string())
+        .is_ok_and(|procs| all_among(&procs, pids))
+}
+
+fn all_among(procs: &str, pids: &[u32]) -> bool {
+    procs.lines().all(|line| line.trim().parse().is_ok_and(|pid| pids.contains(&pid)))
 }
 
 /// Whether what runs under the user's systemd lives as long as it would here.
@@ -385,6 +409,12 @@ mod tests {
     }
 
     #[test]
+    fn a_cgroup_shared_with_a_stranger_is_left() {
+        assert!(all_among("7\n8\n", &[7, 8, 9]));
+        assert!(!all_among("7\n8\n100\n", &[7, 8, 9]));
+    }
+
+    #[test]
     fn unit_names_say_what_runs() {
         assert_eq!(unit_name(&["qcc", "claude", "thr_01"], 7), "qcc-claude-thr_01-7.scope");
         assert_eq!(unit_name(&["qcc", "my agent", "a/б"], 7), "qcc-my_agent-a__-7.scope");
@@ -393,7 +423,7 @@ mod tests {
 
     #[test]
     fn a_request_counts_its_properties() {
-        let args = start_unit_args("a.scope", &[Property::pid(7)], Some(&slice_properties()));
+        let args = start_unit_args("a.scope", &[Property::pids(&[7])], Some(&slice_properties()));
         assert_eq!(
             args[6..].join(" "),
             "a.scope replace 1 PIDs au 1 7 1 app-qcc.slice 3 Description s qcc sessions \

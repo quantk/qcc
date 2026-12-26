@@ -827,6 +827,8 @@ it.
 A project can have a color, picked under "Color" in the project dialog. The sidebar fills the
 background of the project's heading and all its threads with a faint shade of it, folded or not;
 projects without a color and folders look as usual.
+In the dialog of an existing project the sidebar shows a picked color at once, and closing without
+saving brings the saved one back.
 
 A project can have an icon: the button left of its name in the project dialog opens a grid of
 about sixty icons, a palette to color them (the shades follow the light or dark theme) and a field

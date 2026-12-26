@@ -54,6 +54,7 @@ import type {
   TurnFiles,
   TurnId,
 } from "../api/protocol.gen";
+import type { ColorPreview } from "./projectColor";
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
 import { type Layout, currentBlockId, parseLayout } from "./blocks";
@@ -186,6 +187,8 @@ export type AppState = {
   models: Readonly<Record<ProviderId, ModelList>>;
   /** Oldest first. */
   projects: readonly Project[];
+  /** Of this window only: the daemon and `projects` know nothing of it until it is saved. */
+  colorPreview: ColorPreview | null;
   /** Oldest first. */
   automations: readonly AutomationEntry[];
   /** Names and scopes, never values, and where the daemon keeps the values. */
@@ -267,6 +270,7 @@ export class AppStore {
     notice: null,
     models: {},
     projects: [],
+    colorPreview: null,
     automations: [],
     secrets: null,
     mcpAuth: {},
@@ -1331,6 +1335,14 @@ export class AppStore {
     const result = await this.attempt(() => this.api.call("settings.set", { settings: change(current.settings) }));
     if (result) this.set({ settings: result });
     return result !== null;
+  }
+
+  previewColor(id: ProjectId, color: IconColor | null) {
+    this.set({ colorPreview: { id, color } });
+  }
+
+  dropColorPreview(id: ProjectId) {
+    if (this.state.colorPreview?.id === id) this.set({ colorPreview: null });
   }
 
   /** A `null` icon or color means the default and clears one the project had. */

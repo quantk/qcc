@@ -4,8 +4,10 @@ import { ChevronRightIcon, FolderClosedIcon, FolderOpenIcon } from "lucide-react
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 import { type GroupSummary, summaryText } from "../state/groups";
+import { shownColor } from "../state/projectColor";
 import type { ThreadGroup } from "../state/selectors";
 import type { StatusTone } from "../state/status";
+import { useApp } from "../state/store";
 import { iconColorValue, ProjectIconView } from "../ui/kit/ProjectIcon";
 import { StatusDot } from "../ui/kit/StatusMark";
 import type { GroupAction } from "../ui/registry";
@@ -47,7 +49,8 @@ export function GroupSection({
   const FolderIcon = folded ? FolderClosedIcon : FolderOpenIcon;
   const applicable = actions.filter((action) => action.when?.(group) ?? true);
 
-  const color = group.kind === "project" ? group.project.color : null;
+  const preview = useApp((state) => state.colorPreview);
+  const color = group.kind === "project" ? shownColor(group.project, preview) : null;
 
   // Tree-view keys: Left folds or goes to the heading, Right unfolds or goes to the first row.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

@@ -1,5 +1,5 @@
 import { BanIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, HistoryIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
@@ -37,6 +37,21 @@ export function ProjectDialog(props: {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const facts = useFolderFacts(folders);
+  const mounted = useRef(false);
+  const savingNow = useRef(false);
+  // Closed in any way, the sidebar goes back to the saved color, unless a save is on its
+  // way: that one ends the preview itself, so the old color does not flash before the answer.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (project && !savingNow.current) store().dropColorPreview(project.id);
+    };
+  }, [project?.id]);
+  const pickColor = (picked: IconColor | null) => {
+    setColor(picked);
+    if (project) store().previewColor(project.id, picked);
+  };
   const home = useMemo(
     () => guessHome([...Object.values(threads).map((thread) => thread.cwd), ...folders]),
     [threads, folders],
@@ -63,7 +78,14 @@ export function ProjectDialog(props: {
 
   const save = async () => {
     setSaving(true);
+    savingNow.current = true;
     const saved = await store().saveProject(project?.id ?? null, name, all, icon, color);
+    savingNow.current = false;
+    // Closed meanwhile: `close` would now close whatever dialog is open instead.
+    if (!mounted.current) {
+      if (project) store().dropColorPreview(project.id);
+      return;
+    }
     setSaving(false);
     if (saved) close();
   };
@@ -92,7 +114,7 @@ export function ProjectDialog(props: {
         <Field>
           <FieldLabel id="project-color">Color</FieldLabel>
           <div role="radiogroup" aria-labelledby="project-color" className="flex flex-wrap items-center gap-1">
-            <Swatch label="No color" chosen={color === null} onPick={() => setColor(null)}>
+            <Swatch label="No color" chosen={color === null} onPick={() => pickColor(null)}>
               <BanIcon className="size-3.5 text-muted-foreground" />
             </Swatch>
             {ICON_COLORS.map((candidate) => (
@@ -100,7 +122,7 @@ export function ProjectDialog(props: {
                 key={candidate.value}
                 label={candidate.label}
                 chosen={color === candidate.value}
-                onPick={() => setColor(candidate.value)}
+                onPick={() => pickColor(candidate.value)}
               >
                 <span className="size-3.5 rounded-full" style={{ background: iconColorValue(candidate.value) }} />
               </Swatch>

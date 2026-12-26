@@ -11,7 +11,6 @@ import {
   Notification,
   protocol,
   session,
-  shell,
   systemPreferences,
   type IpcMainInvokeEvent,
   type WebFrameMain,
@@ -21,7 +20,7 @@ import { extname, isAbsolute, join } from "node:path";
 
 import type { Reply } from "./bridge.cjs";
 import { Daemon } from "./daemon.cjs";
-import { detectEditor, openInEditor } from "./editor.cjs";
+import { detectEditor, openInEditor, openWithDefaultApp } from "./editor.cjs";
 import { defaultSocket, launchDaemon, leaveLaunchersCgroup } from "./launch.cjs";
 import { applicationMenu, showTextMenu } from "./menu.cjs";
 import {
@@ -130,9 +129,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   show_notification: (args) =>
     showNotification(text(args, "title"), text(args, "body"), typeof args.thread === "string" ? args.thread : null),
   open_in_editor: (args) =>
-    openInEditor(text(args, "path"), typeof args.command === "string" ? args.command : null, (path) =>
-      shell.openPath(path),
-    ),
+    openInEditor(text(args, "path"), typeof args.command === "string" ? args.command : null),
   detect_editor: () => detectEditor(),
   directory_exists: (args) =>
     stat(text(args, "path")).then(
@@ -142,13 +139,12 @@ const commands: Record<string, (args: Args) => unknown> = {
   open_with_default_app: async (args) => {
     const path = text(args, "path");
     if (!isAbsolute(path)) throw `${path} is not an absolute path`;
-    const error = await shell.openPath(path);
-    if (error) throw error;
+    await openWithDefaultApp(path);
   },
   open_url: async (args) => {
     const url = text(args, "url");
     if (!isExternalUrl(url)) throw `not an address to open: ${url}`;
-    await shell.openExternal(url);
+    await openWithDefaultApp(url);
   },
   open_dialog: async (args) => {
     const options = (args.options ?? {}) as Args;
@@ -213,7 +209,9 @@ async function serveBundle(request: Request): Promise<Response> {
 async function serveDev(request: Request, devUrl: string): Promise<Response> {
   const { pathname, search } = new URL(request.url);
   try {
-    const served = await net.fetch(new URL(pathname + search, devUrl).href, { headers: request.headers });
+    // Vite answers by this header; Chromium refuses others the page sends, such as its referrer.
+    const accept = request.headers.get("accept") ?? "*/*";
+    const served = await net.fetch(new URL(pathname + search, devUrl).href, { headers: { accept } });
     const headers = new Headers(served.headers);
     headers.set("content-security-policy", devCsp(devUrl));
     return new Response(served.body, { status: served.status, headers });

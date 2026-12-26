@@ -143,6 +143,21 @@ fn a_program_that_does_not_start_says_so() {
     assert!(stderr.starts_with("cannot run /nonexistent/agent: "), "{stderr}");
 }
 
+#[test]
+fn a_program_started_with_stdio_only_gets_no_other_files() {
+    let script = |helper: &str| {
+        format!(
+            "exec 7</dev/null; echo in | {helper} sh -c 'cat; test -e /dev/fd/7 && echo leaked; true'"
+        )
+    };
+    let output = |script: String| {
+        let output = Command::new("bash").args(["-c", &script]).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(output(script("")), "in\nleaked\n");
+    assert_eq!(output(script(&format!("{GATE} {}", qcc_scope::stdio_only::ARG))), "in\n");
+}
+
 /// Memory runs out in one scope alone, by a limit set on it: the machine never notices.
 fn limit(cgroup: &str) {
     let unit = cgroup.rsplit('/').next().unwrap();

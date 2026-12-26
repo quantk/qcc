@@ -13,13 +13,17 @@ const OWN = [
   "ELECTRON_RUN_AS_NODE",
   "ELECTRON_NO_ATTACH_CONSOLE",
   "ORIGINAL_XDG_CURRENT_DESKTOP",
+  // The Info.plist of Electron on macOS.
+  "MallocNanoZone",
   // The AppImage runtime.
   "APPDIR",
   "APPIMAGE",
   "ARGV0",
   "OWD",
-  // Ours: where the frontend is served from in development.
+  // Ours, which would reach an app an agent starts.
+  "QCC_DAEMON_BIN",
   "QCC_DEV_URL",
+  "QCC_PROFILE_DIR",
   LAUNCHER_SET,
 ];
 

@@ -8,6 +8,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 
 import { outerEnv } from "./env.cjs";
+import { withStdioOnly } from "./launch.cjs";
 
 /** Terminal editors are left out: without a terminal they would have nowhere to show. */
 const CANDIDATES = [
@@ -127,7 +128,7 @@ export async function detectEditor(): Promise<string | null> {
 function start(program: string, args: readonly string[], cwd: string, dirs: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     // Detached: its own process group, so the editor outlives the window and its signals.
-    const child = spawn(program, args, {
+    const child = spawn(...withStdioOnly(program, args), {
       cwd,
       detached: true,
       stdio: ["ignore", "ignore", "pipe"],
@@ -150,12 +151,21 @@ function start(program: string, args: readonly string[], cwd: string, dirs: read
   });
 }
 
+/**
+ * Opens a file, a directory or an address with what the desktop has for it. Not through
+ * Electron's `shell`: its `openPath` never settles on Linux, and what it starts inherits the
+ * environment of this app.
+ */
+export async function openWithDefaultApp(target: string): Promise<void> {
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  const dirs = await searchPath();
+  const found = findProgram(opener, dirs);
+  if (!found) throw `cannot find \`${opener}\`, which opens files and links`;
+  await start(found, [target], homedir(), dirs);
+}
+
 /** Resolves to what opened it; an empty `command` uses a found editor. */
-export async function openInEditor(
-  path: string,
-  command: string | null,
-  openDefault: (path: string) => Promise<string>,
-): Promise<string> {
+export async function openInEditor(path: string, command: string | null): Promise<string> {
   let directory: boolean;
   try {
     directory = statSync(path).isDirectory();
@@ -175,8 +185,7 @@ export async function openInEditor(
   } else {
     const found = detectIn(dirs);
     if (!found) {
-      const error = await openDefault(path);
-      if (error) throw `cannot open ${path}: ${error}`;
+      await openWithDefaultApp(path);
       return "the system's default app";
     }
     program = found;

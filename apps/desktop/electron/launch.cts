@@ -27,13 +27,27 @@ export function daemonProgram(env: NodeJS.ProcessEnv, app = process.execPath): s
 }
 
 /** Resolves once it runs, rejects when it cannot be started. It outlives the app. */
+/**
+ * The command that starts a program without the files Chromium keeps open, which it would
+ * otherwise hold for as long as it runs; the daemon's binary does it
+ * (crates/qcc-scope/src/stdio_only.rs).
+ */
+export function withStdioOnly(
+  program: string,
+  args: readonly string[],
+  daemon = daemonProgram(process.env),
+): [string, string[]] {
+  return [daemon, ["--exec-stdio-only", program, ...args]];
+}
+
 export function launchDaemon(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   return new Promise((resolve, reject) => {
     const data = defaultDataDir(env);
     mkdirSync(data, { recursive: true });
     const log = openSync(join(data, "qccd.log"), "a");
     try {
-      const child = spawn(daemonProgram(env), [], {
+      const daemon = daemonProgram(env);
+      const child = spawn(...withStdioOnly(daemon, [], daemon), {
         // A session of its own: a Ctrl-C aimed at the app does not reach it.
         detached: true,
         stdio: ["ignore", log, log],
@@ -70,7 +84,8 @@ function processTree(): number[] {
  */
 export function leaveLaunchersCgroup(appId: string): void {
   if (process.platform !== "linux") return;
-  const moved = spawnSync(daemonProgram(process.env), ["--isolate-app", `app-${appId}`, ...processTree().map(String)], {
+  const name = `app-${appId.replaceAll("-", "\\x2d")}`;
+  const moved = spawnSync(daemonProgram(process.env), ["--isolate-app", name, ...processTree().map(String)], {
     encoding: "utf8",
     timeout: 5000,
     env: outerEnv(process.env),

@@ -12,6 +12,7 @@
 
 pub mod app;
 pub mod gate;
+pub mod stdio_only;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -293,7 +294,7 @@ fn unit_name(parts: &[&str], pid: u32) -> String {
     let mut name = String::new();
     for part in parts {
         let safe = |c: char| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '\\') { c } else { '_' }
         };
         name.extend(part.chars().take(64).map(safe));
         name.push('-');
@@ -416,6 +417,8 @@ mod tests {
 
     #[test]
     fn unit_names_say_what_runs() {
+        // An escape of systemd's, as in the names Chromium gives.
+        assert_eq!(unit_name(&[r"app-qcc\x2ddesktop"], 7), r"app-qcc\x2ddesktop-7.scope");
         assert_eq!(unit_name(&["qcc", "claude", "thr_01"], 7), "qcc-claude-thr_01-7.scope");
         assert_eq!(unit_name(&["qcc", "my agent", "a/б"], 7), "qcc-my_agent-a__-7.scope");
         assert!(unit_name(&["qcc", &"x".repeat(500), &"y".repeat(500)], 7).len() < 200);

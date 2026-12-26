@@ -254,6 +254,19 @@ EOF
         update-desktop-database "$applications" >/dev/null 2>&1 || true
     fi
     say "installed the desktop app to $dest; it is 'qcc' in the applications menu"
+
+    # Chromium's sandbox needs user namespaces, which AppArmor keeps from programs without a
+    # profile on Ubuntu 23.10 and later. Allowing them takes root, so it is left to the user.
+    restricted=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+    if [ "$(cat "$restricted" 2>/dev/null)" = 1 ] && [ -e "$dest/apparmor-profile" ]; then
+        sed "s|@PROGRAM@|$dest/qcc-desktop|" "$dest/apparmor-profile" >"$dest/apparmor-profile.new"
+        mv "$dest/apparmor-profile.new" "$dest/apparmor-profile"
+        if ! grep -qsF "$dest/qcc-desktop" /etc/apparmor.d/qcc-desktop; then
+            warn "this system keeps user namespaces from the app, and it does not start without its sandbox. Allow them once:
+    sudo install -m 644 $dest/apparmor-profile /etc/apparmor.d/qcc-desktop && sudo apparmor_parser -r /etc/apparmor.d/qcc-desktop
+or install the .deb of the release instead, which needs no such step."
+        fi
+    fi
 }
 
 install_desktop_macos() {

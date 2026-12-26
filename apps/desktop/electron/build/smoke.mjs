@@ -6,11 +6,12 @@
 // PROGRAM is the app's own executable or a script that ends in it. PATH is where the daemon is
 // expected to run from. Everything the app keeps goes to a temporary directory.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const TIMEOUT_MS = 30_000;
+/** Long for a Mac that translates the Intel app first; an app that ended is not waited for. */
+const TIMEOUT_MS = 90_000;
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { daemon: { type: "string" }, shot: { type: "string" } },
@@ -31,6 +32,7 @@ async function until(what, test, ms = TIMEOUT_MS) {
   const end = Date.now() + ms;
   let last;
   while (Date.now() < end) {
+    if (app.exitCode !== null || app.signalCode !== null) throw new Error(`the app ended with ${app.exitCode ?? app.signalCode}`);
     try {
       const found = await test();
       if (found) return found;
@@ -96,7 +98,6 @@ const ended = new Promise((done) => app.on("exit", (code, signal) => done(code ?
 
 try {
   const port = await until("the app to start", () => {
-    if (app.exitCode !== null) throw new Error(`the app ended with ${app.exitCode}`);
     return /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(said)?.[1];
   });
   const page = await connectTo(port);
@@ -118,6 +119,15 @@ try {
     const names = readFileSync(`/proc/${daemonPid}/environ`, "utf8").split("\0").map((pair) => pair.split("=")[0]);
     const leaked = names.filter((name) => /^(ELECTRON_|CHROME_|APPIMAGE$|APPDIR$|QCC_LAUNCHER)/.test(name));
     if (leaked.length > 0) throw new Error(`the daemon was given ${leaked.join(", ")}`);
+    const files = readdirSync(`/proc/${daemonPid}/fd`).flatMap((fd) => {
+      try {
+        return readlinkSync(`/proc/${daemonPid}/fd/${fd}`);
+      } catch {
+        return []; // Closed meanwhile.
+      }
+    });
+    const held = files.filter((file) => /\.pak$|\.asar$|org\.chromium/.test(file));
+    if (held.length > 0) throw new Error(`the daemon holds the window's files: ${held.join(", ")}`);
   }
   if (values.shot) {
     await sleep(1000);
@@ -146,7 +156,8 @@ try {
   if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
   if (daemonPid && alive(daemonPid)) {
     process.kill(daemonPid);
-    await until("the daemon to stop", () => !alive(daemonPid), 10_000).catch(() => process.kill(daemonPid, "SIGKILL"));
+    for (let i = 0; i < 50 && alive(daemonPid); i++) await sleep(200);
+    if (alive(daemonPid)) process.kill(daemonPid, "SIGKILL");
   }
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }

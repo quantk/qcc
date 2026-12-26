@@ -91,6 +91,8 @@ async function packaged(app, work, platform, arch) {
     appCategoryType: "public.app-category.developer-tools",
     icon: join(ICONS, "icon.icns"),
     usageDescription: { Microphone: MICROPHONE },
+    // By default the program's name, which the Dock and the microphone's question would show.
+    extendInfo: { CFBundleDisplayName: "qcc" },
   });
   return out;
 }
@@ -192,7 +194,7 @@ Maintainer: qcc
 Priority: optional
 Section: devel
 Homepage: https://github.com/quantk/qcc
-Depends: libgtk-3-0t64 | libgtk-3-0, libnss3, libasound2t64 | libasound2, libgbm1, libxss1, libnotify4, xdg-utils
+Depends: libgtk-3-0t64 | libgtk-3-0, libnss3, libasound2t64 | libasound2, libgbm1, libxss1, libnotify4, xdg-utils, ca-certificates
 Description: A control center for coding agents
 `,
   );
@@ -206,6 +208,8 @@ async function makeAppImage(window, out, { work }) {
   run("cp", "-a", window, root);
   writeFile(join(root, "AppRun"), fs.readFileSync(join(ASSETS, "AppRun")), 0o755);
   writeFile(join(root, "qcc.desktop"), fs.readFileSync(join(ASSETS, "qcc.desktop"), "utf8").replace(/^Icon=.*$/m, "Icon=qcc"));
+  // For install.sh, which knows where the unpacked app ends up.
+  writeFile(join(root, "apparmor-profile"), fs.readFileSync(join(ASSETS, "apparmor-profile")));
   // install.sh takes the icon of the menu entry from here.
   for (const name of ["qcc.png", ".DirIcon"]) fs.copyFileSync(join(ICONS, "128x128@2x.png"), join(root, name));
 

@@ -106,7 +106,9 @@
             pkgs.gnumake
           ];
 
-          desktopEnv = pkgs.callPackage ./nix/desktop-env.nix { };
+          desktopEnv = pkgs.callPackage ./nix/desktop-env.nix {
+            electronDist = pkgs.electron.dist;
+          };
         in
         {
           # The website in site/: Node and pnpm, nothing of Rust. `nix develop .#site`.

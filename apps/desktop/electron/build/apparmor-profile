@@ -1,0 +1,10 @@
+# Lets the qcc app make the user namespaces Chromium's sandbox consists of, where AppArmor
+# keeps them from other programs (Ubuntu 23.10 and later). The .deb does without.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile qcc-desktop "@PROGRAM@" flags=(unconfined) {
+  userns,
+
+  include if exists <local/qcc-desktop>
+}

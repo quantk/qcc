@@ -12,6 +12,27 @@ import { parseArgs } from "node:util";
 
 /** Long, for a busy CI runner; an app that ended is not waited for. */
 const TIMEOUT_MS = 90_000;
+/**
+ * What the app itself must not hand on: `OWN` of electron/env.cts, repeated here because this
+ * script runs on a bare Node, without the app's build.
+ */
+const APP_OWN = [
+  "CHROME_DESKTOP",
+  "CHROME_DEVEL_SANDBOX",
+  "CHROME_WRAPPER",
+  "ELECTRON_RUN_AS_NODE",
+  "ELECTRON_NO_ATTACH_CONSOLE",
+  "ORIGINAL_XDG_CURRENT_DESKTOP",
+  "MallocNanoZone",
+  "APPDIR",
+  "APPIMAGE",
+  "ARGV0",
+  "OWD",
+  "QCC_DAEMON_BIN",
+  "QCC_DEV_URL",
+  "QCC_PROFILE_DIR",
+  "QCC_LAUNCHER_SET",
+];
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { daemon: { type: "string" }, shot: { type: "string" } },
@@ -127,7 +148,11 @@ try {
   if (expected && realpathSync(running) !== expected) throw new Error(`the daemon runs from ${running}, not ${expected}`);
   if (process.platform === "linux") {
     const names = readFileSync(`/proc/${daemonPid}/environ`, "utf8").split("\0").map((pair) => pair.split("=")[0]);
-    const leaked = names.filter((name) => /^(ELECTRON_|CHROME_|APPIMAGE$|APPDIR$|QCC_LAUNCHER)/.test(name));
+    // Other variables of these families may be the machine's own, as CHROME_BIN on GitHub's
+    // runners, and the app keeps those: only ones that appeared with the app count.
+    const leaked = names.filter(
+      (name) => APP_OWN.includes(name) || (/^(ELECTRON_|CHROME_|QCC_LAUNCHER)/.test(name) && !(name in process.env)),
+    );
     if (leaked.length > 0) throw new Error(`the daemon was given ${leaked.join(", ")}`);
     const files = readdirSync(`/proc/${daemonPid}/fd`).flatMap((fd) => {
       try {

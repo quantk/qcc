@@ -91,8 +91,6 @@ async function packaged(app, work, platform, arch) {
     appCategoryType: "public.app-category.developer-tools",
     icon: join(ICONS, "icon.icns"),
     usageDescription: { Microphone: MICROPHONE },
-    // By default the program's name, which the Dock and the microphone's question would show.
-    extendInfo: { CFBundleDisplayName: "qcc" },
   });
   return out;
 }
@@ -118,6 +116,10 @@ async function linuxWindow(target, { app, work, arch, electron, bin }) {
 async function macWindow(target, { app, work, arch, bin }) {
   fs.renameSync(join(await packaged(app, work, "darwin", arch), "qcc.app"), target);
   const contents = join(target, "Contents");
+  // The packager puts the program's name here, and the microphone's question would show it.
+  const info = join(contents, "Info.plist");
+  const named = /(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*/;
+  fs.writeFileSync(info, fs.readFileSync(info, "utf8").replace(named, "$1qcc"));
   await setFuses(join(contents, "MacOS", PROGRAM), true);
   dropLocales(join(contents, "Resources"), ["en.lproj"]);
   const framework = join(contents, "Frameworks/Electron Framework.framework/Versions/A/Resources");

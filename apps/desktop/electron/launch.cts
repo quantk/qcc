@@ -26,7 +26,6 @@ export function daemonProgram(env: NodeJS.ProcessEnv, app = process.execPath): s
   return existsSync(sibling) ? sibling : "qccd";
 }
 
-/** Resolves once it runs, rejects when it cannot be started. It outlives the app. */
 /**
  * The command that starts a program without the files Chromium keeps open, which it would
  * otherwise hold for as long as it runs; the daemon's binary does it
@@ -40,6 +39,7 @@ export function withStdioOnly(
   return [daemon, ["--exec-stdio-only", program, ...args]];
 }
 
+/** Resolves once it runs, rejects when it cannot be started. It outlives the app. */
 export function launchDaemon(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   return new Promise((resolve, reject) => {
     const data = defaultDataDir(env);

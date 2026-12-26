@@ -57,10 +57,14 @@ function setFuses(program, darwin) {
   });
 }
 
-/** Chromium's own texts, of which the app shows almost none, in one language. */
-function dropLocales(dir, keep) {
+/**
+ * Chromium's own texts, of which the app shows almost none, in English only. `extension` is that
+ * of languages on this system: on macOS they lie beside `resources.pak`, which holds the styles
+ * every page starts from.
+ */
+function dropLocales(dir, extension, keep) {
   for (const name of fs.readdirSync(dir)) {
-    if (/\.(pak|lproj)$/.test(name) && !keep.includes(name)) fs.rmSync(join(dir, name), { recursive: true });
+    if (name.endsWith(extension) && name !== keep) fs.rmSync(join(dir, name), { recursive: true });
   }
 }
 
@@ -107,7 +111,7 @@ async function linuxWindow(target, { app, work, electron, bin }) {
     fs.renameSync(await packaged(app, work, "linux"), target);
   }
   await setFuses(join(target, PROGRAM), false);
-  dropLocales(join(target, "locales"), ["en-US.pak"]);
+  dropLocales(join(target, "locales"), ".pak", "en-US.pak");
   // It works only as root's, which it is in the .deb; one that is not stops the app.
   fs.renameSync(join(target, "chrome-sandbox"), join(work, "chrome-sandbox"));
   addBinaries(bin, target);
@@ -121,9 +125,9 @@ async function macWindow(target, { app, work, bin }) {
   const named = /(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*/;
   fs.writeFileSync(info, fs.readFileSync(info, "utf8").replace(named, "$1qcc"));
   await setFuses(join(contents, "MacOS", PROGRAM), true);
-  dropLocales(join(contents, "Resources"), ["en.lproj"]);
+  dropLocales(join(contents, "Resources"), ".lproj", "en.lproj");
   const framework = join(contents, "Frameworks/Electron Framework.framework/Versions/A/Resources");
-  dropLocales(framework, ["en.lproj"]);
+  dropLocales(framework, ".lproj", "en.lproj");
   addBinaries(bin, join(contents, "MacOS"));
   if (process.platform === "darwin") signAdHoc(target);
   else console.error("not signed: codesign is only on macOS");
@@ -205,6 +209,22 @@ Description: A control center for coding agents
   run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", root, join(out, `qcc_${productVersion()}_amd64.deb`));
 }
 
+/** GitHub drops a connection now and then, which must not fail a release. */
+async function download(url, attempts = 5) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error(`the server answered ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      const reason = error.cause?.message ?? error.message;
+      if (attempt === attempts) throw new Error(`cannot download ${url}: ${reason}`);
+      console.error(`downloading ${url} failed (${reason}), trying again`);
+      await new Promise((done) => setTimeout(done, attempt * 3000));
+    }
+  }
+}
+
 async function makeAppImage(window, out, { work }) {
   const root = join(work, "AppDir");
   run("cp", "-a", window, root);
@@ -215,9 +235,7 @@ async function makeAppImage(window, out, { work }) {
   // install.sh takes the icon of the menu entry from here.
   for (const name of ["qcc.png", ".DirIcon"]) fs.copyFileSync(join(ICONS, "128x128@2x.png"), join(root, name));
 
-  const response = await fetch(APPIMAGE_RUNTIME.url);
-  if (!response.ok) throw new Error(`cannot download the AppImage runtime: ${response.status}`);
-  const runtime = Buffer.from(await response.arrayBuffer());
+  const runtime = await download(APPIMAGE_RUNTIME.url);
   const sum = createHash("sha256").update(runtime).digest("hex");
   if (sum !== APPIMAGE_RUNTIME.sha256) throw new Error(`the AppImage runtime has another checksum: ${sum}`);
 

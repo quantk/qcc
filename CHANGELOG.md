@@ -4,6 +4,73 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.13.0] - 2026-12-26
+
+Protocol version 38, plugin API 0.20: the daemon, CLI and app of 0.12 cannot talk to those of this
+release; update them together. Plugins built for API 0.19 must be rebuilt for 0.20.
+
+The desktop app now runs on Electron, with a Chromium of its own, instead of the system's webview
+(Tauri). On Linux, WebKitGTK held the window to 60 frames a second on some systems, for example with
+the NVIDIA driver; the app now draws at the rate of your screen. The price is a larger download
+(the `.deb` is about 100 MB instead of 32, the AppImage 129 MB instead of 107, the `.dmg` about
+three times as large) and more memory. Pinned and read threads and the rest of what the window kept
+are taken over at the first start.
+
+Before updating:
+
+- macOS 12 or newer is needed.
+- On Ubuntu 23.10 and later the app installed by `install.sh` needs one step with `sudo`, which the
+  script prints; the `.deb` needs none, and the AppImage run as a file does not start there. See
+  [The sandbox on Ubuntu](docs/installation.md#the-sandbox-on-ubuntu).
+- There are no builds for Intel Macs any more; 0.12.1 is the last one with them.
+
+### Added
+
+- Stop one thing an agent runs without stopping its turn: a command or a sub-agent, or a Claude Code
+  monitor, from the timeline, the line over the composer or `qcc thread stop-task`. The agent is
+  told with your next message, or at once if you choose. Claude Code and Codex support it. See
+  [Stopping one task](docs/agents.md#stopping-one-task).
+- The output of a command shows while it runs: its last line under the folded command, all of it in
+  a box that scrolls inside. Codex, opencode and Claude Code report it, and Antigravity if the agent
+  says. A command left running stays in the timeline until it ends. See
+  [Output while a command runs](docs/agents.md#output-while-a-command-runs).
+- Commands that Codex left running are shown as background activity. A thread does not wait for
+  them: `qcc thread wait` still counts it as done.
+- A project can have a color that fills its heading and threads in the sidebar: pick it in the
+  project dialog, where the sidebar shows it at once, or with `qcc project color`. See
+  [Projects](docs/projects-and-worktrees.md).
+- A pinch on a touchpad zooms a diagram or a picture on Linux, too.
+- For plugins, API 0.20 adds output of running commands, stopping of tasks and the `output-files`
+  permission.
+
+### Changed
+
+- Replies to a selection and notes are now cards inside the message box, each with its quote and
+  your text, numbered in the reply too. They follow the order of the passages, of adding them, or
+  your own. The sent message shows as pairs of quote and answer. See
+  [Replies and notes](docs/desktop.md#replies-and-notes).
+- Scrolling is smoother in the timeline, the changes, files and the thread list, also while an
+  answer is being written. Pictures appear much faster, and code that comes back into view keeps its
+  colors.
+- The app needs GTK 3, NSS and glibc 2.35 on Linux instead of WebKitGTK 4.1. Voice input no longer
+  needs GStreamer plugins.
+- Only one window of the app runs at a time: starting it again brings up the open one.
+- The AppImage run as a file needs `fusermount` rather than the FUSE 2 library.
+- If the window comes up blank, start the app with `--disable-gpu`; the `WEBKIT_*` variables have
+  no effect any more.
+
+### Fixed
+
+- Ending a wait for a usage limit with `qcc thread cancel-resume` or `qcc thread reset` is final: a
+  late report of the same limit no longer brings it back, so qcc does not write to the thread on its
+  own.
+- The timeline stays still when a chart or a diagram above the view is drawn.
+
+### Removed
+
+- Builds for Intel Macs, of the app, the CLI and the daemon. 0.12.1 was the last release with them;
+  `install.sh` still installs it with `QCC_VERSION=v0.12.1`.
+
 ## [0.12.1] - 2026-12-24
 
 Protocol version 36, plugin API 0.19: the daemon, CLI and app of 0.11 cannot talk to those of this

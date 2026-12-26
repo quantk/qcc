@@ -182,8 +182,9 @@ jobs:
       - name: Start the AppImage as install.sh installs it
         run: |
           set -euo pipefail
-          chmod +x bundles/*.AppImage
-          bundles/*.AppImage --appimage-extract >/dev/null
+          image=$(echo bundles/*.AppImage)
+          chmod +x "$image"
+          "$image" --appimage-extract >/dev/null
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sed "s#@PROGRAM@#$PWD/squashfs-root/qcc-desktop#" squashfs-root/apparmor-profile | sudo tee /etc/apparmor.d/qcc-desktop
             sudo apparmor_parser -r /etc/apparmor.d/qcc-desktop

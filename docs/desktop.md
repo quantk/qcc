@@ -824,6 +824,10 @@ through threads, so other folders are shown without a mark. Until it is given a 
 is named after its first folder. Threads outside any project that already work in its folders join
 it.
 
+A project can have a color, picked under "Color" in the project dialog. The sidebar fills the
+background of the project's heading and all its threads with a faint shade of it, folded or not;
+projects without a color and folders look as usual.
+
 A project can have an icon: the button left of its name in the project dialog opens a grid of
 about sixty icons, a palette to color them (the shades follow the light or dark theme) and a field
 for an emoji instead; "Default" goes back to the folder icon. The icon is shown in the sidebar,

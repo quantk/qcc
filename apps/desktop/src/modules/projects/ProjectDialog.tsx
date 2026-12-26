@@ -1,12 +1,13 @@
-import { FolderIcon, FolderOpenIcon, GitBranchIcon, HistoryIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
+import { BanIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, HistoryIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
-import type { Project, ProjectIcon } from "../../api/protocol.gen";
+import type { IconColor, Project, ProjectIcon } from "../../api/protocol.gen";
 import { defaultProjectName, expandTilde, guessHome, recentFolders, tildePath } from "../../state/folders";
 import { store, useApp } from "../../state/store";
 import { useUi } from "../../ui/registry";
+import { ICON_COLORS, iconColorValue } from "../../ui/kit/ProjectIcon";
 import { baseName } from "../../util/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { IconPicker } from "./IconPicker";
+import { IconPicker, Swatch } from "./IconPicker";
 import { useFolderFacts } from "./useFolderFacts";
 
 export function ProjectDialog(props: {
@@ -29,6 +30,7 @@ export function ProjectDialog(props: {
   const threads = useApp((state) => state.threads);
   const [typedName, setTypedName] = useState(project?.name ?? props.draft?.name ?? "");
   const [icon, setIcon] = useState<ProjectIcon | null>(project?.icon ?? null);
+  const [color, setColor] = useState<IconColor | null>(project?.color ?? null);
   const [folders, setFolders] = useState<string[]>(project?.folders ?? props.draft?.folders ?? []);
   const [typed, setTyped] = useState("");
   const [pathFocused, setPathFocused] = useState(false);
@@ -61,7 +63,7 @@ export function ProjectDialog(props: {
 
   const save = async () => {
     setSaving(true);
-    const saved = await store().saveProject(project?.id ?? null, name, all, icon);
+    const saved = await store().saveProject(project?.id ?? null, name, all, icon, color);
     setSaving(false);
     if (saved) close();
   };
@@ -86,6 +88,25 @@ export function ProjectDialog(props: {
               placeholder="Shop"
             />
           </div>
+        </Field>
+        <Field>
+          <FieldLabel id="project-color">Color</FieldLabel>
+          <div role="radiogroup" aria-labelledby="project-color" className="flex flex-wrap items-center gap-1">
+            <Swatch label="No color" chosen={color === null} onPick={() => setColor(null)}>
+              <BanIcon className="size-3.5 text-muted-foreground" />
+            </Swatch>
+            {ICON_COLORS.map((candidate) => (
+              <Swatch
+                key={candidate.value}
+                label={candidate.label}
+                chosen={color === candidate.value}
+                onPick={() => setColor(candidate.value)}
+              >
+                <span className="size-3.5 rounded-full" style={{ background: iconColorValue(candidate.value) }} />
+              </Swatch>
+            ))}
+          </div>
+          <FieldDescription>The background of the project in the sidebar.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="project-folder">Repositories &amp; folders</FieldLabel>

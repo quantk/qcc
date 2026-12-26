@@ -9,6 +9,7 @@ app's sidebar and in `qcc thread list --json` (the `project` field).
 qcc project create Shop --folder ~/src/shop-api --folder ~/src/shop-web
 qcc project add-folder Shop ~/src/shop-infra      # remove-folder, rename, delete
 qcc project icon Shop shopping-cart --color teal    # an icon of the app's set, an emoji, or none
+qcc project color Shop violet                       # the background in the app's sidebar, or none
 qcc project list
 qcc thread spawn --project Shop --cwd ~/src/shop-web --provider codex --prompt '…'
 qcc thread project <thread-id> Shop               # or none to remove it from the project
@@ -36,9 +37,14 @@ app's palette (`brand`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `vio
 The daemon checks only the form: a name is lowercase kebab-case of up to 48 characters, an emoji
 up to 16 characters without spaces. An app that does not know a name draws its default icon.
 
+A project can also have a color (`qcc project color Shop violet`, the same palette, `none` takes it
+away): the app fills the background of the project's heading and threads in the sidebar with it. It
+is independent of the icon and the icon's color. `qcc project list` shows it.
+
 In the protocol the project's `icon` is `{"kind": "lucide", "name": "rocket", "color": "teal"}`
 or `{"kind": "emoji", "emoji": "🛒"}`, absent when there is none. In `project.update` an absent
-`icon` leaves it as it is and `null` removes it.
+`icon` leaves it as it is and `null` removes it. The project's `color` is a name of the palette
+(`"violet"`), absent when there is none, and `project.update` treats it the same way.
 
 The app groups threads outside projects by directory. Such a group can be turned into a project
 with one button.

@@ -27,6 +27,7 @@ import type {
   NewAttachment,
   PermissionMode,
   PluginInfo,
+  IconColor,
   Project,
   ProjectIcon,
   ProjectId,
@@ -1332,12 +1333,18 @@ export class AppStore {
     return result !== null;
   }
 
-  /** A `null` icon means the default and clears one the project had. */
-  async saveProject(id: ProjectId | null, name: string, folders: string[], icon: ProjectIcon | null): Promise<Project | null> {
+  /** A `null` icon or color means the default and clears one the project had. */
+  async saveProject(
+    id: ProjectId | null,
+    name: string,
+    folders: string[],
+    icon: ProjectIcon | null,
+    color: IconColor | null,
+  ): Promise<Project | null> {
     const result = await this.attempt(() =>
       id
-        ? this.api.call("project.update", { id, name, folders, icon })
-        : this.api.call("project.create", { name, folders, icon }),
+        ? this.api.call("project.update", { id, name, folders, icon, color })
+        : this.api.call("project.create", { name, folders, icon, color }),
     );
     if (!result) return null;
     const others = this.state.projects.filter((project) => project.id !== result.project.id);

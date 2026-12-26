@@ -33,6 +33,10 @@ pub struct Project {
     /// What the project is drawn with next to its name. Absent: the app's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ProjectIcon>,
+    /// The background of the project's group in the app's sidebar, unrelated to the
+    /// icon's color. Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<IconColor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -148,6 +152,7 @@ mod tests {
             folders: folders.iter().map(|f| (*f).to_owned()).collect(),
             created_at: 0,
             icon: None,
+            color: None,
         }
     }
 
@@ -180,6 +185,7 @@ mod tests {
         let old = r#"{"id":"p","name":"App","folders":["/src"],"created_at":1}"#;
         let read: Project = serde_json::from_str(old).unwrap();
         assert_eq!(read.icon, None);
+        assert_eq!(read.color, None);
         assert_eq!(serde_json::to_string(&read).unwrap(), old);
 
         let icon = ProjectIcon::Lucide { name: "rocket".into(), color: Some(IconColor::Teal) };
@@ -188,6 +194,10 @@ mod tests {
             json["icon"],
             serde_json::json!({"kind": "lucide", "name": "rocket", "color": "teal"})
         );
+        assert!(json.get("color").is_none());
+        let colored =
+            Project { color: Some(IconColor::Violet), ..serde_json::from_str(old).unwrap() };
+        assert_eq!(serde_json::to_value(colored).unwrap()["color"], "violet");
         assert_eq!(
             serde_json::to_value(emoji("🚀")).unwrap(),
             serde_json::json!({"kind": "emoji", "emoji": "🚀"})

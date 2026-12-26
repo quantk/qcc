@@ -798,7 +798,9 @@ fn transcript_entry(payload: EventPayload) -> Option<TranscriptEntry> {
 
 #[cfg(test)]
 mod tests {
-    use qcc_domain::{Delta, ItemKey, ProjectIcon, TextChannel, ThreadStatus, TurnStatus};
+    use qcc_domain::{
+        Delta, IconColor, ItemKey, ProjectIcon, TextChannel, ThreadStatus, TurnStatus,
+    };
     use qcc_runtime::{ForkStart, NewThread, SequentialMint, Supervisor};
 
     use super::*;
@@ -812,10 +814,12 @@ mod tests {
             folders: vec!["/src/app".into()],
             created_at: 5,
             icon: None,
+            color: None,
         };
         store.save_project(&project).unwrap();
         project.folders.push("/src/api".into());
         project.icon = Some(ProjectIcon::Emoji { emoji: "🛒".into() });
+        project.color = Some(IconColor::Teal);
         store.save_project(&project).unwrap();
         assert_eq!(store.projects().unwrap(), [project.clone()]);
         store.delete_project(&project.id).unwrap();

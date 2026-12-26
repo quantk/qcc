@@ -489,6 +489,22 @@ fn projects_group_threads_by_their_folders() {
     assert!(daemon.qcc(&["project", "icon", "Store", "none"]).ok);
     assert_eq!(icon("Store"), None);
 
+    let project_line = || daemon.qcc(&["project", "list"]).stdout;
+    let color =
+        || daemon.qcc(&["project", "list", "--json"]).json()["projects"][0]["color"].clone();
+    assert!(daemon.qcc(&["project", "icon", "Store", "🛒"]).ok);
+    assert!(daemon.qcc(&["project", "color", "Store", "violet"]).ok);
+    assert_eq!(color(), "violet");
+    assert_eq!(icon("Store").unwrap()["emoji"], "🛒");
+    assert!(project_line().contains("Store  (🛒)  color: violet"), "{}", project_line());
+    // Other updates leave the color alone.
+    assert!(daemon.qcc(&["project", "icon", "Store", "rocket", "--color", "teal"]).ok);
+    assert_eq!(color(), "violet");
+    assert!(!daemon.qcc(&["project", "color", "Store", "plaid"]).ok);
+    assert!(daemon.qcc(&["project", "color", "Store", "none"]).ok);
+    assert!(color().is_null());
+    assert!(!project_line().contains("color:"), "{}", project_line());
+
     // A thread sees the project's other folders, not the one it works in.
     assert!(daemon.qcc(&["project", "add-folder", "Store", api]).ok);
     let told = spawn_in(app, &["--prompt", "/skills"]);

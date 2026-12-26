@@ -732,6 +732,7 @@ Group threads by project: named sets of repositories and folders.
 - [`qcc project remove-folder`](#qcc-project-remove-folder) — Take a folder out of a project.
 - [`qcc project rename`](#qcc-project-rename) — 
 - [`qcc project icon`](#qcc-project-icon) — Set the icon the app draws for a project: a name from the app's icon set (`rocket`, `gamepad-2`), an emoji, or `none` for the default.
+- [`qcc project color`](#qcc-project-color) — Set the background of a project's threads in the app's sidebar: brand, red, orange, yellow, green, teal, blue, violet, pink, gray, or `none`.
 - [`qcc project delete`](#qcc-project-delete) — Delete a project. Its threads stay, outside any project.
 
 ### qcc project list
@@ -797,6 +798,17 @@ qcc project icon [OPTIONS] <PROJECT> <ICON>
 - `<PROJECT>`
 - `<ICON>`
 - `--color <COLOR>` — The color of a named icon: brand, red, orange, yellow, green, teal, blue, violet, pink or gray.
+
+### qcc project color
+
+Set the background of a project's threads in the app's sidebar: brand, red, orange, yellow, green, teal, blue, violet, pink, gray, or `none`.
+
+```sh
+qcc project color [OPTIONS] <PROJECT> <COLOR>
+```
+
+- `<PROJECT>`
+- `<COLOR>`
 
 ### qcc project delete
 

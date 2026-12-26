@@ -12,6 +12,10 @@ use qcc_domain::{IconColor, Project, ProjectIcon};
 
 use crate::{absolute, out, print_json};
 
+/// `none` on the command line is no color.
+#[derive(Clone, Copy)]
+pub(crate) struct Background(Option<IconColor>);
+
 #[derive(Subcommand)]
 pub(crate) enum ProjectCommand {
     /// List projects and their folders.
@@ -54,6 +58,13 @@ pub(crate) enum ProjectCommand {
         #[arg(long, value_parser = parse_color)]
         color: Option<IconColor>,
     },
+    /// Set the background of a project's threads in the app's sidebar: brand, red,
+    /// orange, yellow, green, teal, blue, violet, pink, gray, or `none`.
+    Color {
+        project: String,
+        #[arg(value_parser = parse_background)]
+        color: Background,
+    },
     /// Delete a project. Its threads stay, outside any project.
     Delete {
         project: String,
@@ -70,6 +81,7 @@ pub(crate) async fn run(
         name: None,
         folders: None,
         icon: None,
+        color: None,
     };
     let changed = match command {
         ProjectCommand::List => {
@@ -78,12 +90,14 @@ pub(crate) async fn run(
                 print_json(&result)?;
             } else {
                 for project in &result.projects {
-                    match &project.icon {
-                        Some(icon) => {
-                            out(format!("{}  {}  ({})", project.id, project.name, icon_text(icon)));
-                        }
-                        None => out(format!("{}  {}", project.id, project.name)),
+                    let mut line = format!("{}  {}", project.id, project.name);
+                    if let Some(icon) = &project.icon {
+                        line.push_str(&format!("  ({})", icon_text(icon)));
                     }
+                    if let Some(color) = project.color {
+                        line.push_str(&format!("  color: {}", color_name(color)));
+                    }
+                    out(line);
                     for folder in &project.folders {
                         out(format!("  {folder}"));
                     }
@@ -94,7 +108,9 @@ pub(crate) async fn run(
         ProjectCommand::Create { name, folders, icon, color } => {
             let folders = folders.into_iter().map(absolute).collect::<anyhow::Result<_>>()?;
             let icon = icon.map(|icon| icon_of(&icon, color)).transpose()?.flatten();
-            client.call::<ProjectCreate>(ProjectCreateParams { name, folders, icon }).await?
+            client
+                .call::<ProjectCreate>(ProjectCreateParams { name, folders, icon, color: None })
+                .await?
         }
         ProjectCommand::AddFolder { project, folder } => {
             let project = find_project(client, &project).await?;
@@ -123,6 +139,11 @@ pub(crate) async fn run(
             let project = find_project(client, &project).await?;
             let params =
                 ProjectUpdateParams { icon: Some(icon_of(&icon, color)?), ..update(&project) };
+            client.call::<ProjectUpdate>(params).await?
+        }
+        ProjectCommand::Color { project, color: Background(color) } => {
+            let project = find_project(client, &project).await?;
+            let params = ProjectUpdateParams { color: Some(color), ..update(&project) };
             client.call::<ProjectUpdate>(params).await?
         }
         ProjectCommand::Delete { project } => {
@@ -178,11 +199,22 @@ fn parse_color(name: &str) -> Result<IconColor, String> {
     })
 }
 
+fn parse_background(name: &str) -> Result<Background, String> {
+    match name {
+        "none" => Ok(Background(None)),
+        _ => parse_color(name).map(|color| Background(Some(color))),
+    }
+}
+
+fn color_name(color: IconColor) -> String {
+    let value = serde_json::to_value(color).ok();
+    value.as_ref().and_then(|c| c.as_str()).unwrap_or("?").to_owned()
+}
+
 fn icon_text(icon: &ProjectIcon) -> String {
     match icon {
         ProjectIcon::Lucide { name, color: Some(color) } => {
-            let color = serde_json::to_value(color).ok();
-            format!("{name}, {}", color.as_ref().and_then(|c| c.as_str()).unwrap_or("?"))
+            format!("{name}, {}", color_name(*color))
         }
         ProjectIcon::Lucide { name, color: None } => name.clone(),
         ProjectIcon::Emoji { emoji } => emoji.clone(),

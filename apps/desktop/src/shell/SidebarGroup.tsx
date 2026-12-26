@@ -1,12 +1,12 @@
 // Folded, a group's heading tells what its hidden threads need.
 
 import { ChevronRightIcon, FolderClosedIcon, FolderOpenIcon } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 import { type GroupSummary, summaryText } from "../state/groups";
 import type { ThreadGroup } from "../state/selectors";
 import type { StatusTone } from "../state/status";
-import { ProjectIconView } from "../ui/kit/ProjectIcon";
+import { iconColorValue, ProjectIconView } from "../ui/kit/ProjectIcon";
 import { StatusDot } from "../ui/kit/StatusMark";
 import type { GroupAction } from "../ui/registry";
 import { baseName } from "../util/format";
@@ -47,6 +47,8 @@ export function GroupSection({
   const FolderIcon = folded ? FolderClosedIcon : FolderOpenIcon;
   const applicable = actions.filter((action) => action.when?.(group) ?? true);
 
+  const color = group.kind === "project" ? group.project.color : null;
+
   // Tree-view keys: Left folds or goes to the heading, Right unfolds or goes to the first row.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -69,15 +71,29 @@ export function GroupSection({
       render={<section />}
       open={!folded}
       onOpenChange={(open, details) => onFold(!open, (details.event as MouseEvent | undefined)?.altKey ?? false)}
-      className="group/section not-first:mt-1 not-first:border-t not-first:border-border/70 not-first:pt-1"
+      data-tinted={color ? true : undefined}
+      style={color ? ({ "--group-tint": `color-mix(in srgb, ${iconColorValue(color)} 12%, var(--panel))` } as CSSProperties) : undefined}
+      className={cn(
+        "group/section",
+        color
+          ? // Bleeds over the list's side padding, so the fill reaches both edges of the sidebar.
+            "-mx-2 bg-(--group-tint) px-2 pt-0.5 pb-1"
+          : [
+              // A separator only parts two groups without a color.
+              "not-first:mt-1 not-first:border-t not-first:border-border/70 not-first:pt-1",
+              "[section[data-tinted]+&]:mt-0 [section[data-tinted]+&]:border-t-0 [section[data-tinted]+&]:pt-0.5",
+              "[&:has(+section[data-tinted])]:pb-1",
+            ],
+      )}
       onKeyDown={onKeyDown}
     >
       <div
         data-group-top
         data-group={group.key}
         className={cn(
-          "sticky top-0 z-10 flex items-center gap-0.5 rounded-md bg-secondary pr-1",
-          dropOnTop && "bg-primary/15",
+          "sticky top-0 z-10 flex items-center gap-0.5 pr-1",
+          color ? "-mx-2 bg-(--group-tint) pr-3 pl-2" : "rounded-md bg-secondary",
+          dropOnTop && (color ? "bg-[color-mix(in_srgb,var(--primary)_15%,var(--group-tint))]" : "bg-primary/15"),
         )}
       >
         <GroupMenu group={group} actions={applicable} connected={connected}>
@@ -85,7 +101,8 @@ export function GroupSection({
             data-group-heading
             className={cn(
               "flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-[13px] font-semibold text-foreground",
-              "outline-none hover:bg-card/70 focus-visible:ring-2 focus-visible:ring-ring/50",
+              "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              color ? "hover:bg-foreground/6" : "hover:bg-card/70",
               group.kind === "folder" && "font-medium text-foreground/80",
             )}
             title={`${group.kind === "project" ? group.project.folders.join("\n") : `${group.folder}\nNot in a project`}${

@@ -1410,6 +1410,11 @@ export type Project = {
 	created_at: number,
 	/**  What the project is drawn with next to its name. Absent: the app's default. */
 	icon?: ProjectIcon | null,
+	/**
+	 *  The background of the project's group in the app's sidebar, unrelated to the
+	 *  icon's color. Absent: none.
+	 */
+	color?: IconColor | null,
 };
 
 export type ProjectCreateParams = {
@@ -1417,6 +1422,7 @@ export type ProjectCreateParams = {
 	/**  Absolute paths of existing directories: repositories or plain folders. */
 	folders: string[],
 	icon?: ProjectIcon | null,
+	color?: IconColor | null,
 };
 
 export type ProjectDeleteParams = {
@@ -1453,6 +1459,8 @@ export type ProjectUpdateParams = {
 	folders?: string[] | null,
 	/**  Absent: unchanged; `null`: no icon any more. */
 	icon?: ProjectIcon | null,
+	/**  Absent: unchanged; `null`: no color any more. */
+	color?: IconColor | null,
 };
 
 export type ProjectsUpdatedNotification = {

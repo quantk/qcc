@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Automation, AutomationId, AutomationRun, AutomationSpec,
     ChangeScope, ChangedFile, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
-    EnvironmentInfo, InteractionId, InteractionResolution, ItemId, LineComment, LiveOutput,
-    McpTransport, ModelInfo, PermissionMode, Project, ProjectIcon, ProjectId, ProviderId,
-    ProviderInfo, ProviderLimits, SecretBackend, SecretInfo, SecretScope, SettingField, Thread,
-    ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo, UsageBucket,
+    EnvironmentInfo, IconColor, InteractionId, InteractionResolution, ItemId, LineComment,
+    LiveOutput, McpTransport, ModelInfo, PermissionMode, Project, ProjectIcon, ProjectId,
+    ProviderId, ProviderInfo, ProviderLimits, SecretBackend, SecretInfo, SecretScope, SettingField,
+    Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo,
+    UsageBucket,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1260,6 +1261,8 @@ pub struct ProjectCreateParams {
     pub folders: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ProjectIcon>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<IconColor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1268,7 +1271,7 @@ pub struct ProjectResult {
 }
 
 method!(
-    /// Rename a project, change its folders or its icon. Threads outside any project whose
+    /// Rename a project, change its folders, icon or color. Threads outside any project whose
     /// directory is in a new folder join it; threads already in it stay.
     ProjectUpdate, "project.update", ProjectUpdateParams => ProjectResult
 );
@@ -1285,6 +1288,10 @@ pub struct ProjectUpdateParams {
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[specta(type = Option<ProjectIcon>)]
     pub icon: Option<Option<ProjectIcon>>,
+    /// Absent: unchanged; `null`: no color any more.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<IconColor>)]
+    pub color: Option<Option<IconColor>>,
 }
 
 /// A field that is there, `null` or not, as `Some`; with `#[serde(default)]` an
@@ -2803,11 +2810,38 @@ mod tests {
         );
 
         let write = |icon| {
-            let params =
-                ProjectUpdateParams { id: ProjectId::new("p"), name: None, folders: None, icon };
+            let params = ProjectUpdateParams {
+                id: ProjectId::new("p"),
+                name: None,
+                folders: None,
+                icon,
+                color: None,
+            };
             serde_json::to_value(params).unwrap()
         };
         assert_eq!(write(None), json!({"id": "p"}));
         assert_eq!(write(Some(None)), json!({"id": "p", "icon": null}));
+    }
+
+    #[test]
+    fn a_project_update_tells_an_absent_color_from_a_cleared_one() {
+        let read =
+            |value: Value| serde_json::from_value::<ProjectUpdateParams>(value).unwrap().color;
+        assert_eq!(read(json!({"id": "p"})), None);
+        assert_eq!(read(json!({"id": "p", "color": null})), Some(None));
+        assert_eq!(read(json!({"id": "p", "color": "teal"})), Some(Some(IconColor::Teal)));
+
+        let write = |color| {
+            let params = ProjectUpdateParams {
+                id: ProjectId::new("p"),
+                name: None,
+                folders: None,
+                icon: None,
+                color,
+            };
+            serde_json::to_value(params).unwrap()
+        };
+        assert_eq!(write(None), json!({"id": "p"}));
+        assert_eq!(write(Some(None)), json!({"id": "p", "color": null}));
     }
 }

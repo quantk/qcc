@@ -150,6 +150,7 @@ impl Core {
             created_at: now_ms(),
             icon: projects::check_icon(p.icon)
                 .map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?,
+            color: p.color,
         };
         self.save_project(project.clone())?;
         Ok(ProjectResult { project })
@@ -170,7 +171,8 @@ impl Core {
                 .map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?,
             None => current.icon.clone(),
         };
-        let project = Project { name, folders, icon, ..current };
+        let color = p.color.unwrap_or(current.color);
+        let project = Project { name, folders, icon, color, ..current };
         self.save_project(project.clone())?;
         Ok(ProjectResult { project })
     }

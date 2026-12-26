@@ -4,7 +4,7 @@
 import { createConnection, type Socket } from "node:net";
 
 /** `PROTOCOL_VERSION` of this tree's qcc-protocol; a test holds them equal. */
-export const PROTOCOL = 37;
+export const PROTOCOL = 38;
 
 const NOT_CONNECTED = -1;
 const RETRY_MS = 500;

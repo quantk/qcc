@@ -132,10 +132,10 @@ export function IconPicker({ value, onChange }: { value: ProjectIcon | null; onC
   );
 }
 
-function Swatch(props: {
+export function Swatch(props: {
   label: string;
   chosen: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   onPick: () => void;
   children: React.ReactNode;
 }) {

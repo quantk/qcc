@@ -449,14 +449,16 @@ try {
   for (const [key, value] of SET) cli("desktop", "set", key, value);
   const port = 9300 + Math.floor(Math.random() * 600);
   await relay(join(work, "relay.sock"));
-  const electron = start("electron", [
-    "--ozone-platform=wayland", `--user-data-dir=${process.env.USER_DATA ?? join(work, "profile")}`, `--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${port + 1}`, resolve(app, "electron"),
-  ], { ...env, QCC_SOCKET: join(work, "relay.sock"), WAYLAND_DISPLAY: "wayland-1" }, "electron");
+  cpSync(join(app, "electron/dist"), join(work, "app"), { recursive: true });
+  cpSync(join(app, "dist"), join(work, "app/web"), { recursive: true });
+  start("electron", [
+    "--ozone-platform=wayland", `--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${port + 1}`, join(work, "app"),
+  ], { ...env, QCC_PROFILE_DIR: process.env.USER_DATA ?? join(work, "profile"), QCC_SOCKET: join(work, "relay.sock"), WAYLAND_DISPLAY: "wayland-1" }, "electron");
   page = await Page.open(port, "page");
   shell = await Page.open(port + 1, "node");
   await until("the window", () => shell.eval("globalThis.electronWindow = process.mainModule.require('electron').BrowserWindow.getAllWindows()[0]; !!electronWindow"));
   await until("the threads", () => page.eval("document.querySelectorAll('[data-thread-id]').length > 5"));
-  console.error((await until("the GPU's report", () => /gpu_compositing.*/.exec(electron.said())?.[0])));
+  console.error("gpu_compositing:", await shell.eval("process.mainModule.require('electron').app.getGPUFeatureStatus().gpu_compositing"));
 
   for (const [name, prepare] of Object.entries(SCENARIOS)) {
     if (wanted.length > 0 && !wanted.includes(name)) continue;

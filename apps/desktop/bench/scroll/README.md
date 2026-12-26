@@ -1,6 +1,6 @@
 # Benchmark of scrolling
 
-Scrolls the real app, a production build in the Electron prototype, over a daemon of its own
+Scrolls the real app, a production build in Electron, over a daemon of its own
 with synthetic threads, and prints what Chromium's trace says of each gesture, one JSON line each.
 The window is on a headless Weston output of 144 Hz drawn by the real GPU, so nothing shows on the
 screen, and paint and compositing count as they do there.
@@ -8,13 +8,13 @@ screen, and paint and compositing count as they do there.
 ```sh
 # Once: 402 threads, one of 300 turns, and a repository with a large change.
 PATH=/path/with/qcc+qccd:$PATH python3 bench/scroll/seed.py /tmp/seed
-# Then: `dist` and `electron` are taken from the directory given.
-nix develop ../..#electron -c bash -c 'pnpm exec vite build && pnpm run build:electron'
-PATH=/path/with/weston:/path/with/qcc+qccd:$PATH nix develop ../..#electron -c \
+# Then: `dist` and `electron/dist` are taken from the directory given.
+nix develop ../..#desktop -c bash -c 'pnpm exec vite build && pnpm run build:electron'
+PATH=/path/with/weston:/path/with/qcc+qccd:$PATH nix develop ../..#desktop -c \
   node bench/scroll/run.mjs /tmp/seed . metrics timeline changes
 ```
 
-To compare two builds, keep a copy of `dist`, `electron` and `src-tauri/tauri.conf.json` of each
+To compare two builds, keep a copy of `dist` and `electron/dist` of each
 and give its directory. Run nothing heavy beside it, and each comparison more than once: the first
 gestures after a start also wait for the GPU to compile its shaders.
 

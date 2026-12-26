@@ -19,7 +19,7 @@ export { Remembered, RememberedScope, rememberOpen, useRemembered } from "./Reme
 export { AttachmentTile, MessageAttachments } from "./Attachments";
 export { PictureStamp, PictureStrip, ReadPicture } from "./Pictures";
 export { showPicture } from "./PictureViewer";
-export { pictures } from "./pictures";
+export { pictures } from "./pictureStore";
 export { KeepInPlace, type Place, useKeepInPlace } from "./KeepInPlace";
 export { ProjectIconView, projectIconLabel } from "./ProjectIcon";
 export { CopyButton } from "./CopyButton";

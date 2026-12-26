@@ -317,10 +317,10 @@ exactly as written. The same goes for markdown drawn elsewhere, such as a `.md` 
 
 Under each of the agent's replies, a copy button (shown while the pointer is over the reply)
 puts the reply on the clipboard as the markdown the agent wrote. Selecting text anywhere in the
-timeline brings up a **Reply** button over the selection: it adds the selection to the composer
-as a markdown quote (`> ` before every line) after whatever is typed there, a blank line apart,
-and leaves the caret under the quote. The button goes away with the selection, on scrolling, on
-Escape or on a click elsewhere.
+timeline brings up a **Reply** button over the selection: it makes a card quoting the selection
+in the composer and puts the cursor in it, so you can write your answer at once (see
+[Replies and notes](#replies-and-notes)). The button goes away with the selection, on scrolling,
+on Escape or on a click elsewhere.
 
 **Voice input.** The microphone button beside the paperclip dictates into the composer: click it,
 talk, and click it again (the button shows how long it has been recording), or hold
@@ -340,29 +340,42 @@ browser app over plain HTTP (browsers give the microphone only to HTTPS and `loc
 microphone. Like the other chips, the
 button is a block (**Voice input**) the layout can move or hide.
 
-**Notes** are for reading a long reply and saving up remarks and questions while you read, rather
-than writing one reply at the end. The note button under a reply (beside copy) leaves a note on the
-whole reply; **Note** beside **Reply** over a selection leaves one on the selected passage. A note
-on a passage is written in a popover under the passage, which is highlighted while you write
-(Enter saves it, Shift+Enter breaks the line, Escape cancels; a click elsewhere keeps the popover
-open once you have typed something). Saved, the passage stays highlighted in the reply's text, with
-a note marker in the margin by its first line: hovering the marker shows the note, and a click on
-the marker or on the highlighted text opens it for editing in the same popover, where the bin
-deletes it (so does saving it empty). A note on the whole reply is written in a box under the
-reply and then shows as a marker by the reply's first line. The passage is looked for in the reply
-as it is drawn, ignoring whitespace, so a selection across bold, code, links or list items is found;
-when the same text occurs twice, the occurrence where you selected wins. A note whose passage cannot
-be found (a selection that ran past the reply, or not in an agent's reply) stays a card under the
-entry, with its own edit and delete buttons. Notes are not sent by themselves.
-They are listed above the composer, and that list goes out with your next message. Clicking a
-note in the list scrolls to the entry it is on and highlights it for a moment. Its pencil opens
-the note for editing there, and its cross removes it. When notes are waiting you can send with
-nothing typed. Each note becomes a short markdown quote of what it is on (at most four lines and
-280 characters, cut at a word and ending with `…`; for a whole reply, its beginning), followed by
-the note's text. After the notes come a `---` rule and whatever you typed:
+### Replies and notes
+
+**Reply** and **Note** collect remarks and questions while you read a long reply, to be sent
+together. **Reply** over a selection is for answering at once: the cursor moves to the new card in
+the composer. **Note**, beside it, lets you write where you are and read on: a popover opens under
+the passage, which is highlighted while you write (Enter saves it, Shift+Enter breaks the line,
+Escape cancels; a click elsewhere keeps the popover open once you have typed something). The note
+button under a reply (beside copy) leaves a note on the whole reply.
+
+Both make the same card inside the message box, above your text: a number, the quote on one line,
+and your text under it, which you can edit there; the cross removes the card. A click on the quote
+scrolls to the passage it was taken from. The same number stands at the end of the passage in the
+reply (by the first line for a note on the whole reply); a click on it or on the highlighted text
+opens the text in a popover, where the bin deletes the card (so does saving a note empty). The
+passage is looked for in the reply as it is drawn, ignoring whitespace, so a selection across
+bold, code, links or list items is found; when the same text occurs twice, the occurrence where
+you selected wins. A card whose passage cannot be found (a selection that ran past the reply, or
+not in an agent's reply) has no number in the timeline and is otherwise the same.
+
+With two cards or more, a menu over them picks their order:
+
+- **As in the reply** (the default): by where the quoted passages are in the thread.
+- **As added**: the order you made them in.
+- **Custom**: your own. Drag a card by its handle, or press Alt+↑ or Alt+↓ on it, and the order
+  becomes custom; a card made after that goes to the end.
+
+The numbers and the message that is sent follow the order of the cards.
+
+Cards are not sent by themselves: they go out with your next message, and you can send with
+nothing else typed (the button says how many there are, as in **Send · 3 notes**). Each card
+becomes a short markdown quote of what it is on (at most four lines and 280 characters, cut at a
+word and ending with `…`; for a whole reply, its beginning), followed by its text. After the cards
+come a `---` rule and whatever you typed:
 
 ```markdown
-> use a mutex around the cache …
+> use a mutex around the cache
 
 Why not a channel here?
 
@@ -375,11 +388,15 @@ Is three enough for the flaky CI?
 Otherwise looks good, go ahead.
 ```
 
-Once the message is sent the list above the composer is cleared, and the notes stay in the reply's
-text read-only: the passage underlined with dots and a muted marker that shows what you wrote on
-hover or click. Each thread keeps its own notes, like the text typed in its composer: they stay
-when you switch threads, but they are lost when the app closes (the sent ones too: what reached the
-agent is in your message).
+The timeline draws such a message as pairs of quote and answer, with your other text under a line;
+a click on a quote scrolls to the passage in the reply, if it can still be found. A message you
+wrote yourself is drawn this way only if it begins with a quote with a blank line under it.
+
+Once the message is sent the cards leave the composer, and the passages stay in the reply's text
+read-only: underlined with dots, with a muted marker that shows what you wrote on hover or click.
+Each thread keeps its own cards, like the text typed in its composer: they stay when you switch
+threads, but they are lost when the app closes (the marks of sent ones too: what reached the agent
+is in your message).
 
 Beside the copy button of each turn's last reply, a **…** menu holds what can be done from that
 reply; for now, **Fork the thread from here…** (see [Forking a

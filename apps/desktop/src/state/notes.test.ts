@@ -5,14 +5,19 @@ import {
   type Note,
   SENT_KEPT,
   addNote,
+  addReply,
+  arrangeNotes,
   composeMessage,
+  dropIndex,
   editNote,
   excerpt,
   keepSent,
   marksOn,
+  moveNote,
   noteMarkdown,
   notesOn,
   removeNote,
+  typeNote,
 } from "./notes";
 
 function note(id: string, text: string, quote = `quote ${id}`, entryKey = `item-${id}`): Note {
@@ -136,7 +141,9 @@ describe("marksOn", () => {
   it("shows the passage of a new note being written on a fragment", () => {
     const draft = { entryKey: "item-1", noteId: null, quote: "new passage", fragment: true, at: 7 };
     const marks = marksOn("item-1", [], [], draft);
-    expect(marks).toEqual([{ id: DRAFT_MARK, state: "draft", quote: "new passage", fragment: true, at: 7, note: null }]);
+    expect(marks).toEqual([
+      { id: DRAFT_MARK, state: "draft", quote: "new passage", fragment: true, at: 7, note: null, number: null },
+    ]);
   });
 
   it("has no mark for a new note on the whole entry, or on another entry", () => {
@@ -166,5 +173,81 @@ describe("keepSent", () => {
   it("is the same list when nothing was sent", () => {
     const sent = [note("a", "x")];
     expect(keepSent(sent, [])).toBe(sent);
+  });
+});
+
+describe("replies", () => {
+  it("starts empty and keeps the text as typed", () => {
+    const replies = addReply([], { id: "r", entryKey: "1", quote: "q", fragment: true });
+    expect(replies[0]!.text).toBe("");
+    expect(typeNote(replies, "r", "two words ")[0]!.text).toBe("two words ");
+  });
+
+  it("sends the quote alone when nothing was written", () => {
+    const replies = addReply([], { id: "r", entryKey: "1", quote: "alpha", fragment: true });
+    expect(composeMessage(replies, "")).toBe("> alpha");
+  });
+
+  it("is not removed by saving it still empty", () => {
+    const replies = addReply([], { id: "r", entryKey: "1", quote: "q", fragment: true });
+    expect(editNote(replies, "r", " ")).toBe(replies);
+  });
+});
+
+describe("arrangeNotes", () => {
+  const at = (id: string, entryKey: string, offset?: number, fragment = true): Note => ({
+    ...note(id, id, id, entryKey),
+    fragment,
+    ...(offset === undefined ? {} : { at: offset }),
+  });
+  const positions = new Map([
+    ["first", 0],
+    ["second", 1],
+  ]);
+  const added = [at("late", "second", 3), at("end", "first", 40), at("whole", "first", undefined, false), at("start", "first", 2)];
+  const ids = (notes: readonly Note[]) => notes.map((each) => each.id);
+
+  it("follows the reply: by entry, then passage, the whole reply first", () => {
+    expect(ids(arrangeNotes(added, "reply", [], positions))).toEqual(["whole", "start", "end", "late"]);
+  });
+
+  it("puts what it cannot place after the rest, in the order added", () => {
+    const notes = [at("lost", "gone"), at("no-offset", "first"), at("placed", "first", 9), at("also-lost", "")];
+    expect(ids(arrangeNotes(notes, "reply", [], positions))).toEqual(["placed", "no-offset", "lost", "also-lost"]);
+  });
+
+  it("keeps the order added", () => {
+    expect(ids(arrangeNotes(added, "added", [], positions))).toEqual(["late", "end", "whole", "start"]);
+  });
+
+  it("keeps a manual order, with newer cards after it", () => {
+    expect(ids(arrangeNotes(added, "custom", ["end", "removed", "late"], positions))).toEqual(["end", "late", "whole", "start"]);
+  });
+
+  it("numbers the marks and the message by that order", () => {
+    const cards = arrangeNotes(added, "custom", ["start", "late"], positions);
+    expect(marksOn("first", cards, [], null).map((mark) => [mark.id, mark.number])).toEqual([
+      ["start", 1],
+      ["end", 3],
+      ["whole", 4],
+    ]);
+    expect(composeMessage(cards, "").startsWith("> start\n\nstart\n\n> late")).toBe(true);
+  });
+});
+
+describe("moving a card", () => {
+  it("moves it to the index, within the list", () => {
+    expect(moveNote(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
+    expect(moveNote(["a", "b", "c"], "a", 9)).toEqual(["b", "c", "a"]);
+  });
+
+  it("is the same list when nothing moves", () => {
+    const ids = ["a", "b"];
+    expect(moveNote(ids, "a", -1)).toBe(ids);
+    expect(moveNote(ids, "x", 1)).toBe(ids);
+  });
+
+  it("drops after the cards whose middle is above", () => {
+    expect([dropIndex([10, 30], 0), dropIndex([10, 30], 20), dropIndex([10, 30], 90)]).toEqual([0, 1, 2]);
   });
 });

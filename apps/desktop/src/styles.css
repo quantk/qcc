@@ -989,7 +989,8 @@ kbd {
 ::highlight(qcc-note) {
   background-color: color-mix(in oklab, var(--primary) 22%, transparent);
 }
-::highlight(qcc-note-draft) {
+::highlight(qcc-note-draft),
+::highlight(qcc-reveal) {
   background-color: color-mix(in oklab, var(--primary) 34%, transparent);
 }
 ::highlight(qcc-note-sent) {

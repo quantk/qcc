@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { changeComposer, insertAt, insertIntoComposer, listenComposer, readDraft, saveDraft, type ComposerEdit } from "./composerInput";
+import { insertAt, insertIntoComposer, listenComposer, readDraft, saveDraft } from "./composerInput";
 
 describe("insertAt", () => {
   it("puts text at the caret with spaces where words would run together", () => {
@@ -26,20 +26,18 @@ describe("insertAt", () => {
 });
 
 describe("the composer channel", () => {
-  it("hands edits to the drawn composer", () => {
-    const edits: ComposerEdit[] = [];
-    const stop = listenComposer("t1", (edit) => edits.push(edit));
+  it("hands text to the drawn composer", () => {
+    const texts: string[] = [];
+    const stop = listenComposer("t1", (text) => texts.push(text));
     insertIntoComposer("t1", "spoken");
     insertIntoComposer("t1", "");
-    expect(edits).toEqual([{ kind: "insert", text: "spoken" }]);
+    expect(texts).toEqual(["spoken"]);
     stop();
   });
 
-  it("keeps edits in the draft while no composer is drawn", () => {
+  it("keeps text in the draft while no composer is drawn", () => {
     saveDraft("t2", "draft");
     insertIntoComposer("t2", "spoken");
     expect(readDraft("t2")).toBe("draft spoken");
-    changeComposer("t2", (text) => `${text}!`);
-    expect(readDraft("t2")).toBe("draft spoken!");
   });
 });

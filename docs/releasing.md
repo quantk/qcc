@@ -82,8 +82,8 @@ On a clean `main`, with `vPREV` the previous tag:
 The tag starts `.github/workflows/release.yml`:
 
 - **dist** ([axodotdev/cargo-dist](https://github.com/axodotdev/cargo-dist), configured in
-  `dist-workspace.toml`) builds `qcc` and `qccd` for the four targets on Ubuntu 22.04 (for an older
-  glibc) and Apple silicon `macos-26` runners, and writes the archives, checksums and shell
+  `dist-workspace.toml`) builds `qcc` and `qccd` for Linux (x86_64, aarch64) on Ubuntu 22.04 (for an older
+  glibc) and for Apple silicon on `macos-26` runners, and writes the archives, checksums and shell
   installers;
 - `.github/workflows/desktop.yml`, which the release workflow calls, builds the desktop bundles
   with `apps/desktop/electron/build/package.mjs`, putting the `qccd` and `qcc` built by dist inside

@@ -172,8 +172,8 @@ flowchart LR
 
 ## Начало работы
 
-Релизы для Linux (x86_64, aarch64) и macOS (Apple silicon, Intel) — на
-[странице релизов](https://github.com/quantk/qcc/releases).
+Релизы для Linux (x86_64, aarch64) и macOS (Apple Silicon) — на
+[странице релизов](https://github.com/quantk/qcc/releases); для Mac на Intel последним был 0.12.1.
 
 Способов установки два; подробности — в [Installation](docs/installation.md).
 

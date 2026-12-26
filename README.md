@@ -172,8 +172,8 @@ branches on which agent it talks to, and the built-in plugins use the same publi
 
 ## Getting started
 
-Releases for Linux (x86_64, aarch64) and macOS (Apple silicon, Intel) are on the
-[releases page](https://github.com/quantk/qcc/releases).
+Releases for Linux (x86_64, aarch64) and macOS (Apple silicon) are on the
+[releases page](https://github.com/quantk/qcc/releases); 0.12.1 was the last one for Intel Macs.
 
 There are two ways to install it; [Installation](docs/installation.md) has the details.
 

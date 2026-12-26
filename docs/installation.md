@@ -1,6 +1,6 @@
 # Installation
 
-qcc runs on Linux (x86_64, aarch64) and macOS (Apple silicon, Intel). Windows is not supported:
+qcc runs on Linux (x86_64, aarch64) and macOS (Apple silicon). Windows is not supported:
 `qccd` listens on a unix socket. Releases are built by GitHub Actions and published on the
 [releases page](https://github.com/quantk/qcc/releases).
 
@@ -42,11 +42,13 @@ through the environment: `QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for 
   app needs GTK 3 and NSS, which desktops have, and glibc 2.35 (Ubuntu 22.04 or newer, or an
   equivalent). On Ubuntu 23.10 and later it also needs [one step with root](#the-sandbox-on-ubuntu),
   which the script prints. `~/.local/lib/qcc` is a different thing: the build `./dev app` installs.
-- **macOS:** the script downloads `qcc_<version>_aarch64.dmg` (Apple silicon) or
-  `qcc_<version>_x64.dmg` (Intel), attaches it with `hdiutil`, copies `qcc.app` to
+- **macOS:** the script downloads `qcc_<version>_aarch64.dmg`, attaches it with `hdiutil`, copies `qcc.app` to
   `/Applications` (to `~/Applications` if `/Applications` is not writable), clears the quarantine
   flag and detaches the image. The app has no signature of an Apple developer and is not
   notarized; with the flag Gatekeeper would call it damaged. macOS 12 or newer.
+- **Intel Macs** have no builds after 0.12.1, neither of the app nor of the CLI and the daemon: the
+  script says so and installs nothing. `QCC_VERSION=v0.12.1` installs that last release. In a
+  terminal that runs under Rosetta on Apple silicon the script installs the native builds.
 - **Linux aarch64** has no desktop build: the script says so and installs only the CLI and the
   daemon.
 
@@ -87,8 +89,7 @@ The desktop bundles can be installed by hand as well. They carry their own `qccd
   `qcc` and `qccd` in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it; this
   needs FUSE's `fusermount`). On Debian and Ubuntu take the `.deb`: it needs nothing else for
   [the sandbox](#the-sandbox-on-ubuntu).
-- **macOS:** `qcc_<version>_aarch64.dmg` for Apple silicon, `qcc_<version>_x64.dmg` for Intel.
-  After copying the app to Applications, clear the quarantine flag:
+- **macOS (Apple silicon):** `qcc_<version>_aarch64.dmg`. After copying the app to Applications, clear the quarantine flag:
 
   ```sh
   xattr -d com.apple.quarantine /Applications/qcc.app

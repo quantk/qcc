@@ -209,6 +209,22 @@ Description: A control center for coding agents
   run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", root, join(out, `qcc_${productVersion()}_amd64.deb`));
 }
 
+/** GitHub drops a connection now and then, which must not fail a release. */
+async function download(url, attempts = 5) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error(`the server answered ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      const reason = error.cause?.message ?? error.message;
+      if (attempt === attempts) throw new Error(`cannot download ${url}: ${reason}`);
+      console.error(`downloading ${url} failed (${reason}), trying again`);
+      await new Promise((done) => setTimeout(done, attempt * 3000));
+    }
+  }
+}
+
 async function makeAppImage(window, out, { work }) {
   const root = join(work, "AppDir");
   run("cp", "-a", window, root);
@@ -219,9 +235,7 @@ async function makeAppImage(window, out, { work }) {
   // install.sh takes the icon of the menu entry from here.
   for (const name of ["qcc.png", ".DirIcon"]) fs.copyFileSync(join(ICONS, "128x128@2x.png"), join(root, name));
 
-  const response = await fetch(APPIMAGE_RUNTIME.url);
-  if (!response.ok) throw new Error(`cannot download the AppImage runtime: ${response.status}`);
-  const runtime = Buffer.from(await response.arrayBuffer());
+  const runtime = await download(APPIMAGE_RUNTIME.url);
   const sum = createHash("sha256").update(runtime).digest("hex");
   if (sum !== APPIMAGE_RUNTIME.sha256) throw new Error(`the AppImage runtime has another checksum: ${sum}`);
 

@@ -110,6 +110,16 @@ try {
   const status = await page.evaluate("window.qccDesktop.invoke('rpc', { method: 'daemon.status', params: {} })");
   if (!status.ok) throw new Error(`daemon.status failed: ${JSON.stringify(status.error)}`);
   daemonPid = status.value.pid;
+  // Without Chromium's resources the page still runs, but unstyled: its <head> shows as text and
+  // pushes the app down.
+  const layout = await page.evaluate(`(() => {
+    const { top, height } = document.querySelector("#root").getBoundingClientRect();
+    return { head: getComputedStyle(document.head).display, top, height, window: innerHeight };
+  })()`);
+  // innerHeight is rounded, which shows on a scaled screen.
+  if (layout.head !== "none" || layout.top !== 0 || Math.abs(layout.height - layout.window) >= 1) {
+    throw new Error(`the page is not laid out as it should be: ${JSON.stringify(layout)}`);
+  }
   const { value: version } = await page.evaluate("window.qccDesktop.invoke('version', {})");
   if (version !== status.value.version) throw new Error(`the app is ${version}, its daemon ${status.value.version}`);
   const expected = values.daemon ? realpathSync(values.daemon) : null;

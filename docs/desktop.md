@@ -8,24 +8,28 @@
 ```
 
 `./dev desktop` is for development: Vite with hot reload, a debug build, data in `./.dev`.
-`./dev app` is for using the app: it builds a release with the frontend embedded (no dev server,
-editing the sources reloads nothing) and installs `qcc-desktop`, `qccd` and `qcc` into
+`./dev app` is for using the app: it builds a release with the frontend inside (no dev server,
+editing the sources reloads nothing) and installs `qccd`, `qcc` and the window (`window/`) into
 `~/.local/lib/qcc` (another location: `QCC_APP_DIR`). The data lives where an installed qcc keeps
 it: `~/.local/share/qcc`, and the socket is `$XDG_RUNTIME_DIR/qcc/qccd.sock`, separate from
 `.dev`. So builds in the repository (and the agents that run them) do not restart the working
 daemon. Running `./dev app` again rebuilds, replaces only the files that changed, restarts the
 daemon of the old build (if agents are working in it, it asks first) and reopens the window. If
 everything is up to date and the window is open, it touches nothing. To open the app without
-building, run `~/.local/lib/qcc/qcc-app` (a wrapper with the GTK and GStreamer environment from
-the desktop shell, suitable for a launcher). The CLI of the working daemon is `~/.local/lib/qcc/qcc`.
+building, run `~/.local/lib/qcc/qcc-app` (a wrapper with what the app needs around it on Nix,
+suitable for a launcher). The CLI of the working daemon is `~/.local/lib/qcc/qcc`.
 
 Released builds (`.deb`, AppImage, `.dmg` with `qccd` and `qcc` inside) are described in
 [Installation](installation.md#installing-a-release).
 
-WebKitGTK renders on the GPU. On NVIDIA with Wayland, explicit sync of the driver blanks the
-window, so the app sets `__NV_DISABLE_EXPLICIT_SYNC=1` unless you set it yourself. If the window
-still comes up blank, `WEBKIT_DISABLE_DMABUF_RENDERER=1` makes WebKit draw on the CPU (slower
-scrolling), and `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` keeps the GPU for compositing only.
+The app is Electron: it brings its own Chromium, which draws on the GPU at the rate of your screen.
+Chromium's switches work on its command line; if the window comes up blank, `--disable-gpu` makes it
+draw on the CPU. On Wayland the window is a native one when `XDG_SESSION_TYPE` is `wayland`, as a
+login manager sets it; `--ozone-platform=wayland` or `--ozone-platform=x11` chooses by hand.
+
+Only one window runs at a time: starting the app again brings up the one that is open. On macOS
+closing the window leaves the app in the Dock, still notifying; Cmd+Q quits it. Either way the
+daemon and the agents go on.
 
 ## What it shows
 
@@ -332,8 +336,8 @@ does, so it shows only while you are signed in to Codex (`codex login`) and the 
 expired. OpenAI may keep the recording for a while on its side. Turning the plugin off in the
 settings takes voice input away. The button is not shown where the page cannot record: in the
 browser app over plain HTTP (browsers give the microphone only to HTTPS and `localhost`; see
-[Remote access](remote-access.md)), or on Linux without the GStreamer plugins WebKitGTK records
-with (base, good and bad; the Nix package and the `.deb` bring them). Like the other chips, the
+[Remote access](remote-access.md)). On macOS the system asks once whether qcc may use the
+microphone. Like the other chips, the
 button is a block (**Voice input**) the layout can move or hide.
 
 **Notes** are for reading a long reply and saving up remarks and questions while you read, rather
@@ -462,8 +466,7 @@ A click on the diagram, or the button in its bar, opens it over almost the whole
 and centered. The wheel, or a pinch on a touchpad or a touch screen, zooms at the pointer; dragging
 moves the diagram. The bar has zoom out, the current scale (100% is the diagram's own size), zoom
 in, fit to window and close; the keys are `+`, `-`, `0` (fit) and `Esc`. With `Ctrl`, `+` and `-`
-still scale the whole app. On Linux, WebKitGTK handles a touchpad pinch itself and magnifies the
-whole window, so zoom with the wheel there.
+still scale the whole app.
 
 ### Pictures
 
@@ -1138,20 +1141,24 @@ answers, and while it is away; a change made then is sent when the daemon is bac
 earlier version kept in the window are moved to the daemon once, where it has none, and then
 dropped from the window.
 
+The window's own things are in its profile, `~/.config/dev.qcc.desktop` (on macOS
+`~/Library/Application Support/dev.qcc.desktop`); `QCC_PROFILE_DIR` names another. Up to 0.12 the
+app was built on Tauri and kept them elsewhere; the first start of a newer one takes them over
+and leaves the old ones (`~/.local/share/dev.qcc.desktop`) as they were.
+
 ## Backend and protocol types
 
-The Tauri backend is a thin proxy: it keeps one connection to `qccd`, passes requests and
-notifications through as they are, and starts the daemon itself if it is not running. The one
-things it does on its own are what the webview cannot: show system notifications
-(`show_notification`) and open a thread's directory in an editor (`open_in_editor`,
-`detect_editor`, `directory_exists`; `src-tauri/src/editor.rs`). The daemon
+Electron's main process (`apps/desktop/electron`) is a thin proxy: it keeps one connection to
+`qccd`, passes requests and notifications through as they are, and starts the daemon itself if it is
+not running. What it does on its own is what a page cannot: show system notifications, open
+files, links and editors, show the file dialog, ask for the latest release. The daemon
 outlives the window: agents keep working when the app is closed. TypeScript types are generated
 from `qcc-protocol` (`apps/desktop/src/api/protocol.gen.ts`); a test fails if the file is out of
 date:
 
 ```sh
 QCC_UPDATE_TS=1 cargo test -p qcc-protocol --test typescript   # regenerate
-nix develop .#desktop -c ./scripts/check-desktop.sh            # clippy, tsc, vitest, build
+nix develop .#desktop -c ./scripts/check-desktop.sh            # tsc, vitest, build
 ```
 
 The interface is modular: everything except the window frame is a contribution to a registry of

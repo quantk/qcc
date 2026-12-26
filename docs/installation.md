@@ -39,13 +39,14 @@ through the environment: `QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for 
   `--appimage-extract` to `~/.local/lib/qcc-desktop`, so it runs without FUSE (libfuse2 is often
   missing), and writes `qcc.desktop` to `${XDG_DATA_HOME:-~/.local/share}/applications`, which
   starts `AppRun` of the unpacked image with its icon. Running the script again replaces both. The
-  app needs WebKitGTK 4.1 (Ubuntu 22.04 or newer, or an equivalent). `~/.local/lib/qcc` is a
-  different thing: the build `./dev app` installs.
+  app needs GTK 3 and NSS, which desktops have, and glibc 2.35 (Ubuntu 22.04 or newer, or an
+  equivalent). On Ubuntu 23.10 and later it also needs [one step with root](#the-sandbox-on-ubuntu),
+  which the script prints. `~/.local/lib/qcc` is a different thing: the build `./dev app` installs.
 - **macOS:** the script downloads `qcc_<version>_aarch64.dmg` (Apple silicon) or
   `qcc_<version>_x64.dmg` (Intel), attaches it with `hdiutil`, copies `qcc.app` to
   `/Applications` (to `~/Applications` if `/Applications` is not writable), clears the quarantine
-  flag and detaches the image. The app is not signed or notarized; with the flag Gatekeeper would
-  call it damaged.
+  flag and detaches the image. The app has no signature of an Apple developer and is not
+  notarized; with the flag Gatekeeper would call it damaged. macOS 12 or newer.
 - **Linux aarch64** has no desktop build: the script says so and installs only the CLI and the
   daemon.
 
@@ -84,7 +85,8 @@ The desktop bundles can be installed by hand as well. They carry their own `qccd
 
 - **Linux:** `qcc_<version>_amd64.deb` (`sudo apt install ./qcc_<version>_amd64.deb`; it also puts
   `qcc` and `qccd` in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it; this
-  needs FUSE 2).
+  needs FUSE's `fusermount`). On Debian and Ubuntu take the `.deb`: it needs nothing else for
+  [the sandbox](#the-sandbox-on-ubuntu).
 - **macOS:** `qcc_<version>_aarch64.dmg` for Apple silicon, `qcc_<version>_x64.dmg` for Intel.
   After copying the app to Applications, clear the quarantine flag:
 
@@ -95,6 +97,28 @@ The desktop bundles can be installed by hand as well. They carry their own `qccd
 The app starts the `qccd` bundled with it when no daemon is running; the daemon keeps running after
 the window is closed. If you have installed the CLI too, keep both from the same release: a daemon
 and an app of different protocol versions refuse to talk to each other.
+
+### The sandbox on Ubuntu
+
+The app draws its pages in Chromium's sandbox and does not start without it; it never turns the
+sandbox off by itself. The sandbox is made of user namespaces, and Ubuntu 23.10 and later (and other
+systems with `kernel.apparmor_restrict_unprivileged_userns=1`) give those only to programs AppArmor
+knows. So:
+
+- **the `.deb`** works as it is: it installs Chromium's helper for this case, `chrome-sandbox`, which
+  belongs to root;
+- **the app from `install.sh`** needs an AppArmor profile, once. The script writes it beside the app
+  and prints the commands:
+
+  ```sh
+  sudo install -m 644 ~/.local/lib/qcc-desktop/apparmor-profile /etc/apparmor.d/qcc-desktop
+  sudo apparmor_parser -r /etc/apparmor.d/qcc-desktop
+  ```
+
+- **the AppImage run as a file** is mounted in another place every time, so no profile fits it.
+  Install the `.deb`, or let `install.sh` unpack it.
+
+There is no way around root here that keeps the sandbox. Do not run the app with `--no-sandbox`.
 
 ## Nix and NixOS
 
@@ -137,7 +161,8 @@ In a flake of your own (NixOS or Home Manager):
 
 `nix flake update qcc` moves to the latest `main`. To stay on a release, pin its tag:
 `url = "github:quantk/qcc/vX.Y.Z"` (or `nix profile install github:quantk/qcc/vX.Y.Z`), and
-change the tag to update. The packages first appear in the release after 0.4.0; older tags have
+change the tag to update. Where user namespaces are turned off, NixOS needs
+`security.chromiumSuidSandbox.enable = true` for the app's sandbox. The packages first appear in the release after 0.4.0; older tags have
 none.
 
 The app starts the `qccd` from its own package when no daemon is running, and that daemon hands
@@ -189,7 +214,7 @@ The daemon keeps running after the app's window is closed, and agents go on work
 ### The daemon's cgroup
 
 On Linux with a user systemd the daemon and the app each move to a scope of their own as they start
-(`qccd-<pid>.scope`, `app-dev.qcc.desktop-<pid>.scope`), however they were started. Otherwise they
+(`qccd-<pid>.scope`, `app-qcc\x2ddesktop-<pid>.scope`), however they were started. Otherwise they
 would share the cgroup of the terminal, and running out of memory there would take them along.
 [Agents' sessions](agents.md#when-memory-runs-out) get theirs too. A daemon that already has a
 cgroup to itself, such as your own systemd service, stays in it.

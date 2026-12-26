@@ -40,7 +40,7 @@ agents start other agents, and is extended with WebAssembly plugins.
   keep working when the app is closed.
 - **`qcc`**, the CLI, has `--json` on every command. Agents use the same CLI to start other agents
   and wait for them.
-- **The desktop app** (Tauri + React) is a control panel over the same daemon.
+- **The desktop app** (Electron + React) is a control panel over the same daemon.
 - **Plugins** connect the daemon to the agents (`provider-claude-code`, `provider-codex`,
   `provider-acp` for opencode, `provider-agy` for Antigravity), make worktrees (`env-git-worktree`), teach agents to delegate
   (`orchestration`), show notifications, GitHub pull requests and GitLab merge requests.

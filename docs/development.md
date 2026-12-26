@@ -49,7 +49,7 @@ crates/qcc-daemon         qccd
 crates/qcc-cli            qcc
 crates/qcc-forge          what the forge plugins (GitHub, GitLab) share: remotes, instances, the panel
 crates/qcc-acp            what ACP provider plugins (opencode, Antigravity) share: bridge, probes, catalog
-apps/desktop              control panel: src-tauri (proxy to qccd) + React
+apps/desktop              control panel: electron (proxy to qccd) + React
 plugins/provider-echo     example provider
 plugins/provider-claude-code, provider-acp, provider-agy, provider-codex   bridges to real agents
 plugins/env-git-worktree  environment: a git worktree per thread
@@ -77,14 +77,19 @@ systemd-oomd kills by cgroup, and neither `setsid` nor a process group leaves th
 
 ```
 app.slice
-├─ app-dev.qcc.desktop-<pid>.scope        the app and WebKit
+├─ app-qcc\x2ddesktop-<pid>.scope         the app and Chromium
 ├─ qccd-<pid>.scope                       the daemon and its quick helpers (git, version checks)
 └─ app-qcc.slice
    ├─ qcc-claude-<thread>-<pid>.scope     a session and everything it runs
    └─ qcc-codex-<thread>-<pid>.scope
 ```
 
-- `qccd` and the app move themselves first thing in `main`, so no launcher has to know about it.
+- `qccd` and the app move themselves first thing in `main`, so no launcher has to know about it. The
+  app is not a Rust program and has child processes by then, so it runs `qccd --isolate-app <name>
+  <pid>…`, which moves them all. The name is the one Chromium gives a scope of its own.
+- What the app starts and does not wait for (the daemon, editors) it starts through `qccd
+  --exec-stdio-only <program> …`: Chromium leaves its files and sockets open to child processes, and
+  the daemon would hold them and pass them on to the agents.
 - A plugin marks a process as a `workload` in the contract; the host makes no guesses. A move
   leaves behind the children a process already has, so the host starts `qccd --exec-when-told
   <program> …` instead, moves that, and then lets it `exec` the program. The pid, stdio,
@@ -164,5 +169,7 @@ nix build .#desktop
 ```
 
 `.github/workflows/nix.yml` builds both packages on pull requests and on `main`, so a stale hash
-shows up there. The packages skip the test suite (`doCheck = false`): it runs in `./dev check`, and
+shows up there. The app runs on nixpkgs' Electron, whose version the `electron` package in
+`apps/desktop/package.json` follows; `nix/desktop-env.nix` is what it needs around it, for the
+package and for `./dev app`. The packages skip the test suite (`doCheck = false`): it runs in `./dev check`, and
 much of it starts daemons and git repositories that a build sandbox is not meant for.

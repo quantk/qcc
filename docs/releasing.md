@@ -9,7 +9,7 @@ qcc has three versions, and each says something different.
 
 | Version | Where | What it covers |
 | --- | --- | --- |
-| Product | `version` under `[workspace.package]` in `Cargo.toml` | the release: every crate and the desktop app (`tauri.conf.json` has no version of its own) take it from there |
+| Product | `version` under `[workspace.package]` in `Cargo.toml` | the release: every crate and the desktop app (`electron/package.json` has no version of its own) take it from there |
 | Protocol | `PROTOCOL_VERSION` in `crates/qcc-protocol/src/lib.rs`, an integer | the JSON-RPC between `qccd` and its clients (the CLI, the app); they refuse each other when it differs |
 | Plugin API | `package qcc:plugin@X.Y.Z` in `wit/plugin.wit` and `API_VERSION` (`"X.Y"`) in `crates/qcc-plugin-host/src/manifest.rs` | the contract plugins are built against; the two change together, and so does `api` in the `plugin.toml` of the plugins in `plugins/` |
 
@@ -86,12 +86,21 @@ The tag starts `.github/workflows/release.yml`:
   glibc) and Apple silicon `macos-26` runners, and writes the archives, checksums and shell
   installers;
 - `.github/workflows/desktop.yml`, which the release workflow calls, builds the desktop bundles
-  with `tauri-apps/tauri-action`, putting the `qccd` and `qcc` built by dist inside them as
-  sidecars (`apps/desktop/src-tauri/tauri.release.conf.json`), with a `.sha256` next to each
-  bundle for `install.sh`;
+  with `apps/desktop/electron/build/package.mjs`, putting the `qccd` and `qcc` built by dist inside
+  them, with a `.sha256` next to each bundle for `install.sh`. It then starts every bundle on a clean
+  machine (`electron/build/smoke.mjs`): the window must open and connect to the daemon it carries,
+  or there is no release;
 - then one GitHub Release with all of it is created.
 
-On pull requests the workflow only runs `dist plan`.
+On pull requests the workflow only runs `dist plan`. `desktop.yml` runs by itself on pull requests
+that touch the app, and by hand (`gh workflow run desktop.yml --ref <branch>`), with `qcc` and `qccd`
+built from the same commit. Run it before tagging a release that changes the packaging or
+Electron's version: nothing else here starts the app on macOS. Its artifacts have the bundles and a
+picture of the window.
+
+The macOS app is signed ad hoc, which Apple silicon requires, with the entitlements in
+`electron/build/entitlements.plist` (JIT, the microphone); there is no Apple developer's signature
+and no notarization, see [Installation](installation.md#installing-a-release).
 
 `release.yml` is generated: do not edit it by hand. Change `dist-workspace.toml` (or
 `.github/build-setup.yml`, the extra steps of every build job) and run `dist generate`; `dist plan`
@@ -114,11 +123,17 @@ A local dry run of one target:
 nix shell nixpkgs#cargo-dist -c nix develop -c dist build --artifacts=local --target=x86_64-unknown-linux-gnu
 ```
 
-The desktop bundle can be built locally the same way the release does it, after putting the
-binaries in `apps/desktop/src-tauri/binaries/qccd-<target>` and `qcc-<target>` (that directory is
-ignored by git):
+The desktop bundles can be built locally the same way the release does it (`dpkg-deb` and
+`mksquashfs` are needed; a `.dmg` only on macOS), and started:
 
 ```sh
+cargo build --release -p qcc-daemon -p qcc-cli
 cd apps/desktop
-nix develop ../..#desktop -c cargo tauri build --target x86_64-unknown-linux-gnu --config src-tauri/tauri.release.conf.json
+nix develop ../..#desktop -c bash -c 'pnpm install --frozen-lockfile && pnpm run build && pnpm run build:electron'
+nix shell nixpkgs#dpkg nixpkgs#squashfsTools nixpkgs#nodejs -c \
+  node electron/build/package.mjs bundles /tmp/bundles --bin ../../target/release
+node electron/build/smoke.mjs PATH/TO/qcc-desktop --shot window.png
 ```
+
+Binaries built inside `nix develop` run only where that Nix store is; for bundles to give away take
+the `qcc` and `qccd` of a release.

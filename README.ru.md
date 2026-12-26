@@ -5,7 +5,7 @@
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-eaa953?style=flat-square">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-1d212a?style=flat-square&logo=rust&logoColor=white">
-  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-1d212a?style=flat-square&logo=tauri&logoColor=24C8DB">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-43-1d212a?style=flat-square&logo=electron&logoColor=9FEAF9">
   <img alt="Plugins: WebAssembly" src="https://img.shields.io/badge/plugins-WebAssembly-1d212a?style=flat-square&logo=webassembly&logoColor=white">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-1d212a?style=flat-square&logo=linux&logoColor=white">
 </p>
@@ -165,7 +165,7 @@ flowchart LR
   приложение закрыто.
 - **`qcc`** — CLI, у каждой команды есть `--json`. Через тот же CLI агенты запускают других агентов
   и ждут их.
-- **Desktop-приложение** (Tauri + React) — пульт поверх того же демона.
+- **Desktop-приложение** (Electron + React) — пульт поверх того же демона.
 
 Главное правило: *мост знает диалект, ядро знает ленту.* Ядро никогда не ветвится по тому, с каким
 агентом говорит, а встроенные плагины пользуются тем же публичным API, что и ваши.
@@ -185,8 +185,9 @@ curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 ```
 
 На Linux x86_64 приложение встаёт в `~/.local/lib/qcc-desktop` с пунктом в меню приложений; ему
-нужен WebKitGTK 4.1 (Ubuntu 22.04 или новее). На macOS `qcc.app` копируется в `/Applications`, а
-если туда нельзя писать — в `~/Applications`. Для Linux aarch64 сборки приложения нет, там ставятся
+нужна Ubuntu 22.04 или равная ей система, а начиная с Ubuntu 23.10 — [ещё один шаг или
+`.deb`](docs/installation.md#the-sandbox-on-ubuntu). На macOS (12 или новее) `qcc.app` копируется в
+`/Applications`, а если туда нельзя писать — в `~/Applications`. Для Linux aarch64 сборки приложения нет, там ставятся
 только CLI и демон. Без приложения — `sh -s -- --no-desktop` (или `QCC_NO_DESKTOP=1`), конкретный
 релиз — `QCC_VERSION=vX.Y.Z`. Приложение запускает свой `qccd`, если демон не запущен; приложение и
 CLI держите из одного релиза.

@@ -5,7 +5,7 @@
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-eaa953?style=flat-square">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-1d212a?style=flat-square&logo=rust&logoColor=white">
-  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-1d212a?style=flat-square&logo=tauri&logoColor=24C8DB">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-43-1d212a?style=flat-square&logo=electron&logoColor=9FEAF9">
   <img alt="Plugins: WebAssembly" src="https://img.shields.io/badge/plugins-WebAssembly-1d212a?style=flat-square&logo=webassembly&logoColor=white">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-1d212a?style=flat-square&logo=linux&logoColor=white">
 </p>
@@ -165,7 +165,7 @@ flowchart LR
   working when the app is closed.
 - **`qcc`**, the CLI, has `--json` on every command. Agents use the same CLI to start other agents
   and wait for them.
-- **The desktop app** (Tauri + React) is a control panel over the same daemon.
+- **The desktop app** (Electron + React) is a control panel over the same daemon.
 
 The rule behind it: *the bridge knows the dialect, the core knows the timeline.* The core never
 branches on which agent it talks to, and the built-in plugins use the same public API as yours.
@@ -185,8 +185,9 @@ curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 ```
 
 On Linux x86_64 the app goes to `~/.local/lib/qcc-desktop` with an entry in the applications menu;
-it needs WebKitGTK 4.1 (Ubuntu 22.04 or newer). On macOS `qcc.app` goes to `/Applications`, or
-`~/Applications` if that is not writable. Linux aarch64 has no app build and gets only the CLI and
+it needs Ubuntu 22.04 or an equivalent, and from Ubuntu 23.10 on [one step more or the
+`.deb`](docs/installation.md#the-sandbox-on-ubuntu). On macOS (12 or newer) `qcc.app` goes to
+`/Applications`, or `~/Applications` if that is not writable. Linux aarch64 has no app build and gets only the CLI and
 the daemon. Pass `sh -s -- --no-desktop` (or set `QCC_NO_DESKTOP=1`) to skip the app,
 `QCC_VERSION=vX.Y.Z` for a particular release. The app starts the `qccd` it carries when no daemon
 is running; keep the app and the CLI from the same release.

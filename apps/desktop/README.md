@@ -1,18 +1,14 @@
 # qcc desktop
 
-The control panel for qcc: a Tauri window over the daemon's API. The same build also runs in a
+The control panel for qcc: an Electron window over the daemon's API. The same build also runs in a
 browser, served by the daemon's remote gateway ([Remote access](../../docs/remote-access.md)).
 
 ```
-src-tauri/        the backend: one connection to qccd, requests and notifications passed through;
-                  system notifications (notifications.rs), which the webview cannot show, and
-                  starting the user's editor on a directory or a file (editor.rs), and asking
-                  GitHub for the latest release (releases.rs), as the webview's CSP keeps it offline;
-                  QR codes as SVG (qr.rs) for pairing a phone
-electron/         a prototype second shell, in Chromium ([below](#electron-prototype))
+electron/         the shell: one connection to qccd, requests and notifications passed through, and
+                  what a page cannot do ([below](#the-shell))
 src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol;
                   api.ts talks through the backend, web.ts through the gateway's WebSocket;
-                  backend.ts is the one door to the shell (Tauri or Electron) around the page
+                  backend.ts is the one door to the shell around the page
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
                   delegated threads (children.ts: states, counts, filters of the Agents tab)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
@@ -26,28 +22,40 @@ src/shell/        the frame: sidebar, thread frame, command palette
 src/modules/      every feature, each a module that registers contributions
 ```
 
-## Electron prototype
+## The shell
 
-A second shell around the same frontend, to judge whether Chromium draws it better than
-WebKitGTK does. It is an experiment for Linux: not packaged, not released.
+`electron/` is the main process and the preload script. They pass JSON between the page and
+`qccd` and know nothing of threads.
 
-```sh
-./dev electron                      # production build, on the daemon that already runs
-QCC_SOCKET=/path/qccd.sock ./dev electron
-QCC_ELECTRON_FPS=1 ./dev electron   # with Chromium's FPS counter
-```
+| File | |
+| --- | --- |
+| `main.cts` | the window, the commands the page may call, the schemes `qcc-app` and `qcc-plugin` |
+| `preload.cts`, `bridge.cts` | `window.qccDesktop`, all the page gets: `invoke`, `on`, `pathForFile` |
+| `daemon.cts`, `launch.cts` | the connection, and starting `qccd`: `QCC_DAEMON_BIN`, else the one beside the app, else from `PATH` |
+| `env.cts` | takes what Electron, an AppImage and our launchers put in the environment out of the daemon's and the editors' |
+| `editor.cts` | editors, `xdg-open` and `open` |
+| `policy.cts` | the content security policies and where a page may go |
+| `menu.cts` | the menu of macOS, without which copying and quitting have no keys, and the one of a right click |
+| `releases.cts` | asks GitHub for the latest release |
+| `tauriStorage.cts` | takes over what the window kept up to 0.12, when it was Tauri's; may go once nobody updates from there |
 
-It never starts, stops or updates a daemon; without one it says so and keeps trying. It
-accepts the protocol of this tree and protocol 36 (qcc 0.12.0), see `electron/daemon.cts`.
-It has an app id (`dev.qcc.electron`) and a profile (`~/.config/qcc-electron`) of its own, so
-both windows can be open at once. Ctrl+Alt+F toggles the FPS counter, F12 the developer tools,
-Alt shows the menu. The counter counts frames drawn, so read it while something moves.
+Modules reach it through `src/api/backend.ts` only. A new command is an entry in `commands` of
+`main.cts` and a method of `backend.ts`; check its arguments, as they come from the page.
 
-Modules ask the shell through `src/api/backend.ts` only. `electron/main.cts` answers the
-same command names as `src-tauri/src/main.rs`; a command it lacks is refused. Not there:
-starting the daemon, the update check, QR codes for pairing, a scope of its own under
-systemd. Electron comes from nixpkgs (`nix develop .#electron`); keep the version of the
-`electron` package, which is there for its types, equal to it.
+What keeps a page harmless stays as it is: `sandbox` and `contextIsolation` on, no Node in the page,
+a content security policy without the network, no navigation, no new windows, commands from the
+app's own frame only. A packaged app also has Electron's fuses set (`electron/build/package.mjs`):
+no `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, code only from `app.asar`. It has no
+developer tools; under `./dev desktop` they open with Ctrl+F12.
+
+`./dev desktop` serves the page from Vite, through the app's own scheme, so its origin, storage and
+policy are those of the built app. What changes in `src/` reloads; for `electron/` run it again.
+
+Packages are made by `electron/build/package.mjs` and tried by `electron/build/smoke.mjs`, which
+starts a built app with temporary directories and looks whether it connects to its own daemon; see
+[Releases](../../docs/releasing.md#making-a-release). In the Nix shell and packages Electron comes from
+nixpkgs. Keep the `electron` package in `package.json` equal to its version: releases download
+that one, and the types come from it.
 
 ## Smooth scrolling
 
@@ -66,7 +74,7 @@ A frame of a 144 Hz screen is 6.9 ms, so scrolling must not wait for the main th
 - An answer being written is parsed by its end only (`state/markdownChunks.ts`).
 - Code seen before is drawn in its colors at once, from the caches in `lib/highlighter.tsx`.
 
-`bench/scroll` measures it in the Electron prototype (see `bench/scroll/README.md`).
+`bench/scroll` measures it (see `bench/scroll/README.md`).
 
 ## Styling
 
@@ -89,7 +97,7 @@ the ranges go into a named `Highlight`, and `::highlight(<name>)` rules at the e
 `styles.css` style it. The rendered markdown's nodes stay React's, so nothing has to be
 split or put back when the text or the notes change.
 
-The timeline has a text size of its own on top of the interface scale (the webview zoom):
+The timeline has a text size of its own on top of the interface scale (the page's zoom):
 `--timeline-text` on the root element, set from Settings (`modules/settings/scales.ts`).
 Tailwind's sizes are in `rem` and would not follow a font size set on an element, so the
 `.timeline-text` scope in `theme.css` redefines the theme variables they read (`--spacing`,
@@ -473,7 +481,7 @@ tree-sitter grammars and their `queries/tags.scm`, no language server and no ind
   a function in a type is a `method`), the name's span, and `depth` by nesting. It runs in
   `lib/tags.worker.ts`; the window asks through `lib/tagsClient.ts` (`fileTags`), which keeps
   the last 64 files' tags by path and text. The worker fetches the `.wasm` assets, so the CSP in
-  `tauri.conf.json` allows `'wasm-unsafe-eval'` and `connect-src 'self'`. The tests
+  `electron/policy.cts` allows `'wasm-unsafe-eval'` and `connect-src 'self'`. The tests
   (`lib/tags.test.ts`) run the same code under node, reading the `.wasm` from `node_modules`.
 - `modules/code-nav/definitions.ts` finds a name's definitions: the tags of the document looked
   from (a file; not a diff, whose lines are not a file), else `thread.search` for the name as a
@@ -556,10 +564,10 @@ in a window too narrow for it, it opens over the thread and Escape puts it away.
 
 The composer takes attachments: the paperclip opens the system file dialog, `Ctrl+V`
 pastes images or files from the clipboard (a file manager's copied files come as a
-`text/uri-list`), and files dropped anywhere on the window (Tauri's drag-drop event)
+`text/uri-list`), and files dropped anywhere on the window (`onFileDrop` of the backend)
 join the message being written. Picked files go to the daemon by path; pasted ones by
 their bytes. Thumbnails of picked pictures are read by the backend command
-`attachment_preview`, since the webview cannot read files. The pure part lives in
+`attachment_preview`, since the page cannot read files. The pure part lives in
 `state/attachments.ts`; `ui/kit/Attachments.tsx` draws the tiles in the composer and
 under a sent message, whose pictures are read back with `thread.attachment`. Whether
 the agent looks at images is its provider's `images` capability; the paperclip's hint
@@ -601,7 +609,7 @@ thread's composer listens while it is drawn and takes the caret and the focus, a
 text sent while it is not drawn waits in the thread's draft. That is how the Reply
 button over a selection (`QuoteSelection.tsx`, drawn outside the scrolling viewport,
 whose paint containment would clip it) adds a quote, formatted by `state/quote.ts`.
-Copying goes through `util/clipboard.ts`, the webview's clipboard API, and `CopyButton`
+Copying goes through `util/clipboard.ts`, the page's clipboard API, and `CopyButton`
 in `ui/kit` (the reply's copy button under each agent message).
 
 A project's icon is drawn everywhere by `ProjectIconView` (`ui/kit/ProjectIcon.tsx`),
@@ -663,21 +671,16 @@ The shortcut (Ctrl+Shift+Space: held, it records until let go; tapped, it toggle
 caught on the window in the capture phase while the chip is drawn, which is for the shown thread
 only. Leaving the thread mid-recording ends it, and the text lands in that thread's draft.
 
-The window grants the page the microphone (`allow_microphone` in `src-tauri/src/main.rs`; nothing
-else is granted, and plugins' iframes, of another origin, stay off it). On Linux WebKitGTK records
-and encodes through GStreamer: the dev shell and the Nix package carry `gst-plugins-base`, `-good`
-and `-bad` (MediaRecorder runs `uritranscodebin` from bad); without them `MediaRecorder` offers no
-type and the chip stays away, or with some missing a recording cannot be finished and says so after
-5 s. To try it on a virtual display, a debug build started with `QCC_MOCK_MICROPHONE=1` records
-WebKit's mock device (a tone) instead of a microphone; the `provider-echo` plugin with its
-`transcribe` setting on (`qcc plugin set provider-echo transcribe true`) turns any recording into
-`heard <n> bytes of <type>` without a service. Keep the real audio server out of reach there
-(`PULSE_SERVER=unix:/nonexistent`): without the mock, WebKit may still open a device through ALSA.
+The shell grants the page the microphone (`electron/main.cts`; nothing else is granted, and
+plugins' iframes, of another origin, stay off it). To try it without one, start the app with
+`--use-fake-device-for-media-stream`, which records Chromium's fake device (beeps); the
+`provider-echo` plugin with its `transcribe` setting on (`qcc plugin set provider-echo transcribe
+true`) turns any recording into `heard <n> bytes of <type>` without a service.
 
 ## In a browser
 
-`main.tsx` picks the transport: in the app's window (`native` from `src/api/platform.ts`, which is
-Tauri's `isTauri()`) the backend's `rpc` command and events, in a browser `WebSocketApi`
+`main.tsx` picks the transport: in the app's window (`native` from `src/api/platform.ts`, which
+looks for the shell's bridge) the backend's `rpc` command and events, in a browser `WebSocketApi`
 (`src/api/web.ts`), which implements the same `Api` against `/ws` of the page's own host. It sends
 the device's token as its first message, keeps the daemon state (`connecting`, `connected`,
 `disconnected` with a reason) as the backend does, reconnects with a growing pause and at once when
@@ -738,7 +741,7 @@ and ignores everything else, so a plugin's view is data and never code.
 A view can also be a page of the plugin's web bundle (`web` in the contribution).
 `modules/plugin-ui/PluginWebView.tsx` shows it in a sandboxed frame served by the
 backend under `qcc-plugin://<plugin-id>/`: an origin of its own, a response policy
-without network access, no Tauri IPC. The page reaches its plugin through
+without network access, no bridge to the shell. The page reaches its plugin through
 `postMessage({ qcc: 1, id, action, value })`; the app forwards it as `ui.action` for
 that plugin only and posts the answer back.
 
@@ -770,7 +773,7 @@ Rules that keep modules independent:
   are mounted, so a renderer is unmounted when its item scrolls away. State that should
   survive that, like whether something is unfolded, goes through `useRemembered` from
   `src/ui/kit` instead of `useState`; `ItemTrace` already does this.
-- WebKit has no scroll anchoring. Something in the timeline that opens or closes on a
+- Safari, which shows the app on a phone, has no scroll anchoring. Something in the timeline that opens or closes on a
   click calls `keep(element)` from `useKeepInPlace` (`src/ui/kit`) right before the
   change: the element stays put on the screen, and the timeline stops following its end
   until the reader scrolls. Do not put a box that scrolls by itself into the timeline:

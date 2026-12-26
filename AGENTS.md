@@ -13,7 +13,7 @@ WASM-плагинами.
 
 - `qccd` — демон: ядро, журнал SQLite, хост плагинов, JSON-RPC по unix-сокету.
 - `qcc` — CLI, клиент демона.
-- `apps/desktop` — Tauri + React + shadcn/ui, «пульт управления» агентами.
+- `apps/desktop` — Electron + React + shadcn/ui, «пульт управления» агентами.
 - Провайдеры агентов, git worktree, оркестрация — это **плагины** (`wasm32-wasip2`-компоненты по
   контракту `wit/plugin.wit`).
 
@@ -63,7 +63,7 @@ WASM-плагинами.
 | `plugins/github` | pull request'ы ветки треда в правой панели (GitHub и GitHub Enterprise); один GraphQL-запрос, токен из секретов |
 | `plugins/gitlab` | merge request'ы ветки треда в правой панели; токен из секретов (`secrets`), API через `http` |
 | `wit/plugin.wit` | контракт плагинов |
-| `apps/desktop` | фронтенд (`src/`) и Tauri-оболочка (`src-tauri/`) |
+| `apps/desktop` | фронтенд (`src/`), оболочка Electron (`electron/`), сборка пакетов и дымовая проверка (`electron/build/`) |
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |
 | `flake.nix`, `nix/` | dev shells и пакеты Nix (`qcc`, `desktop`, `default`); см. «Nix packages» в `docs/development.md` |
 | `scripts/` | проверки; `fixtures/` — запись и редактирование фикстур реальных агентов |
@@ -78,17 +78,17 @@ WASM-плагинами.
 
 ```sh
 ./dev check                 # fmt + clippy -D warnings + все тесты (= scripts/check.sh)
-./dev test [ARGS]           # cargo test --workspace --exclude qcc-desktop [ARGS]
+./dev test [ARGS]           # cargo test --workspace [ARGS]
 ./dev                       # собрать и запустить qccd на переднем плане (данные в ./.dev)
 ./dev qcc thread list       # CLI против dev-демона
 ./dev demo                  # несколько echo-тредов через временный демон
 ./dev desktop               # приложение против dev-демона
 ./dev app                   # release-сборка для ежедневной работы в ~/.local/lib/qcc (данные в ~/.local/share/qcc)
-nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vitest, vite build
+nix develop .#desktop -c ./scripts/check-desktop.sh   # tsc, vitest, vite build
 ```
 
-Если вы уже в `nix develop`, можно вызывать `cargo` напрямую. `qcc-desktop` исключён из
-`default-members`: ему нужны GUI-библиотеки из `.#desktop`.
+Если вы уже в `nix develop`, можно вызывать `cargo` напрямую. Для `apps/desktop` нужен
+`.#desktop`: в нём Node, pnpm и Electron.
 
 **Перед коммитом** должны проходить `./scripts/check.sh` и, если трогали `apps/desktop` или
 протокол, `scripts/check-desktop.sh`.
@@ -172,9 +172,9 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vit
     по умолчанию разрешает всё — это не обязательно баг моста;
   - внутри сессий Codex `PATH` пересобирается login-шеллом, поэтому агентам передаётся `QCC_BIN`.
 - **GUI** проверяйте на виртуальном дисплее, а не на экране пользователя: `Xvfb :99`,
-  `DISPLAY=:99 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
-  WEBKIT_DISABLE_DMABUF_RENDERER=1` (без последней окно остаётся пустым),
-  `WAYLAND_DISPLAY` снят, свой `QCC_DATA_DIR`. Скриншоты и ввод — `imagemagick`/`xdotool` через
+  `DISPLAY=:99 XDG_SESSION_TYPE=x11`, `WAYLAND_DISPLAY` снят, свои `QCC_DATA_DIR` и
+  `QCC_PROFILE_DIR`. Страницей удобно управлять через `--remote-debugging-port`; собранное приложение
+  проверяет `apps/desktop/electron/build/smoke.mjs`. Скриншоты и ввод — `imagemagick`/`xdotool` через
   `nix shell` с ревизией nixpkgs из `flake.lock`.
 
 ## Осторожно

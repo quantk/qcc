@@ -30,7 +30,7 @@ pr-run-mode = "plan"
 precise-builds = true
 # The bundled plugins are compiled to wasm32-wasip2 by crates/qcc-plugins-bundle/build.rs.
 github-build-setup = "../build-setup.yml"
-# The desktop app: Tauri bundles with qccd and qcc inside, built from the archives above.
+# The desktop app: packages with qccd and qcc inside, built from the archives above.
 global-artifacts-jobs = ["./desktop"]
 # Linux on Ubuntu 22.04 for an older glibc, aarch64 on a native arm runner;
 # both macOS targets on Apple silicon (x86_64 is cross-compiled). The macOS label is

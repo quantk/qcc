@@ -165,9 +165,13 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y xvfb "$PWD"/bundles/*.deb
-          # Runners may have it lifted; users' systems do not.
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          # Runners may have the restriction on user namespaces lifted: put back what the system
+          # itself sets, and nothing where it sets none, as on 22.04, whose kernel has the switch.
+          echo "userns restriction: $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo none)"
+          grep -Rs userns /usr/lib/sysctl.d /etc/sysctl.d /etc/sysctl.conf || true
+          own=/usr/lib/sysctl.d/10-apparmor.conf
+          if grep -qs '^[[:space:]]*kernel\.apparmor_restrict_unprivileged_userns' "$own"; then
+            sudo sysctl -p "$own"
           fi
           xvfb-run -a node apps/desktop/electron/build/smoke.mjs /usr/bin/qcc-desktop --daemon /usr/bin/qccd
 
@@ -177,7 +181,9 @@ jobs:
           image=$(echo bundles/*.AppImage)
           chmod +x "$image"
           "$image" --appimage-extract >/dev/null
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+          # As install.sh decides: the parser of a system without the restriction does not know
+          # the profile's `userns` rule.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
             sed "s#@PROGRAM@#$PWD/squashfs-root/qcc-desktop#" squashfs-root/apparmor-profile | sudo tee /etc/apparmor.d/qcc-desktop
             sudo apparmor_parser -r /etc/apparmor.d/qcc-desktop
           fi

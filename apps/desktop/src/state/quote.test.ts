@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { appendQuote, quoteMarkdown } from "./quote";
+import { quoteMarkdown } from "./quote";
 
 describe("quoteMarkdown", () => {
   it("puts every line behind a quote mark", () => {
@@ -21,31 +21,5 @@ describe("quoteMarkdown", () => {
 
   it("quotes nothing for whitespace", () => {
     expect(quoteMarkdown(" \n\t\n")).toBe("");
-  });
-});
-
-describe("appendQuote", () => {
-  it("fills an empty composer with the quote and a blank line after it", () => {
-    expect(appendQuote("", "hello")).toBe("> hello\n\n");
-  });
-
-  it("adds the quote after typed text, a blank line apart", () => {
-    expect(appendQuote("my question", "hello")).toBe("my question\n\n> hello\n\n");
-  });
-
-  it("does not stack blank lines after typed text that ends with some", () => {
-    expect(appendQuote("my question\n\n\n", "hello")).toBe("my question\n\n> hello\n\n");
-  });
-
-  it("follows an earlier quote", () => {
-    expect(appendQuote(appendQuote("", "one"), "two")).toBe("> one\n\n> two\n\n");
-  });
-
-  it("treats a composer of whitespace as empty", () => {
-    expect(appendQuote("  \n", "hello")).toBe("> hello\n\n");
-  });
-
-  it("leaves the text alone for a blank selection", () => {
-    expect(appendQuote("typed", "  \n ")).toBe("typed");
   });
 });

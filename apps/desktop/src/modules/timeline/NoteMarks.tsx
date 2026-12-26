@@ -6,14 +6,14 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 
 import { findQuote } from "../../state/noteAnchor";
-import { DRAFT_MARK, type NoteMark, marksOn } from "../../state/notes";
-import { type NoteDraft, closeDraft, editSavedNote, setAnchored, useThreadNotes } from "./threadNotes";
+import { DRAFT_MARK, type NoteMark } from "../../state/notes";
+import { type NoteDraft, closeDraft, editSavedNote, setAnchored, useEntryMarks, useNoteDraft } from "./threadNotes";
+import { NumberBadge } from "./NumberBadge";
 import { NoteEditor, useNoteTarget } from "./Notes";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -43,8 +43,8 @@ function highlight(state: NoteMark["state"]): Highlight | null {
   return found;
 }
 
-/** `range` is null for a note on the whole reply. */
-type Placed = { mark: NoteMark; range: Range | null; top: number };
+/** `range` is null for a note on the whole reply; `end` is the right edge of a passage's last line. */
+type Placed = { mark: NoteMark; range: Range | null; top: number; end: number | null };
 
 function textNodes(root: Node): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -80,8 +80,8 @@ export function NotedText({ text, children }: { text: string; children: ReactNod
 
 function Noted(props: { threadId: string; entryKey: string; text: string; children: ReactNode }) {
   const { threadId, entryKey, text } = props;
-  const { notes, draft, sent } = useThreadNotes(threadId);
-  const marks = useMemo(() => marksOn(entryKey, notes, sent, draft), [entryKey, notes, sent, draft]);
+  const marks = useEntryMarks(threadId, entryKey);
+  const draft = useNoteDraft(threadId);
   const frame = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const found = useRef<{ mark: NoteMark; range: Range | null }[]>([]);
@@ -96,8 +96,11 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
     if (found.current.length === 0) return setPlaced((current) => (current.length === 0 ? current : []));
     setPlaced(
       found.current.map(({ mark, range }) => {
-        const line = range ? [...range.getClientRects()].find((rect) => rect.width > 0 && rect.height > 0) : null;
-        return { mark, range, top: line ? line.top - box.top : 0 };
+        const lines = range ? [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0) : [];
+        // A number sits at the end of its passage, the other marks in the margin by its start.
+        const last = mark.number === null ? undefined : lines.at(-1);
+        const line = last ?? lines[0];
+        return { mark, range, top: line ? line.top - box.top : 0, end: last ? last.right - box.left : null };
       }),
     );
   }, []);
@@ -183,7 +186,9 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
         {props.children}
       </div>
       {placed.map((place, index) => {
-        const before = placed.slice(0, index).filter((other) => Math.abs(other.top - place.top) < 8).length;
+        const before = placed
+          .slice(0, index)
+          .filter((other) => Math.abs(other.top - place.top) < 8 && Math.abs((other.end ?? -99) - (place.end ?? -99)) < 8).length;
         return (
           <Marker
             key={place.mark.id}
@@ -192,7 +197,11 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
             draft={draft}
             shown={shown === place.mark.id}
             show={(open) => setShown(open ? place.mark.id : null)}
-            style={{ top: place.top, left: -22 - before * 16 }}
+            style={
+              place.end === null
+                ? { top: place.top, left: -22 - before * 16 }
+                : { top: place.top - 8, left: place.end - 5 + before * 13 }
+            }
           />
         );
       })}
@@ -215,8 +224,7 @@ function Marker(props: {
   const editing = mark.state === "draft" || (mark.state === "pending" && draft?.noteId === mark.id);
   const open = mark.state === "sent" ? shown : editing;
 
-  // Opened from elsewhere (the pencil above the composer): scroll the passage into view
-  // once the timeline has brought its entry near.
+  // The editor's popover needs its passage in view.
   useEffect(() => {
     if (!editing) return;
     dirty.current = false;
@@ -240,7 +248,11 @@ function Marker(props: {
   // Anchored to the passage, not the marker, so it does not cover the passage.
   const anchor = range ? { getBoundingClientRect: () => range.getBoundingClientRect() } : trigger;
   const sent = mark.state === "sent";
-  const label = sent ? "A note sent with a message" : mark.state === "draft" ? "A new note" : "A note: it goes with your next message";
+  const label = sent
+    ? "A note sent with a message"
+    : mark.state === "draft"
+      ? "A new note"
+      : "A note: it goes with your next message";
   const Icon = sent ? MessageSquareTextIcon : StickyNoteIcon;
 
   const button = (
@@ -253,23 +265,25 @@ function Marker(props: {
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={sent ? "Show the sent note" : "Edit the note"}
+          aria-label={sent ? "Show the sent note" : mark.number === null ? "Edit the note" : `Edit note ${mark.number}`}
           className={cn(
             "absolute size-5",
+            // A number rides above the end of its passage, clear of the words that follow.
+            mark.number !== null && "size-3.5 rounded-full p-0",
             sent ? "text-faint hover:text-muted-foreground" : "text-primary hover:text-primary",
           )}
           style={props.style}
         />
       }
     >
-      <Icon className="size-3.5" />
+      {mark.number === null ? <Icon className="size-3.5" /> : <NumberBadge number={mark.number} className="h-3.5 min-w-3.5 text-[10px]" />}
     </PopoverTrigger>
   );
 
   return (
     <Popover open={open} onOpenChange={change}>
       {mark.state === "pending" && mark.note ? (
-        <Tooltip disabled={editing}>
+        <Tooltip disabled={editing || mark.note.text === ""}>
           <TooltipTrigger delay={300} render={button} />
           <TooltipContent className="max-w-80 whitespace-pre-wrap">{mark.note.text}</TooltipContent>
         </Tooltip>

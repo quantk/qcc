@@ -2,9 +2,7 @@ import { MessageSquarePlusIcon, QuoteIcon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { visibleLength } from "../../state/noteAnchor";
-import { appendQuote } from "../../state/quote";
-import { changeComposer } from "../../state/composerInput";
-import { startNote } from "./threadNotes";
+import { startNote, startReply } from "./threadNotes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -125,7 +123,7 @@ export function QuoteSelection(props: {
 
   const quote = () => {
     if (!spot) return;
-    changeComposer(threadId, (current) => appendQuote(current, spot.text));
+    startReply(threadId, { entryKey: spot.entryKey ?? "", quote: spot.text, fragment: true, at: spot.at });
     window.getSelection()?.removeAllRanges();
     hide();
   };

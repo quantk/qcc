@@ -1,17 +1,15 @@
-import { MessageSquarePlusIcon, PencilIcon, StickyNoteIcon, Trash2Icon, XIcon } from "lucide-react";
+import { MessageSquarePlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { DRAFT_MARK, type Note, excerpt, notesOn } from "../../state/notes";
+import { DRAFT_MARK, excerpt } from "../../state/notes";
 import {
   type NoteDraft,
   closeDraft,
   deleteNote,
-  editSavedNote,
-  revealEntry,
   saveDraftNote,
   startNote,
   useAnchored,
-  useThreadNotes,
+  useNoteDraft,
 } from "./threadNotes";
 import { useKeepInPlace } from "../../ui/kit/KeepInPlace";
 import { Button } from "@/components/ui/button";
@@ -66,68 +64,15 @@ export function NoteButton(props: { text: string; className?: string }) {
   );
 }
 
-/**
- * Notes on one entry that its text does not show in place (`NotedText`): the entry has
- * no such text or the passage is not found in it.
- */
+/** A new note on what the entry's text cannot show in place is written under the entry. */
 export function EntryNotes(props: { threadId: string; entryKey: string }) {
   const { threadId, entryKey } = props;
-  const { notes, draft } = useThreadNotes(threadId);
+  const draft = useNoteDraft(threadId);
   const inText = useAnchored(threadId, entryKey);
-  const here = notesOn(notes, entryKey).filter((note) => !inText.includes(note.id));
-  const onEntry = draft?.entryKey === entryKey ? draft : null;
-  const editing =
-    onEntry && !inText.includes(onEntry.noteId ?? DRAFT_MARK) ? onEntry : null;
-  if (here.length === 0 && !editing) return null;
+  if (draft?.entryKey !== entryKey || draft.noteId !== null || inText.includes(DRAFT_MARK)) return null;
   return (
-    <div className="mt-1 flex flex-col gap-1.5">
-      {here.map((note) =>
-        editing?.noteId === note.id ? (
-          <NoteEditor key={note.id} threadId={threadId} draft={editing} initial={note.text} />
-        ) : (
-          <NoteCard key={note.id} threadId={threadId} note={note} />
-        ),
-      )}
-      {editing && editing.noteId === null && <NoteEditor threadId={threadId} draft={editing} initial="" />}
-    </div>
-  );
-}
-
-function NoteCard({ threadId, note }: { threadId: string; note: Note }) {
-  return (
-    <div
-      className="flex items-start gap-2 rounded-md border border-l-2 border-l-primary bg-card/60 px-2.5 py-1.5 text-sm"
-      title="A note: it goes with your next message"
-    >
-      <StickyNoteIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
-      <div className="min-w-0 flex-1">
-        {note.fragment && (
-          <div className="truncate text-xs text-muted-foreground italic" title={note.quote}>
-            “{excerpt(note.quote, 1, 120)}”
-          </div>
-        )}
-        <div className="whitespace-pre-wrap break-words">{note.text}</div>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Edit the note"
-        title="Edit the note"
-        onClick={() => editSavedNote(threadId, note)}
-      >
-        <PencilIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Delete the note"
-        title="Delete the note"
-        onClick={() => deleteNote(threadId, note.id)}
-      >
-        <XIcon />
-      </Button>
+    <div className="mt-1">
+      <NoteEditor threadId={threadId} draft={draft} initial="" />
     </div>
   );
 }
@@ -222,71 +167,9 @@ export function NoteEditor(props: {
           Cancel
         </Button>
         <Button type="button" size="xs" onClick={save} disabled={text.trim() === "" && draft.noteId === null}>
-          {draft.noteId === null ? "Add note" : text.trim() === "" ? "Delete note" : "Save"}
+          {draft.noteId === null ? "Add note" : text.trim() === "" && props.initial !== "" ? "Delete note" : "Save"}
         </Button>
       </div>
     </div>
-  );
-}
-
-export function ComposerNotes({ threadId }: { threadId: string }) {
-  const { notes } = useThreadNotes(threadId);
-  if (notes.length === 0) return null;
-  return (
-    <section aria-label="Notes" className="mb-2 rounded-lg border bg-card/60 px-3 py-2">
-      <h3 className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <StickyNoteIcon className="size-3.5" />
-        {notes.length === 1 ? "A note" : `${notes.length} notes`} for your next message
-      </h3>
-      <ol className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-        {notes.map((note) => (
-          <li key={note.id} className="flex items-center gap-1 text-sm">
-            <Tooltip>
-              <TooltipTrigger
-                delay={400}
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="h-auto min-w-0 flex-1 justify-start gap-2 px-1 py-0.5 text-left text-sm font-normal"
-                    onClick={() => revealEntry(threadId, note.entryKey)}
-                  />
-                }
-              >
-                <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground italic">
-                  “{excerpt(note.quote, 1, 80)}”
-                </span>
-                <span className="min-w-0 flex-1 truncate">{note.text}</span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-96 whitespace-pre-wrap">Show where it is left · {note.text}</TooltipContent>
-            </Tooltip>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Edit the note"
-              title="Edit it where it is left"
-              onClick={() => {
-                editSavedNote(threadId, note);
-                revealEntry(threadId, note.entryKey);
-              }}
-            >
-              <PencilIcon />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Remove the note"
-              title="Remove the note"
-              onClick={() => deleteNote(threadId, note.id)}
-            >
-              <XIcon />
-            </Button>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }

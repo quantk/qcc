@@ -1,5 +1,5 @@
 import { ArrowUpIcon, ChevronDownIcon, CornerDownRightIcon, PaperclipIcon, PencilIcon, SquareIcon, XIcon } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { ProviderInfo, SendMode, Thread, TokenUsage } from "../../api/protocol.gen";
 import { store, useApp } from "../../state/store";
@@ -12,8 +12,8 @@ import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
 import { insertAt, listenComposer, readDraft, saveDraft } from "../../state/composerInput";
 import { composeMessage } from "../../state/notes";
-import { clearNotes, useThreadNotes } from "./threadNotes";
-import { ComposerNotes } from "./Notes";
+import { type CardField, ComposerCards } from "./Cards";
+import { clearNotes, typeInNote, useThreadNotes } from "./threadNotes";
 import { useWholeChips } from "./wholeChips";
 import {
   Context,
@@ -61,6 +61,9 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   const [text, setText] = useState(() => readDraft(thread.id));
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  // The field last written in: the message's (null) or a card's. Completion and dictation go there.
+  const [field, setField] = useState<string | null>(null);
+  const active = useRef<HTMLTextAreaElement | null>(null);
   // What Enter does while the agent works (Alt+Enter does the other); a setting for every thread.
   const preferred: SendMode = useApp((state) => state.desktop.delivery ?? "queue");
   const busy = thread.status === "active";
@@ -72,12 +75,24 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   const files = useComposerAttachments(thread.id);
   const pictures = provider?.capabilities.images ?? false;
   // Notes go out ahead of the text and are enough to send alone.
-  const { notes } = useThreadNotes(thread.id);
+  const { cards: notes } = useThreadNotes(thread.id);
+  const card = notes.find((note) => note.id === field);
   const canSend =
     (text.trim() !== "" || files.attachments.length > 0 || notes.length > 0) && files.ready && !sending;
   const sources = useUi((snapshot) => snapshot.completions);
   const completionContext = useMemo(() => ({ thread, provider }), [thread, provider]);
-  const completion = useCompletion({ text, setText, input, sources, context: completionContext });
+  const cardId = card?.id;
+  const setFieldText = useCallback(
+    (next: string) => (cardId === undefined ? setText(next) : typeInNote(thread.id, cardId, next)),
+    [thread.id, cardId],
+  );
+  const completion = useCompletion({
+    text: card?.text ?? text,
+    setText: setFieldText,
+    input: active,
+    sources,
+    context: completionContext,
+  });
   const completionId = useId();
   const chips = useWholeChips();
 
@@ -92,38 +107,40 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
 
   useEffect(() => input.current?.focus(), []);
 
-  // Text another module puts in (a quote) goes at the end, and so does the caret; inserted text
-  // (what was dictated) goes in at the caret, which stays right after it.
-  const caretTo = useRef<number | "end" | null>(null);
+  // Text another module puts in (what was dictated) goes in at the caret of the field last
+  // written in, and the caret stays right after it.
+  const caretTo = useRef<number | null>(null);
+  const writing = useRef({ card, text });
+  writing.current = { card, text };
   useEffect(
     () =>
-      listenComposer(thread.id, (edit) => {
-        if (edit.kind === "change") {
-          caretTo.current = "end";
-          setText(edit.change);
-          return;
-        }
-        const element = input.current;
-        setText((current) => {
-          const start = element?.selectionStart ?? current.length;
-          const end = element?.selectionEnd ?? current.length;
-          const placed = insertAt(current, start, end, edit.text);
-          caretTo.current = placed.caret;
-          return placed.text;
-        });
+      listenComposer(thread.id, (inserted) => {
+        const { card, text } = writing.current;
+        const element = card ? active.current : input.current;
+        const current = card?.text ?? text;
+        const placed = insertAt(
+          current,
+          element?.selectionStart ?? current.length,
+          element?.selectionEnd ?? current.length,
+          inserted,
+        );
+        caretTo.current = placed.caret;
+        writing.current = card
+          ? { card: { ...card, text: placed.text }, text }
+          : { card: undefined, text: placed.text };
+        if (card) typeInNote(thread.id, card.id, placed.text);
+        else setText(placed.text);
       }),
     [thread.id],
   );
   useEffect(() => {
-    const element = input.current;
-    const target = caretTo.current;
-    if (target === null || !element) return;
+    const element = card ? active.current : input.current;
+    const caret = caretTo.current;
+    if (caret === null || !element) return;
     caretTo.current = null;
     element.focus();
-    const caret = target === "end" ? text.length : target;
     element.setSelectionRange(caret, caret);
-    if (target === "end") element.scrollTop = element.scrollHeight;
-  }, [text]);
+  }, [text, card]);
 
   const send = async (mode: SendMode) => {
     const message = composeMessage(notes, text);
@@ -134,9 +151,38 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     if (taken) {
       setText("");
       files.clear();
-      clearNotes(thread.id);
+      clearNotes(thread.id, notes);
     }
     input.current?.focus();
+  };
+
+  // Enter sends from any field, unless the completion list takes the key.
+  const keyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (completion.onKeyDown(event)) return;
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void send(event.altKey && canSteer ? other : delivery);
+  };
+  const paste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (files.paste(event.clipboardData)) event.preventDefault();
+  };
+  const focusField = (id: string | null, element: HTMLTextAreaElement) => {
+    active.current = element;
+    setField(id);
+    completion.onCaret();
+  };
+  const cardField: CardField = {
+    focus: focusField,
+    change: (id, next) => {
+      typeInNote(thread.id, id, next);
+      completion.onCaret();
+    },
+    select: completion.onCaret,
+    blur: completion.onBlur,
+    keyDown,
+    paste,
+    leave: () => input.current?.focus(),
+    completion: { field, listId: completionId, open: completion.open },
   };
 
   const choose = (mode: SendMode) => {
@@ -193,7 +239,6 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             remove={(message) => void store().unqueue(thread.id, message.queueId)}
           />
         )}
-        <ComposerNotes threadId={thread.id} />
         <div className="relative">
           <CompletionList
             completion={completion}
@@ -201,6 +246,16 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             className="absolute inset-x-0 bottom-full z-50 mb-1.5"
           />
           <InputGroup className={cn("bg-card", files.dragging && "border-primary ring-3 ring-primary/30")}>
+            {notes.length > 0 && (
+              <InputGroupAddon
+                align="block-start"
+                className="cursor-auto flex-col items-stretch gap-0 p-0 font-normal text-foreground select-auto"
+                // The addon's own click would take the focus from a card to an input of the bar.
+                onClick={() => {}}
+              >
+                <ComposerCards threadId={thread.id} field={cardField} />
+              </InputGroupAddon>
+            )}
             {files.attachments.length > 0 && (
               <InputGroupAddon align="block-start">
                 <ComposerAttachmentList state={files} />
@@ -213,31 +268,26 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
               value={text}
               placeholder={
                 !busy
-                  ? "Message the agent…"
+                  ? notes.length > 0
+                    ? "Add a message, or send the notes as they are…"
+                    : "Message the agent…"
                   : delivery === "steer"
                     ? "Add to what the agent is doing now…"
                     : "Queue a message for when this turn ends…"
               }
               role="combobox"
               aria-autocomplete="list"
-              aria-expanded={completion.open}
-              aria-controls={completion.open ? completionId : undefined}
+              aria-expanded={!card && completion.open}
+              aria-controls={!card && completion.open ? completionId : undefined}
               onChange={(event) => {
                 setText(event.target.value);
                 completion.onCaret();
               }}
               onSelect={completion.onCaret}
-              onFocus={completion.onCaret}
+              onFocus={(event) => focusField(null, event.currentTarget)}
               onBlur={completion.onBlur}
-              onPaste={(event) => {
-                if (files.paste(event.clipboardData)) event.preventDefault();
-              }}
-              onKeyDown={(event) => {
-                if (completion.onKeyDown(event)) return;
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                void send(event.altKey && canSteer ? other : delivery);
-              }}
+              onPaste={paste}
+              onKeyDown={keyDown}
             />
             {/* One line, always: the chips, then the status with the send controls. As the bar (the
                 `composer` container) narrows, the effort and mode chips drop their labels (700px),
@@ -294,6 +344,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                     steerable={steerable}
                     preferred={preferred}
                     disabled={!canSend}
+                    notes={notes.length}
                     choose={choose}
                     input={input}
                   />
@@ -407,6 +458,8 @@ function SendButton(props: {
   steerable: boolean;
   preferred: SendMode;
   disabled: boolean;
+  /** How many cards go with the message. */
+  notes: number;
   choose: (mode: SendMode) => void;
   input: React.RefObject<HTMLTextAreaElement | null>;
 }) {
@@ -428,9 +481,19 @@ function SendButton(props: {
       size="sm"
       disabled={props.disabled}
       title={title}
-      aria-label={busy ? current.title : "Send"}
+      aria-label={`${busy ? current.title : "Send"}${props.notes > 0 ? ` · ${props.notes} ${props.notes === 1 ? "note" : "notes"}` : ""}`}
     >
-      <span className="@max-[400px]/composer:hidden">{busy ? current.title : "Send"}</span> <ArrowUpIcon />
+      <span>
+        <span className="@max-[400px]/composer:hidden">{busy ? current.title : "Send"}</span>
+        {props.notes > 0 && (
+          <>
+            <span className="@max-[400px]/composer:hidden"> · </span>
+            {props.notes}
+            <span className="@max-[520px]/composer:hidden">{props.notes === 1 ? " note" : " notes"}</span>
+          </>
+        )}
+      </span>
+      <ArrowUpIcon />
     </InputGroupButton>
   );
   if (!steerable) return send;

@@ -30,7 +30,11 @@ import {
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
 import { keepViewOnResize } from "./keepViewOnResize";
-import { type RevealOptions, listenReveal, useThreadNotes } from "./threadNotes";
+import { findQuote } from "../../state/noteAnchor";
+import { excerpt } from "../../state/notes";
+import { parseQuoted, quotedPassage, replyQuoting } from "../../state/sentMessage";
+import { SentPairs } from "./SentMessage";
+import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentNotes } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
@@ -54,6 +58,7 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
       if (entry.origin?.kind === "children_finished")
         return <ChildReport threads={entry.origin.threads} text={entry.text} />;
       if (entry.origin?.kind === "tasks_stopped") return <StopReport tasks={entry.origin.tasks} text={entry.text} />;
+      const quoted = parseQuoted(entry.text);
       return (
         <Message align="end">
           <MessageContent className="gap-1">
@@ -63,7 +68,9 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
                 variant="muted"
                 className="*:data-[slot=bubble-content]:bg-accent"
               >
-                <BubbleContent className="whitespace-pre-wrap">{entry.text}</BubbleContent>
+                <BubbleContent className={quoted ? undefined : "whitespace-pre-wrap"}>
+                  {quoted ? <SentPairs threadId={thread.id} entryKey={entry.key} message={quoted} /> : entry.text}
+                </BubbleContent>
               </Bubble>
             )}
             <MessageAttachments threadId={thread.id} attachments={entry.attachments} />
@@ -234,6 +241,56 @@ const EntryRow = memo(function EntryRow(props: {
   );
 });
 
+/** The range of a passage in an entry drawn in `viewport`, and how far below the entry's top it is. */
+function passageIn(
+  viewport: HTMLElement,
+  key: string,
+  passage: { quote: string; at?: number },
+): { range: Range; top: number } | null {
+  const entry = viewport.querySelector(`[data-entry-key="${CSS.escape(key)}"]`);
+  if (!entry) return null;
+  const walker = document.createTreeWalker(entry.querySelector("[data-note-text]") ?? entry, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+  const anchor = findQuote(
+    nodes.map((node) => node.data),
+    quotedPassage(passage.quote),
+    passage.at,
+  );
+  if (!anchor) return null;
+  const range = document.createRange();
+  range.setStart(nodes[anchor.start.piece]!, anchor.start.offset);
+  range.setEnd(nodes[anchor.end.piece]!, anchor.end.offset);
+  return { range, top: range.getBoundingClientRect().top - entry.getBoundingClientRect().top };
+}
+
+function markRevealed(current: { current: Range | null }, range: Range | null) {
+  if (typeof Highlight === "undefined" || !("highlights" in CSS)) return;
+  current.current = range;
+  if (range) CSS.highlights.set("qcc-reveal", new Highlight(range));
+  else CSS.highlights.delete("qcc-reveal");
+}
+
+/** The key of the entry a sent quote was taken from. */
+function quotedSource(
+  quoted: { quote: string; before: string },
+  timeline: Timeline,
+  origin: Origin | null,
+  sent: readonly { entryKey: string; quote: string }[],
+): string | null {
+  // What this window sent is known exactly.
+  const known = sent.findLast((note) => note.entryKey !== "" && excerpt(note.quote) === quoted.quote);
+  if (known) return known.entryKey;
+  const end = timeline.entries.findIndex((entry) => entry.key === quoted.before);
+  const replies = [
+    ...(origin ? forkedEntries(origin.timeline).map((entry) => ({ ...entry, key: `origin:${entry.key}` })) : []),
+    ...timeline.entries.slice(0, end === -1 ? undefined : end),
+  ].flatMap((entry) =>
+    entry.kind === "item" && entry.item.type === "agentMessage" ? [{ key: entry.key, text: entry.item.text }] : [],
+  );
+  return replyQuoting(replies, quoted.quote);
+}
+
 const PADDING_START = 20;
 const GAP = 10;
 const PADDING_END = 28;
@@ -286,12 +343,17 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   const [originFor, setOriginFor] = useState<string | null>(null);
   const originShown = originFor === thread.id;
   const origin = useForkOrigin(thread, originShown);
-  // An entry with notes stays out of groups, so a note above the composer can lead to it.
-  const { notes, sent } = useThreadNotes(thread.id);
-  const noted = useMemo(
-    () => new Set([...notes, ...sent].map((note) => note.entryKey)),
-    [notes, sent],
-  );
+  // An entry with notes stays out of groups, so a card in the composer can lead to it.
+  const notedKeys = useNotedKeys(thread.id);
+  const noted = useMemo(() => new Set(notedKeys.split("\n")), [notedKeys]);
+  const sent = useSentNotes(thread.id);
+  // In a layout effect, so cards are not seen out of order first.
+  useLayoutEffect(() => {
+    setEntryOrder(thread.id, [
+      ...(origin ? forkedEntries(origin.timeline).map((entry) => `origin:${entry.key}`) : []),
+      ...timeline.entries.map((entry) => entry.key),
+    ]);
+  }, [thread.id, origin, timeline.entries]);
   const rows = useMemo<Row[]>(() => {
     const list: Row[] = groupSpawns(
       groupSteps(entries, {
@@ -328,7 +390,9 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   // Holds one entry `offset` px below the top while what is around it is measured,
   // until the reader scrolls: used for a new turn's message and for showing earlier
   // conversations without moving what was in view.
-  const hold = useRef<{ key: string; offset: number } | null>(null);
+  const hold = useRef<{ key: string; offset: number; passage?: RevealOptions["passage"] } | null>(null);
+  // The passage a reveal brought into view, highlighted for a moment.
+  const revealed = useRef<Range | null>(null);
   // The user's message that starts the turn under way, while it has room below it.
   const turn = useRef<string | null>(null);
   // The reader opened or closed something in view: keep still around it instead of
@@ -409,7 +473,10 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       turn.current = null;
     }
     if (!hold.current || nextRoom !== room) return;
-    const start = startOf(hold.current.key);
+    const held = hold.current.key;
+    const start = startOf(
+      rows.find((row) => row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === held))?.key ?? held,
+    );
     if (start === undefined) {
       hold.current = null;
       return;
@@ -417,7 +484,13 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     // Written straight to the element: the virtualizer's own scrolling would keep
     // to the offset it was given and undo how it makes up for the guessed heights
     // of entries above as they are measured.
-    const top = Math.max(0, start - hold.current.offset);
+    const passage = hold.current.passage && passageIn(viewport, hold.current.key, hold.current.passage);
+    let offset = hold.current.offset;
+    if (passage) {
+      offset -= passage.top;
+      markRevealed(revealed, passage.range);
+    }
+    const top = Math.max(0, start - offset);
     if (Math.abs(viewport.scrollTop - top) > 0.5) viewport.scrollTop = top;
   });
 
@@ -495,6 +568,15 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   useEffect(() => listenReveal(thread.id, (key, options) => setWanted({ key, options })), [thread.id]);
   useEffect(() => {
     if (!wanted) return;
+    const quoted = wanted.options?.quoted;
+    if (quoted) {
+      const found = quotedSource(quoted, timeline, origin, sent);
+      if (found === null) store().notify("The quoted text is not found in the replies of this thread");
+      setWanted(
+        found === null ? null : { key: found, options: { passage: { quote: quotedPassage(quoted.quote) } } },
+      );
+      return;
+    }
     const row = rows.find(
       (row) => row.key === wanted.key || (row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === wanted.key)),
     );
@@ -511,13 +593,17 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       setOpened({ row: row.key, at: performance.now() });
     }
     place.pin();
-    hold.current = { key: row.key, offset: PEEK };
+    hold.current = { key: wanted.options?.passage ? wanted.key : row.key, offset: PEEK, passage: wanted.options?.passage };
+    markRevealed(revealed, null);
     setFlash(row.key);
     setPinnedAt(performance.now());
-  }, [wanted, rows, earlierShown, timeline.entries, thread.id, memory, place]);
+  }, [wanted, rows, earlierShown, timeline, origin, sent, thread.id, memory, place]);
   useEffect(() => {
     if (flash === null) return;
-    const timer = setTimeout(() => setFlash(null), 1500);
+    const timer = setTimeout(() => {
+      setFlash(null);
+      markRevealed(revealed, null);
+    }, 1500);
     return () => clearTimeout(timer);
   }, [flash]);
 

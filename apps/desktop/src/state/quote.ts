@@ -10,13 +10,3 @@ export function quoteMarkdown(selection: string): string {
   return lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
 }
 
-/**
- * The quote goes a blank line apart from what was typed, with a blank line after it for the caret.
- * A whitespace-only selection leaves the text as it was.
- */
-export function appendQuote(current: string, selection: string): string {
-  const quote = quoteMarkdown(selection);
-  if (quote === "") return current;
-  const before = current.trimEnd();
-  return `${before === "" ? "" : `${before}\n\n`}${quote}\n\n`;
-}

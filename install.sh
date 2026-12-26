@@ -13,7 +13,7 @@
 # - Linux x86_64: the AppImage is unpacked to ~/.local/lib/qcc-desktop (QCC_DESKTOP_INSTALL_DIR),
 #   so it runs without FUSE, and gets a menu entry in ~/.local/share/applications.
 # - macOS: qcc.app is copied from the .dmg to /Applications, or ~/Applications if that is not
-#   writable (QCC_DESKTOP_INSTALL_DIR).
+#   writable (QCC_DESKTOP_INSTALL_DIR). Apple silicon only: 0.12.1 was the last release for Intel.
 # Other platforms get only the CLI and the daemon.
 #
 # NixOS is better served by the flake (`nix profile install github:quantk/qcc`): the AppImage does
@@ -94,6 +94,16 @@ arch="$(uname -m)"
 if [ "$os" = Darwin ] && [ "$arch" = x86_64 ] &&
     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
     arch=arm64
+fi
+if [ "$os" = Darwin ] && [ "$arch" = x86_64 ]; then
+    wanted="${QCC_VERSION:-}"
+    case "${wanted#v}" in
+        0.[0-9].* | 0.1[01].* | 0.12.[01] | 0.12.[01]-*) ;;
+        *)
+            fail "there are no builds of qcc for Intel Macs any more. The last release with them is 0.12.1; to install it:
+    curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | QCC_VERSION=v0.12.1 sh"
+            ;;
+    esac
 fi
 
 nixos=no
@@ -272,6 +282,7 @@ or install the .deb of the release instead, which needs no such step."
 install_desktop_macos() {
     case "$arch" in
         arm64 | aarch64) dmg="qcc_${version}_aarch64.dmg" ;;
+        # Up to 0.12.1.
         x86_64) dmg="qcc_${version}_x64.dmg" ;;
         *)
             warn "there is no desktop app for macOS on $arch; installed only the CLI and the daemon"

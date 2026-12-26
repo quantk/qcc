@@ -1,10 +1,10 @@
 // Puts the built app together with Electron, and that into what a release publishes.
 //
-//   node electron/build/package.mjs window OUT [--electron DIR] [--bin DIR] [--arch x64|arm64]
+//   node electron/build/package.mjs window OUT [--electron DIR] [--bin DIR]
 //     A folder with the app in it: OUT/qcc-desktop, or OUT/qcc.app on macOS. Electron is
 //     downloaded unless DIR has it (Nix); --bin has the qccd and qcc to carry.
-//   node electron/build/package.mjs bundles OUT --bin DIR [--arch x64|arm64]
-//     The .deb and the AppImage, or the .dmg on macOS.
+//   node electron/build/package.mjs bundles OUT --bin DIR
+//     The .deb and the AppImage, or the .dmg on macOS, which is for Apple silicon only.
 //
 // `pnpm run build` and `pnpm run build:electron` come first. electron-builder would do most of
 // this, but its AppImage starts Chromium without the sandbox when it is not available.
@@ -72,7 +72,7 @@ function addBinaries(from, to) {
   }
 }
 
-async function packaged(app, work, platform, arch) {
+async function packaged(app, work, platform) {
   const { packager } = await import("@electron/packager");
   const electron = JSON.parse(fs.readFileSync(join(DESKTOP, "node_modules/electron/package.json"), "utf8")).version;
   const [out] = await packager({
@@ -83,7 +83,7 @@ async function packaged(app, work, platform, arch) {
     electronVersion: electron,
     appVersion: productVersion(),
     platform,
-    arch,
+    arch: platform === "darwin" ? "arm64" : process.arch,
     asar: true,
     prune: false,
     quiet: true,
@@ -95,7 +95,7 @@ async function packaged(app, work, platform, arch) {
   return out;
 }
 
-async function linuxWindow(target, { app, work, arch, electron, bin }) {
+async function linuxWindow(target, { app, work, electron, bin }) {
   if (electron) {
     // Copied without the modes of the Nix store, where nothing can be written.
     run("cp", "-rL", "--no-preserve=mode,ownership", electron, target);
@@ -104,7 +104,7 @@ async function linuxWindow(target, { app, work, arch, electron, bin }) {
     for (const name of [PROGRAM, "chrome_crashpad_handler"]) fs.chmodSync(join(target, name), 0o755);
     await createPackage(app, join(target, "resources/app.asar"));
   } else {
-    fs.renameSync(await packaged(app, work, "linux", arch), target);
+    fs.renameSync(await packaged(app, work, "linux"), target);
   }
   await setFuses(join(target, PROGRAM), false);
   dropLocales(join(target, "locales"), ["en-US.pak"]);
@@ -113,8 +113,8 @@ async function linuxWindow(target, { app, work, arch, electron, bin }) {
   addBinaries(bin, target);
 }
 
-async function macWindow(target, { app, work, arch, bin }) {
-  fs.renameSync(join(await packaged(app, work, "darwin", arch), "qcc.app"), target);
+async function macWindow(target, { app, work, bin }) {
+  fs.renameSync(join(await packaged(app, work, "darwin"), "qcc.app"), target);
   const contents = join(target, "Contents");
   // The packager puts the program's name here, and the microphone's question would show it.
   const info = join(contents, "Info.plist");
@@ -229,12 +229,12 @@ async function makeAppImage(window, out, { work }) {
   fs.chmodSync(image, 0o755);
 }
 
-function makeDmg(window, out, { work, arch }) {
+function makeDmg(window, out, { work }) {
   const root = join(work, "dmg");
   fs.mkdirSync(root);
   run("ditto", window, join(root, "qcc.app"));
   fs.symlinkSync("/Applications", join(root, "Applications"));
-  const image = join(out, `qcc_${productVersion()}_${arch === "arm64" ? "aarch64" : "x64"}.dmg`);
+  const image = join(out, `qcc_${productVersion()}_aarch64.dmg`);
   run("hdiutil", "create", "-volname", "qcc", "-srcfolder", root, "-fs", "HFS+", "-format", "ULMO", "-ov", image);
 }
 
@@ -243,7 +243,6 @@ const { values, positionals } = parseArgs({
   options: {
     electron: { type: "string" },
     bin: { type: "string" },
-    arch: { type: "string", default: process.arch },
     // For looking at the macOS app from another system.
     platform: { type: "string", default: process.platform },
   },

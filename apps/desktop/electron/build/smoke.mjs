@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlink
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-/** Long for a Mac that translates the Intel app first; an app that ended is not waited for. */
+/** Long, for a busy CI runner; an app that ended is not waited for. */
 const TIMEOUT_MS = 90_000;
 const { values, positionals } = parseArgs({
   allowPositionals: true,

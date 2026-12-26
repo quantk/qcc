@@ -1,7 +1,6 @@
 import { CopyIcon, SmartphoneIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { backend } from "../../api/backend";
 import type { RemotePairResult, RemoteStatusResult } from "../../api/protocol.gen";
 import { qrSvg } from "../../api/qr";
 import type { WebSocketApi } from "../../api/web";
@@ -233,7 +232,6 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
   const [svg, setSvg] = useState<string | null>(null);
   const url = paired.url ?? paired.token;
   useEffect(() => {
-    if (!backend?.features.qrCodes) return;
     let live = true;
     qrSvg(url).then(
       (drawn) => live && setSvg(drawn),

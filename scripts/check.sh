@@ -14,5 +14,5 @@ if [ -n "$case_collisions" ]; then
 fi
 
 cargo fmt --all --check
-cargo clippy --workspace --exclude qcc-desktop --all-targets -- -D warnings
-cargo test --workspace --exclude qcc-desktop
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace

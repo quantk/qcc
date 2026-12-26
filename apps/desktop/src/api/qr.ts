@@ -1,7 +1,6 @@
-// Drawn by the backend, which has a QR encoder already; the webview gets an SVG.
-import { invoke } from "./invoke";
-
-/** An SVG document of the code, black on white. */
-export function qrSvg(text: string): Promise<string> {
-  return invoke("qr_svg", { text });
+/** An SVG document of the code, black on white, with the margin scanners need. */
+export async function qrSvg(text: string): Promise<string> {
+  // Loaded only when a phone is being paired.
+  const { renderSVG } = await import("uqr");
+  return renderSVG(text, { border: 4, blackColor: "#000", whiteColor: "#fff" });
 }

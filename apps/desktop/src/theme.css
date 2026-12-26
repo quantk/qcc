@@ -125,8 +125,8 @@
   }
 
   /*
-   * WebKitGTK paints native overlay scrollbars after every layer, so the sidebar's showed
-   * through menus and popovers. Styled scrollbars are painted in stacking order like any box.
+   * Thin, in the app's colors, and painted in stacking order like any box: WebKit draws native
+   * overlay scrollbars after every layer, so the sidebar's showed through menus and popovers.
    */
   ::-webkit-scrollbar {
     width: 10px;

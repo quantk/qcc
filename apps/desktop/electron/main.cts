@@ -1,5 +1,5 @@
-// The prototype Electron shell of the desktop app: the same frontend as the Tauri window,
-// in Chromium. What it does is what src-tauri/src/main.rs does.
+// The desktop shell: a window for the frontend in ../src and a thin proxy between it and qccd.
+// It passes JSON through and never interprets what the daemon knows about threads.
 
 import {
   app,
@@ -7,33 +7,46 @@ import {
   dialog,
   ipcMain,
   Menu,
+  net,
   Notification,
   protocol,
   session,
   shell,
+  systemPreferences,
   type IpcMainInvokeEvent,
+  type WebFrameMain,
 } from "electron";
-import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, join } from "node:path";
 
 import type { Reply } from "./bridge.cjs";
-import { Daemon, defaultSocket } from "./daemon.cjs";
+import { Daemon } from "./daemon.cjs";
 import { detectEditor, openInEditor } from "./editor.cjs";
+import { defaultSocket, launchDaemon, leaveLaunchersCgroup } from "./launch.cjs";
+import { applicationMenu, showTextMenu } from "./menu.cjs";
 import {
+  APP_CSP,
   APP_SCHEME,
   APP_URL,
-  appCsp,
   BUNDLE_CSP,
   bundleFile,
+  devCsp,
   isAppUrl,
   isExternalUrl,
   mayFrameNavigate,
   PLUGIN_SCHEME,
 } from "./policy.cjs";
+import { latestRelease } from "./releases.cjs";
+import { tauriStorage } from "./tauriStorage.cjs";
 
-const DESKTOP = join(__dirname, "../..");
-const BUNDLE = join(DESKTOP, "dist");
+/** The window's app id on Wayland and class on X11: `StartupWMClass` of the menu entries. */
+const WINDOW_ID = "qcc-desktop";
+/** Beside this file in the app `electron/build/stage.mjs` puts together. */
+const BUNDLE = join(__dirname, "web");
+const ICON = join(__dirname, "icon.png");
+/** Vite's dev server, only for the unpackaged app of `./dev desktop`. */
+const DEV_URL = app.isPackaged ? undefined : process.env.QCC_DEV_URL;
+const RELOAD_EVERY_MS = 10_000;
 const PREVIEW_LIMIT = 20 * 1024 * 1024;
 const PREVIEWED = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 const CONTENT_TYPES: Record<string, string> = {
@@ -48,36 +61,48 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 let window: BrowserWindow | null = null;
+let quitting = false;
 
 function send(event: string, payload: unknown): void {
   if (window && !window.isDestroyed()) window.webContents.send(event, payload);
 }
 
-const daemon = new Daemon(defaultSocket(process.env), {
+function showWindow(): void {
+  if (!window) return openWindow();
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+const daemon = new Daemon(defaultSocket(process.env), launchDaemon, {
   state: (state) => send("daemon-state", state),
   notification: (notification) => send("daemon-notification", notification),
 });
 
 /** Kept until they go away, or their clicks are lost with them. */
 const notifications = new Set<Notification>();
+const MAX_NOTIFICATIONS = 16;
+
+/** The body is markup to most Linux servers: what the agent wrote must stay text. */
+function escapeMarkup(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
 
 function showNotification(title: string, body: string, thread: string | null): void {
   if (!Notification.isSupported()) throw "this system shows no notifications";
-  // The body is markup to most Linux servers: what the agent wrote must stay text.
-  const text = body.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const text = process.platform === "linux" ? escapeMarkup(body) : body;
   const notification = new Notification({ title, body: text });
   notifications.add(notification);
-  if (notifications.size > 16) notifications.delete(notifications.values().next().value!);
+  if (notifications.size > MAX_NOTIFICATIONS) notifications.delete(notifications.values().next().value!);
   notification.on("click", () => {
-    window?.restore();
-    window?.show();
-    window?.focus();
+    showWindow();
     if (thread) send("notification-clicked", thread);
   });
   notification.on("close", () => notifications.delete(notification));
   notification.show();
 }
 
+/** The page cannot read files, so the composer's thumbnails of what the user picked come from here. */
 async function attachmentPreview(path: string): Promise<string | null> {
   if (!PREVIEWED.includes(extname(path).toLowerCase())) return null;
   try {
@@ -97,7 +122,7 @@ function text(args: Args, key: string): string {
   return value;
 }
 
-/** Everything the page may ask of this process. The names are those of the Tauri commands. */
+/** Everything the page may ask of this process. */
 const commands: Record<string, (args: Args) => unknown> = {
   rpc: (args) => daemon.call(text(args, "method"), args.params),
   daemon_state: () => daemon.state,
@@ -139,6 +164,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (picked.canceled) return null;
     return options.multiple ? picked.filePaths : (picked.filePaths[0] ?? null);
   },
+  version: () => app.getVersion(),
+  latest_release: () => latestRelease(app.getVersion(), (url, options) => net.fetch(String(url), options)),
   set_zoom: (args) => {
     const factor = args.factor;
     if (typeof factor !== "number" || !(factor >= 0.25 && factor <= 5)) throw "no such zoom";
@@ -146,9 +173,12 @@ const commands: Record<string, (args: Args) => unknown> = {
   },
 };
 
+function fromAppPage(frame: WebFrameMain | null): boolean {
+  return frame !== null && frame === window?.webContents.mainFrame && isAppUrl(frame.url);
+}
+
 async function invoke(event: IpcMainInvokeEvent, command: unknown, args: unknown): Promise<Reply> {
-  const frame = event.senderFrame;
-  if (!window || frame !== window.webContents.mainFrame || !isAppUrl(frame.url)) {
+  if (!fromAppPage(event.senderFrame)) {
     return { ok: false, error: "only the app's page may ask" };
   }
   if (typeof command !== "string" || !Object.hasOwn(commands, command)) {
@@ -163,18 +193,32 @@ async function invoke(event: IpcMainInvokeEvent, command: unknown, args: unknown
   }
 }
 
-async function serveBundle(request: Request, csp: string): Promise<Response> {
+async function serveBundle(request: Request): Promise<Response> {
+  if (DEV_URL) return serveDev(request, DEV_URL);
   const file = bundleFile(BUNDLE, request.url);
   if (!file) return new Response("not found", { status: 404 });
   try {
     return new Response(new Uint8Array(await readFile(file)), {
       headers: {
         "content-type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream",
-        "content-security-policy": csp,
+        "content-security-policy": APP_CSP,
       },
     });
   } catch {
     return new Response("not found", { status: 404 });
+  }
+}
+
+/** Through the app's own scheme, so that the page has the same origin and storage as a built one. */
+async function serveDev(request: Request, devUrl: string): Promise<Response> {
+  const { pathname, search } = new URL(request.url);
+  try {
+    const served = await net.fetch(new URL(pathname + search, devUrl).href, { headers: request.headers });
+    const headers = new Headers(served.headers);
+    headers.set("content-security-policy", devCsp(devUrl));
+    return new Response(served.body, { status: served.status, headers });
+  } catch (error) {
+    return new Response(`Vite does not answer at ${devUrl}: ${String(error)}`, { status: 502 });
   }
 }
 
@@ -209,43 +253,15 @@ function restrictPermissions(): void {
   };
   session.defaultSession.setPermissionRequestHandler((_, permission, grant, details) => {
     const media = "mediaTypes" in details ? (details.mediaTypes ?? []) : [];
-    grant(allowed(permission, details.requestingUrl, details.isMainFrame, media));
+    if (!allowed(permission, details.requestingUrl, details.isMainFrame, media)) return grant(false);
+    // macOS asks the user once, on behalf of the app; elsewhere the microphone is just there.
+    if (permission !== "media" || process.platform !== "darwin") return grant(true);
+    void systemPreferences.askForMediaAccess("microphone").then(grant, () => grant(false));
   });
   session.defaultSession.setPermissionCheckHandler((_, permission, origin, details) => {
     const media = details.mediaType ? [details.mediaType] : [];
     return allowed(permission, `${origin.replace(/\/$/, "")}/`, details.isMainFrame, media);
   });
-}
-
-/** Chromium's own HUD, through the devtools protocol, so that it can be turned on while running. */
-async function showFps(show: boolean): Promise<void> {
-  const tools = window?.webContents.debugger;
-  if (!tools) return;
-  if (!tools.isAttached()) tools.attach("1.3");
-  await tools.sendCommand("DOM.enable");
-  await tools.sendCommand("Overlay.enable");
-  await tools.sendCommand("Overlay.setShowFPSCounter", { show });
-}
-
-/** Hidden until Alt is pressed; its shortcuts work either way. */
-function menu(fps: boolean): Menu {
-  return Menu.buildFromTemplate([
-    {
-      label: "View",
-      submenu: [
-        {
-          label: "FPS counter",
-          type: "checkbox",
-          checked: fps,
-          accelerator: "Ctrl+Alt+F",
-          click: (item) => void showFps(item.checked).catch((error) => console.error("no FPS counter:", error)),
-        },
-        { label: "Developer tools", accelerator: "F12", click: () => window?.webContents.toggleDevTools() },
-        { type: "separator" },
-        { role: "quit" },
-      ],
-    },
-  ]);
 }
 
 function openWindow(): void {
@@ -256,8 +272,7 @@ function openWindow(): void {
     minWidth: 760,
     minHeight: 480,
     show: false,
-    autoHideMenuBar: true,
-    icon: join(DESKTOP, "src-tauri/icons/128x128.png"),
+    icon: ICON,
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -265,6 +280,7 @@ function openWindow(): void {
       sandbox: true,
       // Chromium's checker downloads its dictionaries from the network.
       spellcheck: false,
+      devTools: !app.isPackaged,
     },
   });
   const contents = window.webContents;
@@ -277,9 +293,28 @@ function openWindow(): void {
   });
   // Chromium remembers a zoom by origin; the app only sets one that differs from 100%.
   contents.on("did-navigate", () => contents.setZoomFactor(1));
-  window.once("ready-to-show", () => {
-    window?.show();
-    if (process.env.QCC_ELECTRON_FPS === "1") void showFps(true).catch((error) => console.error("no FPS counter:", error));
+  contents.on("context-menu", (_, clicked) => window && showTextMenu(window, clicked));
+  let reloadedAt = -Infinity;
+  contents.on("render-process-gone", (_, { reason }) => {
+    console.error(`the page's process is gone: ${reason}`);
+    if (reason === "clean-exit" || performance.now() - reloadedAt < RELOAD_EVERY_MS) return;
+    reloadedAt = performance.now();
+    contents.reload();
+  });
+  if (!app.isPackaged) {
+    contents.on("before-input-event", (event, input) => {
+      if (input.type !== "keyDown" || input.key !== "F12" || !input.control) return;
+      event.preventDefault();
+      contents.toggleDevTools();
+    });
+  }
+  window.once("ready-to-show", () => window?.show());
+  window.on("close", (event) => {
+    // On macOS an app stays when its window is closed; it goes on notifying, and the Dock's
+    // icon brings the window back.
+    if (process.platform !== "darwin" || quitting || !window) return;
+    event.preventDefault();
+    hideWindow(window);
   });
   window.on("closed", () => {
     window = null;
@@ -287,36 +322,44 @@ function openWindow(): void {
   void window.loadURL(APP_URL);
 }
 
+function hideWindow(shown: BrowserWindow): void {
+  if (!shown.isFullScreen()) return shown.hide();
+  // Hidden in full screen, it would leave a black screen behind.
+  shown.once("leave-full-screen", () => shown.hide());
+  shown.setFullScreen(false);
+}
+
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
   { scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+// The profile, which is also what a second start is recognized by. The development app has one
+// of its own, so that it opens beside the installed one.
+app.setPath("userData", process.env.QCC_PROFILE_DIR || join(app.getPath("appData"), "dev.qcc.desktop"));
+app.setDesktopName(`${WINDOW_ID}.desktop`);
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    window?.restore();
-    window?.focus();
+  leaveLaunchersCgroup(WINDOW_ID);
+  app.on("second-instance", showWindow);
+  app.on("activate", showWindow);
+  app.on("before-quit", () => {
+    quitting = true;
   });
   app.on("window-all-closed", () => app.quit());
   app.on("will-quit", () => daemon.stop());
   void app.whenReady().then(() => {
-    const tauri = JSON.parse(readFileSync(join(DESKTOP, "src-tauri/tauri.conf.json"), "utf8")) as {
-      app: { security: { csp: string } };
-    };
-    const csp = appCsp(tauri.app.security.csp);
-    protocol.handle(APP_SCHEME, (request) => serveBundle(request, csp));
+    protocol.handle(APP_SCHEME, serveBundle);
     protocol.handle(PLUGIN_SCHEME, servePlugin);
     restrictPermissions();
     ipcMain.handle("qcc:invoke", invoke);
-    Menu.setApplicationMenu(menu(process.env.QCC_ELECTRON_FPS === "1"));
+    ipcMain.on("qcc:tauri-storage", (event) => {
+      event.returnValue = app.isPackaged && fromAppPage(event.senderFrame) ? tauriStorage() : {};
+    });
+    Menu.setApplicationMenu(applicationMenu(process.platform));
     daemon.start();
     openWindow();
-    // So that a report of how it runs can say what drew it.
-    app.once("gpu-info-update", () => {
-      const { gpu_compositing, rasterization } = app.getGPUFeatureStatus();
-      console.log(`electron ${process.versions.electron}: gpu_compositing=${gpu_compositing} rasterization=${rasterization}`);
-    });
   });
 }

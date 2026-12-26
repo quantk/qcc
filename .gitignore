@@ -5,8 +5,7 @@
 node_modules
 dist
 /.dev
-/apps/desktop/src-tauri/gen
-/apps/desktop/src-tauri/binaries
+*.tsbuildinfo
 /site/node_modules
 /site/dist
 /site/.astro

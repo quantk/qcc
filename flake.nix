@@ -56,18 +56,13 @@
           };
           qcc = pkgs.callPackage ./nix/qcc.nix { inherit rustPlatform src version; };
           desktop = pkgs.callPackage ./nix/desktop.nix {
-            inherit
-              rustPlatform
-              src
-              version
-              qcc
-              ;
-            cargo-tauri-hook = pkgs.cargo-tauri.hook.override { cargo = rust; };
+            inherit src version qcc;
+            desktopEnv = pkgs.callPackage ./nix/desktop-env.nix { };
           };
         in
         {
           inherit qcc desktop;
-          # The desktop app links qcc and qccd into its bin/, so it is everything.
+          # The desktop app comes with qcc and qccd, so it is everything.
           default = desktop;
         }
       );
@@ -111,29 +106,7 @@
             pkgs.gnumake
           ];
 
-          # Everything the Tauri desktop app needs on top of the core shell.
-          desktop = [
-            pkgs.cargo-tauri
-            pkgs.nodejs
-            pkgs.pnpm
-            pkgs.webkitgtk_4_1
-            pkgs.gtk3
-            pkgs.libsoup_3
-            pkgs.glib
-            pkgs.cairo
-            pkgs.pango
-            pkgs.gdk-pixbuf
-            pkgs.atk
-            pkgs.librsvg
-            pkgs.openssl
-            # Voice input records through GStreamer in WebKitGTK: the same plugins as the
-            # package (nix/desktop.nix). GStreamer's setup hook puts them on
-            # GST_PLUGIN_SYSTEM_PATH_1_0.
-            pkgs.gst_all_1.gstreamer
-            pkgs.gst_all_1.gst-plugins-base
-            pkgs.gst_all_1.gst-plugins-good
-            pkgs.gst_all_1.gst-plugins-bad
-          ];
+          desktopEnv = pkgs.callPackage ./nix/desktop-env.nix { };
         in
         {
           # The website in site/: Node and pnpm, nothing of Rust. `nix develop .#site`.
@@ -147,23 +120,18 @@
           # The daemon, the CLI and the plugins. No GUI dependencies.
           default = pkgs.mkShell { packages = core; };
 
-          # The prototype Electron window (apps/desktop/electron). Nothing of Rust: it
-          # connects to a daemon that already runs. `nix develop .#electron`.
-          electron = pkgs.mkShell {
-            packages = [
+          # The desktop app on top of that: Node for its build, and Electron.
+          # `nix develop .#desktop`.
+          desktop = pkgs.mkShell {
+            packages = core ++ [
               pkgs.nodejs
               pkgs.pnpm
               pkgs.electron
             ];
-          };
-
-          # The desktop app on top of that, with its GUI libraries:
-          # `nix develop .#desktop`.
-          desktop = pkgs.mkShell {
-            packages = core ++ desktop;
-            shellHook = ''
-              export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}:$XDG_DATA_DIRS"
-            '';
+            # For `./dev`: Electron's files, to put the app together from, and what they
+            # need around them.
+            QCC_ELECTRON_DIST = pkgs.electron.dist;
+            QCC_DESKTOP_ENV = desktopEnv;
           };
         }
       );

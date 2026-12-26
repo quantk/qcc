@@ -23,9 +23,8 @@ function isRequest(data: unknown): data is Request {
  * and its responses carry a policy that forbids the network. It can only send actions,
  * which go to the plugin that shipped it.
  *
- * `allow-same-origin` keeps that origin instead of an anonymous one, because WebKit does
- * not load a custom scheme's files into an anonymous document. Safe because the origin
- * is never the app's.
+ * `allow-same-origin` keeps that origin instead of an anonymous one, to which the page's own
+ * modules would be another site's. Safe because the origin is never the app's.
  */
 export function PluginWebView(props: { plugin: string; view: string; entry: string; title: string; thread?: Thread }) {
   const { plugin, view, entry, title } = props;

@@ -1,8 +1,9 @@
 {
-  "name": "qcc-electron",
-  "productName": "qcc-electron",
-  "desktopName": "dev.qcc.electron.desktop",
+  "name": "qcc-desktop",
+  "productName": "qcc",
   "private": true,
-  "version": "0.0.0",
-  "main": "dist/main.cjs"
+  "description": "A control center for coding agents",
+  "homepage": "https://github.com/quantk/qcc",
+  "license": "MIT",
+  "main": "main.cjs"
 }

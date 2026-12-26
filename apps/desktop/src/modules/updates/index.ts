@@ -1,7 +1,7 @@
 // Tells the user when a newer qcc is released: the version in the settings, a button at the
 // foot of the sidebar that opens the release's page. Nothing is installed from here.
 
-import { backend } from "../../api/backend";
+import { native } from "../../api/platform";
 import type { UiModule } from "../../ui/registry";
 import { checkForUpdates, startChecking } from "./checker";
 import { AboutSettings, UpdateButton } from "./views";
@@ -10,7 +10,7 @@ export const updatesModule: UiModule = {
   id: "core.updates",
   activate(ui) {
     // Which version runs and where releases are is the app's backend's to say.
-    if (!backend?.features.updates) return;
+    if (!native) return;
     ui.settingsSection({
       id: "about",
       order: 100,

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Development;
+Comment=A control center for coding agents
+Exec=qcc-desktop
+StartupWMClass=qcc-desktop
+Icon=qcc-desktop
+Name=qcc
+Terminal=false
+Type=Application

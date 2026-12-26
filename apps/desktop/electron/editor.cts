@@ -1,15 +1,32 @@
-// A port of src-tauri/src/editor.rs: an app started from a desktop menu lacks the PATH of
-// the user's shell, so editors are looked up in the login shell's and the usual places too.
+// An app started from a desktop menu lacks the PATH of the user's shell, so editors are looked
+// up in the login shell's and the usual places too, and get all of them in their PATH, since
+// editors' launchers are often scripts.
 
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 
+import { outerEnv } from "./env.cjs";
+
 /** Terminal editors are left out: without a terminal they would have nowhere to show. */
-const CANDIDATES = ["code", "cursor", "zed", "zeditor", "windsurf", "codium", "subl", "idea", "idea-ultimate", "idea-community"];
+const CANDIDATES = [
+  "code",
+  "cursor",
+  "zed",
+  // Zed's program on NixOS and some other distributions.
+  "zeditor",
+  "windsurf",
+  "codium",
+  "subl",
+  "idea",
+  "idea-ultimate",
+  "idea-community",
+];
 const PLACEHOLDER = "{path}";
+/** A login shell may wait for input forever. */
 const SHELL_TIMEOUT_MS = 3000;
+/** An editor that fails at once does it within this; one still running then has started. */
 const EARLY_EXIT_MS = 1500;
 const STDERR_TAIL = 600;
 const MARK = "__qcc_path__";
@@ -51,7 +68,7 @@ let searched: Promise<string[]> | null = null;
 function loginShellPath(): Promise<string[]> {
   return new Promise((resolve) => {
     const shell = process.env.SHELL || "/bin/sh";
-    const child = execFile(shell, ["-l", "-c", `printf '${MARK}%s${MARK}' "$PATH"`], { timeout: SHELL_TIMEOUT_MS }, (_, stdout) => {
+    const child = execFile(shell, ["-l", "-c", `printf '${MARK}%s${MARK}' "$PATH"`], { timeout: SHELL_TIMEOUT_MS, env: outerEnv(process.env) }, (_, stdout) => {
       resolve(stdout.split(MARK)[1]?.split(delimiter) ?? []);
     });
     child.stdin?.end();
@@ -68,6 +85,7 @@ function searchPath(): Promise<string[]> {
       join("/etc/profiles/per-user", userInfo().username, "bin"),
       "/run/current-system/sw/bin",
       "/nix/var/nix/profiles/default/bin",
+      "/opt/homebrew/bin",
       "/usr/local/bin",
       "/usr/bin",
       "/snap/bin",
@@ -113,7 +131,7 @@ function start(program: string, args: readonly string[], cwd: string, dirs: read
       cwd,
       detached: true,
       stdio: ["ignore", "ignore", "pipe"],
-      env: { ...process.env, PATH: dirs.join(delimiter) },
+      env: { ...outerEnv(process.env), PATH: dirs.join(delimiter) },
     });
     let tail = "";
     child.stderr.on("data", (chunk) => {

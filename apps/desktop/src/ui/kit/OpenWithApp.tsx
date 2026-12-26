@@ -1,4 +1,4 @@
-// The backend starts the program; see `open_with_default_app` in src-tauri/src/main.rs.
+// The backend starts the program; see `open_with_default_app` in electron/main.cts.
 
 import { AppWindowIcon } from "lucide-react";
 

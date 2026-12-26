@@ -83,8 +83,7 @@ function OpenTabTrigger({ threadId, tab, kind }: { threadId: ThreadId; tab: Open
             data-tab-id={tab.id}
             title={kind.hint?.(tab.params) ?? kind.title(tab.params)}
             className="group/tab max-w-56 flex-none gap-1 pr-1 pl-2 after:bg-primary"
-            // The middle button would start the webview's autoscroll; it closes instead,
-            // on release, as WebKitGTK does not send `auxclick` everywhere.
+            // The middle button would start autoscroll; it closes instead, on release.
             onMouseDown={(event: MouseEvent) => event.button === 1 && event.preventDefault()}
             onMouseUp={onMiddle}
           />

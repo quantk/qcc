@@ -1,7 +1,7 @@
 # The tree-sitter grammars are taken for the prebuilt `.wasm` files their packages
 # ship; their install scripts would build native Node bindings nothing here uses.
-# Electron comes from nixpkgs (the npm package is here for its types only, and the binary it
-# would download does not run on NixOS).
+# Electron's binary comes from nixpkgs or, for a release, from `electron/build/package.mjs`; the
+# npm package is here for its types and its version.
 allowBuilds:
   electron: false
   "@tree-sitter-grammars/tree-sitter-kotlin": false

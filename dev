@@ -8,9 +8,8 @@
 #   ./dev desktop     build and open the desktop app against the dev daemon
 #   ./dev app         build a release of the app to use day to day, install it in
 #                     ~/.local/lib/qcc and open it (data in ~/.local/share/qcc)
-#   ./dev electron    the prototype Electron window, on the daemon that already runs
 #   ./dev check       fmt, clippy and all tests
-#   ./dev test [ARGS] cargo test --workspace --exclude qcc-desktop [ARGS]
+#   ./dev test [ARGS] cargo test --workspace [ARGS]
 #   ./dev clean       remove ./.dev (the dev daemon's journal and plugins)
 #   ./dev site [CMD]  the website in site/: dev (the default), build or preview
 #
@@ -19,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# The desktop app needs the GUI libraries of its own shell.
+# The desktop app needs Node and Electron, from a shell of its own.
 if [[ "${1:-}" == desktop || "${1:-}" == app ]] && [[ -z "${QCC_DESKTOP_SHELL:-}" ]] \
   && command -v nix >/dev/null; then
   exec nix develop .#desktop --command env QCC_DESKTOP_SHELL=1 "$0" "$@"
@@ -28,25 +27,6 @@ fi
 # The website needs only Node, from a shell of its own.
 if [[ "${1:-}" == site ]] && [[ -z "${QCC_SITE_SHELL:-}" ]] && command -v nix >/dev/null; then
   exec nix develop .#site --command env QCC_SITE_SHELL=1 "$0" "$@"
-fi
-
-# The prototype Electron window, on whatever daemon already runs: the user's own unless
-# QCC_SOCKET says otherwise. Nothing of the daemon is built, started or stopped here.
-if [[ "${1:-}" == electron ]]; then
-  if [[ -z "${QCC_ELECTRON_SHELL:-}" ]] && command -v nix >/dev/null; then
-    exec nix develop .#electron --command env QCC_ELECTRON_SHELL=1 "$0" "$@"
-  fi
-  shift
-  cd apps/desktop
-  pnpm install --frozen-lockfile
-  pnpm exec vite build
-  pnpm run build:electron
-  flags=()
-  # Chromium picks its windowing system before the app's code runs, so it is said here.
-  if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
-    flags+=(--ozone-platform=wayland)
-  fi
-  exec electron "${flags[@]}" "$PWD/electron" "$@"
 fi
 
 if [[ -z "${IN_NIX_SHELL:-}" ]] && command -v nix >/dev/null; then
@@ -176,29 +156,46 @@ case "$command" in
     run thread list
     ;;
   desktop)
-    # The app starts the qccd that sits next to its own binary.
     build
+    qccd="$PWD/target/debug/qccd"
     cd apps/desktop
-    # WebKit takes any value of WEBKIT_DISABLE_DMABUF_RENDERER as "disabled", `0`
-    # included, so `0` means "unset it".
-    if [[ "${WEBKIT_DISABLE_DMABUF_RENDERER:-}" == 0 ]]; then
-      unset WEBKIT_DISABLE_DMABUF_RENDERER
-    fi
     pnpm install --frozen-lockfile
-    exec cargo tauri dev "$@"
+    pnpm run build:electron
+    # Vite serves the page and reloads what changes in src/; a change in electron/ needs
+    # this command again.
+    pnpm exec vite &
+    vite=$!
+    trap 'kill "$vite" 2>/dev/null || true' EXIT
+    until (exec 3<>/dev/tcp/localhost/1420) 2>/dev/null; do
+      kill -0 "$vite" 2>/dev/null || exit 1
+      sleep 0.1
+    done
+    export QCC_DEV_URL=http://localhost:1420 QCC_DAEMON_BIN="$qccd"
+    # Not the installed app's, which may be open too.
+    export QCC_PROFILE_DIR="$QCC_DATA_DIR/window"
+    if command -v electron >/dev/null; then
+      electron "$PWD/electron/dist" "$@"
+    else
+      node node_modules/electron/install.js
+      pnpm exec electron "$PWD/electron/dist" "$@"
+    fi
     ;;
   app)
     # A release build with the frontend inside: no dev server, nothing reloads
     # while the sources change. Run this again to update.
     cargo build --quiet --release -p qcc-daemon -p qcc-cli
+    mkdir -p "$APP_DIR"
+    rm -rf "$APP_DIR/.new"
     (
       cd apps/desktop
       pnpm install --frozen-lockfile
-      cargo tauri build --no-bundle
+      pnpm run build
+      pnpm run build:electron
+      node electron/build/package.mjs window "$APP_DIR/.new" \
+        ${QCC_ELECTRON_DIST:+--electron "$QCC_ELECTRON_DIST"}
     )
-    mkdir -p "$APP_DIR"
     updated=()
-    for binary in qccd qcc qcc-desktop; do
+    for binary in qccd qcc; do
       # Only what changed is replaced: a new file is a new inode, which would
       # make the running daemon look outdated.
       if ! cmp -s "target/release/$binary" "$APP_DIR/$binary"; then
@@ -206,9 +203,24 @@ case "$command" in
         mv -f "$APP_DIR/.$binary.new" "$APP_DIR/$binary"
         updated+=("$binary")
       fi
+      # The app starts the qccd that sits next to its own program.
+      ln -s "../$binary" "$APP_DIR/.new/qcc-desktop/$binary"
     done
+    # Electron from the Nix store and its libraries: the link is a root for the garbage
+    # collector, so they stay for as long as the app does.
+    if [[ -n "${QCC_DESKTOP_ENV:-}" ]]; then
+      nix-store --realise "$QCC_DESKTOP_ENV" --add-root "$APP_DIR/nix" >/dev/null
+    fi
+    if ! diff --no-dereference -rq "$APP_DIR/.new/qcc-desktop" "$APP_DIR/window" >/dev/null 2>&1; then
+      # An open window goes on with the files it has open until it is closed below.
+      rm -rf "$APP_DIR/.old"
+      if [[ -e "$APP_DIR/window" ]]; then mv "$APP_DIR/window" "$APP_DIR/.old"; fi
+      mv "$APP_DIR/.new/qcc-desktop" "$APP_DIR/window"
+      updated+=(window)
+    fi
+    rm -rf "$APP_DIR/.new"
     # The browser app of remote access, which qccd finds in web/ beside itself: the same
-    # frontend the build just embedded in the app.
+    # frontend the window has inside.
     rm -rf "$APP_DIR/.web.new"
     cp -r apps/desktop/dist "$APP_DIR/.web.new"
     rm -rf "$APP_DIR/web"
@@ -222,29 +234,30 @@ case "$command" in
     # A window of an older install is closed; one of this install is left open.
     for pid in $(pgrep -x qcc-desktop || true); do
       exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
-      [[ "$exe" == "$APP_DIR/qcc-desktop"* ]] || continue
-      if [[ "$exe" == "$APP_DIR/qcc-desktop" ]]; then
+      [[ "$exe" == "$APP_DIR/"* ]] || continue
+      # Chromium's other processes have the same name and end with the first.
+      if tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -q '^--type='; then continue; fi
+      if [[ "$exe" == "$APP_DIR/window/qcc-desktop" ]]; then
         echo "the app is already open and up to date (pid $pid)" >&2
         exit 0
       fi
       echo "closing the app from the older install (pid $pid)" >&2
       kill "$pid"
+      # The new one would take it for itself, already open.
+      for _ in $(seq 100); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+      done
     done
-    if [[ "${WEBKIT_DISABLE_DMABUF_RENDERER:-}" == 0 ]]; then
-      unset WEBKIT_DISABLE_DMABUF_RENDERER
-    fi
-    # What the desktop shell sets up for GTK, WebKit and GStreamer, kept for a start from a
-    # launcher, outside this shell.
+    # The window of versions up to 0.12 was this one file.
+    rm -rf "$APP_DIR/qcc-desktop" "$APP_DIR/.old"
+    # For a start from a launcher, outside this shell.
     {
       echo '#!/usr/bin/env bash'
       echo '# Written by ./dev app: opens the installed qcc app.'
-      printf 'export XDG_DATA_DIRS=%q\n' "${XDG_DATA_DIRS:-}"
-      # Set but empty, it would hide the system's GStreamer plugins.
-      if [[ -n "${GST_PLUGIN_SYSTEM_PATH_1_0:-}" ]]; then
-        printf 'export GST_PLUGIN_SYSTEM_PATH_1_0=%q\n' "$GST_PLUGIN_SYSTEM_PATH_1_0"
-      fi
+      if [[ -e "$APP_DIR/nix" ]]; then printf '. %q\n' "$APP_DIR/nix/env.sh"; fi
       echo 'unset QCC_DATA_DIR QCC_SOCKET QCC_THREAD_ID'
-      printf 'exec %q "$@"\n' "$APP_DIR/qcc-desktop"
+      printf 'exec %q "$@"\n' "$APP_DIR/window/qcc-desktop"
     } >"$APP_DIR/.qcc-app.new"
     chmod +x "$APP_DIR/.qcc-app.new"
     mv -f "$APP_DIR/.qcc-app.new" "$APP_DIR/qcc-app"
@@ -258,7 +271,7 @@ case "$command" in
     exec ./scripts/check.sh
     ;;
   test)
-    exec cargo test --workspace --exclude qcc-desktop "$@"
+    exec cargo test --workspace "$@"
     ;;
   site)
     cd site
@@ -273,7 +286,7 @@ case "$command" in
     rm -rf "$QCC_DATA_DIR"
     ;;
   *)
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
     ;;
 esac

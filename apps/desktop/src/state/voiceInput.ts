@@ -1,7 +1,7 @@
 // Voice input into the composer: what is recorded, when the button shows, what each step is
 // called. The recorder itself (the browser's MediaRecorder) lives in `modules/voice-input`.
 
-/** Tried in order; WebKitGTK and Chrome record the first, Safari and WKWebView the second. */
+/** Tried in order; the app and Chrome record the first, Safari the second. */
 export const VOICE_MIME_TYPES = ["audio/webm;codecs=opus", "audio/mp4"] as const;
 
 /** Plenty for speech; a minute is about 240 KB. */

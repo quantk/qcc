@@ -1,18 +1,18 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
-import { appCsp, bundleFile, isAppUrl, isExternalUrl, mayFrameNavigate } from "./policy.cjs";
+import { APP_CSP, bundleFile, devCsp, isAppUrl, isExternalUrl, mayFrameNavigate } from "./policy.cjs";
 
 describe("what the window may do", () => {
-  it("keeps the Tauri window's policy, without Tauri's IPC", () => {
-    const tauri = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8")) as {
-      app: { security: { csp: string } };
-    };
-    const csp = appCsp(tauri.app.security.csp);
-    expect(csp).not.toContain("ipc");
-    expect(csp).toContain("default-src 'self'; script-src 'self' 'wasm-unsafe-eval';");
-    expect(csp).toContain("connect-src 'self'; frame-src qcc-plugin:; object-src 'none'; base-uri 'none'");
+  it("lets the page load only its own files", () => {
+    expect(APP_CSP).toContain("default-src 'self'; script-src 'self' 'wasm-unsafe-eval';");
+    expect(APP_CSP).toContain("connect-src 'self'; frame-src qcc-plugin:; object-src 'none'; base-uri 'none'");
+    expect(APP_CSP).not.toMatch(/script-src[^;]*unsafe-inline/);
+  });
+
+  it("adds only the dev server in development", () => {
+    const csp = devCsp("http://localhost:1420");
+    expect(csp).toContain("connect-src 'self' ws://localhost:1420;");
+    expect(csp).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'");
   });
 
   it("serves only the built frontend", () => {

@@ -6,13 +6,28 @@ export const APP_SCHEME = "qcc-app";
 export const APP_URL = `${APP_SCHEME}://app/index.html`;
 export const PLUGIN_SCHEME = "qcc-plugin";
 
-/** As `BUNDLE_CSP` in src-tauri/src/main.rs: only the plugin's own files, nothing from the network. */
+/** Of a plugin's page: only the plugin's own files, nothing from the network. */
 export const BUNDLE_CSP = "default-src 'self' 'unsafe-inline' data: blob:; frame-src 'none'; form-action 'none'";
 
-/** The Tauri window's policy, so there is one to keep, without the sources of Tauri's IPC. */
-export function appCsp(tauriCsp: string): string {
-  const kept = tauriCsp.replace(/ (ipc:|http:\/\/ipc\.localhost)(?=[ ;]|$)/g, "");
-  return `${kept}; object-src 'none'; base-uri 'none'`;
+/** Of the app's page. WebAssembly is for the tree-sitter grammars. */
+export const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  `frame-src ${PLUGIN_SCHEME}:`,
+  "object-src 'none'",
+  "base-uri 'none'",
+].join("; ");
+
+/** The same for Vite's dev server, which puts scripts into the page and pushes changes to it. */
+export function devCsp(devUrl: string): string {
+  const { host } = new URL(devUrl);
+  return APP_CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace(
+    "connect-src 'self'",
+    `connect-src 'self' ws://${host}`,
+  );
 }
 
 export function isAppUrl(url: string): boolean {

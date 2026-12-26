@@ -1,19 +1,17 @@
-// The connection to qccd, a port of `keep_connected` in src-tauri/src/main.rs with one
-// difference: this shell never starts, stops or updates a daemon.
+// The one connection to qccd. A daemon that does not run is started; one that runs is never
+// stopped from here, even of another version: it may be running agents.
 
 import { createConnection, type Socket } from "node:net";
-import { homedir } from "node:os";
-import { join } from "node:path";
 
-/**
- * The first is `PROTOCOL_VERSION` of this tree (a test holds them equal). The rest are older
- * ones this frontend also works with: 37 only added to 36 (stopping one task, live output),
- * all of it absent from what a 36 daemon sends, so the app never asks it for any of that.
- */
-export const PROTOCOLS: readonly number[] = [37, 36];
+/** `PROTOCOL_VERSION` of this tree's qcc-protocol; a test holds them equal. */
+export const PROTOCOL = 37;
 
 const NOT_CONNECTED = -1;
 const RETRY_MS = 500;
+/** A daemon that keeps dying is not restarted in a tight loop. */
+const LAUNCH_EVERY_MS = 15_000;
+/** For how long a daemon just started is waited for before the window says it is not there. */
+const STARTING_MS = 3000;
 const MISMATCH_RETRY_MS = 3000;
 
 export type DaemonState =
@@ -22,14 +20,6 @@ export type DaemonState =
   | { status: "disconnected"; error: string };
 
 export type Failure = { code: number; message: string; data?: unknown };
-
-/** As `paths::default_socket` in qcc-protocol. */
-export function defaultSocket(env: NodeJS.ProcessEnv, home = homedir()): string {
-  if (env.QCC_SOCKET) return env.QCC_SOCKET;
-  if (env.XDG_RUNTIME_DIR) return join(env.XDG_RUNTIME_DIR, "qcc/qccd.sock");
-  const data = env.QCC_DATA_DIR || (env.XDG_DATA_HOME ? join(env.XDG_DATA_HOME, "qcc") : join(home, ".local/share/qcc"));
-  return join(data, "qccd.sock");
-}
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Failure) => void };
 
@@ -104,9 +94,12 @@ export class Daemon {
   private timer: NodeJS.Timeout | null = null;
   private attempt: Socket | null = null;
   private stopped = false;
+  private launchedAt = -Infinity;
+  private launchFailure: string | null = null;
 
   constructor(
     readonly socket: string,
+    private readonly launch: () => Promise<void>,
     private readonly events: {
       state: (state: DaemonState) => void;
       notification: (notification: { method: string; params: unknown }) => void;
@@ -135,10 +128,10 @@ export class Daemon {
     this.events.state(state);
   }
 
-  private retry(error: string, after = this.retryMs): void {
+  private retry(state: DaemonState, after = this.retryMs): void {
     this.connection = null;
     if (this.stopped) return;
-    this.set({ status: "disconnected", error });
+    this.set(state);
     this.timer = setTimeout(() => this.connect(), after);
   }
 
@@ -147,11 +140,18 @@ export class Daemon {
     this.attempt = socket;
     let failure = "the connection to qccd was lost";
     let after = this.retryMs;
+    /** Nothing answers at the socket. */
+    let absent: string | null = null;
+    let connected = false;
     socket.on("error", (error) => {
-      failure = `cannot connect to qccd at ${this.socket}: ${error.message}`;
+      if (!connected) absent = `cannot connect to qccd at ${this.socket}: ${error.message}`;
     });
-    socket.on("close", () => this.retry(failure, after));
+    socket.on("close", () => {
+      if (absent) void this.launchFor(absent).then((state) => this.retry(state));
+      else this.retry({ status: "disconnected", error: failure }, after);
+    });
     socket.once("connect", () => {
+      connected = true;
       const connection = new Connection(socket, (notification) => this.events.notification(notification));
       void this.mismatch(connection).then((mismatch) => {
         if (socket.destroyed) return;
@@ -167,6 +167,21 @@ export class Daemon {
     });
   }
 
+  /** Starts the daemon nothing answered for, unless that was just done; what to show meanwhile. */
+  private async launchFor(error: string): Promise<DaemonState> {
+    if (this.stopped) return this.state;
+    if (performance.now() - this.launchedAt >= LAUNCH_EVERY_MS) {
+      this.launchedAt = performance.now();
+      this.launchFailure = await this.launch().then(
+        () => null,
+        (failure: Error) => failure.message,
+      );
+    }
+    if (this.launchFailure) return { status: "disconnected", error: `${error}; cannot start qccd: ${this.launchFailure}` };
+    if (performance.now() - this.launchedAt < STARTING_MS) return { status: "connecting" };
+    return { status: "disconnected", error };
+  }
+
   private async mismatch(connection: Connection): Promise<string | null> {
     let status: { protocol: number; pid: number; version: string };
     try {
@@ -174,7 +189,10 @@ export class Daemon {
     } catch (error) {
       return `qccd did not say which version it is: ${(error as Failure).message}`;
     }
-    if (PROTOCOLS.includes(status.protocol)) return null;
-    return `the running qccd (pid ${status.pid}, version ${status.version}) speaks protocol ${status.protocol}, this window needs ${PROTOCOLS.join(" or ")}`;
+    if (status.protocol === PROTOCOL) return null;
+    return (
+      `the running qccd (pid ${status.pid}, version ${status.version}) speaks protocol ${status.protocol}, this app ` +
+      `needs ${PROTOCOL}. Stop it (\`kill ${status.pid}\`; agents it runs are interrupted) and the app starts the new one`
+    );
   }
 }

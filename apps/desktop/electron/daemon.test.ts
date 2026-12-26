@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { Daemon, type DaemonState, defaultSocket, PROTOCOLS } from "./daemon.cjs";
+import { Daemon, type DaemonState, PROTOCOL } from "./daemon.cjs";
 
 let dir: string;
 let path: string;
@@ -62,9 +62,9 @@ async function close(): Promise<void> {
   if (closing) await new Promise((resolve) => closing.close(resolve));
 }
 
-function start(notifications: unknown[] = []): { states: DaemonState[] } {
+function start(notifications: unknown[] = [], launch: () => Promise<void> = async () => {}): { states: DaemonState[] } {
   const states: DaemonState[] = [];
-  daemon = new Daemon(path, { state: (s) => states.push(s), notification: (n) => notifications.push(n) }, 10);
+  daemon = new Daemon(path, launch, { state: (s) => states.push(s), notification: (n) => notifications.push(n) }, 10);
   daemon.start();
   return { states };
 }
@@ -72,13 +72,13 @@ function start(notifications: unknown[] = []): { states: DaemonState[] } {
 const until = (test: () => boolean) => expect.poll(test, { timeout: 2000 }).toBe(true);
 
 describe("the connection to qccd", () => {
-  it("speaks the protocol of this tree first", () => {
+  it("speaks the protocol of this tree", () => {
     const source = readFileSync(new URL("../../../crates/qcc-protocol/src/lib.rs", import.meta.url), "utf8");
-    expect(source).toContain(`PROTOCOL_VERSION: u32 = ${PROTOCOLS[0]};`);
+    expect(source).toContain(`PROTOCOL_VERSION: u32 = ${PROTOCOL};`);
   });
 
   it("passes calls, their failures and notifications through", async () => {
-    await listen(PROTOCOLS[0]!);
+    await listen(PROTOCOL);
     const notifications: unknown[] = [];
     start(notifications);
     await until(() => daemon!.state.status === "connected");
@@ -87,39 +87,38 @@ describe("the connection to qccd", () => {
     await expect(daemon!.call("fail", {})).rejects.toEqual({ code: -32005, message: "busy" });
   });
 
-  it("waits for a daemon, loses it and finds it again", async () => {
-    const { states } = start();
-    await until(() => daemon!.state.status === "disconnected");
-    await expect(daemon!.call("echo", {})).rejects.toMatchObject({ code: -1 });
-    await listen(PROTOCOLS[0]!);
+  it("starts a daemon that is not there, once, and finds it again after it is lost", async () => {
+    let launches = 0;
+    const { states } = start([], async () => {
+      launches++;
+      await listen(PROTOCOL);
+    });
     await until(() => daemon!.state.status === "connected");
+    expect(states.map((s) => s.status)).toEqual(["connected"]);
     const hanging = daemon!.call("hang", {});
     const rejected = expect(hanging).rejects.toMatchObject({ code: -1 });
     await close();
     await rejected;
-    await until(() => daemon!.state.status === "disconnected");
-    await listen(PROTOCOLS[0]!);
+    await until(() => daemon!.state.status !== "connected");
+    await expect(daemon!.call("echo", {})).rejects.toMatchObject({ code: -1 });
+    await listen(PROTOCOL);
     await until(() => daemon!.state.status === "connected");
-    expect(states.filter((s) => s.status === "connected")).toHaveLength(2);
+    // One that keeps ending is not started again at once.
+    expect(launches).toBe(1);
   });
 
-  it("accepts the older protocol it also works with", async () => {
-    await listen(36);
-    start();
-    await until(() => daemon!.state.status === "connected");
+  it("says why a daemon cannot be started", async () => {
+    start([], () => Promise.reject(new Error("spawn qccd ENOENT")));
+    await until(() => daemon!.state.status === "disconnected");
+    expect(daemon!.state).toMatchObject({ error: expect.stringContaining("cannot start qccd: spawn qccd ENOENT") });
   });
 
   it("refuses a daemon of another protocol", async () => {
-    await listen(35);
-    start();
+    await listen(PROTOCOL - 1);
+    let launches = 0;
+    start([], async () => void launches++);
     await until(() => daemon!.state.status === "disconnected");
-    expect(daemon!.state).toMatchObject({ error: expect.stringContaining("speaks protocol 35") });
-  });
-
-  it("looks for the socket where qccd does", () => {
-    expect(defaultSocket({ QCC_SOCKET: "/s", XDG_RUNTIME_DIR: "/r" }, "/h")).toBe("/s");
-    expect(defaultSocket({ XDG_RUNTIME_DIR: "/r" }, "/h")).toBe("/r/qcc/qccd.sock");
-    expect(defaultSocket({ XDG_DATA_HOME: "/d" }, "/h")).toBe("/d/qcc/qccd.sock");
-    expect(defaultSocket({}, "/h")).toBe("/h/.local/share/qcc/qccd.sock");
+    expect(daemon!.state).toMatchObject({ error: expect.stringContaining(`speaks protocol ${PROTOCOL - 1}`) });
+    expect(launches).toBe(0);
   });
 });

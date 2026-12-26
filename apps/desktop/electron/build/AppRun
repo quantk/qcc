@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts the app of the AppImage, or of the copy install.sh unpacks.
+here="$(dirname "$(readlink -f "$0")")"
+app="$here/qcc-desktop"
+
+# Chromium's sandbox needs user namespaces. Ubuntu 23.10 and later give them only to programs
+# with an AppArmor profile, which installing one takes root for; the .deb needs none.
+restricted=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+if [ "$(cat "$restricted" 2>/dev/null)" = 1 ] && ! grep -qsrF "$app" /etc/apparmor.d; then
+    message="This system does not let qcc start its sandbox (AppArmor restricts user namespaces). Install the .deb package instead, or see https://qcc.quantick.dev/installation/#the-sandbox-on-ubuntu"
+    echo "qcc: $message" >&2
+    [ -t 2 ] || notify-send --app-name=qcc "qcc cannot start" "$message" 2>/dev/null || true
+fi
+
+exec "$app" "$@"

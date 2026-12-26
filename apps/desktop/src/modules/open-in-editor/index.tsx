@@ -1,4 +1,4 @@
-// The backend finds and starts the editor; see src-tauri/src/editor.rs.
+// The backend finds and starts the editor; see electron/editor.cts.
 
 import { SquareArrowOutUpRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";

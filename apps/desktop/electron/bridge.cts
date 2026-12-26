@@ -1,4 +1,4 @@
-// What the preload script puts on `window.qccElectron`. Types only: a sandboxed preload
+// What the preload script puts on `window.qccDesktop`. Types only: a sandboxed preload
 // cannot load modules of its own, and the frontend imports this too.
 
 export type CommandError = { code: number; message: string; data?: unknown } | string;
@@ -8,7 +8,7 @@ export type Reply = { ok: true; value: unknown } | { ok: false; error: CommandEr
 
 export type EventName = "daemon-state" | "daemon-notification" | "notification-clicked";
 
-export type ElectronBridge = {
+export type DesktopBridge = {
   invoke(command: string, args: Record<string, unknown>): Promise<Reply>;
   /** Returns a function that stops the listening. */
   on(event: EventName, handler: (payload: unknown) => void): () => void;

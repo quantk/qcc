@@ -1,35 +1,27 @@
-# The desktop app. Its bin/ also links `qcc` and `qccd`: the app starts the
-# qccd next to its own binary, and qccd hands agents the qcc next to itself.
-# The frontend is also kept in share/qcc/web for remote access, which this
-# package's qccd serves to browsers.
+# The desktop app: the frontend and the main process of apps/desktop, put together with
+# Electron from nixpkgs by the same script as the released packages. `qcc` and `qccd` are
+# linked next to the app: it starts the qccd beside its own program, and qccd hands agents
+# the qcc next to itself. The frontend is also kept in share/qcc/web for remote access,
+# which this package's qccd serves to browsers.
 {
   lib,
-  rustPlatform,
-  cargo-tauri-hook,
+  stdenv,
   fetchPnpmDeps,
   pnpmConfigHook,
   pnpm,
   nodejs,
-  pkg-config,
-  wrapGAppsHook3,
   makeShellWrapper,
-  webkitgtk_4_1,
-  gtk3,
-  libsoup_3,
-  glib-networking,
-  librsvg,
-  openssl,
-  gst_all_1,
+  patchelf,
+  runtimeShell,
+  electron,
+  desktopEnv,
   qcc,
   src,
   version,
 }:
-rustPlatform.buildRustPackage (finalAttrs: {
+stdenv.mkDerivation (finalAttrs: {
   pname = "qcc-desktop";
   inherit version src;
-
-  cargoLock.lockFile = ../Cargo.lock;
-  buildAndTestSubdir = "apps/desktop/src-tauri";
 
   pnpmRoot = "apps/desktop";
   pnpmDeps = fetchPnpmDeps {
@@ -47,46 +39,61 @@ rustPlatform.buildRustPackage (finalAttrs: {
     };
     fetcherVersion = 4;
     # Changes with apps/desktop/pnpm-lock.yaml; see "Nix packages" in docs/development.md.
-    hash = "sha256-LrmWPr8yVrPDXEP3ikwQ571NUomCjgQYr7+jvyRjvdk=";
+    hash = "sha256-leX43dLJah3bLiL+15AbixCkQ4Se2+2HSFofjC4WGww=";
   };
 
   nativeBuildInputs = [
-    cargo-tauri-hook
     nodejs
     pnpm
     pnpmConfigHook
-    pkg-config
-    wrapGAppsHook3
     makeShellWrapper
+    patchelf
   ];
 
-  buildInputs = [
-    webkitgtk_4_1
-    gtk3
-    libsoup_3
-    glib-networking
-    librsvg
-    openssl
-    # Voice input: WebKitGTK records the microphone and encodes (MediaRecorder) through
-    # GStreamer, and finds no device at all without these. wrapGAppsHook3 puts them on
-    # GST_PLUGIN_SYSTEM_PATH_1_0. base: appsink, encodebin, opus; good: pulsesrc (PipeWire
-    # serves it too), webm and mp4 muxers; bad: uritranscodebin, which MediaRecorder runs.
-    gst_all_1.gstreamer
-    gst_all_1.gst-plugins-base
-    gst_all_1.gst-plugins-good
-    gst_all_1.gst-plugins-bad
-  ];
+  buildPhase = ''
+    runHook preBuild
+    cd apps/desktop
+    pnpm run build
+    pnpm run build:electron
+    node electron/build/package.mjs window build --electron ${electron.dist}
+    runHook postBuild
+  '';
 
-  doCheck = false;
+  installPhase = ''
+    runHook preInstall
+    mkdir -p $out/bin $out/lib $out/share/qcc
+    mv build/qcc-desktop $out/lib/qcc-desktop
+    cp -r dist $out/share/qcc/web
 
-  postInstall = ''
-    ln -s ${qcc}/bin/qcc $out/bin/
+    ln -s ${qcc}/bin/qcc $out/bin/qcc
     makeShellWrapper ${qcc}/bin/qccd $out/bin/qccd --set-default QCC_WEB_DIR $out/share/qcc/web
-    mkdir -p $out/share/qcc
-    cp -r "$NIX_BUILD_TOP/$sourceRoot/apps/desktop/dist" $out/share/qcc/web
-    desktop=$out/share/applications/qcc.desktop
-    substituteInPlace $desktop --replace-fail "Exec=qcc-desktop" "Exec=$out/bin/qcc-desktop"
-    grep -q '^StartupWMClass=' $desktop || echo 'StartupWMClass=qcc-desktop' >> $desktop
+    ln -s $out/bin/qccd $out/bin/qcc $out/lib/qcc-desktop/
+
+    cat > $out/bin/qcc-desktop <<EOF
+    #!${runtimeShell}
+    . ${desktopEnv}/env.sh
+    exec $out/lib/qcc-desktop/qcc-desktop "\$@"
+    EOF
+    chmod +x $out/bin/qcc-desktop
+
+    install -Dm644 electron/build/qcc.desktop $out/share/applications/qcc.desktop
+    substituteInPlace $out/share/applications/qcc.desktop \
+      --replace-fail "Exec=qcc-desktop" "Exec=$out/bin/qcc-desktop"
+    install -Dm644 electron/icons/32x32.png $out/share/icons/hicolor/32x32/apps/qcc-desktop.png
+    install -Dm644 electron/icons/128x128.png $out/share/icons/hicolor/128x128/apps/qcc-desktop.png
+    install -Dm644 electron/icons/128x128@2x.png $out/share/icons/hicolor/256x256/apps/qcc-desktop.png
+    runHook postInstall
+  '';
+
+  # Its libraries are found already; what looks for them must only not take Electron's own
+  # from the package it was copied out of.
+  dontStrip = true;
+  dontPatchELF = true;
+  postFixup = ''
+    for program in qcc-desktop chrome_crashpad_handler; do
+      file=$out/lib/qcc-desktop/$program
+      patchelf --set-rpath "$(patchelf --print-rpath "$file" | sed "s#${electron.dist}#$out/lib/qcc-desktop#g")" "$file"
+    done
   '';
 
   meta = {

@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use qcc_domain::{InteractionResolution, ItemShape, ItemStatus, PermissionMode, TurnStatus};
+use qcc_domain::{
+    InteractionResolution, ItemShape, ItemStatus, PermissionMode, SkillRef, TurnStatus,
+};
 use qcc_plugin_testkit::{
     Harness, Outcome, ProviderRequest, ScriptedProcesses, script_from_recording,
 };
@@ -85,6 +87,26 @@ fn a_tool_asks_for_permission_and_is_shown_as_what_it_does() {
         && matches!(shape, ItemShape::FileRead { path, .. } if path == "/work/made.txt")));
     assert!(has(&|shape, status| status == ItemStatus::Declined
         && matches!(shape, ItemShape::Command { command, .. } if command == "echo hi")));
+    assert_eq!(processes.unused_scripts(), 0);
+}
+
+#[test]
+fn skills_go_to_the_tool_of_dsh_and_not_into_the_prompt() {
+    let (mut harness, processes) = replay(&["skills"]);
+    harness.set_skills(&[SkillRef {
+        name: "qcc-demo".into(),
+        description: "The qcc-demo skill.".into(),
+        path: "/skills/qcc-demo/SKILL.md".into(),
+    }]);
+    harness.set_context(&["What a plugin adds."]);
+    harness.start(Some("Use the skills.")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "skills");
+
+    assert!(env(&processes, 0, "QCC_DSH_SKILLS").contains("/skills/qcc-demo/SKILL.md"));
+    let sent = processes.stdin();
+    assert!(sent.contains(r#"What a plugin adds.\n\n"#), "{sent}");
+    assert!(!sent.contains("qcc offers these skills"), "{sent}");
     assert_eq!(processes.unused_scripts(), 0);
 }
 

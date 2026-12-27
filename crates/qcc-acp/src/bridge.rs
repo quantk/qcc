@@ -662,9 +662,13 @@ impl Bridge {
         let pictures = self.images && self.model_traits().images != Some(false);
         let message = qcc_plugin_sdk::message(&next.text, &next.notes, &next.attachments, pictures);
         let compacts = next.compacts(self.compact_command);
+        let command = slash_command(&next.text).is_some();
         let mut prompt = Vec::new();
         // The session context is for the conversation; it waits for the prompt after.
         if !compacts && let Some(context) = self.context.take() {
+            // An agent may join neighbouring texts with nothing between them (dsh does), so the
+            // context brings its own blank line and the user's message stays as typed.
+            let context = if command { format!("\n\n{context}") } else { format!("{context}\n\n") };
             prompt.push(json!({"type": "text", "text": context}));
         }
         for image in &message.images {
@@ -674,7 +678,7 @@ impl Bridge {
         let text = json!({"type": "text", "text": message.text});
         // An agent runs a slash command only from a prompt that starts with it
         // (opencode looks at the first block), so the command goes first.
-        if slash_command(&next.text).is_some() {
+        if command {
             prompt.insert(0, text);
         } else {
             prompt.push(text);
@@ -2661,7 +2665,21 @@ mod tests {
             prompt_of(&bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#));
         let first = sent[0]["text"].as_str().unwrap();
         assert!(first.starts_with("/review src\n\n<qcc-notes>"), "{first}");
-        assert_eq!(sent[1]["text"], "qcc context");
+        assert_eq!(sent[1]["text"], "\n\nqcc context");
+    }
+
+    #[test]
+    fn texts_joined_by_the_agent_keep_the_context_apart_from_the_message() {
+        let (mut bridge, _) =
+            Bridge::new(Config { context: Some("qcc context".into()), ..config() });
+        bridge.prompt("ping");
+        bridge.on_line(INIT_BARE);
+        let sent =
+            prompt_of(&bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#));
+        let joined: String =
+            sent.as_array().unwrap().iter().filter_map(|block| block["text"].as_str()).collect();
+        assert_eq!(joined, "qcc context\n\nping");
+        assert_eq!(sent[1]["text"], "ping", "the user's message stays as typed");
     }
 
     fn update(update: Value) -> String {

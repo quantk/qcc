@@ -1,0 +1,17 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"dsh","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Use the skills."}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"8d3145f4-2ce1-4fcb-b4b0-2f5afb8b4a1d"}
+{"type":"session/model","model":"deepseek-official/deepseek-v4-flash","effort":"high"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"skill","input":{"name":"qcc-demo"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"skill","input":{"name":"qcc-demo"},"output":"<skill_content name=\"qcc-demo\">\n<skill_resources>\nBase directory for this skill: /tmp/nix-shell.aGEJ00/qcc-dsh-bgsijbfu/skills/qcc-demo\nResolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.\n</skill_resources>\n\n<skill_instructions>\nSay qcc-demo.\n\n</skill_instructions>\n</skill_content>"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"skill","input":{"name":"qcc-off"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"failed","type":"tool","name":"skill","input":{"name":"qcc-off"},"output":"Error: skill \"qcc-off\" is unknown or no longer available"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"done"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"done"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":0,"output_tokens":0},"model_context_window":1000000,"context_used":6589}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed"}
+{"type":"thread/status","status":"idle"}

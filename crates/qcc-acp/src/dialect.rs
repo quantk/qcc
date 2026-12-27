@@ -1,7 +1,7 @@
 //! What an agent does its own way where the protocol leaves room or falls short. An agent that
 //! needs none of it is described with [`Dialect::PLAIN`].
 
-use qcc_plugin_sdk::types::PermissionMode;
+use qcc_plugin_sdk::types::{PermissionMode, SkillRef};
 use serde_json::Value;
 
 /// What a process is about to be started for.
@@ -14,6 +14,8 @@ pub struct Launch<'a> {
     pub listing: bool,
     /// Folders of the thread's project besides its working directory.
     pub extra_dirs: &'a [String],
+    /// The session's skills that the agent loads itself ([`Dialect::loads_skill`]).
+    pub skills: &'a [SkillRef],
 }
 
 /// What [`Dialect::launch`] adds to the start of a process.
@@ -48,6 +50,9 @@ pub struct Dialect {
     pub mcp_failure: fn(&str, &str) -> bool,
     /// Every message and thought chunk is a whole one, not a piece of one being streamed.
     pub whole_messages: bool,
+    /// Whether the agent offers this skill of qcc's with a tool of its own. Such a skill goes to
+    /// `launch` and is left out of the list in the session context.
+    pub loads_skill: fn(&SkillRef) -> bool,
 }
 
 impl Dialect {
@@ -60,6 +65,7 @@ impl Dialect {
         mcp_server: |_| {},
         mcp_failure: |_, _| false,
         whole_messages: false,
+        loads_skill: |_| false,
     };
 }
 

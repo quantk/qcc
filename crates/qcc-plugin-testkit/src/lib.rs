@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 
 use qcc_domain::{
     Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemId, ItemShape, ItemTask,
-    PermissionMode, ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
+    PermissionMode, ProviderId, RateLimits, SkillRef, Thread, ThreadEvent, ThreadId, TurnStatus,
+    UserInput,
 };
 use qcc_plugin_host::services::{KvStore, ProcessBackend};
 /// What a test asks of a provider beyond a session's own requests, and its answers.
@@ -158,6 +159,7 @@ impl HarnessBuilder {
             permission_mode: None,
             native_memory: true,
             context: Vec::new(),
+            skills: Vec::new(),
         }
     }
 }
@@ -186,6 +188,7 @@ pub struct Harness {
     permission_mode: Option<PermissionMode>,
     native_memory: bool,
     context: Vec<String>,
+    skills: Vec<SkillRef>,
 }
 
 impl Harness {
@@ -258,6 +261,11 @@ impl Harness {
         self.context = context.iter().map(|text| (*text).to_owned()).collect();
     }
 
+    /// The skills of the sessions started from now on (`session-start.skills`).
+    pub fn set_skills(&mut self, skills: &[SkillRef]) {
+        self.skills = skills.to_vec();
+    }
+
     /// Hand the plugin its settings by id, the way the daemon does when it starts
     /// and when the user changes one. Taken before anything sent after it.
     pub fn settings(&mut self, values: &[(&str, &str)]) -> Result<(), PluginError> {
@@ -328,7 +336,7 @@ impl Harness {
             prompt: prompt.map(UserInput::from),
             permission_mode: self.permission_mode,
             env: vec![("QCC_THREAD_ID".into(), self.thread_id.to_string())],
-            skills: Vec::new(),
+            skills: self.skills.clone(),
             extra_dirs: Vec::new(),
             mcp_servers: Vec::new(),
             native_memory: self.native_memory,

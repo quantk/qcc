@@ -42,6 +42,12 @@ not edited. The plugin applies the thread's [permission mode](#permission-mode) 
 the session, and picks the account's model as above. To list models qcc starts a session whose
 history goes to a folder that is removed with it, so nothing is added to your dsh sessions.
 
+**Skills.** The thread's qcc [skills](#skills) are in the catalog of dsh's own `skill` tool, next
+to yours (`.dsh/skills`, `.agents/skills`), instead of being listed in the first message. Loading
+one, or reading its file, is never asked about, in any mode. A skill of the same name in the
+project wins over qcc's; qcc's wins over one in your home folder. A skill turned on in a running
+session is in the catalog from your next message.
+
 **Permission modes.** `DSH_PERMISSION_MODE` alone would not hold — a `permission.defaultPreset`
 saved in dsh overrides it, and a resumed session keeps the mode it had — so qcc's plugin sets the
 mode inside dsh:
@@ -993,7 +999,8 @@ way. Without a user systemd (macOS, containers, other init systems), and in the 
 ## Skills
 
 A skill is a set of instructions a plugin offers to agents. A session learns the skill's name,
-when to read it and the path to its file; the agent reads the file itself when a task fits. Most
+when to read it and the path to its file; the agent reads the file itself when a task fits
+([DeepSeek Harness](#deepseek-harness) loads it with its own `skill` tool). Most
 skills are given to every session; an "on request" skill (`on-request` in the contract) is given
 only to a thread that asked for it. A skill can be turned off for all threads or for one:
 

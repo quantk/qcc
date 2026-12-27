@@ -5,12 +5,20 @@
 // recorded. So every agent gets the knobs of qcc's mode as it is created, resumed sessions and
 // sub-agents included.
 //
+// Skills: the session's skills of qcc are offered to dsh's `skill` tool, so they are not listed
+// in the prompt. One switched on mid-session is asked from qcc at the next user message; one
+// switched off stays until the next session, as qcc promises.
+//
 // Accounts: the profile's default route needs an API key, and the models of a signed-in DeepSeek
 // account are listed a moment after `dsh` starts.
+import { execFile } from 'node:child_process'
 import { realpathSync, rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { promisify } from 'node:util'
 
 export const name = 'qcc'
-export const inject = ['tools', 'approval', 'permissionPresets', 'sandboxPolicy', 'llm']
+export const inject = ['tools', 'approval', 'permissionPresets', 'sandboxPolicy', 'llm', 'skills']
 
 const KNOBS = {
   'read-only': { sandbox: 'read-only', approval: 'never' },
@@ -39,6 +47,11 @@ const FREE = {
 
 // Tools whose own sandbox asks before it lets a call out.
 const ESCALATES = new Set(['bash', 'write', 'edit', 'apply_patch'])
+
+// The rank dsh gives `customSkillDirs`: a project's own skill of the same name wins.
+const SKILL_RANK = 300
+const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/
 
 const ACCOUNT = 'deepseek-account'
 const KEY_ROUTE = 'deepseek-official'
@@ -124,6 +137,66 @@ function holdPermissions(ctx, mode, { looking, roots }) {
   }
 }
 
+/** What `qcc` answers, as JSON. */
+async function qcc(...args) {
+  const program = process.env.QCC_BIN || 'qcc'
+  const { stdout } = await promisify(execFile)(program, [...args, '--json'], { timeout: 5000 })
+  return JSON.parse(stdout)
+}
+
+/** The skills switched on in this thread that `known` lacks. */
+async function switchedOn(thread, known) {
+  const { skills } = await qcc('thread', 'skills', thread)
+  const names = new Set(skills.filter(skill => skill.on && !known.has(skill.name)).map(skill => skill.name))
+  if (names.size === 0) return []
+  const all = await qcc('skill', 'list')
+  return all.filter(skill => names.has(skill.name) && SKILL_NAME.test(skill.name) && skill.description)
+}
+
+function offerSkills(ctx, atStart) {
+  const skills = new Map(atStart.map(skill => [skill.name, skill]))
+  const candidate = ({ name, description, path }) => ({
+    name,
+    description,
+    path,
+    invocation: { modelInvocable: true, userInvocable: true },
+    source: 'qcc',
+    provider: 'qcc',
+    rank: SKILL_RANK,
+    resourceBase: { kind: 'directory', path: dirname(path) },
+    locator: path,
+  })
+
+  let changed
+  ctx.skills.registerProvider(control => {
+    changed = control.invalidate
+    return {
+      name: 'qcc',
+      list: async () => [...skills.values()].map(candidate),
+      get: async chosen => ({
+        ...chosen,
+        content: (await readFile(chosen.locator, 'utf8')).replace(FRONTMATTER, ''),
+      }),
+    }
+  })
+
+  const thread = process.env.QCC_THREAD_ID
+  if (!thread) return
+  // Before `next`: the catalog of this step is taken after it.
+  ctx.on('agent/pre-step', async ({ messages }, next) => {
+    if (messages.some(message => message.source.kind === 'user')) {
+      try {
+        const added = await switchedOn(thread, skills)
+        for (const skill of added) skills.set(skill.name, skill)
+        if (added.length > 0) changed()
+      } catch (error) {
+        console.error(`qcc: cannot ask for the thread's skills: ${error.message}`)
+      }
+    }
+    return next()
+  })
+}
+
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 /** The first model of the signed-in DeepSeek account; `undefined` without a sign-in. */
@@ -166,6 +239,9 @@ export async function apply(ctx) {
     }
     holdPermissions(ctx, mode, { looking: list('QCC_DSH_LOOKING'), roots: list('QCC_DSH_ROOTS') })
   }
+
+  // Not set for a listing of models.
+  if (process.env.QCC_DSH_SKILLS) offerSkills(ctx, list('QCC_DSH_SKILLS'))
 
   // A listing of models leaves no session behind: its history went here.
   const scratch = process.env.QCC_DSH_SCRATCH

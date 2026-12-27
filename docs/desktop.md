@@ -44,6 +44,10 @@ configuration (Automations, MCP servers, Skills, Settings) and the archived thre
 `Alt+1` … `Alt+9` open screens in the order of the buttons, `Ctrl+,` opens the settings. With no
 thread open the app shows the first screen in the list, Metrics unless you rearranged them.
 
+On a clean install the app opens the [setup](quick-start.md#bring-your-projects) instead: agents,
+projects from the folders they were used in, and a first thread. Later it is reached from
+**Settings → Setup** ("Set up again", "Import projects…") or the same commands in the palette.
+
 ### Collapsing the sidebar
 
 The button left of "qcc" in the sidebar's header (`Ctrl+Shift+B`, "Show or hide the thread list" in
@@ -1266,6 +1270,10 @@ through threads, so other folders are shown without a mark. Until it is given a 
 is named after its first folder. Threads outside any project that already work in its folders join
 it.
 
+**Import projects…** (Settings → Setup, or the palette) lists the folders you worked in with your
+agents that are not projects yet, with a search and "Select all", and makes a project of each one
+you check; see [Bring your projects](quick-start.md#bring-your-projects).
+
 A project can have a color, picked under "Color" in the project dialog. The sidebar fills the
 background of the project's heading and all its threads with a faint shade of it, folded or not;
 projects without a color and folders look as usual.
@@ -1368,7 +1376,7 @@ as everywhere else.
 ### Settings
 
 The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
-plugin or module adds (Keyboard, Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent you
+plugin or module adds (Keyboard, Browser, Secrets, Setup, About). A red mark on a tab tells about a problem inside it: an agent you
 turned on or made the default whose program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
 the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until

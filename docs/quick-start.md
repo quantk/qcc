@@ -4,6 +4,46 @@ This page assumes qcc and at least one agent are installed (see [Installation](i
 No agent yet? The built-in `echo` provider is a test agent that answers without any account; in the
 app it is hidden until **Show example plugins** is turned on in the settings.
 
+## Bring your projects
+
+On a clean install, with no thread and no project yet, the app and a phone's browser open a short
+setup in three steps. Each step can be skipped, or all of them with **Skip setup**:
+
+1. **Agents.** The ones found, each with a switch, how to install the others, **Check again**, and
+   the default agent.
+2. **Projects.** The folders you worked in with those agents, with their name, path, agents, last
+   use and number of sessions. The checked ones become [projects](projects-and-worktrees.md#projects);
+   those used in the last 30 days are checked to begin with.
+3. **Done.** Start a first thread in one of them.
+
+The daemon remembers that the setup was finished or skipped, so no other window shows it again.
+**Settings → Setup** runs it again, or only imports projects.
+
+The CLI does the same:
+
+```sh
+qcc project import                    # list what was found; asks which to take in a terminal
+qcc project import --recent           # those used in the last 30 days; --all for every one
+qcc project import ~/src/shop-api     # the folders you name
+```
+
+Only folders are taken: a path, a name, a time and a count of sessions. Conversations are not
+imported, and the agents' files and settings are not changed. A git worktree counts as its
+repository, and folders that are gone, temporary folders, your home folder and `/` are left out.
+What each agent can tell differs:
+
+| Agent | Where its folders come from | What is missing |
+| --- | --- | --- |
+| Claude Code | the folder names in `~/.claude.json` and its session files | time and count of a folder known from `~/.claude.json` alone |
+| Codex | its latest 500 session files and the folders in `config.toml` | time and count of a folder known from `config.toml` alone |
+| opencode | `opencode api --standalone GET /api/project`, which opencode logs like any run of it | number of sessions |
+| DeepSeek Harness | `~/.dsh/storages/workspace.json` | |
+| Antigravity | `~/.gemini/projects.json` and Antigravity's list of last conversations | number of sessions; the time of a folder without a last conversation |
+| Cursor | nowhere: it keeps chats under hashes and slugs that do not say which folder | every folder |
+
+Only installed agents are asked. One that cannot answer is named in a warning, and the others are
+listed all the same.
+
 ## In the app
 
 1. Open the app. It starts the daemon if none is running.

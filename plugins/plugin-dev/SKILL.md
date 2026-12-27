@@ -289,7 +289,7 @@ Each line: what, how in the SDK, and the permission it needs.
   `process = ["git"]` (exact executable names, looked up in the daemon's `PATH`). Set
   `workload: Some(thread)` for an agent's session or a script that builds things, so that
   running out of memory ends it alone; `None` for quick helpers.
-- **Files**: `files::read/list/head` in a thread's directory, the plugin's own
+- **Files**: `files::read/list/head/entries/keys` in a thread's directory, the plugin's own
   `<data>/plugin-data/<id>`, or listed home folders; `files = true`, plus
   `home-files = [".config/x"]` for the home.
 - **Output files of an agent's commands** in the temporary folder, as they grow:
@@ -313,6 +313,10 @@ Each line: what, how in the SDK, and the permission it needs.
   `on_comments_changed`; `comments = true`.
 - **Agents (providers)**: `Provider`, a bridge that runs an agent CLI and reports its
   work with `deltas::emit`; `deltas = true` and `process` for the agent's executable.
+  `ProviderInfo::program` names that executable and how to install it, so qcc can tell
+  whether the agent is installed. With the capability `list-folders` and
+  `agent-folders = true`, `Provider::folders` offers the folders the user worked in with
+  the agent as projects (`qcc_plugin_sdk::home` reads its files).
 - **Environments** (where a thread works, like git worktrees): `Environment`
   (`prepare`, `remove`, `changes`, `diff`, `deliver`); usually `process` for the tools
   it runs.

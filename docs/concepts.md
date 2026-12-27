@@ -82,7 +82,9 @@ or as a merge). See [Projects and worktrees](projects-and-worktrees.md).
 
 A **project** is a name and several repositories or folders. Threads are grouped by project in the
 app and in `qcc thread list`; a thread joins the project whose folder holds its directory, and its
-agent sees the project's other folders. See [Projects](projects-and-worktrees.md#projects).
+agent sees the project's other folders. The folders you used your agents in can be
+[imported as projects](quick-start.md#bring-your-projects). See
+[Projects](projects-and-worktrees.md#projects).
 
 ## Parents and children
 

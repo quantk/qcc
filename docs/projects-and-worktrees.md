@@ -11,6 +11,7 @@ qcc project add-folder Shop ~/src/shop-infra      # remove-folder, rename, delet
 qcc project icon Shop shopping-cart --color teal    # an icon of the app's set, an emoji, or none
 qcc project color Shop violet                       # the background in the app's sidebar, or none
 qcc project list
+qcc project import                                # projects from the folders your agents were used in
 qcc thread spawn --project Shop --cwd ~/src/shop-web --provider codex --prompt '…'
 qcc thread project <thread-id> Shop               # or none to remove it from the project
 ```

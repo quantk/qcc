@@ -79,12 +79,19 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
     block.scope === "thread" && block.whenCovered ? [{ id: block.id, Rest: block.whenCovered }] : [],
   );
   const stands = panelOpen && !expanded && beside;
+  // In the thread's own rows the strip is as tall as the header and the lines under them
+  // meet. A phone's panel hides the whole header, so there it is a column of its own.
+  const inRows = stands || (covers && !phone);
   // Beside the thread, the panel leaves it room; over it, a strip to see what is under.
   const place: CSSProperties = expanded
     ? { gridArea: "2 / 1 / 3 / -1" }
     : beside
       ? { gridArea: "1 / 2 / -1 / 3" }
-      : { width: phone ? "100%" : width, maxWidth: `calc(100% - ${OVERLAY_EDGE}px)` };
+      : {
+          gridArea: phone ? undefined : "1 / 1 / -1 / -1",
+          width: phone ? "100%" : width,
+          maxWidth: `calc(100% - ${OVERLAY_EDGE}px)`,
+        };
   return (
     <div
       ref={frame}
@@ -110,9 +117,10 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
           data-zone="panel"
           className={cn(
             ZONE_FRAME.panel,
-            "flex min-h-0 min-w-0 flex-col bg-background",
-            stands && "relative border-l",
-            covers && "absolute inset-y-0 right-0 z-20 border-l shadow-xl",
+            "min-h-0 min-w-0 bg-background",
+            inRows ? "relative grid grid-rows-subgrid border-l" : "flex flex-col",
+            covers && "z-20 border-l shadow-xl",
+            covers && (phone ? "absolute inset-y-0 right-0" : "justify-self-end"),
           )}
           style={place}
           aria-label="Side panel"
@@ -252,7 +260,7 @@ function PanelScroll({ place, children }: { place: string; children: ReactNode }
     };
   }, [place]);
   return (
-    <div ref={viewport} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div ref={viewport} className="row-[2/-1] flex min-h-0 flex-1 flex-col overflow-y-auto">
       {children}
     </div>
   );

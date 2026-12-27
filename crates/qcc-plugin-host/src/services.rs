@@ -3,6 +3,7 @@
 //! conformance kit can substitute a scripted world.
 
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -491,7 +492,7 @@ impl ProcessBackend for OsProcesses {
         options: SpawnOptions,
         sink: ProcessSink,
     ) -> Result<Box<dyn ProcessHandle>, String> {
-        let program = resolve_program(&options.program, &self.paths)?;
+        let Located { path: program, extra_dir } = locate(&options.program, &self.paths)?;
         if let Some((name, _)) = options.env.iter().find(|(name, _)| loader_variable(name)) {
             return Err(format!("{name} cannot be set for a child process"));
         }
@@ -503,6 +504,13 @@ impl ProcessBackend for OsProcesses {
                 }
             }
             command.envs(options.env.iter().map(|(name, value)| (name, value)));
+            if let Some(dir) = &extra_dir {
+                let set = options.env.iter().rev().find(|(name, _)| name == "PATH");
+                let path = set.map(|(_, path)| path.into()).or_else(|| std::env::var_os("PATH"));
+                if let Some(path) = with_dir(path, dir.clone()) {
+                    command.env("PATH", path);
+                }
+            }
             if let Some(cwd) = &options.cwd {
                 command.current_dir(cwd);
             }
@@ -555,28 +563,82 @@ impl ProcessBackend for OsProcesses {
     }
 }
 
-/// Where the program a plugin names lives: where the user said, or else on the
-/// daemon's own `PATH`.
+/// Folders of the home where agents and their runtimes are installed for one user. A shell
+/// profile puts them on the `PATH` of a terminal, which a daemon started by a desktop session
+/// never read. Versioned folders (nvm, asdf, mise) are not guessed at: `qcc settings program`
+/// names those.
+const HOME_PROGRAM_DIRS: &[&str] = &[
+    ".local/bin",
+    ".npm-global/bin",
+    ".nix-profile/bin",
+    ".local/state/nix/profile/bin",
+    ".bun/bin",
+    ".opencode/bin",
+    ".claude/local",
+    ".volta/bin",
+    ".yarn/bin",
+    ".local/share/pnpm",
+    ".deno/bin",
+    ".cargo/bin",
+];
+
+/// The same for the whole system, where an application started from the macOS Finder does not
+/// look.
+const SYSTEM_PROGRAM_DIRS: &[&str] =
+    if cfg!(target_os = "macos") { &["/opt/homebrew/bin", "/usr/local/bin"] } else { &[] };
+
+/// Where the program a plugin names lives: where the user said, or else on the daemon's own
+/// `PATH`, or else in one of the folders programs are usually installed in.
 ///
 /// The permission names a program, and that is the program that runs: left to
 /// `Command`, a bare name would be looked up on the `PATH` the plugin passes to the
 /// child, and any directory there could provide a program of that name.
 pub fn resolve_program(program: &str, paths: &ProgramPaths) -> Result<PathBuf, String> {
+    Ok(locate(program, paths)?.path)
+}
+
+struct Located {
+    path: PathBuf,
+    /// The folder the child needs on its `PATH`, when the daemon's own does not have it: a
+    /// program installed there often runs others beside it (`#!/usr/bin/env node`).
+    extra_dir: Option<PathBuf>,
+}
+
+fn locate(program: &str, paths: &ProgramPaths) -> Result<Located, String> {
+    let found = |path| Ok(Located { path, extra_dir: None });
     if program.contains('/') {
-        return Ok(PathBuf::from(program));
+        return found(PathBuf::from(program));
     }
     if let Some(path) = paths.get(program) {
         return if is_executable(&path) {
-            Ok(path)
+            found(path)
         } else {
             Err(format!("cannot run {program:?}: {} is not an executable file", path.display()))
         };
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| is_executable(candidate))
-        .ok_or_else(|| format!("cannot run {program:?}: not found on PATH"))
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    search(program, &path, home.as_deref()).ok_or_else(|| {
+        format!("cannot run {program:?}: not found on PATH or where it is usually installed")
+    })
+}
+
+fn search(program: &str, path: &OsStr, home: Option<&Path>) -> Option<Located> {
+    let in_dir = |dir: &Path| Some(dir.join(program)).filter(|file| is_executable(file));
+    if let Some(path) = std::env::split_paths(path).find_map(|dir| in_dir(&dir)) {
+        return Some(Located { path, extra_dir: None });
+    }
+    let home = home.filter(|home| home.is_absolute());
+    let of_home = home.into_iter().flat_map(|home| HOME_PROGRAM_DIRS.iter().map(|d| home.join(d)));
+    of_home
+        .chain(SYSTEM_PROGRAM_DIRS.iter().map(PathBuf::from))
+        .find_map(|dir| Some(Located { path: in_dir(&dir)?, extra_dir: Some(dir) }))
+}
+
+/// `path` with `dir` searched after it.
+fn with_dir(path: Option<OsString>, dir: PathBuf) -> Option<OsString> {
+    let dirs = path.iter().flat_map(std::env::split_paths).chain([dir]);
+    std::env::join_paths(dirs).ok()
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -801,6 +863,36 @@ mod tests {
         paths.set([("qcc-agent".to_owned(), dir.path().join("missing"))]);
         let error = resolve_program("qcc-agent", &paths).unwrap_err();
         assert!(error.contains("not an executable file"), "{error}");
+    }
+
+    #[test]
+    fn a_program_off_the_path_is_found_where_it_is_usually_installed() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let install = |dir: &str| {
+            let dir = home.path().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let program = dir.join("qcc-agent");
+            std::fs::write(&program, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            program
+        };
+        let path = OsString::from("/nonexistent");
+        let search = |path: &OsStr| {
+            search("qcc-agent", path, Some(home.path())).map(|found| (found.path, found.extra_dir))
+        };
+        assert_eq!(search(&path), None);
+        let global = install(".npm-global/bin");
+        let dir = global.parent().unwrap().to_owned();
+        assert_eq!(search(&path), Some((global.clone(), Some(dir.clone()))));
+        // What the `PATH` has wins, and needs nothing added to it.
+        let chosen = install("chosen");
+        let path = chosen.parent().unwrap().as_os_str();
+        assert_eq!(search(path), Some((chosen.clone(), None)));
+        assert_eq!(
+            with_dir(Some("/usr/bin".into()), dir.clone()),
+            Some(format!("/usr/bin:{}", dir.display()).into())
+        );
     }
 
     /// A server on a local port that answers each connection with the next of

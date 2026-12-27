@@ -244,7 +244,11 @@ function OpenTab(props: {
           />
         }
       >
-        {Icon && <Icon className="size-4! flex-none" />}
+        {"kind" in shown && shown.kind.mark ? (
+          <shown.kind.mark params={tab.params} threadId={threadId} className="size-4! flex-none" />
+        ) : (
+          Icon && <Icon className="size-4! flex-none" />
+        )}
         <span className="min-w-0 truncate">{title}</span>
         <Mark badge={badge} apart={false} />
         {active && (

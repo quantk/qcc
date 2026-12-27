@@ -1553,13 +1553,20 @@ export class AppStore {
   /**
    * Archives the whole subtree. Threads that stayed (refused, or kept for a refusal
    * under them) come back with the reason for the user to confirm with `force`.
+   * `stopTerminals`: the user was told of what runs in their terminals and would end.
    */
-  async archive(threadId: ThreadId, force: boolean): Promise<Stayed[] | null> {
+  async archive(threadId: ThreadId, force: boolean, stopTerminals = false): Promise<Stayed[] | null> {
     const progress = this.nextSubscription++;
     this.archiveRuns.set(progress, threadId);
     this.set({ archives: { ...this.state.archives, [threadId]: [] } });
     try {
-      const result = await this.api.call("thread.archive", { thread_id: threadId, force, descendants: true, progress });
+      const result = await this.api.call("thread.archive", {
+        thread_id: threadId,
+        force,
+        descendants: true,
+        progress,
+        ...(stopTerminals && { stop_terminals: true }),
+      });
       this.mergeThreads([result.thread, ...(result.archived ?? [])]);
       return stayedAfter(result, this.state.threads);
     } catch (error) {

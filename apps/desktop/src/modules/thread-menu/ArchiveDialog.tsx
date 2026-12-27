@@ -13,6 +13,8 @@ import {
 } from "../../state/archive";
 import { threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
+import { type RunningPrograms, runningIn } from "../../state/terminals";
+import { allTerminals } from "../terminal/live";
 import type { DialogRenderer, UiRegistry } from "../../ui/registry";
 import { ArchiveProgressView, useDelayed } from "./ArchiveProgress";
 import {
@@ -36,7 +38,8 @@ export async function archiveThread(
     if (stayed) ui.showDialog(({ close }) => <StayedDialog thread={thread} stayed={stayed} close={close} />);
   };
   const members = liveDescendants(Object.values(store().getState().threads), thread.id);
-  if (members.length === 0) {
+  const running = runningIn(allTerminals(), [thread.id, ...members.map((member) => member.thread.id)]);
+  if (members.length === 0 && running.length === 0) {
     // Most archives finish at once; a slow one (a large worktree, an agent slow to let
     // go) shows progress.
     const progress: DialogRenderer = ({ close }) => <ProgressDialog thread={thread} close={close} />;
@@ -48,16 +51,17 @@ export async function archiveThread(
     afterwards(stayed);
     return;
   }
-  ui.showDialog(({ close }) => <TreeDialog thread={thread} members={members} close={close} afterwards={afterwards} />);
+  ui.showDialog(({ close }) => <TreeDialog thread={thread} members={members} running={running} close={close} afterwards={afterwards} />);
 }
 
 function TreeDialog(props: {
   thread: Thread;
   members: TreeMember[];
+  running: readonly RunningPrograms[];
   close: () => void;
   afterwards: (stayed: Stayed[] | null) => void;
 }) {
-  const { thread, members } = props;
+  const { thread, members, running } = props;
   const [uncommitted, setUncommitted] = useState<Set<string> | null>(null);
   const [archiving, setArchiving] = useState(false);
   const progress = useApp((state) => state.archives[thread.id]);
@@ -80,9 +84,11 @@ function TreeDialog(props: {
   }, [thread, members]);
   const warning = useMemo(() => treeWarning(thread, members, uncommitted), [thread, members, uncommitted]);
 
+  const programsOf = ({ id }: Thread) => running.find((each) => each.thread === id)?.programs ?? [];
+
   const confirm = async () => {
     setArchiving(true);
-    const stayed = await store().archive(thread.id, warning.force);
+    const stayed = await store().archive(thread.id, warning.force, running.length > 0);
     if (!hidden.current) props.close();
     props.afterwards(stayed);
   };
@@ -95,29 +101,32 @@ function TreeDialog(props: {
         <AlertDialogHeader>
           <AlertDialogTitle>{warning.title}</AlertDialogTitle>
           <AlertDialogDescription>
-            The threads it started go with it, at any depth.
+            {members.length > 0 && "The threads it started go with it, at any depth."}
             {warning.working > 0 && " Working threads are stopped."}
+            {running.length > 0 && " What runs in their terminals is ended."}
             {warning.uncommitted > 0 && " Uncommitted work in their worktrees is discarded."}
             {warning.checking && " Checking the worktrees for uncommitted work…"}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="max-h-64 overflow-y-auto text-sm" aria-label="Threads archived with it">
-          {uncommitted?.has(thread.id) && (
+          {(uncommitted?.has(thread.id) || programsOf(thread).length > 0) && (
             <li className="flex items-center gap-2 py-0.5">
               <span className="truncate">{threadTitle(thread)}</span>
-              <Badge variant="destructive">uncommitted changes</Badge>
+              <Running programs={programsOf(thread)} />
+              {uncommitted?.has(thread.id) && <Badge variant="destructive">uncommitted changes</Badge>}
             </li>
           )}
           {members.map(({ thread: member, depth }) => (
             <li key={member.id} className="flex items-center gap-2 py-0.5" style={{ paddingLeft: `${(depth - 1) * 1}rem` }}>
               <span className="truncate">{threadTitle(member)}</span>
               {isWorking(member) && <Badge variant="secondary">working, will be stopped</Badge>}
+              <Running programs={programsOf(member)} />
               {uncommitted?.has(member.id) && <Badge variant="destructive">uncommitted changes</Badge>}
             </li>
           ))}
         </ul>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={archiving}>Keep them</AlertDialogCancel>
+          <AlertDialogCancel disabled={archiving}>{members.length > 0 ? "Keep them" : "Keep the thread"}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={warning.checking || archiving}
@@ -129,6 +138,10 @@ function TreeDialog(props: {
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+function Running({ programs }: { programs: readonly string[] }) {
+  return programs.length > 0 && <Badge variant="secondary">{programs.join(", ")} in a terminal, will be ended</Badge>;
 }
 
 function ProgressDialog(props: { thread: Thread; close: () => void }) {
@@ -164,7 +177,7 @@ function StayedDialog(props: { thread: Thread; stayed: Stayed[]; close: () => vo
   const hidden = useRef(false);
   const force = async () => {
     setArchiving(true);
-    const still = await store().archive(props.thread.id, true);
+    const still = await store().archive(props.thread.id, true, true);
     if (!hidden.current) props.close();
     if (still) store().notify(`${still.length} of the threads could still not be archived`);
   };
@@ -181,12 +194,13 @@ function StayedDialog(props: { thread: Thread; stayed: Stayed[]; close: () => vo
     <AlertDialog open onOpenChange={(open) => !open && !archiving && props.close()}>
       <AlertDialogContent className="data-[size=default]:sm:max-w-lg">
         <AlertDialogHeader>
-          <AlertDialogTitle>Archive and discard the changes?</AlertDialogTitle>
+          <AlertDialogTitle>Archive it anyway?</AlertDialogTitle>
           <AlertDialogDescription>
             {only
               ? `${only.reason}. `
               : `${stayed.length} threads were not archived; the rest were. `}
-            Archiving removes a thread's working directory. Work that is not committed there is lost.
+            Archiving removes a thread's working directory and closes its terminals. Work that is not committed there is lost, and
+            what runs in the terminals is ended.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {!one && (

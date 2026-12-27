@@ -33,7 +33,7 @@ export function runningIn(all: TerminalsById, threads: readonly string[]): Runni
 }
 
 export function exitText({ code, signal }: TerminalExit): string {
-  if (signal) return `The shell was ended by ${signal}`;
+  if (signal) return `The shell was ended by signal ${signal}`;
   return code ? `The shell ended with code ${code}` : "The shell has ended";
 }
 

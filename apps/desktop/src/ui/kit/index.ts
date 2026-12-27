@@ -26,6 +26,7 @@ export { CopyButton } from "./CopyButton";
 export { ReplyFooters } from "./ReplyFooters";
 export { ItemButtons, ItemMenu } from "./ItemMenu";
 export { AgentMarkView } from "./AgentMark";
+export { useAgentName } from "./agentName";
 export { useChanges } from "./useChanges";
 export { ChangeKindMark, changeKindColor } from "./ChangeKindMark";
 export { OpenWithAppButton, canOpenWithApp, openWithApp, threadFilePath } from "./OpenWithApp";

@@ -3,7 +3,7 @@ import { type ReactElement, type ReactNode, type Ref, useMemo } from "react";
 
 import type { ThreadId } from "../api/protocol.gen";
 import { type SlotId, SLOTS, arrange, blocksIn, fits, isPinned, moveBlock, placementOf, resetBlock } from "../state/blocks";
-import { type ClosedTab, blockTab } from "../state/openTabs";
+import { blockTab } from "../state/openTabs";
 import { store, useApp } from "../state/store";
 import { type Block, type ThreadContext, blockApplies, ui, useUi } from "./registry";
 import { Button } from "@/components/ui/button";
@@ -97,7 +97,11 @@ export function useBlockSlot(id: string): SlotId | null {
   return block ? placementOf(block, layout).slot : null;
 }
 
-const tabOf = (block: Block, threadId: ThreadId): ClosedTab => (block.scope === "thread" && block.menu?.tab?.(threadId)) || blockTab(block.id);
+function openAsTab(block: Block, threadId: ThreadId): void {
+  const menu = block.scope === "thread" ? block.menu : undefined;
+  if (menu?.open) menu.open(threadId);
+  else store().openTab(threadId, menu?.tab?.(threadId) ?? blockTab(block.id));
+}
 
 /**
  * Says whether it could: a block that is hidden or stands beside the composer is not opened
@@ -109,7 +113,7 @@ export function showThreadBlock(id: string, threadId: ThreadId | null = store().
   const place = placementOf(block, store().getState().blockLayout);
   if (place.slot === "thread.tabs") store().showCentre(threadId, id);
   else if (isPinned(place)) store().showTab(threadId, id);
-  else if (place.slot === "thread.panel") store().openTab(threadId, tabOf(block, threadId));
+  else if (place.slot === "thread.panel") openAsTab(block, threadId);
   else return false;
   return true;
 }
@@ -118,7 +122,7 @@ export function showThreadBlock(id: string, threadId: ThreadId | null = store().
 export function openThreadBlock(id: string, threadId: ThreadId): void {
   if (showThreadBlock(id, threadId)) return;
   const block = ui.getSnapshot().blocks.find((candidate) => candidate.id === id);
-  if (block) store().openTab(threadId, tabOf(block, threadId));
+  if (block) openAsTab(block, threadId);
 }
 
 /** Each block draws its own frame; one with nothing to show for the thread takes no room. */

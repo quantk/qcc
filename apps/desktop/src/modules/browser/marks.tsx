@@ -4,8 +4,8 @@ import type { Thread } from "../../api/protocol.gen";
 import { pageId, siteName } from "../../state/browser";
 import { ONLY_PAGE, type TabParams } from "../../state/openTabs";
 import { useApp } from "../../state/store";
+import { useAgentName } from "../../ui/kit";
 import type { ViewBadge } from "../../ui/registry";
-import { useAgentName } from "./AgentOverlay";
 import { agentOf, threadAgent, usePages } from "./pages";
 
 /** In the sidebar: the agent of a thread is at its page, or asks for a site. */

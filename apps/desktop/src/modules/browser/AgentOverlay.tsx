@@ -6,21 +6,13 @@ import { useState } from "react";
 
 import { type PageAgent, browser } from "../../api/browser";
 import { type Fitted, type PageId, pageRef } from "../../state/browser";
-import { agentMark } from "../../state/selectors";
-import { store, useApp } from "../../state/store";
+import { store } from "../../state/store";
+import { useAgentName } from "../../ui/kit";
 import { errorMessage } from "../../util/format";
 import { handBackNote, leaveHandBackNote, setHandBackNote, threadAgent, usePages } from "./pages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-
-/** As the user knows the agent of a thread: by its provider. */
-export function useAgentName(threadId: string): string {
-  return useApp((state) => {
-    const thread = state.threads[threadId];
-    return thread ? agentMark(state.allPlugins, thread.provider).name : "The agent";
-  });
-}
 
 const act = (what: Promise<void>) => void what.catch((error: unknown) => store().showError(errorMessage(error)));
 

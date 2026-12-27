@@ -29,6 +29,7 @@ import { secretsModule } from "./secrets";
 import { settingsModule } from "./settings";
 import { skillsModule } from "./skills";
 import { tabsModule } from "./tabs";
+import { terminalModule } from "./terminal";
 import { threadControlsModule } from "./thread-controls";
 import { threadListModule } from "./thread-list";
 import { threadMenuModule } from "./thread-menu";
@@ -69,6 +70,7 @@ export const builtinModules: UiModule[] = [
   skillsModule,
   mentionsModule,
   browserModule,
+  terminalModule,
   contextModule,
   insightsModule,
   metricsModule,

@@ -36,6 +36,23 @@
   --series-4: #6250d6;
   --series-5: #b8397a;
   --series-6: #8c6d00;
+  /* A terminal's sixteen: on a light screen programs still take black for the darkest. */
+  --ansi-black: var(--text);
+  --ansi-red: var(--red);
+  --ansi-green: var(--green);
+  --ansi-yellow: var(--yellow);
+  --ansi-blue: var(--blue);
+  --ansi-magenta: var(--pink);
+  --ansi-cyan: var(--teal);
+  --ansi-white: color-mix(in srgb, var(--text) 12%, var(--raised));
+  --ansi-bright-black: var(--text-faint);
+  --ansi-bright-red: color-mix(in srgb, var(--red) 80%, var(--orange));
+  --ansi-bright-green: color-mix(in srgb, var(--green) 85%, black);
+  --ansi-bright-yellow: color-mix(in srgb, var(--yellow) 85%, black);
+  --ansi-bright-blue: color-mix(in srgb, var(--blue) 85%, black);
+  --ansi-bright-magenta: var(--violet);
+  --ansi-bright-cyan: color-mix(in srgb, var(--teal) 85%, black);
+  --ansi-bright-white: var(--bg);
   --user-bg: #ece8df;
   /* Progress of delegated work (subthreads, background tasks): a segment per task. */
   --progress-running: #a85f0c;
@@ -77,6 +94,14 @@
     --series-4: #9085e9;
     --series-5: #d55a94;
     --series-6: #a88600;
+    --ansi-black: var(--border);
+    --ansi-white: color-mix(in srgb, var(--text) 85%, black);
+    --ansi-bright-red: color-mix(in srgb, var(--red) 80%, white);
+    --ansi-bright-green: color-mix(in srgb, var(--green) 80%, white);
+    --ansi-bright-yellow: color-mix(in srgb, var(--yellow) 80%, white);
+    --ansi-bright-blue: color-mix(in srgb, var(--blue) 80%, white);
+    --ansi-bright-cyan: color-mix(in srgb, var(--teal) 80%, white);
+    --ansi-bright-white: color-mix(in srgb, var(--text) 40%, white);
     --user-bg: #262a34;
     --progress-running: #e8ae60;
     --progress-running-segment: #ac8149;

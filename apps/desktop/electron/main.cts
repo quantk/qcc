@@ -267,6 +267,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   },
   version: () => app.getVersion(),
   latest_release: () => latestRelease(app.getVersion(), (url, options) => net.fetch(String(url), options)),
+  // For a menu of the page's own: the page itself may not read the clipboard.
+  paste: () => window?.webContents.paste(),
   set_zoom: (args) => {
     const factor = args.factor;
     if (typeof factor !== "number" || !(factor >= 0.25 && factor <= 5)) throw "no such zoom";

@@ -63,13 +63,14 @@ export function treeWarning(
   const count = members.length;
   const working = members.filter((member) => isWorking(member.thread)).length;
   const dirty = uncommitted === null ? 0 : [root, ...members.map((m) => m.thread)].filter((t) => uncommitted.has(t.id)).length;
-  const others = `${count} ${count === 1 ? "thread" : "threads"} under it`;
+  const others = count > 0 ? ` and ${count} ${count === 1 ? "thread" : "threads"} under it` : "";
+  const what = count > 0 ? `Archive ${count + 1}` : "Archive";
   return {
-    title: `Archive "${threadTitle(root)}" and ${others}?`,
+    title: `Archive "${threadTitle(root)}"${others}?`,
     working,
     uncommitted: dirty,
     checking: uncommitted === null,
-    confirm: dirty > 0 ? `Archive ${count + 1} and discard changes` : `Archive ${count + 1} threads`,
+    confirm: dirty > 0 ? `${what} and discard changes` : count > 0 ? `${what} threads` : "Archive and end it",
     force: dirty > 0,
   };
 }

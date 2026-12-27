@@ -81,6 +81,8 @@ export type BlockMenuEntry = {
   useBrief?: (context: ThreadContext) => string | null;
   /** The tab it opens, a new one if it likes; by default one that shows the block. Asked only when it is to be opened. */
   tab?: (threadId: string) => ClosedTab;
+  /** Instead of `tab`: opens it itself, for one that is there only after a while. */
+  open?: (threadId: string) => void;
   /** Left out of the menu, as something else in the panel links to it, unless the user has placed it there. */
   linked?: boolean;
 };
@@ -120,6 +122,8 @@ export type TabProps<P extends TabParams = TabParams> = ThreadContext & {
   tab: OpenTab;
 };
 
+export type TabMarkProps<P extends TabParams = TabParams> = { params: P; threadId: string; className?: string };
+
 /**
  * A kind of tab the user opens by an action, as many as they like. Unlike a block it is not
  * placed by the layout; any module may open one with `ui.openTab` without knowing who draws it.
@@ -136,6 +140,8 @@ export type TabKind<P extends TabParams = TabParams> = {
   useTitle?: (params: P, threadId: string) => string;
   /** Instead of `hint`, for one that changes too. Called as a React hook. */
   useHint?: (params: P, threadId: string) => string;
+  /** Instead of `icon`, for a kind whose tabs are told apart by it. */
+  mark?: ComponentType<TabMarkProps<P>>;
   /** Called as a React hook. */
   useBadge?: (params: P, threadId: string) => ViewBadge | null;
   /** Its content stands somewhere else for now, so the tab is not shown. */

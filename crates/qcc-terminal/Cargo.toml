@@ -1,0 +1,26 @@
+[package]
+name = "qcc-terminal"
+description = "A shell on a PTY with a Ghostty screen beside it, watched by several viewers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+getrandom.workspace = true
+memchr = "2"
+# setsid and TIOCSCTTY between fork and exec, which take `unsafe` of its own.
+pty-process = { version = "0.5", features = ["async"] }
+rustix = { workspace = true, features = ["fs", "process", "termios"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+wasmtime = { workspace = true, features = ["anyhow"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

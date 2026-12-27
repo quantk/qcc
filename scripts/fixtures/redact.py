@@ -2,6 +2,7 @@
 """Turn a raw recording into a fixture that is safe to commit.
 
 usage: redact.py {claude|acp|codex} RAW.ndjson FIXTURE.ndjson --work DIR [--home DIR]
+                 [--keep-models]
 
 A recording is NDJSON with one {"dir": "in"|"out"|"err", "line": "..."} per line that
 crossed the agent's stdio (see record-claude.py and record-jsonrpc.py).
@@ -20,6 +21,9 @@ parser.add_argument("raw")
 parser.add_argument("fixture")
 parser.add_argument("--work", required=True, help="working directory used while recording")
 parser.add_argument("--home", default=None)
+parser.add_argument("--keep-models", action="store_true",
+                    help="keep the catalogue of models: the recording was made with a temporary HOME "
+                         "and no account, so it names only the agent's own")
 args = parser.parse_args()
 
 import os
@@ -115,6 +119,8 @@ def claude(msg):
 def slim_options(options):
     """Config options without the catalogue of models, which names every model of every provider
     the user signed in to: of it only the current choice is kept."""
+    if args.keep_models:
+        return options
     slim = []
     for option in options if isinstance(options, list) else []:
         option = dict(option)

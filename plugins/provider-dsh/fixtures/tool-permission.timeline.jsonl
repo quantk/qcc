@@ -1,0 +1,30 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"dsh","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Run the tools."}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"e96e880c-8a3b-44b0-afd9-165abf9519ba"}
+{"type":"session/model","model":"deepseek-official/deepseek-v4-flash","effort":"high"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"Look first."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"Look first."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"command","command":"ls missing"}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_2","request":{"type":"approval","title":"Allow execute?","detail":"ls missing","options":[{"id":"allow-once","label":"Allow once","kind":"allow"},{"id":"reject-once","label":"Reject","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"allow-once"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"command","command":"ls missing","output":"[stderr]\nls: cannot access 'missing': No such file or directory","exit_code":2}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"interaction/requested","interaction_id":"int_2","turn_id":"turn_1","item_id":"item_3","request":{"type":"approval","title":"Allow edit?","detail":"/work/made.txt","options":[{"id":"allow-once","label":"Allow once","kind":"allow"},{"id":"reject-once","label":"Reject","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_2","resolution":{"type":"selected","option_id":"allow-once"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"fileRead","path":"/work/made.txt"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"fileRead","path":"/work/made.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","type":"command","command":"echo hi"}}
+{"type":"interaction/requested","interaction_id":"int_3","turn_id":"turn_1","item_id":"item_5","request":{"type":"approval","title":"Allow execute?","detail":"echo hi","options":[{"id":"allow-once","label":"Allow once","kind":"allow"},{"id":"reject-once","label":"Reject","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_3","resolution":{"type":"selected","option_id":"reject-once"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"declined","type":"command","command":"echo hi","output":"Error: the user rejected tool \"bash\""}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_6","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_6","text":"done"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_6","status":"completed","type":"agentMessage","text":"done"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":0,"output_tokens":0},"model_context_window":1000000,"context_used":6453}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed"}
+{"type":"thread/status","status":"idle"}

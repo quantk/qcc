@@ -1,0 +1,18 @@
+id = "provider-dsh"
+name = "DeepSeek Harness"
+description = "Runs local DeepSeek Harness sessions through dsh acp."
+version = "0.1.0"
+api = "0.21"
+wasm = "plugin.wasm"
+
+[permissions]
+deltas = true
+# A model listing is cut off after a while.
+timers = true
+process = ["dsh"]
+# The patch that sets qcc's permission modes inside dsh, which it reads at start.
+own-files = true
+# Skills are listed without a session: the project's from a thread's directory,
+# the user's from these home folders.
+files = true
+home-files = [".dsh/skills", ".agents/skills"]

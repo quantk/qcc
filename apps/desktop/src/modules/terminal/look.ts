@@ -64,8 +64,22 @@ export function currentLook(): Look {
   return known.look;
 }
 
+/**
+ * Where the icons of prompts and file lists may come from. They are private characters, for which
+ * Chromium looks through the named fonts only.
+ */
+const ICONS = [
+  "Symbols Nerd Font Mono",
+  "Symbols Nerd Font",
+  ...["JetBrainsMono", "FiraCode", "Hack", "CaskaydiaCove", "MesloLGS", "Iosevka"].flatMap((name) => [
+    `${name} Nerd Font Mono`,
+    `${name} Nerd Font`,
+  ]),
+  "MesloLGS NF",
+];
+
 /** The font as it is on the element: xterm.js measures it itself and knows no CSS variables. */
 export function fontOf(element: HTMLElement): { fontFamily: string; fontSize: number } {
   const { fontFamily, fontSize } = getComputedStyle(element);
-  return { fontFamily, fontSize: parseFloat(fontSize) };
+  return { fontFamily: [fontFamily, ...ICONS.map((name) => `"${name}"`)].join(", "), fontSize: parseFloat(fontSize) };
 }

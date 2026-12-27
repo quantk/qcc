@@ -79,9 +79,10 @@ let wantsFocus: string | null = null;
 
 /** Whether the user asked for this terminal by name, and not only came upon it. */
 export function takesFocus(id: string): boolean {
-  const wanted = wantsFocus === id;
-  if (wanted) wantsFocus = null;
-  return wanted;
+  if (wantsFocus !== id) return false;
+  // Not at once: React draws all twice in development, and asks twice.
+  setTimeout(() => (wantsFocus = wantsFocus === id ? null : wantsFocus));
+  return true;
 }
 
 export function showTerminal(terminal: Pick<Terminal, "id" | "thread_id">): void {

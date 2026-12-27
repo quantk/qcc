@@ -1015,7 +1015,7 @@ qcc settings provider [OPTIONS] <PROVIDER>
 
 ## qcc desktop
 
-Show and change the desktop app's settings: which blocks stand in which slots, widths, zoom, editor and other preferences. Open windows follow at once. Screen settings (zoom, timeline-text, sidebar-width, side-panel-width) are each device's own: the commands change those of the app on this computer, or with `--device <ID|NAME>` those of a paired remote device (`qcc remote devices`). The rest are shared by every device.
+Show and change the desktop app's settings: which blocks stand in which slots, widths, zoom, editor and other preferences. Open windows follow at once. Screen settings (zoom, timeline-text, sidebar-width, side-panel-width, vim-mode) are each device's own: the commands change those of the app on this computer, or with `--device <ID|NAME>` those of a paired remote device (`qcc remote devices`). The rest are shared by every device.
 
 - [`qcc desktop show`](#qcc-desktop-show) — Print every setting: its value, or the app's default.
 - [`qcc desktop set`](#qcc-desktop-set) — Change a setting. Open windows follow at once.
@@ -1039,7 +1039,7 @@ Change a setting. Open windows follow at once.
 qcc desktop set [OPTIONS] <KEY> <VALUE>
 ```
 
-- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
+- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `vim-mode`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
 - `<VALUE>` — Percent for zoom and timeline-text (`125`, `125%`); pixels for widths; true or false for switches; queue or steer for delivery; direct or all for agents-depth; started, recent or status for agents-sort.
 
 ### qcc desktop unset
@@ -1050,7 +1050,7 @@ Go back to the app's default for a setting.
 qcc desktop unset [OPTIONS] <KEY>
 ```
 
-- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
+- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `vim-mode`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
 
 ### qcc desktop reset
 

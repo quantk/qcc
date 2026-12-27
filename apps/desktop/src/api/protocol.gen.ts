@@ -725,6 +725,11 @@ export type DesktopSettings = {
 	/**  The timeline's text on top of `zoom`, in percent. */
 	timeline_text?: number | null,
 	/**
+	 *  The window is worked from the keyboard the way Vim is, with a mode for typing and
+	 *  one where letters are commands.
+	 */
+	vim_mode?: boolean | null,
+	/**
 	 *  The command that opens a file in the user's editor; `{file}`, `{line}` and
 	 *  `{column}` are filled in.
 	 */

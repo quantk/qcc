@@ -19,7 +19,7 @@ use crate::{out, print_json};
 #[derive(Args)]
 pub(crate) struct DesktopArgs {
     /// The device whose screen settings (zoom, timeline-text, sidebar-width,
-    /// side-panel-width) to show or change: `desktop` (the app on this computer, the
+    /// side-panel-width, vim-mode) to show or change: `desktop` (the app on this computer, the
     /// default) or a paired device's id or name (`qcc remote devices`). Other settings
     /// are shared by every device.
     #[arg(long, global = true, value_name = "ID|NAME")]
@@ -107,6 +107,8 @@ pub(crate) enum Key {
     SidebarWidth,
     /// Width of the side panel beside a thread, in pixels.
     SidePanelWidth,
+    /// Work the window from the keyboard the way Vim is.
+    VimMode,
     /// Command that opens a file in an editor; `{file}`, `{line}` and `{column}`
     /// are filled in.
     Editor,
@@ -124,11 +126,12 @@ pub(crate) enum Key {
     AgentsSort,
 }
 
-const KEYS: [Key; 11] = [
+const KEYS: [Key; 12] = [
     Key::Zoom,
     Key::TimelineText,
     Key::SidebarWidth,
     Key::SidePanelWidth,
+    Key::VimMode,
     Key::Editor,
     Key::ShowExamplePlugins,
     Key::ShowIgnoredFiles,
@@ -141,7 +144,10 @@ const KEYS: [Key; 11] = [
 impl Key {
     /// Kept for each device apart, as [`desktop::ScreenSettings`].
     fn per_device(self) -> bool {
-        matches!(self, Key::Zoom | Key::TimelineText | Key::SidebarWidth | Key::SidePanelWidth)
+        matches!(
+            self,
+            Key::Zoom | Key::TimelineText | Key::SidebarWidth | Key::SidePanelWidth | Key::VimMode
+        )
     }
 
     fn name(self) -> String {
@@ -156,6 +162,7 @@ impl Key {
             Key::TimelineText => percent(settings.timeline_text),
             Key::SidebarWidth => settings.sidebar_width.map(|width| width.to_string()),
             Key::SidePanelWidth => settings.side_panel_width.map(|width| width.to_string()),
+            Key::VimMode => settings.vim_mode.map(|on| on.to_string()),
             Key::Editor => settings.editor.clone(),
             Key::ShowExamplePlugins => settings.show_example_plugins.map(|on| on.to_string()),
             Key::ShowIgnoredFiles => settings.show_ignored_files.map(|on| on.to_string()),
@@ -173,7 +180,10 @@ impl Key {
             Key::SidebarWidth => "280",
             Key::SidePanelWidth => "half of the room",
             Key::Editor => "(found on the system)",
-            Key::ShowExamplePlugins | Key::ShowIgnoredFiles | Key::AgentsArchived => "false",
+            Key::VimMode
+            | Key::ShowExamplePlugins
+            | Key::ShowIgnoredFiles
+            | Key::AgentsArchived => "false",
             Key::Delivery => "queue",
             Key::AgentsDepth => "all",
             Key::AgentsSort => "started",
@@ -190,6 +200,7 @@ impl Key {
             Key::SidePanelWidth => {
                 settings.side_panel_width = Some(pixels(value, SIDE_PANEL_WIDTH)?);
             }
+            Key::VimMode => settings.vim_mode = Some(switch(value)?),
             Key::Editor => {
                 let command = value.trim();
                 if command.is_empty() {
@@ -234,6 +245,7 @@ impl Key {
             Key::TimelineText => settings.timeline_text = None,
             Key::SidebarWidth => settings.sidebar_width = None,
             Key::SidePanelWidth => settings.side_panel_width = None,
+            Key::VimMode => settings.vim_mode = None,
             Key::Editor => settings.editor = None,
             Key::ShowExamplePlugins => settings.show_example_plugins = None,
             Key::ShowIgnoredFiles => settings.show_ignored_files = None,

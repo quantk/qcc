@@ -42,6 +42,10 @@ pub struct DesktopSettings {
     /// The timeline's text on top of `zoom`, in percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline_text: Option<u32>,
+    /// The window is worked from the keyboard the way Vim is, with a mode for typing and
+    /// one where letters are commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vim_mode: Option<bool>,
     /// The command that opens a file in the user's editor; `{file}`, `{line}` and
     /// `{column}` are filled in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,7 +69,7 @@ pub struct DesktopSettings {
 }
 
 /// The settings each device keeps for itself: what suits a phone's screen does
-/// not suit a monitor's.
+/// not suit a monitor's, and it has no keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScreenSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,6 +80,8 @@ pub struct ScreenSettings {
     pub zoom: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline_text: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vim_mode: Option<bool>,
 }
 
 impl ScreenSettings {
@@ -91,6 +97,7 @@ impl DesktopSettings {
             side_panel_width: self.side_panel_width,
             zoom: self.zoom,
             timeline_text: self.timeline_text,
+            vim_mode: self.vim_mode,
         }
     }
 
@@ -100,8 +107,9 @@ impl DesktopSettings {
     }
 
     pub fn with_screen(self, screen: ScreenSettings) -> DesktopSettings {
-        let ScreenSettings { sidebar_width, side_panel_width, zoom, timeline_text } = screen;
-        DesktopSettings { sidebar_width, side_panel_width, zoom, timeline_text, ..self }
+        let ScreenSettings { sidebar_width, side_panel_width, zoom, timeline_text, vim_mode } =
+            screen;
+        DesktopSettings { sidebar_width, side_panel_width, zoom, timeline_text, vim_mode, ..self }
     }
 }
 

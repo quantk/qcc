@@ -105,8 +105,8 @@ enum Command {
     /// Show and change the desktop app's settings: which blocks stand in which
     /// slots, widths, zoom, editor and other preferences. Open windows follow at once.
     ///
-    /// Screen settings (zoom, timeline-text, sidebar-width, side-panel-width) are each
-    /// device's own: the commands change those of the app on this computer, or with
+    /// Screen settings (zoom, timeline-text, sidebar-width, side-panel-width, vim-mode)
+    /// are each device's own: the commands change those of the app on this computer, or with
     /// `--device <ID|NAME>` those of a paired remote device (`qcc remote devices`).
     /// The rest are shared by every device.
     Desktop(DesktopArgs),

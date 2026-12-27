@@ -5605,6 +5605,11 @@ mod remote {
             let phone_view = notification(&mut phone).await["params"]["settings"].clone();
             assert_eq!((&phone_view["zoom"], &phone_view["editor"]), (&json!(150), &json!("zed")));
 
+            // So does a mode of the keyboard, which a phone lacks.
+            assert!(daemon.qcc(&["desktop", "set", "vim-mode", "on"]).ok);
+            assert_eq!(app_next().await["vim_mode"], true);
+            assert_eq!(desktop_view(Some("phone"))["settings"].get("vim_mode"), None);
+
             // The CLI changes the phone's screen by name, and the phone hears of it.
             let output =
                 daemon.qcc(&["desktop", "set", "timeline-text", "120", "--device", "phone"]);
@@ -5629,7 +5634,10 @@ mod remote {
             &std::fs::read_to_string(dir.path().join("desktop.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(stored["devices"], json!({ "desktop": { "zoom": 90, "sidebar_width": 300 } }));
+        assert_eq!(
+            stored["devices"],
+            json!({ "desktop": { "zoom": 90, "sidebar_width": 300, "vim_mode": true } })
+        );
         assert_eq!(stored["settings"], json!({ "editor": "zed" }));
         let gone = daemon.qcc(&["desktop", "show", "--device", &device]);
         assert!(!gone.ok);

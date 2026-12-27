@@ -63,6 +63,8 @@ qcc desktop layout reset                         # the default layout again
   - `timeline-text` — the timeline's text on top of the zoom, 85–150 percent;
   - `sidebar-width` (200–520) and `side-panel-width` (260–1000), in pixels; without
     a width of its own the side panel takes half of what the sidebar leaves;
+  - `vim-mode` — true to work the window from the keyboard the way Vim is, with a
+    mode for typing and one where letters are commands;
   - `editor` — the command that opens a file, with `{file}`, `{line}` and
     `{column}` filled in (`code -g {file}:{line}:{column}`);
   - `show-example-plugins`, `show-ignored-files`, `agents-archived` — true or false;
@@ -76,8 +78,8 @@ qcc desktop layout reset                         # the default layout again
 ## Devices
 
 The user may open the app on a phone or a tablet too (`qcc remote devices` lists
-the paired ones). `zoom`, `timeline-text`, `sidebar-width` and `side-panel-width`
-are each device's own; the rest, the layout included, is shared by every device.
+the paired ones). `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width` and
+`vim-mode` are each device's own; the rest, the layout included, is shared by every device.
 The commands change the app on this computer; add `--device <id|name>` to see or
 change a paired device's own settings instead (`qcc desktop set zoom 90
 --device phone`). `qcc desktop show` marks them `[this device]`. When the user

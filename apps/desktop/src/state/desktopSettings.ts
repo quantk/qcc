@@ -17,6 +17,7 @@ export const KEYS: readonly DesktopKey[] = [
   "side_panel_width",
   "zoom",
   "timeline_text",
+  "vim_mode",
   "editor",
   "show_example_plugins",
   "show_ignored_files",

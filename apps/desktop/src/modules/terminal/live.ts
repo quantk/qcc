@@ -100,6 +100,19 @@ export async function openTerminal(thread: string): Promise<void> {
   }
 }
 
+/** `before`: the tabs as they stood. */
+export type ClosedTerminal = { terminal: Terminal; before: readonly OpenTab[] };
+
+/** Puts the tab back where it was. */
+export function keepTerminal({ terminal, before }: ClosedTerminal): void {
+  showTerminal(terminal);
+  const { open } = tabsOf(store().getState().threadTabs, terminal.thread_id);
+  const id = openTabId(TERMINAL_TAB, terminal.id);
+  const after = before.slice(before.findIndex((tab) => tab.id === id) + 1);
+  const next = after.find((tab) => open.some((each) => each.id === tab.id));
+  store().moveTab(terminal.thread_id, id, next?.id ?? null);
+}
+
 export function closeTerminal(id: string): void {
   store().api.call("terminal.close", { terminal: id }).catch(fail);
 }
@@ -128,10 +141,10 @@ function connected(): void {
 }
 
 /**
- * Follows the terminals. `ending` is asked when the user closes the tab of one with a program in
- * it; a terminal without a tab would be a program nobody sees.
+ * Follows the terminals. `ending` is asked when the user closes the tabs of some with a program in
+ * them; a terminal without a tab would be a program nobody sees.
  */
-export function startTerminals(ending: (terminal: Terminal) => void): () => void {
+export function startTerminals(ending: (busy: readonly ClosedTerminal[]) => void): () => void {
   const { api } = store();
   const stopNotifications = api.onNotification((notification) => {
     switch (notification.method) {
@@ -174,16 +187,18 @@ export function startTerminals(ending: (terminal: Terminal) => void): () => void
   };
   follow();
   const stopStore = store().subscribe(follow);
-  const stopTabs = store().onTabsClosed((thread, closed) => {
-    for (const { kind, key } of closed as readonly OpenTab[]) {
+  const stopTabs = store().onTabsClosed((thread, closed, before) => {
+    const busy: ClosedTerminal[] = [];
+    for (const { kind, key } of closed) {
       if (kind !== TERMINAL_TAB) continue;
       const terminal = allTerminals()[key];
       // Not among the tabs closed lately: there is nothing to open again.
       dropTab(thread, key);
       if (!terminal) continue;
-      if (terminal.running && !terminal.exited) ending(terminal);
+      if (terminal.running && !terminal.exited) busy.push({ terminal, before });
       else closeTerminal(key);
     }
+    if (busy.length > 0) ending(busy);
   });
   const dark = matchMedia(DARK);
   dark.addEventListener("change", tellColors);

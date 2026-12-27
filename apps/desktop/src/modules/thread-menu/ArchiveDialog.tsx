@@ -103,7 +103,7 @@ function TreeDialog(props: {
           <AlertDialogDescription>
             {members.length > 0 && "The threads it started go with it, at any depth."}
             {warning.working > 0 && " Working threads are stopped."}
-            {running.length > 0 && " What runs in their terminals is ended."}
+            {running.length > 0 && " What runs in the terminals is ended."}
             {warning.uncommitted > 0 && " Uncommitted work in their worktrees is discarded."}
             {warning.checking && " Checking the worktrees for uncommitted work…"}
           </AlertDialogDescription>

@@ -1,6 +1,5 @@
-import type { Terminal } from "../../api/protocol.gen";
 import { terminalName } from "../../state/terminals";
-import { closeTerminal, showTerminal } from "./live";
+import { type ClosedTerminal, closeTerminal, keepTerminal } from "./live";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,29 +11,31 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-/** Its tab was closed with a program in it. */
-export function EndDialog({ terminal, close }: { terminal: Terminal; close: () => void }) {
+/** Their tabs were closed with programs in them. */
+export function EndDialog({ closed, close }: { closed: readonly ClosedTerminal[]; close: () => void }) {
+  const one = closed.length === 1;
   const keep = () => {
     close();
-    showTerminal(terminal);
+    // From the right, so that each finds the one it stood before.
+    for (const each of closed.toReversed()) keepTerminal(each);
   };
   const end = () => {
     close();
-    closeTerminal(terminal.id);
+    for (const { terminal } of closed) closeTerminal(terminal.id);
   };
   return (
     <AlertDialog open onOpenChange={(open) => !open && keep()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>End what runs in {terminalName(terminal)}?</AlertDialogTitle>
+          <AlertDialogTitle>End what runs in {closed.map(({ terminal }) => terminalName(terminal)).join(", ")}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {terminal.running} is still running there. To keep it out of sight, hide the side panel instead (Ctrl+B).
+            {closed.map(({ terminal }) => terminal.running).join(", ")} {one ? "is" : "are"} still running there. To keep {one ? "it" : "them"} out of sight, hide the side panel instead (Ctrl+B).
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep it</AlertDialogCancel>
+          <AlertDialogCancel>Keep {one ? "it" : "them"}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={end}>
-            End it
+            End {one ? "it" : "them"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

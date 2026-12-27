@@ -1,7 +1,6 @@
 // One terminal drawn in this window by xterm.js. It holds nothing that the daemon does not: taken away
 // with its tab, it is made anew from a snapshot when the tab comes back.
 
-import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 
@@ -11,6 +10,7 @@ import { store } from "../../state/store";
 import { quotedOutput } from "../../state/terminals";
 import { matchesShortcut } from "../../ui/registry";
 import { copyText } from "../../util/clipboard";
+import { Finder } from "./finder";
 import { COPY_KEY, FIND_KEY, PASTE_KEY, isWindowKey } from "./keys";
 import { LinkFinder, follows, isWebAddress, openAddress } from "./links";
 import { addView, drawn, fail, removeView } from "./live";
@@ -37,7 +37,7 @@ export type ScreenEvents = {
 
 export class Screen {
   private readonly terminal: Terminal;
-  private readonly search = new SearchAddon();
+  private readonly search = new Finder();
   private readonly view: number;
   private readonly cleanups: (() => void)[] = [];
   private asked = { cols: 0, rows: 0, claim: false };

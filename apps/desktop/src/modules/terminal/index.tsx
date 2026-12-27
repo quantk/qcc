@@ -104,6 +104,6 @@ export const terminalModule: UiModule = {
         if (here !== null) void openTerminal(here);
       },
     });
-    return startTerminals((terminal) => ui.showDialog(({ close }) => <EndDialog terminal={terminal} close={close} />));
+    return startTerminals((busy) => ui.showDialog(({ close }) => <EndDialog closed={busy} close={close} />));
   },
 };

@@ -118,7 +118,7 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
           className={cn(
             ZONE_FRAME.panel,
             "min-h-0 min-w-0 bg-background",
-            inRows ? "relative grid grid-rows-subgrid border-l" : "flex flex-col",
+            inRows ? "relative grid grid-cols-1 grid-rows-subgrid border-l" : "flex flex-col",
             covers && "z-20 border-l shadow-xl",
             covers && (phone ? "absolute inset-y-0 right-0" : "justify-self-end"),
           )}

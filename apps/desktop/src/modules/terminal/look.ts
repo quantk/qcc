@@ -45,6 +45,7 @@ export function currentLook(): Look {
     background,
     cursor: colors.cursor,
     cursorAccent: background,
+    overviewRulerBorder: background,
     selectionBackground: over("color-mix(in srgb, var(--brand) 35%, transparent)"),
     selectionInactiveBackground: over("color-mix(in srgb, var(--brand) 20%, transparent)"),
     scrollbarSliderBackground: over("color-mix(in srgb, var(--text) 15%, transparent)"),

@@ -270,6 +270,8 @@ type Live = {
 
 type Followed = { holders: number; live: Live | null };
 
+type TabsClosedListener = (threadId: ThreadId, closed: readonly tabs.OpenTab[], before: readonly tabs.OpenTab[]) => void;
+
 const defaultSchedule = (run: () => void) => {
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
   else queueMicrotask(run);
@@ -330,7 +332,7 @@ export class AppStore {
   private watch: number | null = null;
   private followed = new Map<ThreadId, Followed>();
   private archiveRuns = new Map<number, ThreadId>();
-  private closedListeners = new Set<(threadId: ThreadId, closed: readonly tabs.OpenTab[]) => void>();
+  private closedListeners = new Set<TabsClosedListener>();
   /** By path: attachments never change. */
   private attachmentUrls = new Map<string, Promise<string | null>>();
   /** Settings changed here that the daemon has not confirmed yet. */
@@ -1000,8 +1002,8 @@ export class AppStore {
     this.go({ thread: threadId, view: this.state.view, tab, centre: block, panel: this.panelShown() }, true);
   }
 
-  /** Told of the tabs the user closes. */
-  onTabsClosed = (listener: (threadId: ThreadId, closed: readonly tabs.OpenTab[]) => void): (() => void) => {
+  /** Told of the tabs the user closes, and of all the tabs as they stood. */
+  onTabsClosed = (listener: TabsClosedListener): (() => void) => {
     this.closedListeners.add(listener);
     return () => this.closedListeners.delete(listener);
   };
@@ -1011,7 +1013,7 @@ export class AppStore {
     this.setThreadTabs(change(this.state.threadTabs));
     const left = new Set(tabs.tabsOf(this.state.threadTabs, threadId).open);
     const closed = before.filter((tab) => !left.has(tab));
-    if (closed.length > 0) for (const listener of this.closedListeners) listener(threadId, closed);
+    if (closed.length > 0) for (const listener of this.closedListeners) listener(threadId, closed, before);
   }
 
   closeTabs = (threadId: ThreadId, ids: readonly string[]) => {

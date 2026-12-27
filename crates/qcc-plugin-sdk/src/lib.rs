@@ -28,7 +28,10 @@
 //!                 fork: ForkSupport::None,
 //!                 native_memory: NativeMemory::None,
 //!                 read_native_memory: false,
+//!                 list_folders: false,
 //!             },
+//!             // The program the agent runs, `None` if it runs none.
+//!             program: None,
 //!             // An SVG document of the agent's mark, or `None` for its initials.
 //!             icon: None,
 //!         }
@@ -83,6 +86,7 @@ pub mod json {
         value.get(name).and_then(Value::as_str).unwrap_or("")
     }
 }
+pub mod home;
 #[cfg(feature = "jsonrpc")]
 pub mod jsonrpc;
 pub mod lines;
@@ -99,16 +103,16 @@ pub use bindings::qcc::plugin::{
 };
 
 use types::{
-    AgentCommand, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo, CommandResult,
-    Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint, EnvironmentDeliver,
-    EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove,
-    EnvironmentRequest, EnvironmentRestore, Event, HttpResponse, InteractionAnswer,
-    InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport,
-    OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionContext,
-    SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
-    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
-    TranscriberStatus, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
-    UiRender, UiRequest, UiViewInfo,
+    AgentCommand, AgentFolder, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo,
+    CommandResult, Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint,
+    EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery,
+    EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, Event, HttpResponse,
+    InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead,
+    NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest,
+    SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread,
+    SkillInfo, SkillRef, TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
+    TokenUsage, TranscribeRequest, TranscriberStatus, TranscriptionRequest, TurnBoundary,
+    TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -243,6 +247,17 @@ pub trait Provider {
     /// [`Outcome::NativeMemory`].
     fn read_native_memory(&mut self) -> Result<Reply<NativeMemoryReport>, String> {
         Err("this provider does not read its agent's memory".into())
+    }
+
+    /// The folders the user worked in with the agent, for qcc to offer as projects.
+    /// Called only if the provider declared the `list_folders` capability and the
+    /// plugin has the `agent-folders` permission. Read from what the agent keeps
+    /// (see [`home`]) or asked of its CLI, which changes nothing of the agent's.
+    /// Take no more than the path, the agent's name of it, when it was last used
+    /// and how many sessions it has: nothing of what was said in them. Answer a
+    /// deferred call with [`Outcome::Folders`].
+    fn folders(&mut self) -> Result<Reply<Vec<AgentFolder>>, String> {
+        Ok(Reply::Now(Vec::new()))
     }
 }
 
@@ -795,6 +810,9 @@ pub mod __private {
                     }
                     ProviderRequest::ReadRateLimits => {
                         provider.rate_limits().map(|r| reply(r, Outcome::RateLimits))
+                    }
+                    ProviderRequest::ListFolders => {
+                        provider.folders().map(|r| reply(r, Outcome::Folders))
                     }
                     ProviderRequest::ReadNativeMemory => {
                         provider.read_native_memory().map(|r| reply(r, Outcome::NativeMemory))

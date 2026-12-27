@@ -11,8 +11,9 @@
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
-/// `transcription`: `transcription`).
-package qcc:plugin@0.21.0;
+/// `transcription`: `transcription`), and the requests to a provider for the user's
+/// folders (`list-folders`: `agent-folders`).
+package qcc:plugin@0.22.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -570,6 +571,32 @@ interface types {
     /// The provider reads what its agent keeps in its own memory
     /// (`read-native-memory`), for it to be taken elsewhere.
     read-native-memory: bool,
+    /// The provider tells which folders the user worked in with its agent
+    /// (`list-folders`). Asked only of a plugin with the `agent-folders` permission.
+    list-folders: bool,
+  }
+
+  /// The program of a provider's agent. The daemon looks for it, where the user said
+  /// or on `PATH`, to tell which agents are installed.
+  record agent-program {
+    /// The name the provider spawns it by, one its `process` permission lists.
+    name: string,
+    /// How to install it: a command shown to the user, which qcc never runs.
+    install: string,
+    /// Where installing it is described.
+    url: option<string>,
+  }
+
+  /// A folder the user worked in with the agent.
+  record agent-folder {
+    /// Absolute.
+    path: string,
+    /// The agent's own name of it, when it has one.
+    name: option<string>,
+    /// When it last worked there, in milliseconds since the Unix epoch.
+    last-used: option<u64>,
+    /// How many sessions the agent keeps of it.
+    sessions: option<u32>,
   }
 
   record provider-info {
@@ -581,6 +608,9 @@ interface types {
     /// background fits best. Larger than 16 KiB or not an SVG: left out. Absent:
     /// the app shows the name's initials.
     icon: option<string>,
+    /// The program the agent needs on the user's computer. Absent: it needs none,
+    /// and the agent is always there.
+    program: option<agent-program>,
   }
 
   record environment-info {
@@ -1121,6 +1151,11 @@ interface types {
     /// to take it over (`agent-memory.read`). Sent only to a provider that declared
     /// `read-native-memory`. Answered with `native-memory`.
     read-native-memory,
+    /// The folders the user worked in with the agent, from what the agent keeps on
+    /// this computer or what its CLI tells. Read only: nothing of the agent's is
+    /// changed. Answered with `folders`. Asked only of a provider that declares
+    /// `list-folders`.
+    list-folders,
   }
 
   record provider-call {
@@ -1532,6 +1567,8 @@ interface types {
     session-context(session-context),
     /// What the agent keeps in its own memory.
     native-memory(native-memory-report),
+    /// The folders the agent worked in.
+    folders(list<agent-folder>),
     /// Whether the plugin can turn speech into text now.
     transcriber-status(transcriber-status),
     /// The text of a recording; empty when nothing was said.
@@ -1772,6 +1809,24 @@ interface files {
   /// to whole characters; none when there is no such file. For a file read only
   /// for what it says first, such as the first lines of a log.
   head: func(root: root, path: string, max-bytes: u32) -> result<option<string>, string>;
+
+  /// What a folder holds: its entries with when each was last written.
+  record entry {
+    name: string,
+    is-dir: bool,
+    /// In milliseconds since the Unix epoch.
+    modified: u64,
+  }
+
+  /// Like `list`, with what each entry is and when it was written: for finding the
+  /// latest of many files without reading any.
+  entries: func(root: root, dir: string) -> result<list<entry>, string>;
+  /// The names of the values in one table of a JSON or TOML file (`.toml`): the
+  /// keys of the object at `table`, a top-level key, or of the whole file without
+  /// one. The values are not handed over, so that a file holding secrets beside
+  /// the names can be asked about. None when there is no such file; empty when it
+  /// has no such table. A file up to 16 MiB.
+  keys: func(root: root, path: string, table: option<string>) -> result<option<list<string>>, string>;
 }
 
 /// Permission `own-files`. Write text files in the plugin's own data folder, for

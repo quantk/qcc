@@ -2,7 +2,9 @@
 
 pub mod opencode;
 
-use qcc_acp::{Acp, Agent, Catalog, Dialect, Location, Place, SessionUsage};
+use qcc_acp::{
+    Acp, Agent, Catalog, Dialect, Folders, FoldersCommand, Location, Place, SessionUsage,
+};
 use qcc_plugin_sdk::prelude::*;
 
 /// As opencode's docs (opencode.ai/docs/skills, /docs/commands) say it finds them, what wins
@@ -70,6 +72,17 @@ const AGENTS: &[Agent] = &[Agent {
     untitled_prefix: Some("New session - "),
     icon: Some(include_str!("../icons/opencode.svg")),
     catalog: Some(&OPENCODE_CATALOG),
+    install: "curl -fsSL https://opencode.ai/v2/install | bash",
+    url: Some("https://opencode.ai/docs/"),
+    folders: Some(&Folders {
+        files: Some(opencode::stored_folders),
+        command: Some(FoldersCommand {
+            // `--standalone` runs a private server that ends with the command.
+            args: &["api", "--standalone", "GET", "/api/project"],
+            env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1")],
+            parse: opencode::listed_folders,
+        }),
+    }),
     dialect: Dialect::PLAIN,
 }];
 

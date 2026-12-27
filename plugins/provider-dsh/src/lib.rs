@@ -5,7 +5,9 @@
 //! the choice of the signed-in account's model, which dsh's own settings and environment do not
 //! give, and qcc's skills in the catalog of dsh's `skill` tool.
 
-use qcc_acp::{Acp, Agent, Catalog, Dialect, Launch, Launched, Location, Place};
+mod folders;
+
+use qcc_acp::{Acp, Agent, Catalog, Dialect, Folders, Launch, Launched, Location, Place};
 use qcc_plugin_sdk::READ_ONLY_COMMANDS;
 use qcc_plugin_sdk::prelude::*;
 use serde_json::{Value, json};
@@ -60,6 +62,9 @@ const AGENTS: &[Agent] = &[Agent {
     untitled_prefix: None,
     icon: Some(include_str!("../icon.svg")),
     catalog: Some(&DSH_CATALOG),
+    install: "npm install -g @deepseek-ai/dsh",
+    url: Some("https://www.npmjs.com/package/@deepseek-ai/dsh"),
+    folders: Some(&Folders { files: Some(folders::list), command: None }),
     dialect: DIALECT,
 }];
 

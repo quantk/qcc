@@ -13,4 +13,4 @@ pub mod provider;
 pub use catalog::{Catalog, Fs, Location, Place};
 pub use dialect::{Dialect, Launch, Launched};
 pub use models::{EffortSuffix, Format, ModelsListing};
-pub use provider::{Acp, Agent, ExtraArgs, PermissionEnv, SessionUsage};
+pub use provider::{Acp, Agent, ExtraArgs, Folders, FoldersCommand, PermissionEnv, SessionUsage};

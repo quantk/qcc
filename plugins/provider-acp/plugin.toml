@@ -2,7 +2,7 @@ id = "provider-acp"
 name = "ACP agents"
 description = "Runs agents that speak the Agent Client Protocol, such as opencode."
 version = "0.1.0"
-api = "0.21"
+api = "0.22"
 wasm = "plugin.wasm"
 
 [permissions]
@@ -13,4 +13,12 @@ process = ["opencode"]
 # Skills and commands are listed without a session: the project's from a thread's directory,
 # the user's from these home folders.
 files = true
-home-files = [".config/opencode", ".agents/skills", ".claude/skills"]
+home-files = [
+  ".config/opencode",
+  ".agents/skills",
+  ".claude/skills",
+  ".local/share/opencode/storage/project",
+]
+# The folders it was run in, offered as projects: what `opencode api GET /api/project`
+# answers, and the project files of versions before its database.
+agent-folders = true

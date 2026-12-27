@@ -36,6 +36,7 @@ fn permissions_info(permissions: &Permissions) -> PluginPermissions {
         native_memory: permissions.native_memory,
         project_keys: permissions.project_keys,
         read_native_memory: permissions.read_native_memory,
+        agent_folders: permissions.agent_folders,
         transcription: permissions.transcription,
         process: permissions.process.clone(),
         home_files: permissions.home_files.clone(),

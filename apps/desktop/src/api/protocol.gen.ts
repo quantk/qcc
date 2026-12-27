@@ -17,6 +17,16 @@ export type AgentCommand = {
 	source?: string | null,
 };
 
+/**  The program of a provider's agent, as the provider describes it. */
+export type AgentProgram = {
+	/**  The name the plugin runs it by. */
+	name: string,
+	/**  How to install it: a command for the user to run, which qcc never runs. */
+	install: string,
+	/**  Where installing it is described. */
+	url?: string | null,
+};
+
 /**  A skill an agent finds by itself (its own folders, its plugins), as it reports it. */
 export type AgentSkill = {
 	name: string,
@@ -1527,6 +1537,8 @@ export type PluginPermissions = {
 	read_native_memory?: boolean,
 	/**  Turns speech into text for voice input: hears the user's recordings. */
 	transcription?: boolean,
+	/**  Tells qcc which folders the user worked in with its agents. */
+	agent_folders?: boolean,
 	/**  Executables the plugin may run. */
 	process: string[],
 	/**  Folders of the user's home whose files it reads, relative to the home. */
@@ -1670,6 +1682,8 @@ export type ProviderCapabilities = {
 	 *  take it over.
 	 */
 	read_native_memory?: boolean,
+	/**  The provider tells which folders the user worked in with its agent. */
+	list_folders?: boolean,
 };
 
 export type ProviderCommandsParams = {
@@ -1696,6 +1710,11 @@ export type ProviderInfo = {
 	 *  it in the color of the text around it. Absent: they show the name's initials.
 	 */
 	icon?: string | null,
+	/**
+	 *  The program that must be on this computer for the agent to run. Absent: it
+	 *  needs none.
+	 */
+	program?: AgentProgram | null,
 };
 
 export type ProviderLimits = {

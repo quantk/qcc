@@ -1063,7 +1063,10 @@ impl Provider for Echo {
                 fork: ForkSupport::Any,
                 native_memory: NativeMemory::Switchable,
                 read_native_memory: false,
+                list_folders: false,
             },
+            // Runs no program: always there.
+            program: None,
         }
     }
 

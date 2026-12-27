@@ -1944,6 +1944,9 @@ pub struct PluginPermissions {
     /// Turns speech into text for voice input: hears the user's recordings.
     #[serde(default)]
     pub transcription: bool,
+    /// Tells qcc which folders the user worked in with its agents.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_folders: bool,
     /// Executables the plugin may run.
     pub process: Vec<String>,
     /// Folders of the user's home whose files it reads, relative to the home.

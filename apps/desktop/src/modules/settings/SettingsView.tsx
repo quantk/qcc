@@ -544,6 +544,7 @@ function PluginCard(props: {
     permissions.native_memory && "replaces agents' memory",
     permissions.project_keys && "knows repositories",
     permissions.read_native_memory && "reads agents' memory",
+    permissions.agent_folders && "lists the folders you used its agents in",
     permissions.process.length > 0 && `runs ${permissions.process.join(", ")}`,
     (permissions.home_files ?? []).length > 0 &&
       `reads ${(permissions.home_files ?? []).map((dir) => `~/${dir}`).join(", ")}`,

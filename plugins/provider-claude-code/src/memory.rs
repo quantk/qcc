@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use qcc_plugin_sdk::files::{self, Root};
+use qcc_plugin_sdk::home::timestamp;
 use qcc_plugin_sdk::types::{MemoryKind, NativeMemoryItem, NativeMemoryReport, NativeMemorySkip};
 
 const PROJECTS: &str = ".claude/projects";
@@ -203,28 +204,6 @@ pub fn entry(
         created_at: fields.get("modified").and_then(|time| timestamp(time)),
         session: fields.get("originSessionId").cloned(),
     })
-}
-
-/// Milliseconds since the Unix epoch of `2026-11-01T07:58:56.174Z`.
-fn timestamp(text: &str) -> Option<u64> {
-    let (date, time) = text.split_once('T')?;
-    let mut date = date.split('-').map(|part| part.parse::<i64>().ok());
-    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
-    let time = time.trim_end_matches('Z');
-    let (clock, fraction) = time.split_once('.').unwrap_or((time, "0"));
-    let mut clock = clock.split(':').map(|part| part.parse::<i64>().ok());
-    let (hour, minute, second) = (clock.next()??, clock.next()??, clock.next()?.unwrap_or(0));
-    let millis: i64 = format!("{fraction:0<3}")[..3].parse().ok()?;
-    // Days from the civil date (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let seconds = days * 86_400 + hour * 3600 + minute * 60 + second;
-    u64::try_from(seconds * 1000 + millis).ok()
 }
 
 #[cfg(test)]

@@ -104,6 +104,9 @@ pub struct ProviderCapabilities {
     /// take it over.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_native_memory: bool,
+    /// The provider tells which folders the user worked in with its agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub list_folders: bool,
 }
 
 /// What a provider can do about the memory its agent keeps by itself between
@@ -154,6 +157,38 @@ pub struct ProviderInfo {
     /// it in the color of the text around it. Absent: they show the name's initials.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The program that must be on this computer for the agent to run. Absent: it
+    /// needs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<AgentProgram>,
+}
+
+/// The program of a provider's agent, as the provider describes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AgentProgram {
+    /// The name the plugin runs it by.
+    pub name: String,
+    /// How to install it: a command for the user to run, which qcc never runs.
+    pub install: String,
+    /// Where installing it is described.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// A folder the user worked in with an agent, as its provider tells it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AgentFolder {
+    /// Absolute.
+    pub path: String,
+    /// The agent's own name of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// When the agent last worked there, in milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<u64>,
+    /// How many sessions the agent keeps of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<u32>,
 }
 
 impl ProviderInfo {

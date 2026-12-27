@@ -12,6 +12,7 @@
 //! daemon.
 
 mod bench;
+mod home;
 mod scripted;
 
 use std::path::{Path, PathBuf};
@@ -36,6 +37,7 @@ use qcc_runtime::{
 
 pub use bench::home_folder;
 pub use bench::{Bench, BenchBuilder, Daemon, Network};
+pub use home::DirHome;
 pub use qcc_plugin_host::{
     HttpReply, HttpRequest, PluginRequest, SecretValue, ThreadSummary, ThreadsAnswer, ThreadsCall,
     TranscriberStatus, TranscriptionRequest,

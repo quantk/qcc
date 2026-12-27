@@ -8,14 +8,14 @@
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use grep_matcher::Matcher as _;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
 use qcc_domain::guess_mime;
-use qcc_plugin_host::FileRoot;
+use qcc_plugin_host::{FileEntry, FileRoot};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     FileContent, PathMatch, SearchMatch, ThreadListDirParams, ThreadListDirResult,
@@ -28,6 +28,8 @@ use crate::paths::{DEFAULT_LIMIT, MAX_LIMIT, list_dir, slashed, walker};
 
 /// The largest file a plugin reads or writes whole.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
+/// The largest file `files.keys` reads.
+const MAX_KEYS_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The largest text `thread.read_file` reads unless asked for less or more.
 pub(super) const DEFAULT_TEXT_BYTES: u64 = 2 * 1024 * 1024;
@@ -242,6 +244,65 @@ impl Core {
                 Ok(Some(String::from_utf8(bytes).unwrap_or_default()))
             }
         }
+    }
+
+    /// The entries of a folder, with when each was last written. An entry that
+    /// cannot be told about is left out.
+    pub(super) fn plugin_list_entries(
+        &self,
+        plugin: &str,
+        root: &FileRoot,
+        dir: &str,
+    ) -> Result<Vec<FileEntry>, String> {
+        let Some(dir) = inside(&self.file_root(plugin, root)?, dir)? else {
+            return Ok(Vec::new());
+        };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Ok(Vec::new());
+        };
+        let mut entries: Vec<FileEntry> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let metadata = entry.path().metadata().ok()?;
+                let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+                let modified = u64::try_from(modified.as_millis()).ok()?;
+                Some(FileEntry { name, is_dir: metadata.is_dir(), modified })
+            })
+            .collect();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
+    }
+
+    /// The keys of a table of a JSON or TOML file, which may be larger than what
+    /// `read` hands over, since only the names go to the plugin.
+    pub(super) fn plugin_object_keys(
+        &self,
+        plugin: &str,
+        root: &FileRoot,
+        path: &str,
+        table: Option<&str>,
+    ) -> Result<Option<Vec<String>>, String> {
+        let Some(path) = inside(&self.file_root(plugin, root)?, path)? else {
+            return Ok(None);
+        };
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let file =
+            std::fs::File::open(&path).map_err(|error| format!("cannot read {path:?}: {error}"))?;
+        let mut bytes = Vec::new();
+        file.take(MAX_KEYS_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("cannot read {path:?}: {error}"))?;
+        if bytes.len() as u64 > MAX_KEYS_FILE_BYTES {
+            return Err(format!("{path:?} is larger than {MAX_KEYS_FILE_BYTES} bytes"));
+        }
+        let text = String::from_utf8(bytes).map_err(|_| format!("{path:?} is not text"))?;
+        let toml = path.extension().is_some_and(|extension| extension == "toml");
+        qcc_plugin_host::object_keys(&text, toml, table)
+            .map(Some)
+            .map_err(|error| format!("cannot read {path:?}: {error}"))
     }
 
     pub(super) fn plugin_list_files(

@@ -490,6 +490,7 @@ pub fn plugin(plugin: &PluginInfo) -> String {
         ("native-memory", permissions.native_memory),
         ("project-keys", permissions.project_keys),
         ("read-native-memory", permissions.read_native_memory),
+        ("agent-folders", permissions.agent_folders),
         ("transcription", permissions.transcription),
     ] {
         if on {

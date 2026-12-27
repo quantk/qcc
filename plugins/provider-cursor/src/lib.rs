@@ -52,6 +52,11 @@ const AGENTS: &[Agent] = &[Agent {
     untitled_prefix: None,
     icon: Some(include_str!("../icon.svg")),
     catalog: Some(&CURSOR_CATALOG),
+    install: "curl https://cursor.com/install -fsS | bash",
+    url: Some("https://cursor.com/docs/cli/installation"),
+    // Cursor keeps its chats under hashes and slugs of their folders, which do not say
+    // for sure which folder that was.
+    folders: None,
     dialect: Dialect::PLAIN,
 }];
 

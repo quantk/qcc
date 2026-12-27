@@ -1,8 +1,9 @@
 //! Translation between the WIT types and the domain. The only place that knows both.
 
 use qcc_domain::{
-    AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, NativeMemory, ProjectKey,
-    SettingColumn, SettingColumnKind, SettingField, SettingKind, SkillOrigin,
+    AgentCommand, AgentFolder, AgentProgram, AgentSkill, Attachment, Compaction, ForkSupport,
+    NativeMemory, ProjectKey, SettingColumn, SettingColumnKind, SettingField, SettingKind,
+    SkillOrigin,
 };
 use qcc_domain::{
     ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam, DeliverMode, Delta,
@@ -359,6 +360,7 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                 fork: fork_from_wit(p.capabilities.fork),
                 native_memory: native_memory_from_wit(p.capabilities.native_memory),
                 read_native_memory: p.capabilities.read_native_memory,
+                list_folders: p.capabilities.list_folders,
                 permission_modes: p
                     .capabilities
                     .permission_modes
@@ -368,6 +370,11 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
             },
             // A mark the app could not draw is better left out than shown broken.
             icon: p.icon.filter(|icon| plausible_icon(icon)),
+            program: p.program.map(|program| AgentProgram {
+                name: program.name,
+                install: program.install,
+                url: program.url,
+            }),
         }),
         wit::Contribution::Environment(e) => Contribution::Environment(EnvironmentInfo {
             id: e.id,
@@ -592,8 +599,14 @@ pub(crate) fn provider_info(info: ProviderInfo) -> wit::ProviderInfo {
             },
             native_memory: native_memory_to_wit(c.native_memory),
             read_native_memory: c.read_native_memory,
+            list_folders: c.list_folders,
         },
         icon: info.icon,
+        program: info.program.map(|program| wit::AgentProgram {
+            name: program.name,
+            install: program.install,
+            url: program.url,
+        }),
     }
 }
 
@@ -772,6 +785,17 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         wit::Outcome::NativeMemory(read) => {
             Outcome::NativeMemory(native_memory_from_wit_read(read))
         }
+        wit::Outcome::Folders(folders) => Outcome::Folders(
+            folders
+                .into_iter()
+                .map(|folder| AgentFolder {
+                    path: folder.path,
+                    name: folder.name,
+                    last_used: folder.last_used,
+                    sessions: folder.sessions,
+                })
+                .collect(),
+        ),
         wit::Outcome::TranscriberStatus(status) => Outcome::TranscriberStatus(match status {
             wit::TranscriberStatus::Ready => TranscriberStatus::Ready,
             wit::TranscriberStatus::Unavailable(why) => TranscriberStatus::Unavailable(why),
@@ -919,6 +943,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                 ProviderRequest::ListCommands { cwd } => wit::ProviderRequest::ListCommands(cwd),
                 ProviderRequest::ReadRateLimits => wit::ProviderRequest::ReadRateLimits,
                 ProviderRequest::ReadNativeMemory => wit::ProviderRequest::ReadNativeMemory,
+                ProviderRequest::ListFolders => wit::ProviderRequest::ListFolders,
             },
             provider: provider.0,
         }),

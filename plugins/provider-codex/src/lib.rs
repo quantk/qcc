@@ -2,6 +2,7 @@
 //! the pure [`bridge`]; this file only moves bytes between the process and the bridge.
 
 pub mod bridge;
+pub mod folders;
 pub mod limits;
 pub mod memory;
 pub mod models;
@@ -49,7 +50,13 @@ impl Provider for Codex {
                 fork: ForkSupport::Any,
                 native_memory: NativeMemory::Switchable,
                 read_native_memory: true,
+                list_folders: true,
             },
+            program: Some(AgentProgram {
+                name: "codex".into(),
+                install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh".into(),
+                url: Some("https://github.com/openai/codex".into()),
+            }),
         }
     }
 
@@ -141,6 +148,10 @@ impl Provider for Codex {
 
     fn read_native_memory(&mut self) -> Result<Reply<NativeMemoryReport>, String> {
         Ok(Reply::Now(memory::read_host()))
+    }
+
+    fn folders(&mut self) -> Result<Reply<Vec<AgentFolder>>, String> {
+        Ok(Reply::Now(folders::list(&qcc_plugin_sdk::home::HostHome)))
     }
 }
 

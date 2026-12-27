@@ -344,6 +344,12 @@ impl Core {
             ThreadsCall::FileHead { root, path, max_bytes } => {
                 self.plugin_file_head(plugin, &root, &path, max_bytes).map(ThreadsAnswer::File)
             }
+            ThreadsCall::ListEntries { root, dir } => {
+                self.plugin_list_entries(plugin, &root, &dir).map(ThreadsAnswer::Entries)
+            }
+            ThreadsCall::ObjectKeys { root, path, table } => self
+                .plugin_object_keys(plugin, &root, &path, table.as_deref())
+                .map(ThreadsAnswer::Keys),
             ThreadsCall::WriteFile { path, content } => self
                 .plugin_write_file(plugin, &path, &content)
                 .map(|path| ThreadsAnswer::File(Some(path))),

@@ -143,6 +143,10 @@ pub enum ProviderRequest {
     /// What the agent keeps in its own memory. Only for providers that declared
     /// `read_native_memory`; answered with [`Outcome::NativeMemory`].
     ReadNativeMemory,
+    /// The folders the user worked in with the agent. Only for providers that
+    /// declared `list_folders`, of a plugin with the `agent_folders` permission;
+    /// answered with [`Outcome::Folders`].
+    ListFolders,
     /// Only for providers that declared `compact`, while no turn runs.
     Compact {
         thread: ThreadId,
@@ -422,6 +426,17 @@ pub enum ThreadsCall {
         path: String,
         max_bytes: u32,
     },
+    /// The `files` import: the entries of a folder, with when each was written.
+    ListEntries {
+        root: FileRoot,
+        dir: String,
+    },
+    /// The `files` import: the names in one table of a JSON or TOML file.
+    ObjectKeys {
+        root: FileRoot,
+        path: String,
+        table: Option<String>,
+    },
     /// The `own-files` import, checked against the `own-files` permission: replace a
     /// file of the plugin's own folder. Answered with its absolute path.
     WriteFile {
@@ -466,6 +481,15 @@ pub enum FileRoot {
     Home,
 }
 
+/// One entry of a folder, as `files.entries` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEntry {
+    pub name: String,
+    pub is_dir: bool,
+    /// When it was last written, in milliseconds since the Unix epoch.
+    pub modified: u64,
+}
+
 /// A comment a plugin leaves. Its author's `plugin` is the caller, whatever the
 /// plugin says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -507,6 +531,9 @@ pub enum ThreadsAnswer {
     /// A file's text; `None` when there is no such file.
     File(Option<String>),
     Names(Vec<String>),
+    Entries(Vec<FileEntry>),
+    /// The keys of a table; `None` when there is no such file.
+    Keys(Option<Vec<String>>),
     /// `None` when there is no such secret.
     Secret(Option<SecretValue>),
     ProjectKey(ProjectKey),
@@ -572,6 +599,7 @@ pub enum Outcome {
         replaces_memory: bool,
     },
     NativeMemory(NativeMemoryReport),
+    Folders(Vec<qcc_domain::AgentFolder>),
     TranscriberStatus(TranscriberStatus),
     /// The text of a recording; empty when nothing was said.
     Transcript(String),

@@ -1,6 +1,10 @@
 //! Agent Client Protocol provider for local Antigravity CLI (`agy acp`).
 
-use qcc_acp::{Acp, Agent, Catalog, Dialect, EffortSuffix, Format, Location, ModelsListing, Place};
+mod folders;
+
+use qcc_acp::{
+    Acp, Agent, Catalog, Dialect, EffortSuffix, Folders, Format, Location, ModelsListing, Place,
+};
 use qcc_plugin_sdk::prelude::*;
 
 /// Where `agy` looks for skills on disk without starting a session, and its built-in slash
@@ -82,6 +86,9 @@ const AGENTS: &[Agent] = &[Agent {
     untitled_prefix: None,
     icon: Some(include_str!("../icon.svg")),
     catalog: Some(&AGY_CATALOG),
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    url: Some("https://antigravity.google/docs/cli-getting-started"),
+    folders: Some(&Folders { files: Some(folders::list), command: None }),
     dialect: Dialect::PLAIN,
 }];
 

@@ -58,11 +58,12 @@ pub use project::{
     project_of,
 };
 pub use provider::{
-    AgentCommand, AgentSkill, ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam,
-    DeliverMode, EnvironmentChanges, EnvironmentInfo, ForkSupport, McpServer, McpServerStatus,
-    McpState, McpTransport, ModelInfo, NativeMemory, PermissionMode, ProviderCapabilities,
-    ProviderInfo, Record, Revision, SettingColumn, SettingColumnKind, SettingField, SettingKind,
-    SkillInfo, SkillOrigin, SkillRef, UiPlacement, UiScope, UiViewInfo, plausible_icon, records,
+    AgentCommand, AgentFolder, AgentProgram, AgentSkill, ChangeKind, ChangeScope, ChangedFile,
+    CommandInfo, CommandParam, DeliverMode, EnvironmentChanges, EnvironmentInfo, ForkSupport,
+    McpServer, McpServerStatus, McpState, McpTransport, ModelInfo, NativeMemory, PermissionMode,
+    ProviderCapabilities, ProviderInfo, Record, Revision, SettingColumn, SettingColumnKind,
+    SettingField, SettingKind, SkillInfo, SkillOrigin, SkillRef, UiPlacement, UiScope, UiViewInfo,
+    plausible_icon, records,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

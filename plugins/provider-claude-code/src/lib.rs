@@ -3,6 +3,7 @@
 
 pub mod bridge;
 pub mod commands;
+pub mod folders;
 pub mod limits;
 pub mod memory;
 pub mod models;
@@ -74,7 +75,13 @@ impl Provider for ClaudeCode {
                 fork: ForkSupport::Any,
                 native_memory: NativeMemory::Switchable,
                 read_native_memory: true,
+                list_folders: true,
             },
+            program: Some(AgentProgram {
+                name: "claude".into(),
+                install: "curl -fsSL https://claude.ai/install.sh | bash".into(),
+                url: Some("https://code.claude.com/docs/en/setup".into()),
+            }),
         }
     }
 
@@ -254,6 +261,10 @@ impl Provider for ClaudeCode {
 
     fn read_native_memory(&mut self) -> Result<Reply<NativeMemoryReport>, String> {
         Ok(Reply::Now(memory::read(&mut memory::HostHome)))
+    }
+
+    fn folders(&mut self) -> Result<Reply<Vec<AgentFolder>>, String> {
+        Ok(Reply::Now(folders::list(&qcc_plugin_sdk::home::HostHome)))
     }
 }
 

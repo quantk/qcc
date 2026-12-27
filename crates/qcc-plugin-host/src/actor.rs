@@ -11,7 +11,8 @@ use wasmtime::{Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::api::{
-    Contribution, FileRoot, KeyOf, Outcome, PluginRequest, SecretValue, ThreadsAnswer, ThreadsCall,
+    Contribution, FileRoot, KeyOf, Outcome, PluginRequest, ProviderRequest, SecretValue,
+    ThreadsAnswer, ThreadsCall,
 };
 use crate::bindings::qcc::plugin as imports;
 use crate::bindings::{Plugin, wit};
@@ -128,12 +129,18 @@ impl PluginHandle {
     }
 
     /// What starts every agent session is asked only of a plugin allowed to add to it,
-    /// and the user's voice goes only to one allowed to hear it.
+    /// the user's voice goes only to one allowed to hear it, and which folders the
+    /// user works in comes only from one allowed to tell.
     fn check_call(&self, request: &PluginRequest) -> Result<(), PluginError> {
         let permissions = &self.inner.permissions;
         let needed = match request {
             PluginRequest::SessionOpening(_) if !permissions.session_context => "session-context",
             PluginRequest::Transcription(_) if !permissions.transcription => "transcription",
+            PluginRequest::Provider { request: ProviderRequest::ListFolders, .. }
+                if !permissions.agent_folders =>
+            {
+                "agent-folders"
+            }
             _ => return Ok(()),
         };
         Err(PluginError::Rejected(format!("plugin {} lacks the {needed} permission", self.id())))
@@ -809,6 +816,8 @@ impl State {
             ThreadsCall::ReadFile { root: FileRoot::Home, path } => Some(path),
             ThreadsCall::ListFiles { root: FileRoot::Home, dir } => Some(dir),
             ThreadsCall::FileHead { root: FileRoot::Home, path, .. } => Some(path),
+            ThreadsCall::ListEntries { root: FileRoot::Home, dir } => Some(dir),
+            ThreadsCall::ObjectKeys { root: FileRoot::Home, path, .. } => Some(path),
             _ => None,
         };
         if let Some(path) = home_path
@@ -855,6 +864,36 @@ impl imports::files::Host for State {
     ) -> Result<Option<String>, String> {
         match self.files(ThreadsCall::FileHead { root: file_root(root), path, max_bytes })? {
             ThreadsAnswer::File(text) => Ok(text),
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+
+    fn entries(
+        &mut self,
+        root: imports::files::Root,
+        dir: String,
+    ) -> Result<Vec<imports::files::Entry>, String> {
+        match self.files(ThreadsCall::ListEntries { root: file_root(root), dir })? {
+            ThreadsAnswer::Entries(entries) => Ok(entries
+                .into_iter()
+                .map(|entry| imports::files::Entry {
+                    name: entry.name,
+                    is_dir: entry.is_dir,
+                    modified: entry.modified,
+                })
+                .collect()),
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+
+    fn keys(
+        &mut self,
+        root: imports::files::Root,
+        path: String,
+        table: Option<String>,
+    ) -> Result<Option<Vec<String>>, String> {
+        match self.files(ThreadsCall::ObjectKeys { root: file_root(root), path, table })? {
+            ThreadsAnswer::Keys(keys) => Ok(keys),
             other => Err(format!("unexpected answer {other:?}")),
         }
     }

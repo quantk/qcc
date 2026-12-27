@@ -47,6 +47,9 @@ pub struct Permissions {
     /// Turn speech into text for the app's voice input (`transcription` events):
     /// the plugin hears the user's recordings.
     pub transcription: bool,
+    /// Tell qcc which folders the user worked in with the plugin's agents
+    /// (`list-folders`).
+    pub agent_folders: bool,
     /// Executables the plugin may run, matched exactly against `spawn`'s `program`.
     pub process: Vec<String>,
     /// Names of the user's secrets the plugin may read: exact (`GITLAB_TOKEN`) or a
@@ -88,6 +91,7 @@ impl Permissions {
             project_keys: self.project_keys && other.project_keys,
             read_native_memory: self.read_native_memory && other.read_native_memory,
             transcription: self.transcription && other.transcription,
+            agent_folders: self.agent_folders && other.agent_folders,
             process: self.process.iter().filter(|p| other.process.contains(p)).cloned().collect(),
             secrets: self.secrets.iter().filter(|s| other.secrets.contains(s)).cloned().collect(),
             http: self.http.iter().filter(|o| other.http.contains(o)).cloned().collect(),

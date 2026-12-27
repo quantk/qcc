@@ -11,7 +11,8 @@
 //! qcc's values. Rules are matched in the order of their keys and the last match wins, so a rule
 //! the user wrote for a tool qcc does not name, under a `"*"` of the user's, may still hold.
 
-use qcc_plugin_sdk::types::{PermissionMode, TokenUsage};
+use qcc_plugin_sdk::home::Home;
+use qcc_plugin_sdk::types::{AgentFolder, PermissionMode, TokenUsage};
 
 use qcc_acp::models::{Format, ModelsListing};
 use serde::Deserialize;
@@ -250,6 +251,68 @@ pub fn exported_usage(export: &[u8]) -> Result<TokenUsage, String> {
     Ok(total)
 }
 
+/// Where opencode before its database kept a file a project.
+const STORED_PROJECTS: &str = ".local/share/opencode/storage/project";
+
+/// A project as opencode's `GET /api/project` and its older files describe it. Both say when in
+/// milliseconds.
+#[derive(Deserialize)]
+struct Project {
+    canonical: Option<String>,
+    worktree: Option<String>,
+    name: Option<String>,
+    #[serde(default)]
+    time: ProjectTime,
+}
+
+#[derive(Default, Deserialize)]
+struct ProjectTime {
+    active: Option<u64>,
+    updated: Option<u64>,
+    created: Option<u64>,
+    archived: Option<u64>,
+}
+
+impl Project {
+    /// `None` for one the user archived. Sessions are not counted: opencode lists them with their
+    /// titles, which say what they were about.
+    fn folder(self) -> Option<AgentFolder> {
+        if self.time.archived.is_some() {
+            return None;
+        }
+        Some(AgentFolder {
+            path: self.canonical.or(self.worktree)?,
+            name: self.name.filter(|name| !name.is_empty()),
+            last_used: self.time.active.or(self.time.updated).or(self.time.created),
+            sessions: None,
+        })
+    }
+}
+
+/// The projects `opencode api --standalone GET /api/project` printed.
+pub fn listed_folders(output: &str) -> Result<Vec<AgentFolder>, String> {
+    let projects: Vec<Project> = serde_json::from_str(output.trim()).map_err(|error| {
+        // Where it failed, not what was there: the output is not quoted into logs.
+        format!(
+            "opencode did not print its projects (line {}, column {})",
+            error.line(),
+            error.column()
+        )
+    })?;
+    Ok(projects.into_iter().filter_map(Project::folder).collect())
+}
+
+/// The projects of an opencode too old to be asked.
+pub fn stored_folders(home: &dyn Home) -> Vec<AgentFolder> {
+    home.entries(STORED_PROJECTS)
+        .into_iter()
+        .filter(|entry| !entry.is_dir && entry.name.ends_with(".json"))
+        .filter_map(|entry| home.read(&format!("{STORED_PROJECTS}/{}", entry.name)))
+        .filter_map(|text| serde_json::from_str::<Project>(&text).ok())
+        .filter_map(Project::folder)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,5 +459,42 @@ mod tests {
             Ok(TokenUsage { input_tokens: 0, output_tokens: 0, cached_input_tokens: None })
         );
         assert!(exported_usage(b"Error: session not found").is_err());
+    }
+
+    fn told(folders: Vec<AgentFolder>) -> Vec<(String, Option<String>, Option<u64>)> {
+        folders.into_iter().map(|f| (f.path, f.name, f.last_used)).collect()
+    }
+
+    #[test]
+    fn the_projects_the_api_prints_are_folders() {
+        let output = r#"[{"id":"a","canonical":"/work/app","name":"App","vcs":"git",
+            "time":{"created":1,"updated":2,"active":3},"sandboxes":[]},
+            {"id":"b","canonical":"/work/lib","time":{"created":4},"sandboxes":[]}]
+        "#;
+        assert_eq!(
+            told(listed_folders(output).unwrap()),
+            [
+                ("/work/app".into(), Some("App".into()), Some(3)),
+                ("/work/lib".into(), None, Some(4)),
+            ]
+        );
+        let error = listed_folders("Error: no such route").unwrap_err();
+        assert!(!error.contains("route"), "{error}");
+    }
+
+    #[test]
+    fn older_projects_are_read_from_their_files() {
+        let home = qcc_plugin_testkit::DirHome::new();
+        let dir = ".local/share/opencode/storage/project";
+        home.write(
+            &format!("{dir}/a.json"),
+            r#"{"id":"a","worktree":"/work/app","time":{"created":1,"updated":2}}"#,
+        );
+        home.write(
+            &format!("{dir}/b.json"),
+            r#"{"id":"b","worktree":"/work/old","time":{"created":1,"archived":2}}"#,
+        );
+        home.write(&format!("{dir}/c.json"), "broken");
+        assert_eq!(told(stored_folders(&home)), [("/work/app".into(), None, Some(2))]);
     }
 }

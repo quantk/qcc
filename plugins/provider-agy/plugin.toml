@@ -2,7 +2,7 @@ id = "provider-agy"
 name = "Antigravity"
 description = "Runs local Antigravity CLI sessions through agy acp."
 version = "0.1.0"
-api = "0.21"
+api = "0.22"
 wasm = "plugin.wasm"
 
 [permissions]
@@ -13,4 +13,13 @@ process = ["agy"]
 # Skills are listed without a session: the project's from a thread's directory,
 # the user's from these home folders.
 files = true
-home-files = [".agents/skills", ".gemini/config/skills"]
+home-files = [
+  ".agents/skills",
+  ".gemini/config/skills",
+  ".gemini/projects.json",
+  ".gemini/antigravity-cli/cache/last_conversations.json",
+  ".gemini/antigravity-cli/conversations",
+]
+# The folders it was run in, offered as projects: their names and when the last
+# conversation of each was written. The conversations are not read.
+agent-folders = true

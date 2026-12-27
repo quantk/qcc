@@ -2,7 +2,7 @@ id = "provider-claude-code"
 name = "Claude Code"
 description = "Runs Claude Code sessions through the claude CLI."
 version = "0.1.0"
-api = "0.21"
+api = "0.22"
 wasm = "plugin.wasm"
 
 [permissions]
@@ -18,6 +18,9 @@ kv = true
 # next to it, which say what folder the memory is about: read only when the user
 # imports it into qcc's memory.
 files = true
-home-files = [".claude/projects"]
+home-files = [".claude/projects", ".claude.json"]
+# The folders it was run in, offered as projects: the folder names beside its sessions
+# and the `projects` keys of `~/.claude.json`, read only when the user imports projects.
+agent-folders = true
 # What its running commands print, which it writes to a file per command and session.
 output-files = ["claude-{uid}/*/*/tasks/*.output"]

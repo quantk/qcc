@@ -206,6 +206,9 @@ at a thread's changes when its agent is done and comments on them:
   the home, not out of it). The app and `qcc plugin list` show those folders among the plugin's
   permissions. `files::head` reads only the start of a file, however large (up to `max-bytes`,
   1 MiB at most, never cutting a character): the first lines of an agent's session log, say.
+  `files::entries` lists a folder with whether each entry is a folder and when it was last
+  written, and `files::keys` gives the names in a table of a JSON or TOML file without their
+  values, from files of up to 16 MiB: what a plugin needs from a file that also holds tokens.
 - **Writing its own files** (permission `own-files`): `own_files::write(path, content)` creates or
   replaces a file in the plugin's own folder, atomically and up to 1 MiB, and returns its absolute
   path. For what a program the plugin runs reads from disk, such as a settings overlay.
@@ -231,6 +234,22 @@ at a thread's changes when its agent is done and comments on them:
   conversation, which names the thread unless the thread was named in qcc; `session-model` is the
   model and effort the session actually runs (the agent's defaults when the thread chose none, or
   what it switched to), each report replacing the one before.
+
+- **The agent's program** (`ProviderInfo::program`): the name of the program the agent runs, as
+  the `process` permission names it, with a command that installs it and a page that says more.
+  qcc looks for the program to tell an installed agent from one that is not: an agent the user
+  chose nothing about is offered exactly when its program is found (see
+  [Agents](agents.md#which-agents-are-offered)). `None` for an agent that runs no program, which
+  is always there.
+- **The user's folders** (provider capability `list-folders`, permission `agent-folders`):
+  `Provider::folders` answers with the folders the user worked in with the agent, each with its
+  path and, where the agent tells, a name, when it was last used and how many sessions it had. qcc
+  offers them as [projects](quick-start.md#bring-your-projects). Read no more than that: take the
+  names with `files::keys`, the first lines with `files::head`, and leave the conversations
+  alone. A folder that cannot be told is left out, and an agent that keeps none answers an empty
+  list. The daemon drops what is not a folder to work in, folds git worktrees into their
+  repository and merges what several agents tell. `qcc_plugin_sdk::home` has the reading behind a
+  trait, `Home`, which `qcc_plugin_testkit::DirHome` implements over a folder of made-up files.
 
 ## Secrets and HTTP
 

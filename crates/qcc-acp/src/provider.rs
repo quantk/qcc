@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use qcc_plugin_sdk::home::{Home, HostHome};
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::stdio::{ProbeParser, Probes, Sessions, exit_reason};
 
@@ -66,7 +67,71 @@ pub struct Agent {
     pub icon: Option<&'static str>,
     /// For listing skills and commands without a session.
     pub catalog: Option<&'static Catalog>,
+    /// How to install its program, and where that is described.
+    pub install: &'static str,
+    pub url: Option<&'static str>,
+    /// How to learn the folders the user worked in with it. `None`: it cannot be.
+    pub folders: Option<&'static Folders>,
     pub dialect: Dialect,
+}
+
+/// Where the folders the user worked in with an agent are read. What both say is
+/// given; a folder told twice is one for the daemon.
+pub struct Folders {
+    /// What the agent's files say.
+    pub files: Option<fn(&dyn Home) -> Vec<AgentFolder>>,
+    /// What its CLI prints, for what no file read here tells.
+    pub command: Option<FoldersCommand>,
+}
+
+pub struct FoldersCommand {
+    pub args: &'static [&'static str],
+    pub env: &'static [(&'static str, &'static str)],
+    /// Reads the whole of what it printed.
+    pub parse: fn(&str) -> Result<Vec<AgentFolder>, String>,
+}
+
+/// The answer of a [`FoldersCommand`], with what the files said.
+struct FoldersProbe {
+    agent: &'static str,
+    parse: fn(&str) -> Result<Vec<AgentFolder>, String>,
+    output: String,
+    read: Vec<AgentFolder>,
+}
+
+impl ProbeParser for FoldersProbe {
+    fn on_line(&mut self, line: &str) -> Option<Result<Outcome, String>> {
+        self.output.push_str(line);
+        self.output.push('\n');
+        None
+    }
+
+    fn exited(&mut self, code: Option<i32>, stderr: Option<&str>) -> Result<Outcome, String> {
+        let told = match code {
+            Some(0) => (self.parse)(&self.output),
+            _ => Err(exit_reason(self.agent, code, stderr)),
+        };
+        folders_of(told, std::mem::take(&mut self.read)).map(Outcome::Folders)
+    }
+}
+
+/// What a command told, added to what the files said. Its failure is the answer's
+/// only when the files said nothing.
+fn folders_of(
+    told: Result<Vec<AgentFolder>, String>,
+    mut read: Vec<AgentFolder>,
+) -> Result<Vec<AgentFolder>, String> {
+    match told {
+        Ok(told) => {
+            read.extend(told);
+            Ok(read)
+        }
+        Err(error) if read.is_empty() => Err(error),
+        Err(error) => {
+            log::warn(format!("some folders may be missing: {error}"));
+            Ok(read)
+        }
+    }
 }
 
 struct HostFs {
@@ -206,7 +271,13 @@ impl Provider for AcpProvider {
                 // ACP agents do not expose a switchable native memory setting here.
                 native_memory: NativeMemory::None,
                 read_native_memory: false,
+                list_folders: self.agent.folders.is_some(),
             },
+            program: Some(AgentProgram {
+                name: self.agent.program.into(),
+                install: self.agent.install.into(),
+                url: self.agent.url.map(Into::into),
+            }),
         }
     }
 
@@ -328,6 +399,25 @@ impl Provider for AcpProvider {
         let Some(catalog) = self.agent.catalog else { return Ok(Reply::Now(Vec::new())) };
         let project = cwd.is_some();
         Ok(Reply::Now(catalog.commands(&HostFs { cwd }, project)))
+    }
+
+    fn folders(&mut self) -> Result<Reply<Vec<AgentFolder>>, String> {
+        let Some(folders) = self.agent.folders else { return Ok(Reply::Now(Vec::new())) };
+        let read = folders.files.map(|read| read(&HostHome)).unwrap_or_default();
+        let Some(command) = &folders.command else { return Ok(Reply::Now(read)) };
+        let mut options = self.options(command.args);
+        options.env =
+            command.env.iter().map(|(name, value)| ((*name).into(), (*value).into())).collect();
+        let probe = FoldersProbe {
+            agent: self.agent.name,
+            parse: command.parse,
+            output: String::new(),
+            read: read.clone(),
+        };
+        match self.probes.start(&options, &[], Box::new(probe)) {
+            Ok(token) => Ok(Reply::Later(token)),
+            Err(error) => folders_of(Err(error), read).map(Reply::Now),
+        }
     }
 
     fn models(&mut self) -> Result<Reply<Vec<ModelInfo>>, String> {

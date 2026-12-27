@@ -16,6 +16,7 @@ import {
   rewoundEntries,
 } from "../../state/timeline";
 import { RewindMark } from "../rewind/RewindMark";
+import type { Spot } from "../../state/timelineCursor";
 import { type SpawnGroup, groupSpawns } from "../../state/subthreads";
 import { type TimelineRow, groupSteps } from "../../state/traceGroups";
 import {
@@ -39,7 +40,8 @@ import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentN
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
-import { CursorMark, CursorMarks, useTimelineCursor } from "./useTimelineCursor";
+import { CursorMark, CursorMarks } from "./CursorMark";
+import { useTimelineCursor } from "./useTimelineCursor";
 import { SpawnGroupView } from "./SpawnGroup";
 import { StopReport } from "../activity/StopReport";
 import { ChildReport } from "../subthreads/ChildReport";
@@ -223,7 +225,7 @@ const EntryRow = memo(function EntryRow(props: {
                       <Remembered key={key} memory={memory} entryKey={key}>
                         <NoteTargetProvider threadId={threadId} entryKey={key}>
                           <div data-entry-key={key} className="relative flex min-w-0 flex-col">
-                            <CursorMark at={key} />
+                            <CursorMark at={key} step />
                             <EntryView thread={thread} entry={step} />
                             <EntryNotes threadId={threadId} entryKey={key} />
                           </div>
@@ -407,7 +409,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   // following the end (which moved what they clicked by all it unfolded), until
   // they scroll or send the next message.
   const pinned = useRef(false);
-  const cursorAt = useRef<string | null>(null);
+  const cursorAt = useRef<Spot | null>(null);
   const [, setPinnedAt] = useState(0);
   const previousEntries = useRef(entries);
   if (previousEntries.current !== entries) {
@@ -653,7 +655,8 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     },
     press: (row) => {
       if (row.key === "earlier") {
-        cursorAt.current = rows[rows.findIndex((each) => each.key === "earlier") + 1]?.key ?? null;
+        const next = rows[rows.findIndex((each) => each.key === "earlier") + 1];
+        cursorAt.current = next ? { key: next.key, block: 0, sentence: null } : null;
         showEarlier();
       } else if (row.key === "forked") setOriginFor(originShown ? null : thread.id);
       else if (row.entry?.kind === "rewind") {

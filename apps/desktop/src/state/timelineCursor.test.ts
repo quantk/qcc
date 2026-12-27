@@ -5,6 +5,7 @@ import type { Entry } from "./timeline";
 import {
   type CursorRow,
   type TimelineControls,
+  blockFrom,
   goToWaitingCard,
   inView,
   listenTimelineKeys,
@@ -13,6 +14,7 @@ import {
   scrollAt,
   scrollOnto,
   scrollWithin,
+  sentenceFrom,
   stopsOf,
 } from "./timelineCursor";
 import { groupSteps } from "./traceGroups";
@@ -73,6 +75,56 @@ it("goes between the user's own messages", () => {
   expect(messageFrom(stops, 0, 1)).toBe(4);
   expect(messageFrom(stops, 4, 1)).toBeNull();
   expect(messageFrom(stops, 4, -2)).toBeNull();
+});
+
+describe("going through blocks", () => {
+  // A message, an answer of three blocks (its second is code), a step, an answer of two.
+  const blocks = [[0], [2, 0, 1], [0], [1, 3]];
+  const asked: number[] = [];
+  const count = (place: number) => {
+    asked.push(place);
+    return blocks[place]!.length;
+  };
+  const block = (place: number, block: number, by: number) => {
+    const to = blockFrom({ place, block }, by, blocks.length, count);
+    return to && [to.place, to.block];
+  };
+  const sentence = (place: number, block: number, sentence: number | null, by: number) => {
+    const to = sentenceFrom({ place, block, sentence }, by, blocks.length, count, (place, block) => blocks[place]![block]!);
+    return to && [to.place, to.block, to.sentence];
+  };
+
+  it("goes on into the next entry, and into the end of the one before", () => {
+    expect(block(0, 0, 1)).toEqual([1, 0]);
+    expect(block(1, 0, 2)).toEqual([1, 2]);
+    expect(block(1, 2, 2)).toEqual([3, 0]);
+    expect(block(2, 0, -1)).toEqual([1, 2]);
+    expect(block(3, 1, -5)).toEqual([1, 0]);
+    expect(block(3, 1, 1)).toBeNull();
+    expect(block(0, 0, -1)).toBeNull();
+  });
+
+  it("asks only of the entries it goes through", () => {
+    asked.length = 0;
+    block(3, 0, -2);
+    expect(new Set(asked)).toEqual(new Set([2, 1]));
+  });
+
+  it("chooses the first sentence of the block, then goes on over what has none", () => {
+    expect(sentence(1, 0, null, 1)).toEqual([1, 0, 0]);
+    expect(sentence(1, 0, null, 2)).toEqual([1, 0, 1]);
+    expect(sentence(1, 0, 1, 1)).toEqual([1, 2, 0]);
+    expect(sentence(1, 1, null, 1)).toEqual([1, 2, 0]);
+    expect(sentence(1, 2, 0, 3)).toEqual([3, 1, 1]);
+    expect(sentence(3, 1, 2, 1)).toBeNull();
+  });
+
+  it("goes backwards the same way", () => {
+    expect(sentence(3, 1, null, -1)).toEqual([3, 1, 2]);
+    expect(sentence(3, 0, 0, -1)).toEqual([1, 2, 0]);
+    expect(sentence(3, 1, 0, -3)).toEqual([1, 0, 1]);
+    expect(sentence(1, 0, 0, -1)).toBeNull();
+  });
 });
 
 describe("scrolling", () => {

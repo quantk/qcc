@@ -265,6 +265,7 @@ function Marker(props: {
           type="button"
           variant="ghost"
           size="icon-xs"
+          data-note-margin={place.end === null ? "" : undefined}
           aria-label={sent ? "Show the sent note" : mark.number === null ? "Edit the note" : `Edit note ${mark.number}`}
           className={cn(
             "absolute size-5",

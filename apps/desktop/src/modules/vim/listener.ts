@@ -54,7 +54,10 @@ export function listenToKeys(ui: UiRegistry): () => void {
         return;
       }
       // Others on the window (a panel over the thread) hear it after this listener and go first.
-      setTimeout(() => !event.defaultPrevented && toNormal());
+      setTimeout(() => {
+        if (event.defaultPrevented) return;
+        if (typing || currentZone() !== "main" || !timelineControls()?.leaveSentence()) toNormal();
+      });
       return;
     }
     if (typing) return;
@@ -69,6 +72,8 @@ export function listenToKeys(ui: UiRegistry): () => void {
     if (!(event.target instanceof Element)) return;
     if (inOverlay(event.target)) {
       if (!inOverlay(event.relatedTarget)) beforeOverlay = event.relatedTarget;
+      // Written in the timeline, though in a popover over it.
+      if (event.target.closest("[data-note-editor]")) keyMode.follow("insert");
       return;
     }
     const before = beforeOverlay;

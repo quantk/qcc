@@ -965,6 +965,13 @@ kbd {
 ::highlight(qcc-reveal) {
   background-color: color-mix(in oklab, var(--primary) 34%, transparent);
 }
+/* The Vim mode's sentence and what it has just copied (`modules/timeline/CursorMark.tsx`). */
+::highlight(qcc-sentence) {
+  background-color: color-mix(in oklab, var(--primary) 26%, transparent);
+}
+::highlight(qcc-copied) {
+  background-color: color-mix(in oklab, var(--primary) 45%, transparent);
+}
 ::highlight(qcc-note-sent) {
   text-decoration: underline dotted color-mix(in oklab, var(--muted-foreground) 70%, transparent);
   text-underline-offset: 3px;

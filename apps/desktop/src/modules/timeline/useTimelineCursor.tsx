@@ -1,19 +1,27 @@
 // The Vim mode's cursor on the timeline: a block of it, marked, that keys move, open, copy and
-// quote. Moving it draws two marks anew and no row. What it goes through is `state/timelineCursor.ts`.
+// quote, or a sentence of one. Moving it draws two marks anew and no row. What it goes through is
+// `state/timelineCursor.ts`; the blocks of an answer are `replyDom.ts`.
 
 import type { Virtualizer } from "@tanstack/react-virtual";
-import { type RefObject, createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { blockText } from "../../state/blockText";
 import { keyMode, useKeyMode } from "../../state/keyMode";
+import { HAST, codeIn, sourceBlocks, wordsOf } from "../../state/replyBlocks";
+import { sentencesOf } from "../../state/sentences";
 import { store } from "../../state/store";
-import { startNote, startReply } from "../../state/threadNotes";
+import { startNote, startReply, useNoteDraft } from "../../state/threadNotes";
 import {
   type Box,
   type CursorRow,
+  LAST,
+  type Place,
+  type Spot,
   type Stop,
   type TimelineControls,
   VIEW_MARGIN,
+  blockFrom,
+  cursorPlace,
   inView,
   listenTimelineKeys,
   messageFrom,
@@ -21,70 +29,22 @@ import {
   scrollAt,
   scrollOnto,
   scrollWithin,
+  sentenceFrom,
   stepKey,
   stopsOf,
 } from "../../state/timelineCursor";
 import { remembersOpen } from "../../ui/kit";
 import { copyText } from "../../util/clipboard";
-import { cn } from "@/lib/utils";
+import { Mark, TRIGGER, flash } from "./CursorMark";
+import { charactersBefore, drawnBlocks, rangeIn, rangeOf, readBlock, rectOf, sentencesIn, squeezed } from "./replyDom";
 
-const COPIED_MS = 250;
-const TRIGGER = '[data-slot="trace-collapsible-trigger"]';
 const FOLDS = `${TRIGGER}, button[aria-expanded]:not([aria-haspopup])`;
 const ROW = "[role=log] > ";
 const CARD = "[data-waiting-card]";
-
-class Mark {
-  private listeners = new Set<() => void>();
-  key: string | null = null;
-  copied: string | null = null;
-
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
-  set(key: string | null, copied: string | null = this.copied) {
-    if (this.key === key && this.copied === copied) return;
-    this.key = key;
-    this.copied = copied;
-    for (const listener of this.listeners) listener();
-  }
-
-  flash(key: string) {
-    this.set(this.key, key);
-    setTimeout(() => this.copied === key && this.set(this.key, null), COPIED_MS);
-  }
-}
-
-const MarkContext = createContext<Mark | null>(null);
-export const CursorMarks = MarkContext.Provider;
-
-/** Stands behind the block it is drawn in, which must be positioned. `heading`: only behind the line that folds it. */
-export const CursorMark = memo(function CursorMark({ at, heading = false }: { at: string; heading?: boolean }) {
-  const mark = useContext(MarkContext);
-  const state = useSyncExternalStore(mark?.subscribe ?? never, () => (mark?.key !== at ? "none" : mark.copied === at ? "copied" : "here"));
-  const element = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const line = heading && element.current?.parentElement?.querySelector<HTMLElement>(TRIGGER);
-    if (line) element.current!.style.height = `${line.offsetHeight + 8}px`;
-  }, [state, heading]);
-  if (state === "none") return null;
-  return (
-    <div
-      ref={element}
-      aria-hidden
-      data-cursor
-      className={cn(
-        "pointer-events-none absolute -inset-x-3 -inset-y-1 -z-10 hidden rounded-md border-l-2 border-border bg-muted/60 in-[[data-key-zone]]:block",
-        "in-data-[key-zone=main]:border-primary in-data-[key-zone=main]:bg-primary/8",
-        state === "copied" && "in-data-[key-zone=main]:bg-primary/30",
-      )}
-    />
-  );
-});
-
-const never = () => () => {};
+/** How long a row brought into view may take to be drawn. */
+const SETTLE_FRAMES = 10;
+/** The popover a note is written in gives the focus back by itself first. */
+const NOTE_CLOSES_MS = 50;
 
 export type CursorTimeline = {
   threadId: string;
@@ -105,11 +65,14 @@ export type CursorTimeline = {
   peek: number;
 };
 
+/** What copying or quoting takes. `range` is where it is drawn. */
+type Taken = { text: string; quote: string; fragment: boolean; at?: number; range: Range | null };
+
 /**
- * `at` is the key of the block under the cursor, null at the end, where it goes on with what comes.
- * Given back: what marks it, for `CursorMarks`, and what puts it where the mouse was pressed.
+ * `at` is where the cursor is, null at the end, where it goes on with what comes. Given back: what
+ * marks it, for `CursorMarks`, and what puts it where the mouse was pressed.
  */
-export function useTimelineCursor(at: RefObject<string | null>, timeline: CursorTimeline): { mark: Mark; pressed: (target: EventTarget) => void } {
+export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTimeline): { mark: Mark; pressed: (target: EventTarget) => void } {
   const [mark] = useState(() => new Mark());
   const on = useKeyMode((state) => state.on);
   const latest = useRef(timeline);
@@ -125,7 +88,7 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
         ({ key, entry }) => remembersOpen(memory, key) ?? entry.live,
         (row) => (virtualizer.measurementsCache[row]?.size ?? 1) > 0,
       );
-      return { stops, place: placeOf(stops, rows, at.current) };
+      return { stops, place: placeOf(stops, rows, at.current?.key ?? null) };
     };
 
     const rowElement = (row: number) => latest.current.viewport.current?.querySelector<HTMLElement>(`${ROW}[data-index="${row}"]`) ?? null;
@@ -134,20 +97,84 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       if (!row || !stop.step) return row;
       return row.querySelector<HTMLElement>(`[data-entry-key="${CSS.escape(stop.key)}"]`);
     };
-    /** A group is its line; the steps under it are blocks of their own. */
-    const boxOf = (stop: Stop): Box | null => {
-      const { viewport, rows, virtualizer } = latest.current;
-      const view = viewport.current;
-      if (!view) return null;
-      const block = elementOf(stop);
-      const element = !stop.step && rows[stop.row]?.entry?.kind === "steps" ? (block?.querySelector(TRIGGER) ?? block) : block;
-      if (element) {
-        const { top, bottom } = element.getBoundingClientRect();
-        const origin = view.getBoundingClientRect().top;
-        return { top: top - origin, bottom: bottom - origin };
+
+    /** The answer a stop is, or null for one taken as a whole. */
+    const replyOf = (stop: Stop) => {
+      const entry = stop.step ? null : latest.current.rows[stop.row]?.entry;
+      return entry?.kind === "item" && entry.item.type === "agentMessage" ? entry.item : null;
+    };
+    const drawnIn = (stop: Stop) => {
+      const row = replyOf(stop) ? rowElement(stop.row) : null;
+      return row && drawnBlocks(row);
+    };
+    const countOf = (stop: Stop): number => {
+      const reply = replyOf(stop);
+      if (!reply) return 1;
+      const drawn = rowElement(stop.row) ? (drawnIn(stop)?.length ?? 0) : sourceBlocks(reply.text).length;
+      return Math.max(1, drawn);
+    };
+    /** Its last block may still be anything, so the cursor is there only as at the end. */
+    const unfinished = (stop: Stop, block: number) => replyOf(stop)?.status === "pending" && block === countOf(stop) - 1;
+    const sentencesOn = (stop: Stop, block: number): number => {
+      if (unfinished(stop, block)) return 0;
+      const drawn = drawnIn(stop);
+      if (drawn) return sentencesIn(drawn[block]!).spans.length;
+      const reply = replyOf(stop);
+      const source = reply && !rowElement(stop.row) ? sourceBlocks(reply.text)[block] : undefined;
+      if (source?.kind !== "text") return 0;
+      const words = wordsOf(source.nodes, HAST);
+      return sentencesOf(words.text, codeIn(words)).length;
+    };
+
+    const here = () => {
+      const { stops, place } = read();
+      const stop = stops[place];
+      const spot = at.current?.key === stop?.key ? at.current : null;
+      return {
+        stops,
+        place,
+        stop,
+        block: stop ? Math.min(spot ? spot.block : at.current ? 0 : LAST, countOf(stop) - 1) : 0,
+        sentence: spot?.sentence ?? null,
+      };
+    };
+
+    /** Shows where the cursor is, here and in the status line. */
+    const show = () => {
+      const { stops, place } = read();
+      const stop = stops[place];
+      if (!stop) {
+        mark.set(null);
+        cursorPlace.set(null);
+        return;
       }
+      const spot = at.current?.key === stop.key ? at.current : null;
+      const sentence = spot?.sentence ?? null;
+      mark.set({ key: stop.key, block: spot ? spot.block : at.current ? 0 : LAST, sentence, end: at.current === null });
+      const entry = latest.current.rows[stop.row]?.entry;
+      const on = stop.waiting ? "card" : sentence !== null ? "sentence" : replyOf(stop) ? "block" : stop.step || entry?.kind === "steps" ? "folds" : "entry";
+      cursorPlace.set({ at: place + 1, of: stops.length, on });
+    };
+
+    const fromView = ({ top, bottom }: Box): Box | null => {
+      const origin = latest.current.viewport.current?.getBoundingClientRect().top;
+      return origin === undefined ? null : { top: top - origin, bottom: bottom - origin };
+    };
+    /** A group is its line; the steps under it are blocks of their own. */
+    const boxOf = (stop: Stop, block: number, sentence: number | null = null): Box | null => {
+      const { viewport, rows, virtualizer } = latest.current;
+      const found = drawnIn(stop)?.[block];
+      if (found) {
+        const { words, spans } = sentence === null ? { words: null, spans: [] } : sentencesIn(found);
+        const span = sentence === null ? undefined : spans[sentence];
+        return fromView(words && span ? rangeIn(words, span).getBoundingClientRect() : rectOf(found));
+      }
+      const whole = elementOf(stop);
+      const element = !stop.step && rows[stop.row]?.entry?.kind === "steps" ? (whole?.querySelector(TRIGGER) ?? whole) : whole;
+      if (element) return fromView(element.getBoundingClientRect());
       const measured = virtualizer.measurementsCache[stop.row];
-      return measured ? { top: measured.start - view.scrollTop, bottom: measured.end - view.scrollTop } : null;
+      const view = viewport.current;
+      return measured && view ? { top: measured.start - view.scrollTop, bottom: measured.end - view.scrollTop } : null;
     };
 
     /** Whether it went to a card that waits for the user, and not to the timeline as a whole. */
@@ -158,9 +185,14 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       return !!card;
     };
 
+    const put = (stop: Stop, block: number, sentence: number | null = null) => {
+      at.current = { key: stop.key, block, sentence };
+      show();
+    };
+
     const follow = (stop: Stop) => {
       at.current = null;
-      mark.set(stop.key);
+      show();
       latest.current.follow();
       focusOn(stop);
     };
@@ -171,70 +203,111 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       if (view) view.scrollTop += by;
     };
 
-    const land = (stops: readonly Stop[], place: number, by: number, scrollTo = scrollOnto) => {
+    const land = (stops: readonly Stop[], to: Place & { sentence?: number | null; whole?: boolean }, by: number, scrollTo = scrollOnto) => {
+      const { place, block, sentence = null, whole = false } = to;
       const stop = stops[place];
       const view = latest.current.viewport.current;
       if (!stop || !view) return;
-      at.current = stop.key;
-      mark.set(stop.key);
-      const box = boxOf(stop);
-      if (elementOf(stop) && box) {
+      const last = place === stops.length - 1 && block === countOf(stop) - 1 && sentence === null;
+      if (last && unfinished(stop, block)) {
+        follow(stop);
+        return;
+      }
+      put(stop, block, sentence);
+      const element = elementOf(stop);
+      const box = element && whole ? fromView(element.getBoundingClientRect()) : boxOf(stop, block, sentence);
+      if (element && box) {
         const moved = scrollTo(box, view.clientHeight, by);
         scrollBy(moved);
-        if (place === stops.length - 1 && box.bottom - moved <= view.clientHeight) follow(stop);
+        if (last && box.bottom - moved <= view.clientHeight) follow(stop);
         else focusOn(stop);
         return;
       }
       // Not drawn: its row is brought there first, and the block shown once it is in the page.
-      const row = latest.current.rows[stop.row]!.key;
-      latest.current.hold(row, VIEW_MARGIN);
-      requestAnimationFrame(() =>
+      latest.current.hold(latest.current.rows[stop.row]!.key, VIEW_MARGIN);
+      const spot = at.current;
+      const settle = (frames: number) =>
         requestAnimationFrame(() => {
-          if (at.current !== stop.key) return;
-          const drawn = elementOf(stop) && boxOf(stop);
+          if (at.current !== spot) return;
+          if (frames > 0 || !elementOf(stop)) {
+            if (frames > -SETTLE_FRAMES) settle(frames - 1);
+            return;
+          }
+          const drawn = boxOf(stop, Math.min(block, countOf(stop) - 1), sentence);
           const off = drawn ? scrollOnto(drawn, view.clientHeight, by) : 0;
           if (off !== 0) scrollBy(off);
+          show();
           focusOn(stop);
-        }),
-      );
+        });
+      settle(1);
     };
 
-    /** The stops in view, as the reader sees them. */
-    const seen = (stops: readonly Stop[], view: number) => {
+    /** The blocks in view, as the reader sees them. */
+    const seen = (stops: readonly Stop[], view: number): (Place & { box: Box })[] => {
       const range = latest.current.virtualizer.range;
       return stops.flatMap((stop, place) => {
         if (range && (stop.row < range.startIndex - 1 || stop.row > range.endIndex + 1)) return [];
-        const box = boxOf(stop);
-        return box && inView(box, view) ? [{ place, box }] : [];
+        return Array.from({ length: countOf(stop) }, (_, block) => ({ place, block, box: boxOf(stop, block) })).flatMap(
+          ({ box, ...each }) => (box && inView(box, view) ? [{ ...each, box }] : []),
+        );
       });
     };
 
     const controls: TimelineControls = {
       move(by) {
-        const { stops, place } = read();
+        const { stops, place, stop, block } = here();
         const view = latest.current.viewport.current?.clientHeight ?? 0;
-        const stop = stops[place];
         if (!stop) return;
-        const box = boxOf(stop);
+        const box = boxOf(stop, block);
         const way = Math.sign(by);
-        let target = place + by;
+        let from: Place = { place, block };
+        let left = by;
         const away = box !== null && !inView(box, view);
         if (box && away) {
           // The reader has scrolled away: go on from what they see.
           const visible = seen(stops, view);
           const near = box.bottom <= VIEW_MARGIN ? visible[0] : visible.at(-1);
-          if (near) target = near.place + by - way;
+          if (near) {
+            from = near;
+            left = by - way;
+          }
         } else if (box && Math.abs(by) === 1) {
           const within = scrollWithin(box, view, by);
           if (within !== 0) {
-            at.current = stop.key;
+            put(stop, block);
             scrollBy(within);
             focusOn(stop);
             return;
           }
         }
-        if (target >= stops.length && place === stops.length - 1) follow(stop);
-        else land(stops, Math.max(0, Math.min(stops.length - 1, target)), by, away && Math.abs(by) === 1 ? scrollAt : scrollOnto);
+        const to = blockFrom(from, left, stops.length, (each) => countOf(stops[each]!));
+        if (to) land(stops, to, by, away && Math.abs(by) === 1 ? scrollAt : scrollOnto);
+        else if (by > 0) follow(stops.at(-1)!);
+        else land(stops, { place: 0, block: 0 }, by);
+      },
+      toEntry(by) {
+        const { stops, place } = here();
+        const to = place + by;
+        if (to >= stops.length) controls.toEnd();
+        // Read from its start, whichever side it is entered from.
+        else land(stops, { place: Math.max(0, to), block: 0, whole: true }, 1);
+      },
+      toSentence(by) {
+        const { stops, place, block, sentence } = here();
+        const to = sentenceFrom(
+          { place, block, sentence },
+          by,
+          stops.length,
+          (each) => countOf(stops[each]!),
+          (each, block) => sentencesOn(stops[each]!, block),
+        );
+        if (to) land(stops, to, by);
+      },
+      leaveSentence() {
+        const { stop, block, sentence } = here();
+        if (!stop || sentence === null) return false;
+        put(stop, block);
+        return true;
       },
       toMessage(by) {
         const { stops, place } = read();
@@ -245,47 +318,39 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
           else controls.toStart();
           return;
         }
-        at.current = stop.key;
-        mark.set(stop.key);
+        put(stop, 0);
         latest.current.hold(stop.key, latest.current.peek);
         focusOn(stop);
       },
       halfPage(by) {
-        const { stops, place } = read();
+        const { stops, stop, block } = here();
         const view = latest.current.viewport.current;
-        const stop = stops[place];
         if (!view || !stop) return;
         const height = view.clientHeight;
         const before = view.scrollTop;
-        const box = boxOf(stop);
+        const box = boxOf(stop, block);
         // The cursor keeps its place on the screen.
         const spot = Math.max(VIEW_MARGIN, Math.min(height - VIEW_MARGIN, box?.top ?? 0));
         scrollBy((by * height) / 2);
         if (Math.abs(view.scrollTop - before) < 1) {
           if (by > 0) follow(stops.at(-1)!);
-          else land(stops, 0, -1);
+          else land(stops, { place: 0, block: 0 }, -1);
           return;
         }
-        let nearest = by > 0 ? stops.length - 1 : 0;
-        const boxes = stops.map((each) => {
-          const measured = latest.current.virtualizer.measurementsCache[each.row];
-          const far = !measured || measured.end - view.scrollTop < 0 || measured.start - view.scrollTop > height;
-          return far ? null : boxOf(each);
-        });
-        const under = boxes.findLastIndex((each) => each !== null && each.top <= spot + 1);
-        const first = boxes.findIndex((each) => each !== null);
-        if (under !== -1 || first !== -1) nearest = under !== -1 ? under : first;
-        const next = stops[nearest]!;
-        at.current = next.key;
-        mark.set(next.key);
-        focusOn(next);
+        const visible = seen(stops, height);
+        const next = visible.findLast((each) => each.box.top <= spot + 1) ?? visible[0];
+        // A tall row not drawn yet: the cursor follows with the next key.
+        if (!next) return;
+        const under = stops[next.place]!;
+        if (unfinished(under, next.block)) at.current = null;
+        else at.current = { key: under.key, block: next.block, sentence: null };
+        show();
+        focusOn(under);
       },
       toStart() {
-        const { stops } = read();
-        const stop = stops[0];
+        const stop = read().stops[0];
         if (!stop) return;
-        at.current = stop.key;
-        mark.set(stop.key);
+        put(stop, 0);
         latest.current.hold(latest.current.rows[0]!.key, Number.MAX_SAFE_INTEGER);
         focusOn(stop);
       },
@@ -294,8 +359,7 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
         if (stop) follow(stop);
       },
       toggle() {
-        const { stops, place } = read();
-        const stop = stops[place];
+        const { stop, block } = here();
         const row = stop && latest.current.rows[stop.row];
         if (!stop || !row) return;
         if (stop.waiting) {
@@ -304,34 +368,40 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
         }
         if (stop.key === row.key && latest.current.press(row)) return;
         // What it opens grows down from it, so the cursor stays on it.
-        const folds = elementOf(stop)?.querySelector<HTMLElement>(FOLDS);
+        const found = drawnIn(stop)?.[block]?.nodes[0];
+        const folds = (found instanceof Element ? found : elementOf(stop))?.querySelector<HTMLElement>(FOLDS);
         if (!folds) return;
-        at.current = stop.key;
-        mark.set(stop.key);
+        put(stop, block);
         folds.click();
         focusOn(stop);
       },
-      copy() {
-        const block = current();
-        if (!block) return;
-        void copyText(block.text).then((copied) => {
-          if (copied) mark.flash(block.stop.key);
+      copy(whole) {
+        const taken = take(whole);
+        if (!taken) return;
+        void copyText(taken.text).then((copied) => {
+          if (copied) flash(taken.range);
           else store().notify("Could not copy to the clipboard");
         });
       },
-      reply() {
-        const block = current();
-        if (block && !latest.current.archived) startReply(latest.current.threadId, { entryKey: block.stop.key, quote: block.text, fragment: false });
+      reply(whole) {
+        const { stop } = here();
+        const taken = latest.current.archived ? null : take(whole);
+        if (!stop || !taken) return;
+        const { quote, fragment, at } = taken;
+        startReply(latest.current.threadId, { entryKey: stop.key, quote, fragment, at });
       },
-      note() {
-        const block = current();
-        if (!block || latest.current.archived) return;
+      note(whole) {
+        const { stop, block, sentence } = here();
+        const taken = latest.current.archived ? null : take(whole);
+        if (!stop || !taken) return;
+        // Where the cursor is to be found again once the note is written.
+        put(stop, block, sentence);
         latest.current.pin();
-        startNote(latest.current.threadId, { entryKey: block.stop.key, quote: block.text, fragment: false });
+        const { quote, fragment, at } = taken;
+        startNote(latest.current.threadId, { entryKey: stop.key, quote, fragment, at });
       },
       choose(by) {
-        const { stops, place } = read();
-        const stop = stops[place];
+        const { stop } = here();
         const card = stop?.waiting ? elementOf(stop)?.querySelector<HTMLElement>(CARD) : null;
         // One with keys of its own goes through its answers by itself.
         if (!card || card.dataset.waitingCard === "keys") return false;
@@ -345,7 +415,7 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       toWaiting() {
         const { stops } = read();
         const place = stops.findIndex((stop) => stop.waiting);
-        if (place !== -1) land(stops, place, 1);
+        if (place !== -1) land(stops, { place, block: 0 }, 1);
       },
       focus() {
         const { stops, place } = read();
@@ -353,20 +423,45 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       },
     };
 
-    /** The block under the cursor with its text; what draws no words has nothing to copy or quote. */
-    const current = (): { stop: Stop; text: string } | null => {
-      const { stops, place } = read();
-      const stop = stops[place];
+    const nothing = (why = "There is no text in this block") => {
+      store().notify(why);
+      return null;
+    };
+
+    /** What is under the cursor. What draws no words and has none written has nothing to give. */
+    const take = (whole: boolean): Taken | null => {
+      const { stop, block, sentence } = here();
       const row = stop && latest.current.rows[stop.row];
       if (!stop || !row) return null;
+      const element = elementOf(stop);
+      const drawn = whole ? null : drawnIn(stop);
+      const found = drawn?.[block];
+      if (drawn && found) {
+        if (unfinished(stop, block)) return nothing("This block is still being written");
+        if (sentence !== null) {
+          const { words, spans } = sentencesIn(found);
+          const span = spans[sentence];
+          if (span) {
+            const range = rangeIn(words, span);
+            const text = squeezed(words.text.slice(span.start, span.end));
+            return { text, quote: text, fragment: true, at: charactersBefore(range), range };
+          }
+        }
+        const range = rangeOf(found);
+        const written = sourceBlocks(replyOf(stop)!.text);
+        const source = written.length === drawn.length ? written[block]!.source : "";
+        const read = found.nodes.some((node) => node instanceof HTMLElement && node.localName === "figure") ? "" : readBlock(found);
+        // A diagram and a picture are quoted by what they were drawn from.
+        const [text, quote] = [source || read, read || source];
+        return text === "" ? nothing() : { text, quote, fragment: true, at: charactersBefore(range), range };
+      }
       const entry =
         stop.step && row.entry?.kind === "steps" ? row.entry.entries.find((step) => stepKey(row.key, step.key) === stop.key) : row.entry;
-      const text = ((entry && blockText(entry)) ?? elementOf(stop)?.innerText ?? "").trim();
-      if (text === "") {
-        store().notify("There is no text in this block");
-        return null;
-      }
-      return { stop, text };
+      const text = ((entry && blockText(entry)) ?? element?.innerText ?? "").trim();
+      if (text === "") return nothing();
+      const range = element && document.createRange();
+      range?.selectNodeContents(element!.querySelector("[data-note-text]") ?? element!);
+      return { text, quote: text, fragment: false, range };
     };
 
     const pressed = (target: EventTarget) => {
@@ -378,11 +473,15 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       const own = stops.filter((stop) => stop.row === Number(row));
       const stop = own.find((each) => each.step && each.key === step) ?? own[0];
       if (!stop) return;
-      at.current = stop === stops.at(-1) ? null : stop.key;
-      mark.set(stop.key);
+      const drawn = drawnIn(stop);
+      // The last to have it: a list item comes before those nested in it.
+      const block = drawn ? drawn.findLastIndex(({ nodes }) => nodes.some((node) => node.contains(target) || target === node.parentNode)) : 0;
+      const last = stop === stops.at(-1) && (block === -1 || block === countOf(stop) - 1);
+      at.current = last ? null : { key: stop.key, block: block === -1 ? LAST : block, sentence: null };
+      show();
     };
 
-    return { read, focusOn, controls, pressed };
+    return { read, focusOn, show, controls, pressed };
   });
 
   /** The waiting card that got the focus when the cursor came to it by itself: once, as the user may leave it. */
@@ -394,9 +493,9 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
       mark.set(null);
       return;
     }
+    cursor.show();
     const { stops, place } = cursor.read();
     const stop = stops[place];
-    mark.set(stop?.key ?? null);
     if (!stop?.waiting) {
       given.current = null;
       return;
@@ -412,8 +511,27 @@ export function useTimelineCursor(at: RefObject<string | null>, timeline: Cursor
     if (!on) return;
     const { mode, zone } = keyMode.get();
     if (mode === "normal" && zone === "main" && document.activeElement === document.body) cursor.controls.focus();
-    return listenTimelineKeys(threadId, cursor.controls);
+    const stop = listenTimelineKeys(threadId, cursor.controls);
+    return () => {
+      stop();
+      cursorPlace.set(null);
+    };
   }, [on, threadId, cursor]);
+
+  const writing = useNoteDraft(threadId) !== null;
+  useEffect(() => {
+    if (!on || !writing) return;
+    // The note is written or given up: its field is gone, and with it the focus.
+    return () => {
+      setTimeout(() => {
+        const active = document.activeElement;
+        if (active !== null && active !== document.body && !latest.current.viewport.current?.contains(active)) return;
+        keyMode.go("normal");
+        keyMode.zone("main");
+        cursor.controls.focus();
+      }, NOTE_CLOSES_MS);
+    };
+  }, [on, writing, cursor]);
 
   return { mark, pressed: cursor.pressed };
 }

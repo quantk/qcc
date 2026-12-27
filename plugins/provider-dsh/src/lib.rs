@@ -3,7 +3,7 @@
 //! Verified against dsh 0.3.0-rc.5 (the recordings in `fixtures/`). Every process is started with
 //! a patch of the profile (`--patch`) that mounts `overlay.mjs`: the permission modes of qcc and
 //! the choice of the signed-in account's model, which dsh's own settings and environment do not
-//! give.
+//! give, and qcc's skills in the catalog of dsh's `skill` tool.
 
 use qcc_acp::{Acp, Agent, Catalog, Dialect, Launch, Launched, Location, Place};
 use qcc_plugin_sdk::READ_ONLY_COMMANDS;
@@ -33,6 +33,7 @@ const DIALECT: Dialect = Dialect {
     mcp_server,
     mcp_failure,
     whole_messages: true,
+    loads_skill,
 };
 
 const AGENTS: &[Agent] = &[Agent {
@@ -93,6 +94,15 @@ fn file_url(path: &str) -> String {
     url
 }
 
+/// dsh takes names of words joined by single hyphens and needs a description; any other skill
+/// stays in the list of the session context.
+fn loads_skill(skill: &SkillRef) -> bool {
+    !skill.description.is_empty()
+        && skill.name.split('-').all(|word| {
+            !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 /// The patch of the `acp` profile. The ACP bridge is held back until the overlay is up, so that
 /// dsh serves no session without it.
 fn patch(overlay: &str, listing: bool) -> String {
@@ -120,11 +130,20 @@ fn patch(overlay: &str, listing: bool) -> String {
 
 fn environment(launch: &Launch<'_>, own: &str) -> Result<Vec<(String, String)>, String> {
     let scratch = if launch.listing { format!("{own}/listing") } else { String::new() };
+    // Empty for a listing, which has no thread to ask about.
+    let skills = if launch.listing {
+        String::new()
+    } else {
+        let skill =
+            |s: &SkillRef| json!({"name": s.name, "description": s.description, "path": s.path});
+        Value::from_iter(launch.skills.iter().map(skill)).to_string()
+    };
     let variables = [
         ("QCC_DSH_MODE", mode_name(launch.mode, launch.resume)?.to_owned()),
         ("QCC_DSH_LOOKING", json!(READ_ONLY_COMMANDS).to_string()),
         ("QCC_DSH_ROOTS", json!(launch.extra_dirs).to_string()),
         ("QCC_DSH_SCRATCH", scratch),
+        ("QCC_DSH_SKILLS", skills),
     ];
     Ok(variables.map(|(name, value)| (name.to_owned(), value)).into())
 }
@@ -328,6 +347,42 @@ mod tests {
         assert!(!session.contains("session-persistence"));
         let listing = patch("/o.mjs", true);
         assert!(listing.contains("QCC_DSH_SCRATCH + '/sessions'"));
+    }
+
+    #[test]
+    fn a_session_gets_its_skills_and_a_listing_none() {
+        let skills = [SkillRef {
+            name: "qcc-browser".into(),
+            description: "Pages".into(),
+            path: "/s/SKILL.md".into(),
+        }];
+        let told = |listing| {
+            let launch =
+                Launch { mode: None, resume: false, listing, extra_dirs: &[], skills: &skills };
+            let env = environment(&launch, "/own").unwrap();
+            env.into_iter().find(|(name, _)| name == "QCC_DSH_SKILLS").unwrap().1
+        };
+        let session: Value = serde_json::from_str(&told(false)).unwrap();
+        assert_eq!(
+            session,
+            json!([{"name": "qcc-browser", "description": "Pages", "path": "/s/SKILL.md"}])
+        );
+        assert_eq!(told(true), "");
+    }
+
+    #[test]
+    fn only_skills_dsh_can_name_go_to_its_tool() {
+        let skill = |name: &str, description: &str| {
+            loads_skill(&SkillRef {
+                name: name.into(),
+                description: description.into(),
+                path: String::new(),
+            })
+        };
+        assert!(skill("qcc-browser", "Pages"));
+        assert!(!skill("two--hyphens", "x"));
+        assert!(!skill("trailing-", "x"));
+        assert!(!skill("quiet", ""));
     }
 
     #[test]

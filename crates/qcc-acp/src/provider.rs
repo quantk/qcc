@@ -207,7 +207,11 @@ impl Provider for AcpProvider {
         }
     }
 
-    fn start(&mut self, start: SessionStart) -> Result<SessionStarted, String> {
+    fn start(&mut self, mut start: SessionStart) -> Result<SessionStarted, String> {
+        let (skills, listed) = std::mem::take(&mut start.skills)
+            .into_iter()
+            .partition::<Vec<_>, _>(self.agent.dialect.loads_skill);
+        start.skills = listed;
         let context = session_context(&start);
         let mut env = start.env;
         let mut warnings = Vec::new();
@@ -227,6 +231,7 @@ impl Provider for AcpProvider {
             resume: start.resume.is_some(),
             listing: false,
             extra_dirs: &start.extra_dirs,
+            skills: &skills,
         })?;
         add(&mut args, &mut env, &launched);
         let process = process::spawn(&process::SpawnOptions {
@@ -358,6 +363,7 @@ impl AcpProvider {
             resume: false,
             listing: true,
             extra_dirs: &[],
+            skills: &[],
         })?;
         let mut options = self.options(self.agent.args);
         add(&mut options.args, &mut options.env, &launched);

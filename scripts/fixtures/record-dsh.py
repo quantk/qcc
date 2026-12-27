@@ -28,6 +28,14 @@ ROOT = Path(tempfile.mkdtemp(prefix="qcc-dsh-"))
 HOME, WORK = ROOT / "home", ROOT / "work"
 HOME.mkdir()
 WORK.mkdir()
+REQUESTS = ROOT / "requests.ndjson"
+# Both files exist; only the first is the session's.
+SKILLS = []
+for skill in ("qcc-demo", "qcc-off"):
+    path = ROOT / "skills" / skill / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(f'---\nname: {skill}\ndescription: "The {skill} skill."\n---\n\nSay {skill}.\n')
+    SKILLS.append({"name": skill, "description": f"The {skill} skill.", "path": str(path)})
 
 PATCH = ROOT / "session.patch.yml"
 PATCH.write_text(f"""- insert:
@@ -96,6 +104,20 @@ def models(raw):
     return [entry["value"] for group in option["options"] for entry in group.get("options", [group])]
 
 
+def told(requests):
+    """What the model was told of skills: the latest request's catalog and tool results."""
+    last = json.loads(requests.read_text().splitlines()[-1])
+    texts, results = [], []
+    for message in last["messages"]:
+        content = message["content"]
+        for block in [{"type": "text", "text": content}] if isinstance(content, str) else content:
+            if block["type"] == "text":
+                texts.append(block["text"])
+            elif block["type"] == "tool_result":
+                results.append(json.dumps(block["content"]))
+    return "".join(t for t in texts if "<available_skills>" in t), results
+
+
 def record(name, steps, env, patch=PATCH, keep_models=False):
     raw = ROOT / f"{name or 'discard'}.raw.ndjson"
     subprocess.run(
@@ -125,7 +147,8 @@ def answered(raw, request_id):
 
 FLASH = json.dumps(["deepseek-official", "deepseek-v4-flash"], separators=(",", ":"))
 
-stub = subprocess.Popen([sys.executable, "-I", str(SCRIPTS / "dsh-stub.py"), str(PORT)])
+stub = subprocess.Popen(
+    [sys.executable, "-I", str(SCRIPTS / "dsh-stub.py"), str(PORT), str(REQUESTS)])
 try:
     time.sleep(0.5)
     # The model and the effort set as the bridge sets them, then a plain turn.
@@ -148,6 +171,14 @@ try:
                      "resume")
            + prompt("[[recall]] What did you reply?", "turn", session=session),
            environment("default"))
+    # qcc's skills through dsh's own tool, in the mode that lets the least happen.
+    record("skills", INITIALIZE + NEW + prompt("[[skills]] Use the skills.", "turn"),
+           dict(environment("read-only"), QCC_DSH_SKILLS=json.dumps(SKILLS[:1])))
+    catalog, results = told(REQUESTS)
+    if "`qcc-demo`" not in catalog or "qcc-off" in catalog:
+        raise SystemExit(f"wrong catalog of skills: {catalog}")
+    if "Say qcc-demo." not in results[-2] or "unknown or no longer available" not in results[-1]:
+        raise SystemExit(f"wrong answers of the skill tool: {results}")
     record("no-key", INITIALIZE + NEW + prompt("Hello", "turn"), environment("", key=False))
     listing = dict(environment(""), QCC_DSH_SCRATCH=str(ROOT / "listing"))
     history = set((HOME / ".dsh" / "sessions").glob("*/*"))

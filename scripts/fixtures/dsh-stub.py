@@ -36,6 +36,12 @@ SCRIPTS = {
                            "justification": "The file is outside the workspace."})],
         [("text", "done")],
     ],
+    # A skill the session was given, then one it was not.
+    "skills": [
+        [("tool", "skill", {"name": "qcc-demo"})],
+        [("tool", "skill", {"name": "qcc-off"})],
+        [("text", "done")],
+    ],
     "slow": [[("sleep", 30), ("text", "too late")]],
 }
 SCRIPTS.update(json.loads(os.environ.get("SCRIPTS_JSON", "{}")))

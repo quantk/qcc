@@ -4,6 +4,7 @@
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, RotateCcwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { type KeyboardEvent, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { latinKey } from "../../../electron/shared.mjs";
 import type { LineComment, Thread } from "../../api/protocol.gen";
 import { type CommentStop, type StopPlace, commentStops, stepStop, stopIndex } from "../../state/commentNav";
 import { type Placement, lineAnchor, placeComments } from "../../state/comments";
@@ -288,8 +289,9 @@ function stepKey(event: globalThis.KeyboardEvent): 1 | -1 | null {
     return null;
   }
   if (event.shiftKey) return null;
-  if (event.key === "n") return 1;
-  if (event.key === "p") return -1;
+  const key = latinKey(event.key, event.code, false);
+  if (key === "n") return 1;
+  if (key === "p") return -1;
   return null;
 }
 

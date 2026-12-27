@@ -865,6 +865,6 @@ export function useUi<T>(select: (snapshot: Snapshot) => T): T {
 }
 
 export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
-  const { key, ctrlKey, metaKey, shiftKey, altKey } = event;
-  return pressesShortcut({ key, control: ctrlKey, meta: metaKey, shift: shiftKey, alt: altKey }, shortcut);
+  const { key, code, ctrlKey, metaKey, shiftKey, altKey } = event;
+  return pressesShortcut({ key, code, control: ctrlKey, meta: metaKey, shift: shiftKey, alt: altKey }, shortcut);
 }

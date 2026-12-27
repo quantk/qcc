@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isLoopbackHost, pressesShortcut, sameAddress } from "./shared.mjs";
+import { isLoopbackHost, latinKey, pressesShortcut, sameAddress } from "./shared.mjs";
 
 describe("isLoopbackHost", () => {
   it("knows this machine and nothing that only looks like it", () => {
@@ -14,8 +14,9 @@ describe("isLoopbackHost", () => {
 });
 
 describe("pressesShortcut", () => {
-  const press = (key: string, held: string[] = []) => ({
+  const press = (key: string, held: string[] = [], code?: string) => ({
     key,
+    ...(code && { code }),
     control: held.includes("ctrl"),
     meta: held.includes("cmd"),
     shift: held.includes("shift"),
@@ -35,6 +36,43 @@ describe("pressesShortcut", () => {
     expect(pressesShortcut(press(" ", ["ctrl", "shift"]), "Ctrl+Shift+Space")).toBe(true);
     expect(pressesShortcut(press(" ", ["ctrl"]), "Ctrl+Shift+Space")).toBe(false);
     expect(pressesShortcut(press("ArrowLeft", ["alt"]), "Alt+Left")).toBe(true);
+  });
+
+  it("goes by the physical key where the layout has no Latin letters", () => {
+    expect(pressesShortcut(press("т", ["ctrl"], "KeyN"), "Ctrl+N")).toBe(true);
+    expect(pressesShortcut(press("Т", ["ctrl"], "KeyN"), "Ctrl+N")).toBe(true);
+    expect(pressesShortcut(press("А", ["ctrl", "shift"], "KeyF"), "Ctrl+Shift+F")).toBe(true);
+    expect(pressesShortcut(press("б", ["ctrl"], "Comma"), "Ctrl+,")).toBe(true);
+    expect(pressesShortcut(press("ν", ["ctrl"], "KeyN"), "Ctrl+N")).toBe(true);
+    expect(pressesShortcut(press("т", ["ctrl"], "KeyN"), "Ctrl+B")).toBe(false);
+  });
+
+  it("goes by what is typed on every Latin layout", () => {
+    // Dvorak and AZERTY: the letter is elsewhere than on a US keyboard.
+    expect(pressesShortcut(press("b", ["ctrl"], "KeyN"), "Ctrl+B")).toBe(true);
+    expect(pressesShortcut(press("b", ["ctrl"], "KeyN"), "Ctrl+N")).toBe(false);
+    expect(pressesShortcut(press("é", ["alt"], "Digit2"), "Alt+2")).toBe(false);
+    expect(pressesShortcut(press("ö", ["ctrl"], "Semicolon"), "Ctrl+;")).toBe(false);
+  });
+});
+
+describe("latinKey", () => {
+  it("reads a letter of another script as the US key in its place", () => {
+    const russian: [string, string, boolean, string][] = [
+      ["о", "KeyJ", false, "j"],
+      ["О", "KeyJ", true, "J"],
+      ["Ж", "Semicolon", true, ":"],
+      ["Х", "BracketLeft", true, "{"],
+      ["Ъ", "BracketRight", true, "}"],
+      ["ё", "Backquote", false, "`"],
+    ];
+    for (const [key, code, shift, latin] of russian) expect(latinKey(key, code, shift), key).toBe(latin);
+  });
+
+  it("leaves Latin letters, signs and named keys as they are", () => {
+    for (const [key, code] of [["z", "KeyY"], ["ß", "Minus"], ["ü", "BracketLeft"], ["?", "Minus"], ["Escape", "Escape"], ["о", ""]] as const) {
+      expect(latinKey(key, code, false), key).toBe(key);
+    }
   });
 });
 

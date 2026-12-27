@@ -6,7 +6,35 @@ export function isLoopbackHost(hostname: string): boolean {
   return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
-export type Keys = { key: string; control: boolean; meta: boolean; shift: boolean; alt: boolean };
+/** `code` is the physical key, which a shortcut needs only on a layout without Latin letters. */
+export type Keys = { key: string; code?: string; control: boolean; meta: boolean; shift: boolean; alt: boolean };
+
+/** The physical keys where a layout may have a letter: what a US keyboard types with them, plain and with Shift. */
+const US_KEYS: Readonly<Record<string, string>> = {
+  Backquote: "`~",
+  Minus: "-_",
+  Equal: "=+",
+  BracketLeft: "[{",
+  BracketRight: "]}",
+  Backslash: "\\|",
+  Semicolon: ";:",
+  Quote: "'\"",
+  Comma: ",<",
+  Period: ".>",
+  Slash: "/?",
+};
+
+/**
+ * The key a shortcut means. A letter of another script (`т`, `Ж`) stands for what a US keyboard has in
+ * its place (`n`, `:`); Latin letters, accented ones too, and signs are taken as typed, so a Latin
+ * layout with its own order of keys keeps it.
+ */
+export function latinKey(key: string, code: string | undefined, shift: boolean): string {
+  if (!code || !/^\p{L}$/u.test(key) || /^\p{Script=Latin}$/u.test(key)) return key;
+  const letter = /^Key([A-Z])$/.exec(code)?.[1];
+  if (letter) return shift ? letter : letter.toLowerCase();
+  return US_KEYS[code]?.[shift ? 1 : 0] ?? key;
+}
 
 /**
  * Keys named in a shortcut rather than typed: `+` would split it, and it and `-` share a
@@ -25,7 +53,7 @@ export function pressesShortcut(input: Keys, shortcut: string): boolean {
   const parts = shortcut.toLowerCase().split("+");
   const key = parts.pop() ?? "";
   const named = NAMED_KEYS[key];
-  const pressed = input.key.toLowerCase();
+  const pressed = latinKey(input.key, input.code, input.shift).toLowerCase();
   const shifted = key === "plus" || key === "minus";
   return (
     (named ? named.includes(pressed) : pressed === key) &&

@@ -68,7 +68,7 @@ import {
 } from "../../ui/kit/SourceCode";
 import { useSourceSurface } from "../../ui/kit/sourceSessions";
 import type { LineSpan } from "../../state/sourceText";
-import type { SourceDecoration, SourceDocument, SourceStatus } from "../../ui/registry";
+import { type SourceDecoration, type SourceDocument, type SourceStatus, matchesShortcut } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 import { ChangesSearch } from "./ChangesSearch";
 import type { Review } from "./review";
@@ -481,7 +481,7 @@ export function ChangesDiff({
       data-changes-view
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (matchesShortcut(event.nativeEvent, "Ctrl+F")) {
           event.preventDefault();
           openFind();
         } else if (event.key === "Escape" && find.open && event.target === scrollRef.current) {

@@ -104,6 +104,7 @@ describe("UiRegistry", () => {
     expect(matchesShortcut(event({ key: "+", ctrlKey: true, shiftKey: true }), "Ctrl+Plus")).toBe(true);
     expect(matchesShortcut(event({ key: "-", ctrlKey: true }), "Ctrl+Minus")).toBe(true);
     expect(matchesShortcut(event({ key: "-" }), "Ctrl+Minus")).toBe(false);
+    expect(matchesShortcut(event({ key: "т", code: "KeyN", ctrlKey: true }), "Ctrl+N")).toBe(true);
   });
 });
 

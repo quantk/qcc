@@ -10,6 +10,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::core::{Command, Responder};
+use crate::terminals::Terminals;
 
 /// Bind the socket, replacing a stale one left by a daemon that died.
 pub(crate) async fn bind(socket: &Path) -> anyhow::Result<UnixListener> {
@@ -37,11 +38,15 @@ pub(crate) fn next_connection() -> u64 {
     NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed)
 }
 
-pub(crate) async fn accept(listener: &UnixListener, commands: UnboundedSender<Command>) {
+pub(crate) async fn accept(
+    listener: &UnixListener,
+    commands: UnboundedSender<Command>,
+    terminals: &Terminals,
+) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
-                tokio::spawn(serve(stream, next_connection(), commands.clone()));
+                tokio::spawn(serve(stream, next_connection(), commands.clone(), terminals.clone()));
             }
             Err(error) => {
                 tracing::error!(%error, "accept failed");
@@ -51,7 +56,12 @@ pub(crate) async fn accept(listener: &UnixListener, commands: UnboundedSender<Co
     }
 }
 
-async fn serve(stream: UnixStream, connection: u64, commands: UnboundedSender<Command>) {
+async fn serve(
+    stream: UnixStream,
+    connection: u64,
+    commands: UnboundedSender<Command>,
+    terminals: Terminals,
+) {
     let (reader, mut writer) = stream.into_split();
     // Everything addressed to this connection — responses and notifications alike —
     // goes through one queue, so the core decides their order.
@@ -67,22 +77,26 @@ async fn serve(stream: UnixStream, connection: u64, commands: UnboundedSender<Co
 
     let mut lines = BufReader::new(reader).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        if !dispatch(&line, connection, &out, &commands, |_| None) {
+        if !dispatch(&line, connection, &out, &commands, Some(&terminals), |_| None) {
             break;
         }
     }
+    terminals.disconnected(connection);
     let _ = commands.send(Command::Disconnected { connection });
     // The writer ends by itself once the core drops its last handle to this queue.
     drop(write);
 }
 
 /// Hand one message of a connection to the core. `refuse` may turn a method away with
-/// an error before the core sees it. False once the core is gone.
+/// an error before anyone sees it. Terminals are asked past the core, which their output
+/// must not keep busy; a connection without them cannot reach any. False once the core is
+/// gone.
 pub(crate) fn dispatch(
     line: &str,
     connection: u64,
     out: &UnboundedSender<String>,
     commands: &UnboundedSender<Command>,
+    terminals: Option<&Terminals>,
     refuse: impl Fn(&str) -> Option<RpcError>,
 ) -> bool {
     if line.trim().is_empty() {
@@ -99,6 +113,10 @@ pub(crate) fn dispatch(
                 return true;
             }
             let responder = Responder::new(out.clone(), request.id);
+            if let Some(terminals) = terminals.filter(|_| request.method.starts_with("terminal.")) {
+                terminals.request(connection, &request.method, request.params, responder);
+                return true;
+            }
             let command = Command::Rpc {
                 connection,
                 method: request.method,

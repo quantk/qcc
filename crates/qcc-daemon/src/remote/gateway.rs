@@ -211,10 +211,12 @@ async fn authenticate(
     }
 }
 
-/// What a device may not do: pair others or turn remote access off, and read secret
-/// values, which would cross the network in the clear.
+/// What a device may not do: pair others or turn remote access off, read secret values,
+/// and use terminals. What is typed and shown there would cross the network in the clear.
 fn refuse(method: &str) -> Option<RpcError> {
-    let refused = method.starts_with("remote.") || method == "secret.reveal";
+    let refused = method.starts_with("remote.")
+        || method.starts_with("terminal.")
+        || method == "secret.reveal";
     refused.then(|| {
         RpcError::new(codes::METHOD_NOT_FOUND, format!("{method} is not available remotely"))
     })
@@ -259,7 +261,7 @@ async fn connection(
                 match message {
                     Some(Ok(Message::Text(text))) => {
                         let dispatched = crate::server::dispatch(
-                            &text, connection, &out, &gateway.commands, refuse,
+                            &text, connection, &out, &gateway.commands, None, refuse,
                         );
                         if !dispatched {
                             break;
@@ -518,6 +520,8 @@ mod tests {
     fn devices_cannot_manage_remote_access_or_read_secrets() {
         assert!(refuse("remote.pair").is_some());
         assert!(refuse("secret.reveal").is_some());
+        assert!(refuse("terminal.open").is_some());
+        assert!(refuse("terminal.agent").is_some());
         assert!(refuse("thread.list").is_none());
     }
 }

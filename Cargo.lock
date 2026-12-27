@@ -2360,6 +2360,7 @@ dependencies = [
  "qcc-runtime",
  "qcc-scope",
  "qcc-store",
+ "qcc-terminal",
  "regex-syntax",
  "reqwest",
  "rustls",

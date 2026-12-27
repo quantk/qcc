@@ -124,6 +124,18 @@ fn generate() -> String {
         .method::<BrowserHost>()
         .method::<BrowserRun>()
         .method::<BrowserAnswer>()
+        .method::<TerminalWatch>()
+        .method::<TerminalOpen>()
+        .method::<TerminalAttach>()
+        .method::<TerminalDetach>()
+        .method::<TerminalAck>()
+        .method::<TerminalInput>()
+        .method::<TerminalResize>()
+        .method::<TerminalSetColors>()
+        .method::<TerminalClose>()
+        .method::<TerminalAnswer>()
+        .method::<TerminalSetShared>()
+        .method::<TerminalAgent>()
         .method::<CommandList>()
         .method::<CommandRun>()
         .method::<UiContributions>()
@@ -150,6 +162,12 @@ fn generate() -> String {
         .register::<BrowserRequestNotification>()
         .register::<BrowserCancelledNotification>()
         .register::<BrowserDoneNotification>()
+        .register::<TerminalListNotification>()
+        .register::<TerminalUpdatedNotification>()
+        .register::<TerminalClosedNotification>()
+        .register::<TerminalSnapshotNotification>()
+        .register::<TerminalOutputNotification>()
+        .register::<TerminalResizedNotification>()
         .register::<PluginsUpdatedNotification>()
         .register::<LimitsUpdatedNotification>()
         .register::<UiChangedNotification>()
@@ -182,6 +200,12 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{BROWSER_REQUEST}\": BrowserRequestNotification,\n"));
     out.push_str(&format!("\t\"{BROWSER_CANCELLED}\": BrowserCancelledNotification,\n"));
     out.push_str(&format!("\t\"{BROWSER_DONE}\": BrowserDoneNotification,\n"));
+    out.push_str(&format!("\t\"{TERMINAL_LIST}\": TerminalListNotification,\n"));
+    out.push_str(&format!("\t\"{TERMINAL_UPDATED}\": TerminalUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{TERMINAL_CLOSED}\": TerminalClosedNotification,\n"));
+    out.push_str(&format!("\t\"{TERMINAL_SNAPSHOT}\": TerminalSnapshotNotification,\n"));
+    out.push_str(&format!("\t\"{TERMINAL_OUTPUT}\": TerminalOutputNotification,\n"));
+    out.push_str(&format!("\t\"{TERMINAL_RESIZED}\": TerminalResizedNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{UI_CHANGED}\": UiChangedNotification,\n"));

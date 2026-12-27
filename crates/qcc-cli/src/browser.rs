@@ -218,7 +218,7 @@ impl From<WaitArgs> for BrowserWait {
     }
 }
 
-fn or_stdin(argument: String) -> anyhow::Result<String> {
+pub(crate) fn or_stdin(argument: String) -> anyhow::Result<String> {
     if argument != "-" {
         return Ok(argument);
     }
@@ -311,7 +311,7 @@ pub(crate) async fn run(
 }
 
 /// A word the page cannot guess, so that it cannot close its block and speak as qcc.
-fn fence() -> String {
+pub(crate) fn fence() -> String {
     format!("{:08x}", RandomState::new().hash_one(0) as u32)
 }
 
@@ -362,7 +362,7 @@ fn text(report: &BrowserReport, copied_to: Option<&Path>, fence: &str) -> String
     text
 }
 
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 

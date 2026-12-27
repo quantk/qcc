@@ -406,6 +406,7 @@ mod tests {
             cache_dir: data.join("cache"),
             secrets_backend: crate::SecretsBackend::File,
             web_dir: None,
+            terminal_shell: None,
             isolation: None,
         }
     }

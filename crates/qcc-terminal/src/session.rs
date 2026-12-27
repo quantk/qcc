@@ -145,6 +145,7 @@ enum Op {
     Run { command: String, lines: usize, wait: Option<(Instant, Reply<Result<Report, Refusal>>)> },
     Wait { text: Option<String>, lines: usize, until: Instant, reply: Reply<Report> },
     Text { lines: usize, reply: Reply<Text> },
+    Status { reply: Reply<Status> },
     Close { reply: Reply<()> },
 }
 
@@ -273,6 +274,11 @@ impl Session {
     /// The end of the scrollback and the screen, or the screen of a full-screen program.
     pub async fn text(&self, lines: usize) -> Result<Text, Refusal> {
         self.ask(|reply| Op::Text { lines, reply }).await.ok_or(Refusal::Gone)
+    }
+
+    /// The status as it is now, which `changed` may be a moment behind of.
+    pub async fn status(&self) -> Result<Status, Refusal> {
+        self.ask(|reply| Op::Status { reply }).await.ok_or(Refusal::Gone)
     }
 
     /// Hang up on everything that runs in the terminal and wait until it is gone.
@@ -608,6 +614,12 @@ impl Actor {
             Op::Wait { text, lines, until, reply } => self.on_wait(text, lines, until, reply),
             Op::Text { lines, reply } => {
                 let _ = reply.send(last_lines(&self.emulator.text(), lines));
+            }
+            Op::Status { reply } => {
+                if self.pty.is_some() {
+                    self.look_at_programs();
+                }
+                let _ = reply.send(self.status.clone());
             }
             Op::Close { .. } => unreachable!("handled by the loop"),
         }

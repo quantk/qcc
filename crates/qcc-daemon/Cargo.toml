@@ -40,6 +40,7 @@ qcc-protocol.workspace = true
 qcc-runtime.workspace = true
 qcc-scope.workspace = true
 qcc-store.workspace = true
+qcc-terminal.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true

@@ -205,3 +205,33 @@ fn a_workload_outlives_a_command_that_ran_out_of_memory() {
     assert_eq!(stdout, "then on\n");
     assert_eq!(end, ProcessOutput::Exit { code: Some(0), out_of_memory: false });
 }
+
+/// A shell of a terminal is not told to go: its input is the user's from the first byte.
+#[test]
+fn a_launched_program_is_in_a_scope_of_its_own_and_takes_its_input_whole() {
+    let launch = |runtime_dir: Option<std::ffi::OsString>| {
+        let mut command = Command::new(GATE);
+        command.args([qcc_scope::launch::ARG, "terminal", "sh", "-c"]);
+        command.arg("cat; cat /proc/self/cgroup; echo $$; exit 3");
+        command.env_remove("XDG_RUNTIME_DIR").envs(runtime_dir.map(|dir| ("XDG_RUNTIME_DIR", dir)));
+        command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"typed\n").unwrap();
+        let pid = child.id().to_string();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        let output = String::from_utf8(output.stdout).unwrap();
+        assert!(output.starts_with("typed\n"), "{output}");
+        assert!(output.ends_with(&format!("\n{pid}\n")), "the same process: {output}");
+        (output, pid)
+    };
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let (output, _) = launch(None);
+    assert!(!output.contains("qcc-sh-terminal"), "{output}");
+    if user_systemd().is_some() {
+        let (output, pid) = launch(std::env::var_os("XDG_RUNTIME_DIR"));
+        assert!(output.contains(&format!("app-qcc.slice/qcc-sh-terminal-{pid}.scope")), "{output}");
+    }
+}

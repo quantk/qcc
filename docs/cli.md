@@ -464,6 +464,7 @@ qcc thread archive [OPTIONS] <THREAD>
 
 - `<THREAD>`
 - `--force` — Remove the environments even if uncommitted work is lost.
+- `--stop-terminals` — End what still runs in the terminals of the threads.
 - `--no-descendants` — Archive only this thread and leave the threads under it as they are.
 
 ### qcc thread show
@@ -1365,6 +1366,95 @@ qcc browser size [OPTIONS] <SIZE>
 ```
 
 - `<SIZE>` One of `fit`, `desktop`, `tablet`, `phone`.
+
+## qcc terminal
+
+Use the terminals of a thread, which its user sees in the desktop app and can type in as well: for dev servers, logs, tests that watch, REPLs and full-screen programs. A thread's agent sees all of its terminals. It types freely in those it has opened, and in the user's once they allow it in the app. `-t` names a terminal by its number or name (`list`); without it a command is for the one used last. A terminal stays open until it is closed, its thread is archived or the daemon stops. Every command takes `--thread <ID>` (default: `$QCC_THREAD_ID`) and `--timeout <SECONDS>`, how long to wait for the outcome, the user's answer included (default: 100).
+
+- [`qcc terminal open`](#qcc-terminal-open) — Open a terminal of your own, with the user's login shell in the thread's directory. With a command, start it there and return at once: `open --name dev 'npm run dev'`.
+- [`qcc terminal list`](#qcc-terminal-list) — The terminals of the thread, the user's too.
+- [`qcc terminal run`](#qcc-terminal-run) — Run a command, wait for its end and print what it wrote. Ends with the command's exit code, or 124 when the time was up first: then the command goes on, and `wait` waits longer.
+- [`qcc terminal send`](#qcc-terminal-send) — Type text, then press keys: `send 'print(1)' --enter`, `send --key Ctrl+C`, `send --key Down --key Enter`.
+- [`qcc terminal output`](#qcc-terminal-output) — Print the scrollback and the screen as text, or the screen of a full-screen program.
+- [`qcc terminal wait`](#qcc-terminal-wait) — Wait until what runs in the terminal ends and exit with its code, or with --text until the text appears in what was written since you last typed. Exits with 124 when the time is up, and with 1 when the command ended without the text.
+- [`qcc terminal close`](#qcc-terminal-close) — Close a terminal and end what runs in it.
+
+### qcc terminal open
+
+Open a terminal of your own, with the user's login shell in the thread's directory. With a command, start it there and return at once: `open --name dev 'npm run dev'`.
+
+```sh
+qcc terminal open [OPTIONS] [COMMAND]
+```
+
+- `--name <NAME>` — One word to call it by.
+- `<COMMAND>` — `-` reads it from standard input.
+
+### qcc terminal list
+
+The terminals of the thread, the user's too.
+
+```sh
+qcc terminal list [OPTIONS]
+```
+
+### qcc terminal run
+
+Run a command, wait for its end and print what it wrote. Ends with the command's exit code, or 124 when the time was up first: then the command goes on, and `wait` waits longer. Without -t it runs in a terminal of yours that is free and has no name, or in a new one. The shell keeps its directory and variables from one command to the next.
+
+```sh
+qcc terminal run [OPTIONS] <COMMAND>
+```
+
+- `-t, --terminal <NUMBER|NAME>` — Its number or name. Default: the one you used last, or the only one.
+- `-n, --lines <COUNT>` — Print this many lines from the end. Default: 200.
+- `<COMMAND>` — `-` reads it from standard input.
+
+### qcc terminal send
+
+Type text, then press keys: `send 'print(1)' --enter`, `send --key Ctrl+C`, `send --key Down --key Enter`.
+
+```sh
+qcc terminal send [OPTIONS] [TEXT]
+```
+
+- `-t, --terminal <NUMBER|NAME>` — Its number or name. Default: the one you used last, or the only one.
+- `<TEXT>` — `-` reads it from standard input.
+- `-k, --key <KEY>` — Enter, Tab, Escape, Up, PageDown, F5, Ctrl+C, Alt+b, … Can be repeated.
+- `-e, --enter` — Press Enter at the end.
+
+### qcc terminal output
+
+Print the scrollback and the screen as text, or the screen of a full-screen program.
+
+```sh
+qcc terminal output [OPTIONS]
+```
+
+- `-t, --terminal <NUMBER|NAME>` — Its number or name. Default: the one you used last, or the only one.
+- `-n, --lines <COUNT>` — Print this many lines from the end. Default: 200.
+
+### qcc terminal wait
+
+Wait until what runs in the terminal ends and exit with its code, or with --text until the text appears in what was written since you last typed. Exits with 124 when the time is up, and with 1 when the command ended without the text.
+
+```sh
+qcc terminal wait [OPTIONS]
+```
+
+- `-t, --terminal <NUMBER|NAME>` — Its number or name. Default: the one you used last, or the only one.
+- `-n, --lines <COUNT>` — Print this many lines from the end. Default: 200.
+- `--text <TEXT>` — This text exactly, on one line.
+
+### qcc terminal close
+
+Close a terminal and end what runs in it.
+
+```sh
+qcc terminal close [OPTIONS]
+```
+
+- `-t, --terminal <NUMBER|NAME>` — Its number or name. Default: the one you used last, or the only one.
 
 ## qcc remote
 

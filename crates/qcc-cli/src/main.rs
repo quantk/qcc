@@ -19,6 +19,7 @@ mod render;
 mod secret;
 mod settings;
 mod skill;
+mod terminal;
 mod thread;
 
 use std::collections::BTreeMap;
@@ -51,6 +52,7 @@ use remote::RemoteCommand;
 use secret::SecretCommand;
 use settings::SettingsCommand;
 use skill::SkillCommand;
+use terminal::TerminalArgs;
 use thread::ThreadCommand;
 
 /// Control center for coding agents.
@@ -123,6 +125,18 @@ enum Command {
     /// <SECONDS>`, how long to wait for the outcome, the user's answer included (default:
     /// 100, for `wait` 30).
     Browser(BrowserArgs),
+    /// Use the terminals of a thread, which its user sees in the desktop app and can type
+    /// in as well: for dev servers, logs, tests that watch, REPLs and full-screen programs.
+    ///
+    /// A thread's agent sees all of its terminals. It types freely in those it has opened,
+    /// and in the user's once they allow it in the app. `-t` names a terminal by its number
+    /// or name (`list`); without it a command is for the one used last. A terminal stays
+    /// open until it is closed, its thread is archived or the daemon stops.
+    ///
+    /// Every command takes `--thread <ID>` (default: `$QCC_THREAD_ID`) and `--timeout
+    /// <SECONDS>`, how long to wait for the outcome, the user's answer included (default:
+    /// 100).
+    Terminal(TerminalArgs),
     /// Open the app in a browser on a phone in the local network: turn it on, pair
     /// devices with a QR code, revoke them.
     #[command(subcommand)]
@@ -315,6 +329,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Settings(command) => return settings::run(&client, command, json).await,
 
         Command::Browser(args) => return browser::run(&client, args, json).await,
+        Command::Terminal(args) => return terminal::run(&client, args, json).await,
         Command::Desktop(args) => return desktop::run(&client, args, json).await,
 
         Command::Mcp(command) => return mcp::run(&client, command, json).await,

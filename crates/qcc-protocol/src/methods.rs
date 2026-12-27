@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::Method;
 pub use crate::browser::*;
 pub use crate::desktop::{DesktopCatalog, DesktopSettings};
+pub use crate::terminal::*;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Empty {}
@@ -632,6 +633,10 @@ pub struct ThreadArchiveParams {
     /// Archive the threads started under this one as well.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub descendants: bool,
+    /// End what runs in the terminals of the threads. Without it a thread with a program
+    /// running in one is not archived.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_terminals: bool,
     /// A client-chosen id. While the call runs, [`THREAD_ARCHIVE_PROGRESS`]
     /// notifications carrying it tell the connection that asked how far it got:
     /// archiving a tree, or removing a worktree, can take a while.

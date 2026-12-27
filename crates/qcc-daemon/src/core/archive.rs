@@ -94,10 +94,16 @@ fn archive_result(thread: qcc_domain::Thread) -> ThreadArchiveResult {
 
 impl Core {
     pub(super) fn thread_archive(&mut self, p: ThreadArchiveParams, responder: Responder) {
-        let ThreadArchiveParams { thread_id, force, descendants, progress } = p;
+        let ThreadArchiveParams { thread_id, force, descendants, stop_terminals, progress } = p;
         if descendants {
-            self.archive_tree(thread_id, force, progress, responder);
+            self.archive_tree(thread_id, force, stop_terminals, progress, responder);
             return;
+        }
+        if !stop_terminals
+            && self.supervisor.thread(&thread_id).is_some_and(|thread| !thread.archived)
+            && let Some(error) = self.terminals_in_use(&thread_id)
+        {
+            return responder.reply::<Empty>(Err(error));
         }
         // A thread on its way to the archive already refuses at once: nothing to follow.
         let follow = progress.filter(|_| {
@@ -221,7 +227,7 @@ impl Core {
                 ProviderRequest::Stop { thread }
             });
         } else {
-            self.remove_environment(id.clone(), force, responder);
+            self.leave_environment(id.clone(), force, responder);
         }
     }
 
@@ -279,6 +285,7 @@ impl Core {
         &mut self,
         root: ThreadId,
         force: bool,
+        stop_terminals: bool,
         progress: Option<u64>,
         responder: Responder,
     ) {
@@ -312,6 +319,10 @@ impl Core {
             members.into_iter().map(|(id, parent)| (id, Some(parent))).collect();
         if !thread.archived {
             steps.push((root.clone(), None));
+        }
+        let in_use = |(id, _): &(ThreadId, _)| self.terminals_in_use(id);
+        if !stop_terminals && let Some(error) = steps.iter().find_map(in_use) {
+            return responder.reply::<Empty>(Err(error));
         }
         // Held from now on: no input, no queue, no new children, no other archive.
         for (id, _) in &steps {

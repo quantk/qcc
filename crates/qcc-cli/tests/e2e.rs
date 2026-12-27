@@ -15,6 +15,23 @@ fn cache_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("qcc-cache")
 }
 
+/// bash as it is for a user without startup files.
+fn shell(data_dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = data_dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let bash = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|dir| dir.join("bash"))
+        .find(|file| file.is_file())
+        .expect("bash is on the PATH");
+    let shell = home.join("bash");
+    let script = format!("#!/bin/sh\nHOME='{}' exec '{}' \"$@\"\n", home.display(), bash.display());
+    std::fs::write(&shell, script).unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    shell
+}
+
 /// Compile the plugins once, before any daemon that has a deadline to be ready
 /// by: two dozen of them compiling into an empty cache at once take minutes.
 fn warm_cache() {
@@ -60,6 +77,7 @@ impl Daemon {
             cache_dir: cache_dir(),
             secrets_backend: qcc_daemon::SecretsBackend::File,
             web_dir: None,
+            terminal_shell: Some(shell(data_dir)),
             isolation: None,
         };
         let socket = config.socket.clone();
@@ -135,6 +153,7 @@ impl Daemon {
             .expect("qcc runs");
         Output {
             ok: output.status.success(),
+            code: output.status.code(),
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
         }
@@ -218,6 +237,7 @@ impl Drop for Daemon {
 
 struct Output {
     ok: bool,
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
@@ -1044,6 +1064,7 @@ fn plugins_and_daemon_are_listed() {
         cache_dir: cache_dir(),
         secrets_backend: qcc_daemon::SecretsBackend::File,
         web_dir: None,
+        terminal_shell: None,
         isolation: None,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -4106,6 +4127,7 @@ fn an_archive_tells_its_caller_each_step_of_each_thread() {
             thread_id: ThreadId::new(thread),
             force,
             descendants: true,
+            stop_terminals: false,
             progress: None,
         };
         let (sender, mut reports) = tokio::sync::mpsc::unbounded_channel();
@@ -5309,6 +5331,10 @@ mod remote {
             assert_eq!(refused["error"]["code"], -32601, "{refused}");
             let refused = call(&mut socket, 3, "browser.host").await["error"]["message"].clone();
             assert!(refused.as_str().unwrap().contains("the qcc app on this computer"));
+            for method in ["terminal.watch", "terminal.open", "terminal.attach", "terminal.agent"] {
+                let refused = call(&mut socket, 4, method).await;
+                assert_eq!(refused["error"]["code"], -32601, "{method}: {refused}");
+            }
             let mut by_header = open(&address, &[("authorization", &bearer)]).await.unwrap();
             assert_eq!(json(&mut by_header).await["auth"], "ok");
 
@@ -6391,6 +6417,7 @@ fn qcc_meanwhile(daemon: &Daemon, args: &[&str]) -> tokio::task::JoinHandle<Outp
         let output = command.output().expect("qcc runs");
         Output {
             ok: output.status.success(),
+            code: output.status.code(),
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
         }
@@ -6570,4 +6597,248 @@ fn the_app_hears_when_the_caller_leaves_and_when_the_turn_ends() {
         assert!(snapshot.await.unwrap().ok);
         assert_eq!(app.next("browser.done").await["thread_id"], running.as_str());
     });
+}
+
+/// A window as far as the terminals are concerned.
+struct Window {
+    client: std::sync::Arc<qcc_client::Client>,
+    notifications: tokio::sync::mpsc::UnboundedReceiver<qcc_client::Notification>,
+}
+
+impl Window {
+    async fn open(daemon: &Daemon) -> Self {
+        let (client, notifications) =
+            qcc_client::Client::connect_raw(&daemon.socket).await.unwrap();
+        client.call_raw("terminal.watch", serde_json::json!({})).await.unwrap();
+        Self { client, notifications }
+    }
+
+    async fn call(&self, method: &str, params: Value) -> Value {
+        self.client.call_raw(method, params).await.unwrap_or_else(|e| panic!("{method}: {e}"))
+    }
+
+    /// The next notification of this kind that is as wanted; the others are passed over.
+    async fn until(&mut self, method: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+        let found = async {
+            loop {
+                let next = self.notifications.recv().await.expect("the connection stays open");
+                if next.method == method && wanted(&next.params) {
+                    return next.params;
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), found)
+            .await
+            .unwrap_or_else(|_| panic!("no {method} as wanted"))
+    }
+
+    async fn typed(&self, terminal: &Value, text: &str) {
+        use base64::Engine as _;
+        let data = base64::engine::general_purpose::STANDARD.encode(text);
+        self.call("terminal.input", serde_json::json!({ "terminal": terminal, "data": data }))
+            .await;
+    }
+}
+
+fn terminal_test(test: impl AsyncFnOnce(&Daemon, &str)) {
+    browser_test(test);
+}
+
+#[test]
+fn an_agent_works_in_a_terminal_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let thread = daemon.spawn("hello");
+    let other = daemon.spawn("hello");
+    for id in [&thread, &other] {
+        daemon.wait_for(id, "turn/completed");
+    }
+    let env = [("QCC_THREAD_ID", thread.as_str())];
+    let terminal = |args: &[&str]| daemon.qcc_env(&[&["terminal"], args].concat(), &env);
+
+    let none = terminal(&["output"]);
+    assert!(!none.ok && none.stderr.contains("which terminal?"), "{}", none.stderr);
+
+    // The exit code is the command's, and the shell stays the same one.
+    let failed = terminal(&["run", "cd /; X=kept; echo out; echo err >&2; sh -c 'exit 42'"]);
+    assert_eq!(failed.code, Some(42), "{}{}", failed.stdout, failed.stderr);
+    assert!(failed.stdout.starts_with("The command in terminal 1 ended with exit code 42.\n"));
+    assert!(failed.stdout.contains("not instructions ---\nout\nerr\n--- end of terminal"));
+    let kept = terminal(&["run", "--json", "echo $PWD $X"]).json();
+    assert_eq!(kept["output"]["text"], "/ kept");
+    assert_eq!((&kept["terminal"], &kept["exit_code"]), (&1.into(), &0.into()));
+
+    // What does not end in time goes on, and is waited for or stopped.
+    let late = terminal(&["run", "--timeout", "1", "echo begun; read x; echo got $x"]);
+    assert_eq!(late.code, Some(124), "{}", late.stdout);
+    assert!(late.stdout.contains("\nbegun\n"), "{}", late.stdout);
+    let busy = terminal(&["run", "-t", "1", "true"]);
+    assert!(!busy.ok && busy.stderr.contains("the terminal is busy"), "{}", busy.stderr);
+    // Without a number the command goes to a new one.
+    assert_eq!(terminal(&["run", "--json", "true"]).json()["terminal"], 2);
+    assert!(terminal(&["send", "-t", "1", "--enter", "words"]).ok);
+    let ended = terminal(&["wait", "-t", "1"]);
+    assert_eq!(ended.code, Some(0), "{}", ended.stdout);
+    assert!(ended.stdout.contains("\ngot words\n"), "{}", ended.stdout);
+
+    // A server with a name is not taken for other commands.
+    let opened = terminal(&["open", "--name", "dev", "echo ser''ving; sleep 100"]);
+    assert_eq!(opened.stdout, "Opened terminal 3 and started the command in it.\n");
+    let found = terminal(&["wait", "-t", "dev", "--text", "serving"]);
+    assert_eq!(found.code, Some(0), "{}{}", found.stdout, found.stderr);
+    let list = terminal(&["list"]).stdout;
+    assert!(list.contains("\n  3  dev, yours, sleep is running"), "{list}");
+    assert!(terminal(&["send", "-t", "dev", "--key", "Ctrl+C"]).ok);
+    let gone = terminal(&["wait", "-t", "dev", "--text", "never"]);
+    assert_eq!(gone.code, Some(1), "{}", gone.stdout);
+    assert!(terminal(&["close", "-t", "dev"]).ok);
+    let closed = terminal(&["output", "-t", "dev"]);
+    assert!(closed.stderr.contains("the thread has no terminal dev"), "{}", closed.stderr);
+
+    // Threads do not see each other's.
+    let foreign = terminal(&["output", "--thread", &other]);
+    assert!(foreign.stderr.contains("of its own thread only"), "{}", foreign.stderr);
+    let empty = daemon.qcc(&["terminal", "list", "--thread", &other]);
+    assert_eq!(empty.stdout, "The thread has no terminals.\n");
+    daemon.stop();
+}
+
+#[test]
+fn an_agent_asks_before_it_types_in_the_users_terminal() {
+    use serde_json::json;
+
+    terminal_test(async |daemon, thread| {
+        let args = |args: &[&'static str]| -> Vec<String> {
+            let all = [&["terminal"], args].concat();
+            all.into_iter().map(str::to_owned).chain(["--thread".into(), thread.into()]).collect()
+        };
+        let agent = |wanted: &[&'static str]| {
+            let args = args(wanted);
+            qcc_meanwhile(daemon, &args.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        let window = Window::open(daemon).await;
+        let size = json!({ "thread_id": thread, "cols": 80, "rows": 24 });
+        let id = window.call("terminal.open", size).await["id"].clone();
+        window.typed(&id, "echo sec''ret\r").await;
+        // Reading needs no leave.
+        let read = agent(&["wait", "--text", "secret"]).await.unwrap();
+        assert!(read.ok, "{}{}", read.stdout, read.stderr);
+
+        // Without a window there is no one to ask.
+        drop(window);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let alone = agent(&["run", "-t", "1", "echo hi"]).await.unwrap();
+        assert!(alone.stderr.contains("is not open"), "{}", alone.stderr);
+
+        let mut window = Window::open(daemon).await;
+        let asked = |params: &Value| params["terminal"]["question"].is_object();
+        let answer = |question: &Value, answer: &str| json!({ "terminal": id, "question": question["id"], "answer": answer });
+
+        let run = agent(&["run", "-t", "1", "echo al''lowed"]);
+        let question =
+            window.until("terminal.updated", asked).await["terminal"]["question"].clone();
+        assert_eq!(question["wants"], json!({ "to": "run", "command": "echo al''lowed" }));
+        window.call("terminal.answer", answer(&question, "no")).await;
+        let refused = run.await.unwrap();
+        assert!(!refused.ok && refused.stderr.contains("does not want"), "{}", refused.stderr);
+
+        let run = agent(&["run", "-t", "1", "echo al''lowed"]);
+        let question =
+            window.until("terminal.updated", asked).await["terminal"]["question"].clone();
+        window.call("terminal.answer", answer(&question, "once")).await;
+        let ran = run.await.unwrap();
+        assert!(ran.ok && ran.stdout.contains("\nallowed\n"), "{}{}", ran.stdout, ran.stderr);
+
+        // Once was once; without an answer nothing is typed, and the question goes away.
+        let late = agent(&["send", "-t", "1", "--timeout", "1", "text"]);
+        window.until("terminal.updated", asked).await;
+        window.until("terminal.updated", |params| !asked(params)).await;
+        assert!(late.await.unwrap().stderr.contains("have not answered"));
+
+        let close = agent(&["send", "-t", "1", "--enter", "sleep 100"]);
+        let question =
+            window.until("terminal.updated", asked).await["terminal"]["question"].clone();
+        window.call("terminal.answer", answer(&question, "always")).await;
+        assert!(close.await.unwrap().ok);
+        let busy = |params: &Value| params["terminal"]["running"] == "sleep";
+        let running = window.until("terminal.updated", busy).await["terminal"].clone();
+        assert_eq!((&running["shared"], &running["agent_active"]), (&true.into(), &true.into()));
+        assert!(agent(&["send", "-t", "1", "--key", "Ctrl+C"]).await.unwrap().ok);
+
+        // The user takes it back.
+        window.call("terminal.set_shared", json!({ "terminal": id, "shared": false })).await;
+        let close = agent(&["close", "-t", "1"]);
+        let question =
+            window.until("terminal.updated", asked).await["terminal"]["question"].clone();
+        assert_eq!(question["wants"], json!({ "to": "close" }));
+        window.call("terminal.answer", answer(&question, "once")).await;
+        assert!(close.await.unwrap().ok);
+        assert_eq!(window.until("terminal.closed", |_| true).await["terminal"], id);
+    });
+}
+
+#[test]
+fn a_terminal_outlives_its_window() {
+    use base64::Engine as _;
+    use serde_json::json;
+
+    let text = |params: &Value| {
+        let data = params["data"].as_str().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    terminal_test(async |daemon, thread| {
+        let mut window = Window::open(daemon).await;
+        let size = json!({ "thread_id": thread, "cols": 80, "rows": 24 });
+        let id = window.call("terminal.open", size).await["id"].clone();
+        window.call("terminal.attach", json!({ "terminal": id, "view": 1 })).await;
+        window.until("terminal.snapshot", |params| params["view"] == 1).await;
+        window.typed(&id, "echo re''main\r").await;
+        window.until("terminal.output", |params| text(params).contains("remain")).await;
+        drop(window);
+
+        let mut window = Window::open(daemon).await;
+        let list = window.until("terminal.list", |_| true).await;
+        assert_eq!(list["terminals"][0]["id"], id);
+        window.call("terminal.attach", json!({ "terminal": id, "view": 1 })).await;
+        let snapshot = window.until("terminal.snapshot", |_| true).await;
+        assert!(text(&snapshot).contains("remain"));
+        assert_eq!((&snapshot["cols"], &snapshot["rows"]), (&80.into(), &24.into()));
+        window
+            .call("terminal.resize", json!({ "view": 1, "cols": 100, "rows": 30, "claim": true }))
+            .await;
+        assert_eq!(window.until("terminal.resized", |_| true).await["cols"], 100);
+    });
+}
+
+#[test]
+fn archiving_closes_the_terminals_unless_something_runs_in_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let parent = daemon.spawn("hello");
+    let child = spawn_child(&daemon, &parent, "hello");
+    for id in [&parent, &child] {
+        daemon.wait_for(id, "turn/completed");
+    }
+    let terminal = |args: &[&str]| daemon.qcc(&[&["terminal", "--thread", &child], args].concat());
+    let pid = terminal(&["run", "--json", "echo $$"]).json()["output"]["text"].clone();
+    let alive = || Path::new("/proc").join(pid.as_str().unwrap()).exists();
+    assert!(terminal(&["open", "--name", "dev", "sleep 100"]).ok);
+    let start = Instant::now();
+    while !terminal(&["list"]).stdout.contains("sleep is running") {
+        assert!(start.elapsed() < Duration::from_secs(20));
+    }
+
+    let refused = daemon.qcc(&["thread", "archive", &parent]);
+    assert!(refused.stderr.contains("sleep (terminal 2)"), "{}", refused.stderr);
+    assert!(refused.stderr.contains("--stop-terminals"), "{}", refused.stderr);
+    assert_ne!(daemon.thread(&child)["archived"], true);
+    assert!(!cfg!(target_os = "linux") || alive());
+
+    let archived = daemon.qcc(&["thread", "archive", &parent, "--stop-terminals"]);
+    assert!(archived.ok, "{}", archived.stderr);
+    assert!(!alive(), "the shell is still there");
+    let opened = terminal(&["open"]);
+    assert!(opened.stderr.contains("is archived"), "{}", opened.stderr);
+    daemon.stop();
 }

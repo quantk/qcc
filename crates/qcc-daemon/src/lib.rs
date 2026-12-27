@@ -17,6 +17,7 @@ mod schedule;
 mod secrets;
 mod server;
 mod settings;
+mod terminals;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -37,6 +38,8 @@ pub struct Config {
     /// The browser app that remote access serves. None: the one installed beside the
     /// daemon, if any.
     pub web_dir: Option<PathBuf>,
+    /// None: the user's login shell.
+    pub terminal_shell: Option<PathBuf>,
     /// Keeps the agents' sessions apart from the daemon and from each other. None: they
     /// run as its plain children.
     pub isolation: Option<Isolation>,
@@ -85,6 +88,11 @@ impl Config {
         self.data_dir.join("secrets")
     }
 
+    /// What the shells of the threads' terminals read at their start.
+    pub fn shell_integration(&self) -> PathBuf {
+        self.data_dir.join("shell-integration")
+    }
+
     /// The port the MCP proxy listened on last.
     pub fn mcp_proxy(&self) -> PathBuf {
         self.data_dir.join("mcp-proxy.json")
@@ -112,7 +120,8 @@ pub async fn serve(
     let listener = server::bind(&config.socket).await?;
 
     let (commands, queue) = tokio::sync::mpsc::unbounded_channel();
-    let core = core::Core::start(&config, commands.clone())?;
+    let terminals = terminals::Terminals::new(&config, commands.clone());
+    let core = core::Core::start(&config, commands.clone(), terminals.clone())?;
     let mut core_task = tokio::spawn(core.run(queue));
     tracing::info!(socket = %config.socket.display(), "qccd is listening");
     ready();
@@ -120,7 +129,7 @@ pub async fn serve(
     // The core ending on its own (a journal it cannot write, a panic) stops the
     // daemon too: without it every connection would be refused anyway.
     let finished = tokio::select! {
-        () = server::accept(&listener, commands.clone()) => None,
+        () = server::accept(&listener, commands.clone(), &terminals) => None,
         () = shutdown => {
             tracing::info!("shutting down");
             None
@@ -135,6 +144,7 @@ pub async fn serve(
             core_task.await
         }
     };
+    terminals.close_all().await;
     let _ = std::fs::remove_file(&config.socket);
     // Bound until here, so a successor cannot start and read what the core has yet
     // to write.

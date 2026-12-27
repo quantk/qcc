@@ -2285,6 +2285,221 @@ export type SubAgent = {
 	duration_ms?: number | null,
 };
 
+export type Terminal = {
+	id: string,
+	thread_id: ThreadId,
+	/**  Short, and never given to another terminal of the thread. */
+	number: number,
+	/**  Given by the agent that opened it. */
+	name?: string | null,
+	opened_by: TerminalOpener,
+	/**  The program's name: `zsh`. */
+	shell: string,
+	/**  The directory it was started in. */
+	cwd: string,
+	/**  What the program in it calls itself. Untrusted text, cleared of control characters. */
+	title: string,
+	/**  The program that runs in it. Absent while the shell waits for a command. */
+	running?: string | null,
+	/**  The agent works in it: it has started what runs, or waits for something in it. */
+	agent_active: boolean,
+	/**  The agent may type in it without asking. Always so in its own. */
+	shared: boolean,
+	question?: TerminalQuestion | null,
+	exited?: TerminalExit | null,
+};
+
+export type TerminalAckParams = {
+	view: number,
+	offset: number,
+};
+
+export type TerminalAgentParams = {
+	thread_id: ThreadId,
+	/**  The thread of the agent that asks. Refused when it is another. */
+	caller?: ThreadId | null,
+	command: TerminalCommand,
+	/**  Absent: [`TERMINAL_TIMEOUT_MS`]. */
+	timeout_ms?: number | null,
+};
+
+export type TerminalAnswerParams = {
+	terminal: string,
+	question: number,
+	answer: TerminalPermission,
+};
+
+export type TerminalAttachParams = {
+	terminal: string,
+	/**  Not used on this connection before. */
+	view: number,
+};
+
+export type TerminalCloseParams = {
+	terminal: string,
+};
+
+export type TerminalClosedNotification = {
+	thread_id: ThreadId,
+	terminal: string,
+};
+
+export type TerminalColors = {
+	dark: boolean,
+	foreground: string,
+	background: string,
+	cursor: string,
+	/**  Black to white, then the same bright. */
+	ansi: string[],
+};
+
+/**  `terminal` is a number or a name. Absent: the one the agent used last, or the only one. */
+export type TerminalCommand = { do: "list" } | 
+/**  Open one of the agent's own. */
+{ do: "open"; name?: string | null; 
+/**  To run in it, without waiting for the end. */
+command?: string | null } | 
+/**
+ *  Run a command and wait for its end. Without `terminal` in one of the agent's own
+ *  that is free, or in a new one.
+ */
+{ do: "run"; terminal?: string | null; command: string; lines?: number | null } | { do: "send"; terminal?: string | null; input: TerminalKeys[] } | 
+/**  The end of the scrollback and the screen as text. */
+{ do: "output"; terminal?: string | null; lines?: number | null } | 
+/**
+ *  Wait until a text appears in what was written since the agent last typed or, without
+ *  a text, until what runs ends.
+ */
+{ do: "wait"; terminal?: string | null; text?: string | null; lines?: number | null } | { do: "close"; terminal?: string | null };
+
+export type TerminalDetachParams = {
+	view: number,
+};
+
+/**  How the shell ended. */
+export type TerminalExit = {
+	code?: number | null,
+	signal?: number | null,
+};
+
+export type TerminalInputParams = {
+	terminal: string,
+	/**  Bytes in base64. */
+	data: string,
+};
+
+export type TerminalKeys = ({ text: string }) & { key?: never } | 
+/**  `Enter`, `Ctrl+C`, `Up`. */
+({ key: string }) & { text?: never };
+
+export type TerminalListNotification = {
+	terminals: Terminal[],
+};
+
+export type TerminalOpenParams = {
+	thread_id: ThreadId,
+	cols: number,
+	rows: number,
+};
+
+export type TerminalOpener = "user" | "agent";
+
+export type TerminalOutcome = 
+/**  Done, with nothing to wait for. */
+"done" | 
+/**  The command ended. */
+"finished" | 
+/**  The text appeared. */
+"found" | 
+/**  The time was up first. What runs goes on. */
+"timed_out" | 
+/**  The shell itself ended. */
+"exited";
+
+export type TerminalOutputNotification = {
+	view: number,
+	offset: number,
+	/**  In base64. */
+	data: string,
+};
+
+export type TerminalPermission = 
+/**  This one time. */
+"once" | 
+/**  Until the terminal is closed. */
+"always" | "no";
+
+/**  The agent waits for the user's leave. */
+export type TerminalQuestion = {
+	id: number,
+	wants: TerminalWish,
+};
+
+/**
+ *  The outcome of a command. What programs wrote is only ever in `output` and the titles of
+ *  `terminals`, and never words of qcc.
+ */
+export type TerminalReport = {
+	/**  What happened, in qcc's words. */
+	message: string,
+	outcome: TerminalOutcome,
+	/**  The terminal it is about. */
+	terminal?: number | null,
+	/**  How the command that ended did, when the shell told. */
+	exit_code?: number | null,
+	output?: TerminalText | null,
+	/**  The answer to [`TerminalCommand::List`]. */
+	terminals?: Terminal[],
+};
+
+export type TerminalResizeParams = {
+	view: number,
+	cols: number,
+	rows: number,
+	/**
+	 *  The user works in this one now. Without it the size is taken only when no other
+	 *  view has set it.
+	 */
+	claim?: boolean,
+};
+
+export type TerminalResizedNotification = {
+	view: number,
+	offset: number,
+	cols: number,
+	rows: number,
+};
+
+export type TerminalSetSharedParams = {
+	terminal: string,
+	shared: boolean,
+};
+
+export type TerminalSnapshotNotification = {
+	view: number,
+	offset: number,
+	cols: number,
+	rows: number,
+	/**  In base64. */
+	data: string,
+};
+
+export type TerminalText = {
+	text: string,
+	/**  Lines before these that were left out. */
+	omitted: number,
+	/**  There was more output than is kept, and its beginning is gone. */
+	lost: boolean,
+};
+
+export type TerminalUpdatedNotification = {
+	terminal: Terminal,
+};
+
+export type TerminalWish = { to: "run"; command: string } | 
+/**  Text and names of keys, in their order. */
+{ to: "send"; input: TerminalKeys[] } | { to: "close" };
+
 /**
  *  The unit of work: one conversation with one provider in one working directory.
  * 
@@ -2465,6 +2680,11 @@ export type ThreadArchiveParams = {
 	force?: boolean,
 	/**  Archive the threads started under this one as well. */
 	descendants?: boolean,
+	/**
+	 *  End what runs in the terminals of the threads. Without it a thread with a program
+	 *  running in one is not archived.
+	 */
+	stop_terminals?: boolean,
 	/**
 	 *  A client-chosen id. While the call runs, [`THREAD_ARCHIVE_PROGRESS`]
 	 *  notifications carrying it tell the connection that asked how far it got:
@@ -3435,6 +3655,18 @@ export type Methods = {
 	"browser.host": { params: Empty; result: Empty },
 	"browser.run": { params: BrowserRunParams; result: BrowserReport },
 	"browser.answer": { params: BrowserAnswerParams; result: Empty },
+	"terminal.watch": { params: Empty; result: Empty },
+	"terminal.open": { params: TerminalOpenParams; result: Terminal },
+	"terminal.attach": { params: TerminalAttachParams; result: Empty },
+	"terminal.detach": { params: TerminalDetachParams; result: Empty },
+	"terminal.ack": { params: TerminalAckParams; result: Empty },
+	"terminal.input": { params: TerminalInputParams; result: Empty },
+	"terminal.resize": { params: TerminalResizeParams; result: Empty },
+	"terminal.set_colors": { params: TerminalColors; result: Empty },
+	"terminal.close": { params: TerminalCloseParams; result: Empty },
+	"terminal.answer": { params: TerminalAnswerParams; result: Empty },
+	"terminal.set_shared": { params: TerminalSetSharedParams; result: Empty },
+	"terminal.agent": { params: TerminalAgentParams; result: TerminalReport },
 	"command.list": { params: Empty; result: CommandListResult },
 	"command.run": { params: CommandRunParams; result: CommandRunResult },
 	"ui.contributions": { params: Empty; result: UiContributionsResult },
@@ -3463,6 +3695,12 @@ export type Notifications = {
 	"browser.request": BrowserRequestNotification,
 	"browser.cancelled": BrowserCancelledNotification,
 	"browser.done": BrowserDoneNotification,
+	"terminal.list": TerminalListNotification,
+	"terminal.updated": TerminalUpdatedNotification,
+	"terminal.closed": TerminalClosedNotification,
+	"terminal.snapshot": TerminalSnapshotNotification,
+	"terminal.output": TerminalOutputNotification,
+	"terminal.resized": TerminalResizedNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,
 	"ui.changed": UiChangedNotification,

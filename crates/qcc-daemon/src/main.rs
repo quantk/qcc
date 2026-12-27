@@ -28,6 +28,10 @@ struct Args {
     #[arg(long, env = "QCC_WEB_DIR")]
     web_dir: Option<PathBuf>,
 
+    /// The shell of the threads' terminals [default: the user's login shell].
+    #[arg(long, env = "QCC_TERMINAL_SHELL")]
+    terminal_shell: Option<PathBuf>,
+
     /// Log filter in `tracing` syntax, for example `debug` or `qcc_daemon=trace`.
     #[arg(long, env = "QCC_LOG", default_value = "info")]
     log: String,
@@ -35,6 +39,7 @@ struct Args {
 
 fn main() -> anyhow::Result<()> {
     qcc_scope::gate::run_if_asked();
+    qcc_scope::launch::run_if_asked();
     qcc_scope::app::run_if_asked();
     qcc_scope::stdio_only::run_if_asked();
     let args = Args::parse();
@@ -58,6 +63,7 @@ fn main() -> anyhow::Result<()> {
         cache_dir: paths::default_cache_dir(),
         secrets_backend: args.secrets_backend,
         web_dir: args.web_dir,
+        terminal_shell: args.terminal_shell,
         isolation,
     };
 

@@ -466,6 +466,9 @@ pub(crate) enum ThreadCommand {
         /// Remove the environments even if uncommitted work is lost.
         #[arg(long)]
         force: bool,
+        /// End what still runs in the terminals of the threads.
+        #[arg(long)]
+        stop_terminals: bool,
         /// Archive only this thread and leave the threads under it as they are.
         #[arg(long)]
         no_descendants: bool,
@@ -1235,11 +1238,12 @@ pub(crate) async fn run(
             }
         }
 
-        ThreadCommand::Archive { thread, force, no_descendants } => {
+        ThreadCommand::Archive { thread, force, stop_terminals, no_descendants } => {
             let params = ThreadArchiveParams {
                 thread_id: ThreadId::new(thread),
                 force,
                 descendants: !no_descendants,
+                stop_terminals,
                 progress: None,
             };
             let result = progress::archive(client, params).await?;

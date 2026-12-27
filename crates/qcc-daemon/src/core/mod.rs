@@ -27,6 +27,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
+use crate::terminals::Terminals;
 use crate::{Config, plugins, settings};
 
 mod archive;
@@ -53,6 +54,7 @@ mod secrets;
 mod sessions;
 mod skills;
 mod stops;
+mod terminals;
 mod thread_events;
 mod threads;
 mod toggle;
@@ -86,14 +88,14 @@ impl Responder {
 
     /// The connection the request came on, for a method that keeps sending to it.
     /// None for a step the daemon takes on its own.
-    fn out(&self) -> Option<UnboundedSender<String>> {
+    pub(crate) fn out(&self) -> Option<UnboundedSender<String>> {
         match &self.0 {
             Reply::Connection { out, .. } => Some(out.clone()),
             Reply::Internal(_) => None,
         }
     }
 
-    fn reply<T: Serialize>(self, result: Result<T, RpcError>) {
+    pub(crate) fn reply<T: Serialize>(self, result: Result<T, RpcError>) {
         let result = result.and_then(|value| {
             serde_json::to_value(value)
                 .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error.to_string()))
@@ -399,6 +401,7 @@ pub(crate) struct Core {
     /// The paired device of each remote connection; any other is the desktop's.
     connection_devices: HashMap<u64, String>,
     browser: browser::Browser,
+    terminals: Terminals,
     waiters: Vec<Waiter>,
     next_waiter: u64,
     stop_waiters: Vec<StopWaiter>,
@@ -456,7 +459,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn params<M: Method>(params: Value) -> Result<M::Params, RpcError> {
+pub(crate) fn params<M: Method>(params: Value) -> Result<M::Params, RpcError> {
     // Methods without parameters may omit them.
     let params = if params.is_null() { Value::Object(Default::default()) } else { params };
     serde_json::from_value(params)
@@ -465,7 +468,7 @@ fn params<M: Method>(params: Value) -> Result<M::Params, RpcError> {
 
 /// Send a notification on a connection. False once the connection is gone, so
 /// callers can drop it from their lists.
-fn notify(out: &UnboundedSender<String>, method: &str, params: impl Serialize) -> bool {
+pub(crate) fn notify(out: &UnboundedSender<String>, method: &str, params: impl Serialize) -> bool {
     let params = serde_json::to_value(params).expect("notifications serialize");
     let line = serde_json::to_string(&Request::notification(method, params))
         .expect("notifications serialize");
@@ -492,6 +495,7 @@ impl Core {
     pub(crate) fn start(
         config: &Config,
         commands: UnboundedSender<Command>,
+        terminals: Terminals,
     ) -> anyhow::Result<Self> {
         let store = Store::open(config.database())
             .with_context(|| format!("cannot open {}", config.database().display()))?;
@@ -576,6 +580,7 @@ impl Core {
             output_due: HashSet::new(),
             connection_devices: HashMap::new(),
             browser: browser::Browser::default(),
+            terminals,
             waiters: Vec::new(),
             next_waiter: 0,
             stop_waiters: Vec::new(),

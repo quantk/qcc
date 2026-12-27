@@ -12,6 +12,7 @@
 
 pub mod app;
 pub mod gate;
+pub mod launch;
 pub mod stdio_only;
 
 use std::ffi::OsStr;

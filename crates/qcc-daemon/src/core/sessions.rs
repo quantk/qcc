@@ -499,7 +499,7 @@ impl Core {
         }
         if let Action::Archive { force } = action {
             if let Some(responder) = responder {
-                self.remove_environment(id, force, responder);
+                self.leave_environment(id, force, responder);
             }
             return;
         }

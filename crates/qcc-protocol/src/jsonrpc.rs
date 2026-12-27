@@ -93,6 +93,8 @@ pub mod codes {
     pub const BROWSER_UNAVAILABLE: i32 = -32010;
     /// The app could not run a browser command, or did not answer in time.
     pub const BROWSER_FAILED: i32 = -32011;
+    /// A terminal, or its user, did not do what was asked.
+    pub const TERMINAL_FAILED: i32 = -32012;
 }
 
 /// Either kind of message a peer can receive.

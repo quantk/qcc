@@ -6,6 +6,9 @@ import { withSkillOff } from "../../state/skills";
 import type { AgentMark } from "../../state/selectors";
 import { store } from "../../state/store";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
+import { cardClass } from "../../ui/kit/Card";
+import { EmptyLine } from "../../ui/kit/EmptyState";
+import { sectionLabel } from "../../ui/kit/SectionHeading";
 import { plural } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -36,7 +39,7 @@ export function SkillGroup(props: {
     <Collapsible
       open={props.open}
       onOpenChange={props.onOpenChange}
-      className="overflow-hidden rounded-card border bg-card"
+      className={cn("overflow-hidden", cardClass)}
       data-slot="skill-group"
     >
       <div className="flex min-h-touch items-center gap-item pr-2">
@@ -105,7 +108,7 @@ export function SkillRows({ children }: { children: ReactNode }) {
 /** A part of a group's rows, such as the agent's built-in skills. */
 export function RowsHeading({ children }: { children: ReactNode }) {
   return (
-    <li role="presentation" className="bg-muted/40 px-3 pt-2 pb-1 text-meta font-semibold tracking-wide text-muted-foreground uppercase">
+    <li role="presentation" className={cn("bg-muted/40 px-3 pt-2 pb-1", sectionLabel)}>
       {children}
     </li>
   );
@@ -113,7 +116,7 @@ export function RowsHeading({ children }: { children: ReactNode }) {
 
 /** A line in a group that is not a skill: asking, failed, none. */
 export function GroupNote({ children }: { children: ReactNode }) {
-  return <p className="border-t px-3 py-3 text-sm text-muted-foreground">{children}</p>;
+  return <EmptyLine className="border-t px-3 py-3">{children}</EmptyLine>;
 }
 
 /** Memoized: a search redraws only the rows that come and go. */
@@ -150,7 +153,7 @@ export const SkillRow = memo(function SkillRow(props: {
           )}
         </span>
         {entry.description && (
-          <span className={cn("truncate text-meta text-muted-foreground", entry.off && "text-faint")} title={entry.description}>
+          <span className={cn("truncate text-muted-foreground", entry.off && "text-faint")} title={entry.description}>
             {entry.description}
           </span>
         )}

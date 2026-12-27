@@ -8,14 +8,16 @@ import { type ReactNode, createContext, useContext, useLayoutEffect, useRef, use
 import { useMediaQuery } from "../../hooks/use-media-query";
 import { nodeIcon } from "../../modules/plugin-ui/icons";
 import { NARROW } from "../../state/layout";
-import { byDay, dayHeading, dayLabel, diffLines, openSplit, timeOf, timeOfDay } from "../../state/pluginNodes";
+import { byDay, dayHeading, dayLabel, diffLines, formActions, openSplit, timeOf, timeOfDay } from "../../state/pluginNodes";
 import { agentMark } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { useNow } from "../../util/useNow";
 import { ui } from "../registry";
 import { AgentMarkView } from "./AgentMark";
+import { Card, cardClass } from "./Card";
 import { Choice } from "./Choice";
 import { Markdown } from "./Markdown";
+import { SectionHeading } from "./SectionHeading";
 import { ThreadRef } from "./ThreadRef";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -63,7 +65,7 @@ function InputNode({ node, act, busy }: { node: Fields; act: NodeAction; busy: b
           act(action, text);
         }}
       >
-        <InputGroup className="h-9 narrow:h-11">
+        <InputGroup className="narrow:h-11">
           <InputGroupAddon>
             <SearchIcon />
           </InputGroupAddon>
@@ -133,7 +135,7 @@ export function fieldValues(node: unknown, into: Record<string, string> = {}, de
   return into;
 }
 
-function FormNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+function FormNode({ node, drawing, depth, others }: { node: Fields; drawing: Drawing; depth: number; others?: unknown[] }) {
   const [values, setValues] = useState(() => fieldValues({ children: node.children }));
   const action = str(node.action);
   if (!action) return null;
@@ -148,10 +150,14 @@ function FormNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; de
           drawing.act(action, JSON.stringify(values));
         }}
       >
-        {children.map((child, index) => draw(child, drawing, depth + 1, index))}
-        <Button type="submit" className="self-start" disabled={drawing.busy}>
-          {str(node.submit) ?? "Submit"}
-        </Button>
+        {drawAll(children, drawing, depth)}
+        {/* As in a dialog: the other actions, then the main one, at the bottom right. */}
+        <div className="flex flex-wrap justify-end gap-2" data-slot="pn-form-actions">
+          {others?.map((child, index) => draw(child, drawing, depth + 1, index))}
+          <Button type="submit" disabled={drawing.busy}>
+            {str(node.submit) ?? "Submit"}
+          </Button>
+        </div>
       </form>
     </FormContext.Provider>
   );
@@ -168,7 +174,6 @@ function FieldNode({ node }: { node: Fields }) {
   if (choices.length > 0) {
     control = (
       <Choice
-        size="sm"
         className="w-full max-w-full"
         aria-label={label}
         value={value || null}
@@ -205,6 +210,8 @@ type Drawing = {
   plugin?: string;
   /** Inside the small print of an item or an event: badges and buttons are drawn smaller. */
   small?: boolean;
+  /** Among the actions of a screen's header. */
+  header?: boolean;
   /** The value of the item a `list` marks as shown. */
   selected?: string;
   /** Too narrow for a `split` to show its list and detail side by side. */
@@ -227,7 +234,22 @@ const TONE_TEXT: Record<string, string> = {
 const toneText = (value: unknown): string | undefined => (typeof value === "string" ? TONE_TEXT[value] : undefined);
 
 function nodes(value: unknown, drawing: Drawing, depth: number): ReactNode[] {
-  return Array.isArray(value) ? value.map((child, index) => draw(child, drawing, depth + 1, index)) : [];
+  return Array.isArray(value) ? drawAll(value, drawing, depth) : [];
+}
+
+function drawAll(children: unknown[], drawing: Drawing, depth: number): ReactNode[] {
+  const drawn: ReactNode[] = [];
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index] as Fields | null;
+    const others = child?.type === "form" ? formActions(children[index + 1]) : null;
+    if (child && others) {
+      drawn.push(<FormNode key={`${index}:${str(child.id) ?? ""}`} node={child} drawing={drawing} depth={depth + 1} others={others} />);
+      index++;
+    } else {
+      drawn.push(draw(child, drawing, depth + 1, index));
+    }
+  }
+  return drawn;
 }
 
 function GroupNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
@@ -369,7 +391,7 @@ function SplitNode({ node, drawing, depth, narrow }: { node: Fields; drawing: Dr
       <div className="min-w-0 flex-1">{master}</div>
       <aside
         aria-label={str(node.label)}
-        className="sticky top-0 flex max-h-[calc(100dvh-5rem)] w-[min(440px,45%)] flex-none flex-col gap-3 overflow-y-auto rounded-card border bg-card px-4 pt-2 pb-4"
+        className={cn("sticky top-0 flex max-h-[calc(100dvh-5rem)] w-[min(440px,45%)] flex-none flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4", cardClass)}
       >
         <SplitDetail node={node} drawing={drawing} depth={depth} narrow={false} />
       </aside>
@@ -526,8 +548,7 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
   if (typeof value !== "object" || value === null || Array.isArray(value) || depth > MAX_DEPTH) return null;
   const { act, busy } = drawing;
   const node = value as Fields;
-  const children = () =>
-    Array.isArray(node.children) ? node.children.map((child, index) => draw(child, drawing, depth + 1, index)) : null;
+  const children = () => nodes(node.children, drawing, depth);
 
   switch (node.type) {
     case "stack":
@@ -608,7 +629,7 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
     case "list": {
       const items = { ...drawing, selected: str(node.selected) };
       return (
-        <ul key={key} className="flex min-w-0 flex-col divide-y overflow-hidden rounded-card border bg-card" data-slot="pn-list">
+        <ul key={key} className={cn("flex min-w-0 flex-col divide-y overflow-hidden", cardClass)} data-slot="pn-list">
           {nodes(node.children, items, depth)}
         </ul>
       );
@@ -631,14 +652,14 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       return <DiffNode key={key} node={node} />;
     case "card":
       return (
-        <div key={key} className="flex min-w-0 flex-col gap-2 rounded-card border bg-card px-3 py-2.5">
+        <Card key={key} className="flex min-w-0 flex-col gap-2 px-3 py-2.5">
           {children()}
-        </div>
+        </Card>
       );
     case "section":
       return (
         <section key={key} className="flex min-w-0 flex-col gap-2">
-          <h4 className="text-meta font-semibold tracking-wide text-muted-foreground uppercase">{str(node.title)}</h4>
+          <SectionHeading as="h4">{str(node.title)}</SectionHeading>
           {children()}
         </section>
       );
@@ -750,7 +771,7 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
           <Button
             key={key}
             variant={variant}
-            size="icon"
+            size={drawing.header ? "icon-sm" : "icon"}
             aria-label={label}
             title={label}
             disabled={busy}
@@ -763,7 +784,7 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
         <Button
           key={key}
           variant={variant}
-          size={drawing.small ? "xs" : "default"}
+          size={drawing.small ? "xs" : drawing.header ? "sm" : "default"}
           disabled={busy}
           onClick={() => act(action, str(node.value))}
         >
@@ -868,6 +889,13 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
 }
 
 const noAction: NodeAction = () => {};
+
+/** What a plugin put beside a screen's heading, drawn for the screen's header. */
+export function HeaderActions(props: { nodes: unknown[]; onAction: NodeAction; busy: boolean; plugin: string }) {
+  const phone = useMediaQuery(NARROW);
+  const drawing: Drawing = { act: props.onAction, busy: props.busy, plugin: props.plugin, header: true, narrow: phone };
+  return drawAll(props.nodes, drawing, 0);
+}
 
 const isWide = (tree: unknown): boolean =>
   typeof tree === "object" && tree !== null && (tree as Fields).wide === true;

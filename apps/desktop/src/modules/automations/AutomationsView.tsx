@@ -5,6 +5,7 @@ import type { AutomationEntry, AutomationRun } from "../../api/protocol.gen";
 import { clockTime, describeSchedule, outcomeLabel, runSummary, triggerLabel, untilTime } from "../../state/automations";
 import { attentionLabel, attentionOf, providerName, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
+import { Card, EmptyState, ScreenHeader, screenColumn } from "../../ui/kit";
 import { relativeTime, tailPath } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import {
@@ -20,7 +21,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { openAutomation, takeFocus } from "./open";
@@ -32,30 +32,23 @@ export function AutomationsView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-6 pt-3.5 pb-3">
-        <h1 className="text-lg">Automations</h1>
-        <span className="flex-1" />
-        <Button size="sm" disabled={!connected} onClick={() => openAutomation()}>
-          <PlusIcon /> New automation
-        </Button>
-      </header>
-      <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 pt-6 pb-10">
-        <p className="text-[13px] text-muted-foreground">
+      <ScreenHeader
+        title="Automations"
+        actions={
+          <Button size="sm" disabled={!connected} onClick={() => openAutomation()}>
+            <PlusIcon /> New automation
+          </Button>
+        }
+      />
+      <div className={cn("flex flex-col gap-3 overflow-auto pt-6 pb-10", screenColumn)}>
+        <p className="text-compact text-muted-foreground">
           Prompts qcc sends an agent on a schedule while the daemon runs. Each run is a thread like any other, marked
           with the automation that started it.
         </p>
         {automations.length === 0 ? (
-          <Empty className="border border-dashed">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CalendarClockIcon />
-              </EmptyMedia>
-              <EmptyTitle>No automations yet</EmptyTitle>
-              <EmptyDescription>
-                “Every morning, look through the new issues”: make one here or with <code>qcc automation add</code>.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState icon={CalendarClockIcon} title="No automations yet">
+            “Every morning, look through the new issues”: make one here or with <code>qcc automation add</code>.
+          </EmptyState>
         ) : (
           automations.map((entry) => <AutomationCard key={entry.automation.id} entry={entry} now={now} />)
         )}
@@ -93,14 +86,17 @@ function AutomationCard({ entry, now }: { entry: AutomationEntry; now: number })
   };
 
   return (
-    <article ref={card} className={cn("flex flex-col rounded-lg border", !automation.enabled && "opacity-80")}>
-      <header className="flex items-center gap-2 px-4 pt-3">
-        <h3 className="truncate text-sm font-semibold">{automation.name}</h3>
-        <Badge variant="secondary" className="font-mono" title={described ?? undefined}>
-          {automation.schedule}
-        </Badge>
-        {!automation.enabled && <Badge variant="outline">off</Badge>}
-        <span className="flex-1" />
+    <Card as="article" ref={card} className="flex flex-col">
+      {/* A phone has no room for the name beside the actions, so they go under it. */}
+      <header className="flex items-center gap-2 px-4 pt-3 narrow:flex-wrap">
+        <div className="flex min-w-0 flex-1 items-center gap-2 narrow:basis-full narrow:flex-wrap">
+          <h3 className="truncate text-sm font-semibold narrow:max-w-full narrow:wrap-anywhere narrow:whitespace-normal">{automation.name}</h3>
+          <Badge variant="secondary" className="font-mono" title={described ?? undefined}>
+            {automation.schedule}
+          </Badge>
+          {!automation.enabled && <Badge variant="outline">off</Badge>}
+        </div>
+        <span className="hidden flex-1 narrow:block" />
         <Button variant="ghost" size="icon-sm" aria-label={`Run ${automation.name} now`} title="Run now" disabled={running} onClick={() => void runNow()}>
           <PlayIcon />
         </Button>
@@ -123,7 +119,7 @@ function AutomationCard({ entry, now }: { entry: AutomationEntry; now: number })
           onCheckedChange={(enabled) => void store().setAutomationEnabled(automation.id, enabled)}
         />
       </header>
-      <p className="line-clamp-2 px-4 pt-1 text-[13px]" title={automation.prompt}>
+      <p className="line-clamp-2 px-4 pt-1 text-compact" title={automation.prompt}>
         {automation.prompt}
       </p>
       <p className="truncate px-4 pt-1 text-xs text-muted-foreground" title={automation.cwd}>
@@ -133,9 +129,12 @@ function AutomationCard({ entry, now }: { entry: AutomationEntry; now: number })
         {automation.thread_mode === "continue" ? " · continues one thread" : ""}
       </p>
       <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-1 text-xs text-muted-foreground">
-        <span title={next ? clockTime(next) : undefined}>
-          Next: {next ? `${untilTime(next, now)} (${clockTime(next)})` : automation.enabled ? "never" : "off"}
-        </span>
+        {/* One that is off says so beside its name. */}
+        {automation.enabled && (
+          <span title={next ? clockTime(next) : undefined}>
+            Next: {next ? `${untilTime(next, now)} (${clockTime(next)})` : "never"}
+          </span>
+        )}
         {last && (
           <span
             className={cn("max-w-full truncate", last.outcome === "failed" && "text-destructive")}
@@ -147,7 +146,7 @@ function AutomationCard({ entry, now }: { entry: AutomationEntry; now: number })
         )}
       </div>
       <Collapsible open={open} onOpenChange={setOpen} className="mt-2 border-t">
-        <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-2 text-left text-[13px] text-muted-foreground">
+        <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-2 text-left text-compact text-muted-foreground">
           <ChevronRightIcon className="size-4 transition-transform group-data-[panel-open]:rotate-90" />
           Recent runs
         </CollapsibleTrigger>
@@ -169,7 +168,7 @@ function AutomationCard({ entry, now }: { entry: AutomationEntry; now: number })
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </article>
+    </Card>
   );
 }
 

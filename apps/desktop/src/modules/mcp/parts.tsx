@@ -5,6 +5,7 @@ import type { McpServerSettings } from "../../api/protocol.gen";
 import { type McpEntry, type McpOverall, mcpEntries, mcpStateLabel, withMcpServer } from "../../state/mcp";
 import { mcpStateTone } from "../../state/status";
 import { store, useApp } from "../../state/store";
+import { cardClass } from "../../ui/kit/Card";
 import { StatusBadge } from "../../ui/kit/StatusMark";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +50,7 @@ export function McpOverallBadge({ state, className }: { state: McpOverall; class
 
 /** The card the rows of a group of servers sit in, on the MCP screen and in a thread's panel. */
 export function McpRows({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col divide-y overflow-hidden rounded-card border bg-card">{children}</ul>;
+  return <ul className={cn("flex flex-col divide-y overflow-hidden", cardClass)}>{children}</ul>;
 }
 
 /** A server's row is a button that opens its details; switches and menus sit beside it. */

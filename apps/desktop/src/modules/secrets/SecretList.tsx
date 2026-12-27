@@ -6,6 +6,8 @@ import { type ReactNode, useState } from "react";
 
 import type { SecretInfo, SecretScope } from "../../api/protocol.gen";
 import { store } from "../../state/store";
+import { cardClass } from "../../ui/kit/Card";
+import { EmptyLine } from "../../ui/kit/EmptyState";
 import { relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import {
@@ -25,13 +27,13 @@ import { SecretDialog } from "./SecretDialog";
 /** Secrets with a new-value and a delete button each; `note` adds to "Set … ago". */
 export function SecretList(props: { secrets: readonly SecretInfo[]; empty: string; note?: (secret: SecretInfo) => ReactNode }) {
   const now = useNow(60_000);
-  if (props.secrets.length === 0) return <p className="text-[13px] text-muted-foreground">{props.empty}</p>;
+  if (props.secrets.length === 0) return <EmptyLine>{props.empty}</EmptyLine>;
   return (
     <ItemGroup className="gap-1.5">
       {props.secrets.map((secret) => {
         const note = props.note?.(secret);
         return (
-          <Item key={secret.name} variant="outline" size="sm">
+          <Item key={secret.name} variant="outline" size="sm" className={cardClass}>
             <ItemContent className="min-w-0">
               <ItemTitle className="font-mono">{secret.name}</ItemTitle>
               <ItemDescription>

@@ -1,6 +1,4 @@
-import type { ReactNode } from "react";
-
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 /** In the palette's order; the rest share a neutral gray. */
 export const SLOT_FILL = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4"];
@@ -10,13 +8,9 @@ export const slotFill = (slot: number | undefined) => (slot === undefined ? OTHE
 
 export type Series = { key: string; label: string; fill: string };
 
-export function SectionTitle({ children, className }: { children: ReactNode; className?: string }) {
-  return <h2 className={cn("text-meta font-medium tracking-wide text-muted-foreground uppercase", className)}>{children}</h2>;
-}
-
 /** The color mark of a series, the same square in the chart's legend, tables and lists. */
 export function SeriesMark({ fill, className }: { fill: string; className?: string }) {
-  return <span aria-hidden className={cn("size-2.5 flex-none rounded-[3px]", fill, className)} />;
+  return <span aria-hidden className={cn("size-2.5 flex-none rounded-xs", fill, className)} />;
 }
 
 /** A row's part of the whole as a thin bar on a track. */

@@ -8,7 +8,7 @@ import { NARROW } from "../../state/layout";
 import { type SlotId, SLOTS, defaultLayout, dropIndex, fits, isPinned, placementOf, resetBlock } from "../../state/blocks";
 import { store, useApp } from "../../state/store";
 import { placeBlock, useArrangement } from "../../ui/blocks";
-import { Choice } from "../../ui/kit";
+import { Choice, EmptyLine, SectionHeading } from "../../ui/kit";
 import type { Block } from "../../ui/registry";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -117,10 +117,10 @@ export function LayoutSettings() {
       <div
         data-layout-slot={slot ?? HIDDEN}
         data-layout-pinned={pinned ? "" : undefined}
-        className={`flex min-h-10 flex-col gap-0.5 rounded-lg border p-1 ${landing !== null ? "border-primary/60 bg-primary/5" : "bg-card"}`}
+        className={`flex min-h-10 flex-col gap-0.5 rounded-card border p-1 ${landing !== null ? "border-primary/60 bg-primary/5" : "bg-card"}`}
       >
         {blocks.length === 0 && landing === null && (
-          <p className="px-2 py-2 text-[13px] text-muted-foreground">{slot ? "Nothing here. Drag a block in." : "Nothing is hidden."}</p>
+          <EmptyLine className="px-2 py-2">{slot ? "Nothing here. Drag a block in." : "Nothing is hidden."}</EmptyLine>
         )}
         {blocks.map((block) => {
           const position = shown.indexOf(block);
@@ -149,7 +149,7 @@ export function LayoutSettings() {
   return (
     <div className="flex flex-col gap-4 pt-2">
       <div className={narrow ? "flex flex-col items-start gap-2" : "flex items-center gap-3"}>
-        <p className="flex-1 text-[13px] text-muted-foreground">
+        <p className="flex-1 text-compact text-muted-foreground">
           Drag a block by its handle to another place, or right-click its button, tab or sidebar section to move it from where it is.
           A block about a thread can only stand beside a thread.
         </p>
@@ -159,15 +159,12 @@ export function LayoutSettings() {
       </div>
       {SLOTS.map((slot) => (
         <section key={slot.id} className="flex flex-col gap-1.5">
-          <div className={narrow ? "flex flex-col" : "flex items-baseline gap-2"}>
-            <h3 className="text-sm font-semibold">{slot.title}</h3>
-            <span className="text-[13px] text-muted-foreground">{slot.hint}</span>
-          </div>
+          <SectionHeading hint={slot.hint}>{slot.title}</SectionHeading>
           {slot.id === "thread.panel" ? (
             <>
-              <h4 className="text-[13px] text-muted-foreground">Pinned at the left end of the panel</h4>
+              <h4 className="text-compact text-muted-foreground">Pinned at the left end of the panel</h4>
               {list(slot.id, slots[slot.id].filter(isPin), true)}
-              <h4 className="text-[13px] text-muted-foreground">Opened from the “+” menu</h4>
+              <h4 className="text-compact text-muted-foreground">Opened from the “+” menu</h4>
               {list(slot.id, slots[slot.id].filter((block) => !isPin(block)))}
             </>
           ) : (
@@ -176,10 +173,7 @@ export function LayoutSettings() {
         </section>
       ))}
       <section className="flex flex-col gap-1.5">
-        <div className={narrow ? "flex flex-col" : "flex items-baseline gap-2"}>
-          <h3 className="text-sm font-semibold">Hidden</h3>
-          <span className="text-[13px] text-muted-foreground">Not shown anywhere; drag one out to show it again</span>
-        </div>
+        <SectionHeading hint="Not shown anywhere; drag one out to show it again">Hidden</SectionHeading>
         {list(null, hidden)}
       </section>
       {drag && (

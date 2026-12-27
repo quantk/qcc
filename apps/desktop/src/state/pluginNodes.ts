@@ -102,3 +102,53 @@ export function openSplit(node: unknown, maxDepth: number, depth = 0): Fields | 
   }
   return null;
 }
+
+type Tree = Record<string, unknown>;
+
+const nodeOf = (value: unknown): Tree | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Tree) : null;
+
+const childrenOfNode = (value: unknown): unknown[] => {
+  const children = nodeOf(value)?.children;
+  return Array.isArray(children) ? children : [];
+};
+
+const titles = (value: unknown) => {
+  const node = nodeOf(value);
+  return node?.type === "heading" && typeof node.description === "string" ? node : null;
+};
+
+export type ScreenHead = {
+  title: string;
+  description: string;
+  /** The nodes beside the heading. */
+  actions: unknown[];
+  /** The tree without its head. */
+  body: unknown;
+};
+
+/**
+ * The head of a plugin's screen: a `stack` or `column` that opens with a heading that has a
+ * description, alone or first in a `row` with what can be done there.
+ */
+export function screenHead(tree: unknown): ScreenHead | null {
+  const root = nodeOf(tree);
+  if (root?.type !== "stack" && root?.type !== "column") return null;
+  const [first, ...rest] = childrenOfNode(root);
+  const row = nodeOf(first)?.type === "row" ? childrenOfNode(first) : [first];
+  const heading = titles(row[0]);
+  if (!heading) return null;
+  return {
+    title: typeof heading.text === "string" ? heading.text : "",
+    description: heading.description as string,
+    actions: row.slice(1).filter((node) => nodeOf(node)?.type !== "spacer"),
+    body: { ...root, children: rest },
+  };
+}
+
+/** A row of nothing but buttons right after a `form` holds the form's other actions. */
+export function formActions(next: unknown): unknown[] | null {
+  if (nodeOf(next)?.type !== "row") return null;
+  const children = childrenOfNode(next);
+  return children.length > 0 && children.every((child) => nodeOf(child)?.type === "button") ? children : null;
+}

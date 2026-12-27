@@ -14,8 +14,8 @@ import {
   rowLabel,
   toolsOfBuckets,
 } from "../../state/tools";
+import { SectionHeading } from "../../ui/kit/SectionHeading";
 import { compactNumber, elapsed, percent } from "../../util/format";
-import { SectionTitle } from "./parts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -62,7 +62,7 @@ export function ToolsSection({
   return (
     <section className="flex flex-col gap-2" aria-label="Tools used">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <SectionTitle>What agents used</SectionTitle>
+        <SectionHeading as="h2">What agents used</SectionHeading>
         <span className="flex-1" />
         <ToggleGroup
           size="sm"

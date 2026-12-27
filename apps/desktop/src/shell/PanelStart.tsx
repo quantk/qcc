@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { pressedLetter } from "../state/panelMenu";
 import { showThreadBlock } from "../ui/blocks";
+import { SectionHeading } from "../ui/kit/SectionHeading";
 import type { Panel } from "../ui/panel";
 import { GLANCE_TONE, type Glance, type GlanceCard, type ThreadBlock, type ThreadContext } from "../ui/registry";
 import { Button } from "@/components/ui/button";
@@ -27,12 +28,12 @@ export function PanelStart({ context, panel }: { context: ThreadContext; panel: 
   return (
     <div className="mx-auto my-auto flex w-full max-w-120 flex-col gap-6 p-5">
       <section className="hidden flex-col gap-2 has-data-[slot=glance]:flex">
-        <Heading>In this thread</Heading>
+        <SectionHeading>In this thread</SectionHeading>
         {blocks.map(({ id, useGlance, icon }) => useGlance && <Cards key={id} id={id} icon={icon} useGlance={useGlance} context={context} />)}
       </section>
       {offered.length > 0 && (
         <section className="flex flex-col gap-2">
-          <Heading>Open</Heading>
+          <SectionHeading>Open</SectionHeading>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
             {offered.map(({ block, title, letter }) => (
               <Button
@@ -59,10 +60,6 @@ const OVERLAY = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]"
 
 function writes(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select, webview"));
-}
-
-function Heading({ children }: { children: string }) {
-  return <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</h3>;
 }
 
 function Cards(props: {

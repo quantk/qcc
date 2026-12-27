@@ -1,4 +1,4 @@
-import { CircleAlertIcon, CoinsIcon, type LucideIcon, RefreshCwIcon, RepeatIcon, TimerIcon } from "lucide-react";
+import { ChartColumnIcon, CircleAlertIcon, CoinsIcon, type LucideIcon, RefreshCwIcon, RepeatIcon, TimerIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { UsageHistoryResult, UsageToolsResult } from "../../api/protocol.gen";
@@ -24,14 +24,15 @@ import {
 } from "../../state/metrics";
 import { threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
+import { EmptyLine, EmptyState, ScreenHeader, SectionHeading, cardClass } from "../../ui/kit";
 import { compactNumber, elapsed, errorMessage, exactNumber, percent } from "../../util/format";
 import { Ranking, averageText } from "./Ranking";
 import { TokenChart, dayLabel } from "./TokenChart";
 import { ToolsSection } from "./ToolsSection";
-import { OTHER_FILL, SLOT_FILL, SectionTitle, type Series, SeriesMark, slotFill } from "./parts";
+import { OTHER_FILL, SLOT_FILL, type Series, SeriesMark, slotFill } from "./parts";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 const RANGES: { value: Range; label: string; long: string }[] = [
   { value: 7, label: "7d", long: "Last 7 days" },
@@ -111,21 +112,25 @@ export function MetricsView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-6 py-3 narrow:gap-x-item narrow:px-gutter">
-        <h1 className="text-lg font-semibold">Metrics</h1>
-        <span className="flex-1" />
-        <RangePicker value={range} choose={setRange} />
-        <Button variant="outline" size="sm" disabled={loading || !connected} onClick={load} aria-label="Refresh">
-          <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
-          <span className="narrow:hidden">Refresh</span>
-        </Button>
-      </header>
+      <ScreenHeader
+        title="Metrics"
+        className="gap-x-6 narrow:gap-x-item"
+        actions={
+          <>
+            <RangePicker value={range} choose={setRange} />
+            <Button variant="outline" size="sm" disabled={loading || !connected} onClick={load} aria-label="Refresh">
+              <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
+              <span className="narrow:hidden">Refresh</span>
+            </Button>
+          </>
+        }
+      />
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5 narrow:gap-5 narrow:px-gutter narrow:py-4">
         {error && <div className="notice error">{error}</div>}
         {!history ? (
-          <p className="text-sm text-muted-foreground">{loading ? "Reading the journal…" : ""}</p>
+          <EmptyLine>{loading ? "Reading the journal…" : ""}</EmptyLine>
         ) : history.buckets.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No agent has reported spending yet.</p>
+          <EmptyState icon={ChartColumnIcon} title="No agent has reported spending yet." />
         ) : (
           <>
             <Summary totals={view.totals} />
@@ -217,7 +222,7 @@ function Summary({ totals }: { totals: Totals }) {
   return (
     <div className="grid grid-cols-4 gap-group narrow:grid-cols-2">
       {tiles.map((tile) => (
-        <div key={tile.label} className="flex min-w-0 gap-2 rounded-card border bg-card px-4 py-3 narrow:px-3" title={tile.title}>
+        <div key={tile.label} className={cn("flex min-w-0 gap-2 px-4 py-3 narrow:px-3", cardClass)} title={tile.title}>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="truncate text-meta text-muted-foreground">{tile.label}</div>
             <div className={cn("text-2xl font-semibold tabular-nums narrow:text-xl", tile.tone)}>{tile.value}</div>
@@ -266,8 +271,8 @@ type Part = { key: string; label: string; value: number; fill: string };
 function PartsCard({ title, note, parts, total }: { title: string; note: string; parts: readonly Part[]; total: number }) {
   const shown = parts.filter((part) => part.value > 0);
   return (
-    <section className="flex flex-col gap-item rounded-card border bg-card px-4 py-3 narrow:px-3" aria-label={title}>
-      <SectionTitle>{title}</SectionTitle>
+    <section className={cn("flex flex-col gap-item px-4 py-3 narrow:px-3", cardClass)} aria-label={title}>
+      <SectionHeading as="h2">{title}</SectionHeading>
       <div className="flex h-2.5 gap-[2px] overflow-hidden rounded-full bg-muted" role="img" aria-label={describeParts(shown, total)}>
         {shown.map((part) => (
           <span key={part.key} className={cn("h-full min-w-[2px]", part.fill)} style={{ flexGrow: part.value, flexBasis: 0 }} />
@@ -297,7 +302,7 @@ function TopThreads({ top }: { top: readonly { threadId: string; totals: Totals 
   const most = tokensOf(top[0]!.totals);
   return (
     <section className="flex flex-col gap-item">
-      <SectionTitle>Threads that spent most</SectionTitle>
+      <SectionHeading as="h2">Threads that spent most</SectionHeading>
       <ul className="flex flex-col">
         {top.map(({ threadId, totals }) => {
           const thread = threads[threadId];
@@ -313,7 +318,7 @@ function TopThreads({ top }: { top: readonly { threadId: string; totals: Totals 
                   {thread ? threadTitle(thread) : "Deleted thread"}
                 </span>
                 <span className="h-2 min-w-0 flex-1">
-                  <span className="block h-full rounded-r-[4px] bg-chart-1" style={{ width: `${(tokensOf(totals) / most) * 100}%` }} />
+                  <span className="block h-full rounded-r-sm bg-chart-1" style={{ width: `${(tokensOf(totals) / most) * 100}%` }} />
                 </span>
                 <span className="w-14 flex-none text-right text-muted-foreground tabular-nums">
                   {compactNumber(tokensOf(totals))}

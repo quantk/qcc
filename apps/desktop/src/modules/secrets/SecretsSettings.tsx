@@ -2,6 +2,7 @@ import { DatabaseIcon, KeyRoundIcon } from "lucide-react";
 
 import { overriddenIn, projectsWithSecrets, secretsIn } from "../../state/secrets";
 import { useApp } from "../../state/store";
+import { Card, EmptyLine, SectionHeading, cardClass } from "../../ui/kit";
 import { openProject } from "../projects/open";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,13 +13,13 @@ import { AddSecret, SecretList } from "./SecretList";
 export function SecretsSettings() {
   const list = useApp((state) => state.secrets);
   const projects = useApp((state) => state.projects);
-  if (!list) return <p className="text-[13px] text-muted-foreground">Not connected to the daemon.</p>;
+  if (!list) return <EmptyLine>Not connected to the daemon.</EmptyLine>;
   const { backend, secrets } = list;
   const owners = projectsWithSecrets(secrets, projects);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-3 rounded-md border px-3 py-2 text-[13px]">
+      <Card className="flex items-start gap-3 px-3 py-2 text-compact">
         {backend.kind === "keyring" ? <KeyRoundIcon className="mt-0.5 size-4 shrink-0" /> : <DatabaseIcon className="mt-0.5 size-4 shrink-0" />}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -32,9 +33,9 @@ export function SecretsSettings() {
         <div className="shrink-0">
           <AddSecret scope={{ kind: "global" }} />
         </div>
-      </div>
+      </Card>
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-sm font-semibold">Global</h3>
+        <SectionHeading>Global</SectionHeading>
         <SecretList
           secrets={secretsIn(secrets, { kind: "global" })}
           empty="No secrets."
@@ -46,15 +47,13 @@ export function SecretsSettings() {
         />
       </section>
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-sm font-semibold">Projects</h3>
+        <SectionHeading>Projects</SectionHeading>
         {owners.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">
-            No project has secrets of its own. They are added in the project's settings, on its Secrets tab.
-          </p>
+          <EmptyLine>No project has secrets of its own. They are added in the project's settings, on its Secrets tab.</EmptyLine>
         ) : (
           <ItemGroup className="gap-1.5">
             {owners.map(({ project, names }) => (
-              <Item key={project.id} variant="outline" size="sm">
+              <Item key={project.id} variant="outline" size="sm" className={cardClass}>
                 <ItemContent className="min-w-0">
                   <ItemTitle>{project.name}</ItemTitle>
                   <ItemDescription className="truncate font-mono" title={names.join(", ")}>

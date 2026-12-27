@@ -2,8 +2,9 @@ import { type PointerEvent, useState } from "react";
 
 import { type Day, axisLabel, tokensOf, valueScale } from "../../state/metrics";
 import { compactNumber, exactNumber } from "../../util/format";
-import { Legend, SectionTitle, type Series } from "./parts";
-import { cn } from "cn";
+import { Legend, type Series } from "./parts";
+import { SectionHeading } from "../../ui/kit/SectionHeading";
+import { cn } from "@/lib/utils";
 
 export const dayLabel = (day: number, long = false) =>
   new Date(day).toLocaleDateString(undefined, long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
@@ -25,7 +26,7 @@ export function TokenChart({ days, series, period }: { days: readonly Day[]; ser
   return (
     <section className="flex flex-col gap-item" aria-label="Tokens per day">
       <div className="flex items-baseline justify-between gap-item">
-        <SectionTitle>Tokens per day</SectionTitle>
+        <SectionHeading as="h2">Tokens per day</SectionHeading>
         <span className="text-meta text-muted-foreground tabular-nums">{period}</span>
       </div>
       {day && (
@@ -37,7 +38,7 @@ export function TokenChart({ days, series, period }: { days: readonly Day[]; ser
             .filter((entry) => day.groups.has(entry.key))
             .map((entry) => (
               <span key={entry.key} className="flex items-center gap-1.5">
-                <span className={`size-2 rounded-[2px] ${entry.fill}`} />
+                <span className={`size-2 rounded-xs ${entry.fill}`} />
                 {entry.label} {compactNumber(tokensOf(day.groups.get(entry.key)!))}
               </span>
             ))}
@@ -89,7 +90,7 @@ export function TokenChart({ days, series, period }: { days: readonly Day[]; ser
                     .map((item, position, shown) => (
                       <div
                         key={item.key}
-                        className={cn("min-h-[2px] w-full", item.fill, position === shown.length - 1 && "rounded-t-[3px]")}
+                        className={cn("min-h-[2px] w-full", item.fill, position === shown.length - 1 && "rounded-t-xs")}
                         style={{ flexGrow: tokensOf(entry.groups.get(item.key)!), flexBasis: 0 }}
                       />
                     ))}

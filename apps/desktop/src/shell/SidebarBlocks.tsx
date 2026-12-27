@@ -2,10 +2,12 @@ import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { BlockContent, BlockMenu, useSlot } from "../ui/blocks";
+import { sectionLabel } from "../ui/kit/SectionHeading";
 import type { AppBlock } from "../ui/registry";
 import { isAppBlock } from "../ui/views";
 import { readJson, saveJson } from "../util/storage";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 
 const OPENED = "qcc.sidebar-blocks-open";
 
@@ -44,7 +46,7 @@ function SidebarBlock({ block }: { block: AppBlock }) {
         render={
           <CollapsibleTrigger
             aria-label={Summary ? `${block.title}: show in full` : undefined}
-            className="flex w-full items-center gap-1 px-3 py-1.5 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:text-foreground narrow:min-h-touch narrow:px-gutter"
+            className={cn("flex w-full items-center gap-1 px-3 py-1.5 text-left hover:text-foreground narrow:min-h-touch narrow:px-gutter", sectionLabel)}
           />
         }
       >

@@ -14,10 +14,11 @@ import {
   turnsEnded,
 } from "../../state/metrics";
 import { compactNumber, elapsed, exactNumber, percent } from "../../util/format";
-import { SectionTitle, SeriesMark, ShareBar, slotFill } from "./parts";
+import { SeriesMark, ShareBar, slotFill } from "./parts";
+import { SectionHeading } from "../../ui/kit/SectionHeading";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 export const DIMENSIONS: { value: Dimension; label: string; one: string }[] = [
   { value: "project", label: "Projects", one: "Project" },
@@ -48,7 +49,7 @@ export function Ranking({ rows, slots, dimension, choose, total }: Props) {
   return (
     <section className="flex flex-col gap-item" aria-label="Spending by group">
       <div className="flex flex-wrap items-center justify-between gap-item">
-        <SectionTitle>Where tokens went</SectionTitle>
+        <SectionHeading as="h2">Where tokens went</SectionHeading>
         <Tabs value={dimension} onValueChange={(value) => choose(value as Dimension)} className="narrow:w-full">
           <TabsList className="narrow:w-full">
             {DIMENSIONS.map((option) => (

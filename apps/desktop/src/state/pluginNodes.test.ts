@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { byDay, dayHeading, dayLabel, diffLines, openSplit } from "./pluginNodes";
+import { byDay, dayHeading, dayLabel, diffLines, formActions, openSplit, screenHead } from "./pluginNodes";
 
 describe("diff lines", () => {
   it("keep the lines both texts start and end with and mark the rest", () => {
@@ -56,5 +56,40 @@ describe("open split", () => {
     expect(openSplit({ type: "stack", children: [{ type: "split", master: { type: "list" } }] }, 12)).toBeNull();
     expect(openSplit({ type: "stack", children: [{ type: "row", children: [open] }] }, 1)).toBeNull();
     expect(openSplit(null, 12)).toBeNull();
+  });
+});
+
+describe("a screen's head", () => {
+  const heading = { type: "heading", text: "Memory", description: "Shared" };
+  const add = { type: "button", label: "Add", action: "add" };
+  const tabs = { type: "tabs" };
+
+  it("is the described heading that opens the tree, with what stands beside it", () => {
+    const tree = { type: "stack", wide: true, children: [{ type: "row", children: [heading, { type: "spacer" }, add] }, tabs] };
+    expect(screenHead(tree)).toEqual({
+      title: "Memory",
+      description: "Shared",
+      actions: [add],
+      body: { type: "stack", wide: true, children: [tabs] },
+    });
+    expect(screenHead({ type: "column", children: [heading, tabs] })?.actions).toEqual([]);
+  });
+
+  it("is not there for a plain heading, a heading further down or another root", () => {
+    expect(screenHead({ type: "stack", children: [{ type: "heading", text: "Plain" }] })).toBeNull();
+    expect(screenHead({ type: "stack", children: [tabs, heading] })).toBeNull();
+    expect(screenHead({ type: "row", children: [heading] })).toBeNull();
+    expect(screenHead(null)).toBeNull();
+  });
+});
+
+describe("a form's other actions", () => {
+  it("are a row of buttons right after it, and nothing else", () => {
+    const cancel = { type: "button", label: "Cancel", action: "cancel" };
+    expect(formActions({ type: "row", children: [cancel] })).toEqual([cancel]);
+    expect(formActions({ type: "row", children: [cancel, { type: "text" }] })).toBeNull();
+    expect(formActions({ type: "row", children: [] })).toBeNull();
+    expect(formActions(cancel)).toBeNull();
+    expect(formActions(undefined)).toBeNull();
   });
 });

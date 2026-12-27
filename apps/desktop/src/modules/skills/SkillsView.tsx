@@ -18,10 +18,12 @@ import {
 } from "../../state/skills";
 import { type AgentSkillList, store, useApp } from "../../state/store";
 import { ResizeHandle } from "../../ui/kit/ResizeHandle";
+import { EmptyLine, ScreenHeader, screenColumn } from "../../ui/kit";
 import { readJson, saveJson } from "../../util/storage";
 import { type SkillOwner, SkillInspector } from "./SkillInspector";
 import { GroupNote, RefreshButton, RowsHeading, SkillGroup, SkillRow, SkillRows, skillCount } from "./SkillList";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 
 export const SKILLS_VIEW = "skills";
@@ -156,15 +158,16 @@ export function SkillsView() {
   return (
     <div className="flex min-h-0 flex-1" ref={frame} onKeyDown={onKeyDown}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex items-baseline gap-item px-6 pt-4 pb-3 narrow:px-gutter narrow:pt-3">
-          <h1 className="text-lg font-semibold">Skills</h1>
-          <span className="flex-1" />
-          <span className="text-sm text-muted-foreground tabular-nums">
-            {searching ? `${found} of ${skillCount(total)}` : skillCount(total)}
-          </span>
-        </header>
-        <div className="px-6 pb-3 narrow:px-gutter">
-          <InputGroup className="h-9 max-w-3xl narrow:h-11">
+        <ScreenHeader
+          title="Skills"
+          actions={
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {searching ? `${found} of ${skillCount(total)}` : skillCount(total)}
+            </span>
+          }
+        />
+        <div className={cn("pt-4 pb-3 narrow:pt-3", screenColumn)}>
+          <InputGroup className="narrow:h-11">
             <InputGroupAddon>
               <SearchIcon />
             </InputGroupAddon>
@@ -190,7 +193,7 @@ export function SkillsView() {
           </InputGroup>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="flex w-full max-w-3xl flex-col gap-group px-6 pb-10 narrow:px-gutter">
+          <div className={cn("flex flex-col gap-group pb-10", screenColumn)}>
             {shown.map(({ group, entries }) => {
               if (searching && entries.length === 0) return null;
               const open = groupOpen(group.id, folds, searching, entries.length);
@@ -208,7 +211,7 @@ export function SkillsView() {
               );
             })}
             {searching && found === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">
+              <EmptyLine className="py-6 text-center">
                 No skill matches.{" "}
                 <button
                   type="button"
@@ -218,7 +221,7 @@ export function SkillsView() {
                 >
                   Show all
                 </button>
-              </p>
+              </EmptyLine>
             )}
           </div>
         </div>

@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
+import { useMediaQuery } from "../../hooks/use-media-query";
+import { NARROW } from "../../state/layout";
+import { openSplit, screenHead } from "../../state/pluginNodes";
 import { store, useApp } from "../../state/store";
 import { uiChangeCount } from "../../state/uiChanges";
-import { NodeView } from "../../ui/kit";
+import { HeaderActions } from "../../ui/kit/NodeView";
+import { NodeView, ScreenHeader } from "../../ui/kit";
 import { errorMessage } from "../../util/format";
 import { noteDrawn } from "./glance";
+
+/** How deep a tree is searched for an open detail. */
+const SPLIT_DEPTH = 12;
 
 export function PluginView({ plugin, view, thread }: { plugin: string; view: string; thread?: Thread }) {
   const [tree, setTree] = useState<unknown>(null);
@@ -51,10 +58,28 @@ export function PluginView({ plugin, view, thread }: { plugin: string; view: str
     [plugin, view, threadId],
   );
 
-  return (
-    <div className="plugin-view">
+  // A phone shows an open detail as a screen of its own, without the one head.
+  const phone = useMediaQuery(NARROW);
+  const head = thread || (phone && openSplit(tree, SPLIT_DEPTH)) ? null : screenHead(tree);
+  const body = (
+    <div className="plugin-view" data-screen={thread ? undefined : ""}>
       {error && <div className="notice error">{error}</div>}
-      {tree === null && !error ? <p className="hint">Loading…</p> : <NodeView tree={tree} onAction={act} busy={busy} plugin={plugin} />}
+      {tree === null && !error ? (
+        <p className="hint">Loading…</p>
+      ) : (
+        <NodeView tree={head ? head.body : tree} onAction={act} busy={busy} plugin={plugin} />
+      )}
+    </div>
+  );
+  if (!head) return body;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ScreenHeader
+        title={head.title}
+        description={head.description}
+        actions={<HeaderActions nodes={head.actions} onAction={act} busy={busy} plugin={plugin} />}
+      />
+      {body}
     </div>
   );
 }

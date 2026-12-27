@@ -27,7 +27,7 @@ import {
 } from "../../state/settings";
 import { store, useApp } from "../../state/store";
 import { formatScale } from "../../state/scale";
-import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
+import { Choice, EffortPicker, EnvEditor, ModelPicker, ScreenHeader, cardClass, screenColumn } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
 import { Group, Setting } from "./parts";
 import { RecordsSettingField } from "./RecordsSettingField";
@@ -42,7 +42,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -68,10 +68,10 @@ import { type ScaleSetting, timelineText, zoom } from "./scales";
 
 function Pane(props: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex max-w-3xl flex-col gap-4 px-6 pt-5 pb-10 max-sm:px-4">
+    <div className={cn("flex flex-col gap-4 pt-5 pb-10", screenColumn)}>
       <div>
         <h2 className="text-base font-semibold">{props.title}</h2>
-        {props.hint && <p className="text-[13px] text-muted-foreground">{props.hint}</p>}
+        {props.hint && <p className="text-compact text-muted-foreground">{props.hint}</p>}
       </div>
       {props.children}
     </div>
@@ -93,7 +93,7 @@ function FoldCard(props: {
       render={<article id={props.id} />}
       open={props.open}
       onOpenChange={props.onOpenChange}
-      className="@container scroll-mt-2 rounded-lg border text-sm"
+      className={cn("@container scroll-mt-2 text-sm", cardClass)}
     >
       <header className="flex items-center gap-2 px-4 py-2.5">
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left">
@@ -160,21 +160,22 @@ export function SettingsView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b px-6 pt-3.5 pb-3 max-sm:px-4">
-        <h1 className="text-lg">Settings</h1>
-        <span className="flex-1" />
-        {dirty && (
-          <>
-            <span className="text-[13px] text-muted-foreground max-sm:hidden">Unsaved changes</span>
-            <Button variant="outline" size="sm" onClick={() => setDraft(null)}>
-              Discard
-            </Button>
-            <Button size="sm" disabled={saving} onClick={() => void save()}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          </>
-        )}
-      </header>
+      <ScreenHeader
+        title="Settings"
+        actions={
+          dirty && (
+            <>
+              <span className="text-compact text-muted-foreground narrow:hidden">Unsaved changes</span>
+              <Button variant="outline" size="sm" onClick={() => setDraft(null)}>
+                Discard
+              </Button>
+              <Button size="sm" disabled={saving} onClick={() => void save()}>
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </>
+          )
+        }
+      />
       <Tabs
         orientation={narrow ? "horizontal" : "vertical"}
         value={tab}
@@ -392,11 +393,11 @@ function AgentSettings(props: {
               <CircleAlertIcon /> {missing.join(", ")} not found
             </Badge>
           )}
-          <span className="min-w-0 shrink-[8] truncate text-[13px] text-muted-foreground">{agentSummary(own, (mode) => modeLabel[mode])}</span>
+          <span className="min-w-0 shrink-[8] truncate text-compact text-muted-foreground">{agentSummary(own, (mode) => modeLabel[mode])}</span>
         </>
       }
       actions={
-        <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <label className="flex items-center gap-2 text-compact text-muted-foreground">
           <span className="hidden @lg:inline">Offer in pickers</span>
           <Switch
             aria-label={`Offer ${provider.name} in pickers`}
@@ -566,7 +567,7 @@ function PluginCard(props: {
           <>
             <span
               className={cn(
-                "max-w-3/5 shrink-0 truncate font-semibold max-[720px]:max-w-none max-[720px]:shrink",
+                "max-w-3/5 shrink-0 truncate font-semibold narrow:max-w-none narrow:shrink",
                 !plugin.enabled && "text-muted-foreground",
               )}
             >
@@ -580,14 +581,14 @@ function PluginCard(props: {
                 <CircleAlertIcon /> cannot start
               </Badge>
             )}
-            {plugin.description && <span className="hidden min-w-0 shrink-[8] truncate text-[13px] @lg:block text-muted-foreground">{plugin.description}</span>}
+            {plugin.description && <span className="hidden min-w-0 shrink-[8] truncate text-compact @lg:block text-muted-foreground">{plugin.description}</span>}
           </>
         }
         actions={
           <>
             {/* Nearly every plugin is bundled, so on a phone the name gets that room. */}
             {plugin.bundled && (
-              <Badge variant="secondary" className="max-[720px]:hidden">
+              <Badge variant="secondary" className="narrow:hidden">
                 bundled
               </Badge>
             )}

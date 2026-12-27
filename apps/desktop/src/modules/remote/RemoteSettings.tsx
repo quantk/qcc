@@ -5,6 +5,7 @@ import type { RemotePairResult, RemoteStatusResult } from "../../api/protocol.ge
 import { qrSvg } from "../../api/qr";
 import type { WebSocketApi } from "../../api/web";
 import { store, useApp } from "../../state/store";
+import { Card, EmptyLine, SectionHeading, cardClass } from "../../ui/kit";
 import { copyText } from "../../util/clipboard";
 import { errorMessage, relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
@@ -39,20 +40,20 @@ export function RemoteSettings() {
     if (connected) void run(async () => undefined);
   }, [connected, run]);
 
-  if (!connected || !status) return <p className="text-[13px] text-muted-foreground">Not connected to the daemon.</p>;
+  if (!connected || !status) return <EmptyLine>Not connected to the daemon.</EmptyLine>;
   const api = store().api;
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-3 rounded-md border border-(--yellow) px-3 py-2 text-[13px]">
+      <Card className="flex items-start gap-3 border-(--yellow) px-3 py-2 text-compact">
         <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-(--yellow)" />
         <p>
           Plain HTTP: whoever can see the network's traffic can read it and act as a paired device. Turn it on only in
           a network you trust, such as your home Wi-Fi, never in a café or an office.
         </p>
-      </div>
+      </Card>
       <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <div className="min-w-60 flex-1 text-[13px]">
+        <div className="min-w-60 flex-1 text-compact">
           <div className="flex items-center gap-2">
             <span className="font-medium">Remote access</span>
             <Badge variant={status.address ? "secondary" : "outline"}>
@@ -135,13 +136,13 @@ export function RemoteSettings() {
         )
       )}
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-sm font-semibold">Devices</h3>
+        <SectionHeading>Devices</SectionHeading>
         {status.devices.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">No devices are paired.</p>
+          <EmptyLine>No devices are paired.</EmptyLine>
         ) : (
           <ItemGroup className="gap-1.5">
             {status.devices.map((device) => (
-              <Item key={device.id} variant="outline" size="sm">
+              <Item key={device.id} variant="outline" size="sm" className={cardClass}>
                 <ItemContent className="min-w-0">
                   <ItemTitle>{device.name}</ItemTitle>
                   <ItemDescription>
@@ -180,7 +181,7 @@ function PublicAddress({
   const [url, setUrl] = useState("");
   return (
     <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-      <div className="min-w-60 flex-1 text-[13px]">
+      <div className="min-w-60 flex-1 text-compact">
         <span className="font-medium">Public address</span>
         <p className="text-muted-foreground">
           {current ? (
@@ -242,7 +243,7 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
     };
   }, [url]);
   return (
-    <section className="flex flex-wrap items-start gap-4 rounded-md border px-3 py-3 text-[13px]">
+    <Card as="section" className="flex flex-wrap items-start gap-4 px-3 py-3 text-compact">
       {svg && (
         <img
           alt="QR code of the pairing link"
@@ -272,7 +273,7 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
           </Button>
         </div>
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -280,7 +281,7 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
 export function ThisDeviceSettings({ api }: { api: WebSocketApi }) {
   return (
     <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
-      <p className="min-w-60 flex-1 text-[13px] text-muted-foreground">
+      <p className="min-w-60 flex-1 text-compact text-muted-foreground">
         {api.paired
           ? "This browser is paired with qcc over plain HTTP. Forgetting the pairing does not revoke it on the computer: do that with qcc remote revoke."
           : "This browser is not paired."}

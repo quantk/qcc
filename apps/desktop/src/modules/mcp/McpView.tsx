@@ -1,4 +1,4 @@
-import { ChevronRightIcon, InfoIcon, MoreHorizontalIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon, SearchIcon, ServerIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import {
 import { agentMark, providerName } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
+import { EmptyLine, EmptyState, ScreenHeader, SectionHeading, cardClass, screenColumn } from "../../ui/kit";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +33,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { openMcpDetails, openMcpServer } from "./open";
@@ -62,15 +62,16 @@ export function McpView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-item border-b px-6 pt-3.5 pb-3 narrow:px-gutter">
-        <h1 className="text-lg">MCP servers</h1>
-        <span className="flex-1" />
-        <Button size="sm" onClick={() => openMcpServer()}>
-          <PlusIcon /> Add server
-        </Button>
-      </header>
+      <ScreenHeader
+        title="MCP servers"
+        actions={
+          <Button size="sm" onClick={() => openMcpServer()}>
+            <PlusIcon /> Add server
+          </Button>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="flex w-full max-w-3xl flex-col gap-5 px-6 pt-5 pb-10 narrow:px-gutter narrow:pt-4">
+        <div className={cn("flex flex-col gap-5 pt-5 pb-10 narrow:pt-4", screenColumn)}>
           {total > 0 && (
             <div className="flex flex-col gap-group">
               <div className="grid auto-cols-fr grid-flow-col gap-item" role="group" aria-label="Show servers by state">
@@ -84,7 +85,7 @@ export function McpView() {
                   />
                 ))}
               </div>
-              <InputGroup className="h-9 narrow:h-11">
+              <InputGroup className="narrow:h-11">
                 <InputGroupAddon>
                   <SearchIcon />
                 </InputGroupAddon>
@@ -114,11 +115,12 @@ export function McpView() {
           {(!narrowed || shownManaged.length > 0) && (
             <Group title="Managed by qcc" info={<ManagedInfo />}>
               {managed.length === 0 ? (
-                <p className="rounded-card border border-dashed px-4 py-3 text-sm text-muted-foreground">
-                  None yet. <button type="button" data-slot="link" className="text-primary underline-offset-2 hover:underline" onClick={() => openMcpServer()}>
+                <EmptyState icon={ServerIcon} title="None yet.">
+                  <button type="button" data-slot="link" className="text-primary underline underline-offset-2" onClick={() => openMcpServer()}>
                     Add one
-                  </button> to give it to every agent.
-                </p>
+                  </button>{" "}
+                  to give it to every agent.
+                </EmptyState>
               ) : (
                 <McpRows>
                   {shownManaged.map((entry) => (
@@ -140,7 +142,7 @@ export function McpView() {
           )}
 
           {narrowed && shownManaged.length === 0 && shownAgents.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">
+            <EmptyLine className="py-6 text-center">
               No server {filter ? `is ${mcpStateLabel[filter].toLowerCase()}` : "matches"}
               {filter && query.trim() ? " and matches" : ""}.{" "}
               <button
@@ -154,7 +156,7 @@ export function McpView() {
               >
                 Show all
               </button>
-            </p>
+            </EmptyLine>
           )}
         </div>
       </div>
@@ -171,7 +173,8 @@ function Counter(props: { state: McpFilter; count: number; pressed: boolean; tog
       aria-pressed={pressed}
       onClick={toggle}
       className={cn(
-        "flex min-h-touch cursor-pointer flex-col items-start rounded-card border bg-card px-3 py-2 text-left transition-colors duration-(--motion-fast) ease-standard hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none narrow:items-center narrow:text-center",
+        cardClass,
+        "flex min-h-touch cursor-pointer flex-col items-start px-3 py-2 text-left transition-colors duration-(--motion-fast) ease-standard hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none narrow:items-center narrow:text-center",
         pressed && "border-primary bg-muted",
       )}
       title={pressed ? "Show every server" : `Show only the servers that are ${mcpStateLabel[state].toLowerCase()}`}
@@ -187,22 +190,9 @@ function Counter(props: { state: McpFilter; count: number; pressed: boolean; tog
 function Group(props: { title: string; count?: number; info: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-item">
-      <h2 className="flex items-center gap-1.5 text-meta font-semibold tracking-wide text-muted-foreground uppercase">
+      <SectionHeading as="h2" count={props.count} info={{ label: `About ${props.title.toLowerCase()}`, content: props.info }}>
         {props.title}
-        {props.count !== undefined && <span className="font-normal text-faint tabular-nums">{props.count}</span>}
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button variant="ghost" size="icon-xs" className="text-faint" aria-label={`About ${props.title.toLowerCase()}`} />
-            }
-          >
-            <InfoIcon />
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-72 text-sm font-normal tracking-normal normal-case">
-            {props.info}
-          </PopoverContent>
-        </Popover>
-      </h2>
+      </SectionHeading>
       {props.children}
     </section>
   );

@@ -7,7 +7,7 @@ import { type AgentRule, type AllowedSite, type BrowserProfile, type BrowserProf
 import { EACH_PROJECT, PAGE_SIZES, cookieJar, siteName } from "../../state/browser";
 import { profileName, profileSummary, projectName } from "../../state/browserProfiles";
 import { store, useApp } from "../../state/store";
-import { Choice } from "../../ui/kit";
+import { Choice, cardClass } from "../../ui/kit";
 import { ui } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Group, Setting } from "../settings/parts";
@@ -133,7 +133,7 @@ function ProfileRow(props: { profiles: BrowserProfiles; id: string; profile?: Br
   const name = profileName(profiles, id);
   const from = profile?.imported?.from;
   return (
-    <Item role="listitem" aria-label={name} variant="outline" size="sm" className="flex-nowrap max-sm:flex-wrap">
+    <Item role="listitem" aria-label={name} variant="outline" size="sm" className={cn("flex-nowrap narrow:flex-wrap", cardClass)}>
       <ItemMedia className={cn("size-8 translate-y-0! self-center! rounded-md", tint, text)}>
         <Icon className="size-4" />
       </ItemMedia>
@@ -251,7 +251,7 @@ function NameDialog({ profile, close }: { profile?: BrowserProfile; close: () =>
                 setError(null);
               }}
             />
-            <p role={error ? "alert" : undefined} className={cn("text-[13px]", error ? "text-(--red)" : "text-muted-foreground")}>
+            <p role={error ? "alert" : undefined} className={cn("text-compact", error ? "text-(--red)" : "text-muted-foreground")}>
               {error ?? (profile ? "" : "It begins empty: you sign in to sites on its pages.")}
             </p>
           </Field>
@@ -301,7 +301,7 @@ function AllowedSites({ profiles }: { profiles: BrowserProfiles }) {
   // A profile takes its permissions along when it is deleted.
   useEffect(read, [read, profiles.named]);
   return (
-    <section className="flex flex-col pt-4 text-[13px]">
+    <section className="flex flex-col pt-4 text-compact">
       <h4 className="pb-1 text-muted-foreground">Sites you always allow</h4>
       {sites?.length === 0 && <p className="text-muted-foreground">None. “Always” in an agent's question about a site puts it here.</p>}
       <ul>

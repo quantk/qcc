@@ -3,6 +3,7 @@
 import { type ReactNode, createContext, useContext } from "react";
 
 import { cn } from "@/lib/utils";
+import { SectionHeading } from "../../ui/kit/SectionHeading";
 
 /** In the summary sections follow one another without lines, under quiet headings. */
 export const QuietSections = createContext(false);
@@ -28,9 +29,7 @@ export function Section({
       )}
     >
       <div className="flex min-h-6 items-center justify-between gap-item">
-        <h3 className={cn("min-w-0 truncate", quiet ? "text-xs font-medium tracking-wide text-muted-foreground uppercase" : "text-sm font-semibold")}>
-          {title}
-        </h3>
+        <SectionHeading className="min-w-0 truncate">{title}</SectionHeading>
         {aside && <span className="flex flex-none items-center gap-1 text-meta text-muted-foreground tabular-nums">{aside}</span>}
       </div>
       {children}

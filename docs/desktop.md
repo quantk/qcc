@@ -1360,7 +1360,8 @@ press and hold on a thread opens its menu, on a group's heading the group's acti
 The "Automations" screen (calendar-clock icon) and the palette ("Automations", "New automation"):
 prompts qcc sends an agent on a schedule (see [automations.md](automations.md)). Each card shows the
 name, the schedule (in words on hover for the simple shapes), the prompt, the agent, model and
-directory, when it runs next and how its latest run went. Buttons run it now (a run that starts a
+directory, when it runs next (one that is off says so beside its name instead) and how its
+latest run went. Buttons run it now (a run that starts a
 thread opens it; a skipped one says why), edit it and delete it (after a confirmation); the switch
 turns its schedule on and off — an automation that is off still runs when you run it by hand.
 "Recent runs" unfolds the last 20 runs: when, why (scheduled, missed, by hand), what came of it

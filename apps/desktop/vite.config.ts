@@ -22,5 +22,5 @@ export default defineConfig({
   // The bundle is read from disk by the app, never downloaded, so a large main
   // chunk costs little; heavy optional parts (syntax highlighting) are split anyway.
   build: { target: "es2022", outDir: "dist", chunkSizeWarningLimit: 1500 },
-  test: { environment: "node", include: ["src/**/*.test.ts", "electron/**/*.test.ts"] },
+  test: { environment: "node", include: ["src/**/*.test.ts", "electron/**/*.test.ts", "scripts/**/*.test.mjs"] },
 });

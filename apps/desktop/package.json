@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit && tsc -p electron --noEmit",
     "test": "vitest run",
+    "check:design": "node scripts/check-design.mjs",
     "build:electron": "tsc -p electron && node electron/build/stage.mjs"
   },
   "dependencies": {

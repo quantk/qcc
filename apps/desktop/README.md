@@ -112,7 +112,7 @@ The timeline has a text size of its own on top of the interface scale (the page'
 `--timeline-text` on the root element, set from Settings (`modules/settings/scales.ts`).
 Tailwind's sizes are in `rem` and would not follow a font size set on an element, so the
 `.timeline-text` scope in `theme.css` redefines the theme variables they read (`--spacing`,
-`--text-xs` … `--text-2xl`) and `--text-scale`, which the app's own pixel font sizes in
+`--text-count`, `--text-xs`, `--text-code`, `--text-compact`, `--text-sm` … `--text-2xl`) and `--text-scale`, which the app's own pixel font sizes in
 `styles.css` multiply by (`calc(12.5px * var(--text-scale, 1))`). A new fixed size that should
 follow the timeline uses the same form; arbitrary `[13px]` values do not scale.
 `.timeline-text-input` scales only the text of the composer, not its frame.
@@ -126,12 +126,19 @@ same width as `NARROW` in `state/layout.ts`).
 | Scale | Tokens (Tailwind classes) |
 | --- | --- |
 | Spacing | Tailwind's 4px step; `px-gutter` (16px, a screen's edge on a phone), `gap-item` (8px, between controls), `gap-group` (12px, between groups) |
-| Corners | `rounded-control` (8px: buttons, fields), `rounded-card` (12px), `rounded-sheet` (16px: dialogs, sheets) |
-| Text | `text-sm` is the main text: 14px, 15px on a phone (the body too); `text-meta` (= `text-xs`, 12px) for metadata; fields are 16px on a phone, or a phone's Safari zooms in on focus |
-| Timeline steps | A step's line (a command, an edit, a read, a tool, thinking, a group of steps) is `text-(length:--timeline-step-text)` (13px, 14px on a phone), muted; a path, a command or a tool's input in it is `TraceCode` (monospace, `--timeline-mono-text`, 0.96 of the step); outputs, diffs and code blocks share that monospace size; inline code in Markdown is `0.9em` of the text around it. Both follow the timeline text size. Write the `text-(length:…)` form: `cn` drops a custom `text-*` size it does not know next to a text color |
+| Text | `text-meta` (= `text-xs`, 12px): metadata; `text-compact` (13px): secondary text such as hints, sidebar rows and small buttons; `text-sm` (14px, 15px on a phone, as the body): the main text; `text-base` (16px): the title of a panel or a dialog; `text-lg` (18px): the title of a screen. Fields are 16px on a phone, or a phone's Safari zooms in on focus |
+| Text, the named exceptions | `text-count` (11px) for counters and times, and the names under a phone's tabs; `text-code` (the size of `--timeline-mono-text`) for paths and code outside the timeline. Big figures (the tiles of Metrics and MCP, the Context and Activity panels), the letters of an agent's badge and the timeline's own sizes are listed with their reasons in `scripts/check-design.mjs` |
+| Control height | `h-6` (24px, `size="xs"`) in a row, `h-7` (28px, `size="sm"`) in headers and panels, `h-8` (32px, the default) in forms. Take it from `size`, not from `className`. A phone's taller targets (`narrow:h-11`, `touch-hit`, `min-h-touch`) stay |
+| Corners | `rounded-control` (8px: buttons and fields of any size), `rounded-card` (12px), `rounded-sheet` (16px: dialogs, sheets); `rounded-xs` and `rounded-sm` for marks smaller than a control |
+| Timeline steps | A step's line (a command, an edit, a read, a tool, thinking, a group of steps) is `text-(length:--timeline-step-text)` (13px, 14px on a phone), muted; a path, a command or a tool's input in it is `TraceCode` (monospace, `--timeline-mono-text`, 0.96 of the step); outputs, diffs and code blocks share that monospace size; inline code in Markdown is `0.9em` of the text around it. Both follow the timeline text size. Write the `text-(length:…)` form |
 | Color of secondary text | `text-muted-foreground` (`--text-muted`), and `text-faint` (`--text-faint`) for line numbers, counters and quiet icons; both keep 4.5:1 on `--bg`, `--panel` and `--raised` in both schemes. Do not dim them further with `/70` |
 | Touch | `touch-hit` gives a small control a 44px (`--touch-target`) tap area on a phone without growing it: every icon `Button` has it; `data-touch-hit="off"` opts out where the area would cover something else (a diff's line). `min-h-touch` for rows |
 | Motion | `duration-(--motion-fast)` (120ms: hovers, popups) and `duration-(--motion-base)` (200ms: sheets), `ease-standard` |
+
+Import `cn` from `@/lib/utils`, never from the `cn` package. The package takes a `text-*`
+it does not know for a color, so `cn("text-meta", "text-muted-foreground")` would lose the
+size; ours is told our sizes and radii. A new `--text-*` or `--radius-*` token goes into that
+list too.
 
 `Button` variants: `default` is the primary action (brand color), `outline` the secondary (a
 border), `ghost` for toolbars and icons; `secondary` (filled panel) and `destructive` are rarer.
@@ -148,6 +155,41 @@ its `title`) from `ui/kit`, in one of five tones (`StatusTone` in `state/status.
 (brand, pulsing), `ready` (green: ready, done), `failed` (red), `waiting` (blue: needs the user)
 and `muted` (idle, off, archived). `state/status.ts` maps the app's states to tones
 (`attentionTone`, `childStateTone`, `mcpStateTone`).
+
+### Parts of a screen
+
+A screen is made of these, from `ui/kit`, so that neighbouring screens match. Do not write
+another header, section label, card or empty state by hand.
+
+- `ScreenHeader`: the title (18px, semibold), an optional `description` under it (the header
+  is then taller than its 55px) and `actions` on the right, `sm` buttons. `screenColumn` is
+  the 720px column a screen's content stands in (Automations, MCP servers, Skills,
+  Settings); Metrics and Memory use the whole width.
+- `SectionHeading`: a section's label, 12px in capitals, with an optional `count`, `info`
+  popover, `hint` and `actions`; `sectionLabel` is its class for a label that is not a heading.
+- `Card` (`cardClass` for another element): the card color, 12px corners and a border.
+- `EmptyState` for a screen or a list with nothing in it, `EmptyLine` for a quiet line in a
+  small place.
+
+A plugin's screen gets the same header from the tree it draws: `screenHead`
+(`state/pluginNodes.ts`) takes a `heading` with a description at the top, and the buttons
+beside it, out of the tree and `PluginView` draws them as `ScreenHeader`.
+
+### The check of the scale
+
+`pnpm check:design` (part of `scripts/check-desktop.sh`) fails with a file, a line and what
+to take instead on:
+
+- an arbitrary text size (`text-[13px]`, `text-[0.8rem]`), a text size above `text-lg`, or
+  an arbitrary radius (`rounded-[6px]`);
+- a height or a text size off the scale given to `Button`, `Input`, `InputGroup`,
+  `SelectTrigger`, a toggle or a picker through `className`, also from a constant;
+- a `font-size` in px or rem off the scale in a stylesheet, or a numeric `fontSize`;
+- `cn` imported from the package.
+
+`EXCEPTIONS` in `scripts/check-design.mjs` lists what is off the scale on purpose, each
+with its reason; an entry that no longer matches fails too. It does not look at
+`border-radius` in `styles.css`, at spacing or at colors.
 
 Run it with `./dev desktop` from the repository root; check it with
 `nix develop .#desktop -c ./scripts/check-desktop.sh`.

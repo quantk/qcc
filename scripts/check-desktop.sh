@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../apps/desktop"
 
 pnpm install --frozen-lockfile
 pnpm typecheck
+pnpm check:design
 pnpm test
 pnpm exec vite build
 pnpm run build:electron

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Api, ApiError, type DaemonState, type Notification } from "../api/api";
-import type { DesktopSettings } from "../api/protocol.gen";
+import type { AgentListResult, DesktopSettings } from "../api/protocol.gen";
 import { AppStore } from "./store";
 
 function memoryStorage(entries: Record<string, string> = {}) {
@@ -25,6 +25,7 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     "plugin.list": () => ({ plugins: [] }),
     "project.list": () => ({ projects: [] }),
     "settings.get": () => ({ settings: {}, programs: [] }),
+    "agent.list": () => ({ agents: [] }),
     "skill.list": () => ({ skills: [] }),
     "automation.list": () => ({ automations: [] }),
     "provider.limits": () => ({ limits: [], errors: [] }),
@@ -62,6 +63,8 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     sets: () => calls.filter((call) => call.method === "desktop.set").map((call) => (call.params as { settings: DesktopSettings }).settings),
     connect: () => state({ status: "connected", socket: "/tmp/qccd.sock" }),
     disconnect: () => state({ status: "disconnected", error: "gone" }),
+    agentsFound: (result: AgentListResult) =>
+      notify({ method: "agents.updated", params: { subscription: 1, result } }),
     /** As the daemon tells watchers after another client (the CLI) changed them. */
     changeElsewhere: (next: DesktopSettings) => {
       settings = next;
@@ -215,5 +218,24 @@ describe("desktop settings kept by the daemon", () => {
     store.setDesktop({ zoom: 90 });
     await settle();
     expect(daemon.sets().at(-1)).toEqual({ zoom: 90 });
+  });
+});
+
+describe("agents as the daemon finds them", () => {
+  it("are read on connecting, on demand and when the daemon tells of them", async () => {
+    const daemon = fakeDaemon();
+    const store = new AppStore(daemon.api, (run) => run());
+    store.start();
+    expect(store.getState().agents).toBeNull();
+    daemon.connect();
+    await settle();
+    expect(store.getState().agents).toEqual({ agents: [] });
+
+    const asked = () => daemon.calls.filter((call) => call.method === "agent.list").length;
+    await store.reloadAgents();
+    expect(asked()).toBe(2);
+
+    daemon.agentsFound({ agents: [], default_provider: "codex" });
+    expect(store.getState().agents?.default_provider).toBe("codex");
   });
 });

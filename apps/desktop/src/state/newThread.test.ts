@@ -127,6 +127,12 @@ describe("startingProvider", () => {
     expect(startingProvider({ provider: "gone" }, undefined, pickable)).toBe("claude-code");
     expect(startingProvider({}, undefined, [])).toBeUndefined();
   });
+
+  it("takes the daemon's default agent when nothing saved can be picked", () => {
+    expect(startingProvider({}, undefined, pickable, null, "codex")).toBe("codex");
+    expect(startingProvider({ provider: "claude-code" }, undefined, pickable, null, "codex")).toBe("claude-code");
+    expect(startingProvider({}, settings({ default_provider: "gone" }), pickable, null, "codex")).toBe("codex");
+  });
 });
 
 describe("agentChoice", () => {

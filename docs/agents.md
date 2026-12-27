@@ -22,6 +22,38 @@ example of a plugin with UI (the "Echo" and "Echo canvas" tabs on its threads). 
 it `example = true`, and the app hides such plugins until **Show example plugins** is turned on in
 the settings. In the CLI it is always available.
 
+## Which agents are offered
+
+An agent is offered for new threads when it is installed. Each provider names the program its
+agent runs, and qcc looks for that program; until you choose otherwise, an agent is on exactly
+when the program is found. A choice you make stays: an agent turned off is not offered however
+installed it is, and one turned on stays listed, marked "not installed", while its program is
+missing. Threads an agent already has open and work either way.
+
+```sh
+qcc provider list                              # each agent: on or off, where its program is, or how to install it
+qcc settings provider codex --enabled off      # on, off, or auto (on when installed)
+```
+
+The programs are looked for anew every time the list is asked for, so an agent installed while
+the daemon runs appears when you open the settings or the new-thread dialog, or press **Check
+again**; nothing polls in the background.
+
+The default agent of a new thread is the one you set (`qcc settings default-provider`, Settings →
+General) while it is on and installed, and otherwise the first installed one. `--provider` names
+an agent whether it is on or not; if its program is missing, the error says so and how to install
+it. With no agent installed the new-thread dialog shows how to install one.
+
+**Where programs are looked for.** A path set with `qcc settings program <name> <path>`, or else
+the daemon's `PATH`, or else the folders of your home that agents and their runtimes are usually
+installed in: `~/.local/bin`, `~/.npm-global/bin`, `~/.nix-profile/bin`,
+`~/.local/state/nix/profile/bin`, `~/.bun/bin`, `~/.opencode/bin`, `~/.claude/local`,
+`~/.volta/bin`, `~/.yarn/bin`, `~/.local/share/pnpm`, `~/.deno/bin` and `~/.cargo/bin` (on macOS
+also `/opt/homebrew/bin` and `/usr/local/bin`). A daemon started by the desktop app does not read
+your shell's startup files, so its `PATH` can lack what your terminal has. The folders a version
+manager keeps per version (nvm, fnm, asdf, mise) are not searched: name the program with `qcc
+settings program`, or put the manager's shim folder on the `PATH` of your desktop session.
+
 ## DeepSeek Harness
 
 The `dsh` provider runs DeepSeek's agent through its Agent Client Protocol profile. Install `dsh`
@@ -186,13 +218,13 @@ qcc settings program claude                         # search PATH again
 qcc settings default-provider codex                 # default agent for new threads
 qcc settings provider claude-code --model sonnet --effort high --permission-mode accept-edits
 qcc settings provider codex --env OPENAI_API_KEY=… --unset-env OLD_VAR
-qcc settings provider opencode --hidden true        # do not offer it in the app
+qcc settings provider opencode --enabled off        # do not offer it for new threads
 ```
 
 - **Programs.** A plugin can run only the programs named in its `process` permission (`claude`,
   `codex`, `opencode`, `git`, …). The setting only says which file stands behind a name. Without
-  it the name is looked up in the daemon's `PATH`. The settings screen shows which file will run,
-  or why there is none.
+  it the name is looked up as [above](#which-agents-are-offered). The settings screen shows which
+  file will run, or why there is none.
 - **Default agent, model, effort and permission mode** are filled into a new thread when they are
   not given (`thread spawn`, the new thread dialog).
 - **Environment variables** are given to every session of this agent (an API key, a configuration

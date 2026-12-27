@@ -14,12 +14,12 @@ import { native } from "../../api/platform";
 import { useMediaQuery } from "../../hooks/use-media-query";
 import { NARROW } from "../../state/layout";
 import { defaultLabel, effectiveSetting, pluginSetting, withPluginSetting } from "../../state/pluginSettings";
-import { modeLabel, providersOf, visiblePlugins } from "../../state/selectors";
+import { agentOf, brokenAgents } from "../../state/agents";
+import { modeLabel, pickableProviders, providersOf, visiblePlugins } from "../../state/selectors";
 import {
   agentSummary,
   envOf,
   envRows,
-  missingAgentPrograms,
   missingPrograms,
   providerSettings,
   withProgram,
@@ -27,7 +27,7 @@ import {
 } from "../../state/settings";
 import { store, useApp } from "../../state/store";
 import { formatScale } from "../../state/scale";
-import { Choice, EffortPicker, EnvEditor, ModelPicker, ScreenHeader, cardClass, screenColumn } from "../../ui/kit";
+import { Choice, EffortPicker, EnvEditor, InstallHint, ModelPicker, ScreenHeader, cardClass, screenColumn } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
 import { Group, Setting } from "./parts";
 import { RecordsSettingField } from "./RecordsSettingField";
@@ -127,11 +127,17 @@ export function SettingsView() {
   const plugins = useMemo(() => visiblePlugins(allPlugins, showExamples), [allPlugins, showExamples]);
   const providers = useMemo(() => providersOf(plugins), [plugins]);
 
-  const missing = missingAgentPrograms(plugins, loaded?.programs ?? []);
+  const agents = useApp((state) => state.agents);
+  const missing = brokenAgents(agents, loaded?.settings.default_provider)
+    .filter((agent) => providers.some((provider) => provider.id === agent.provider))
+    .map((agent) => agent.name);
+  // The default is among the agents on offer; one already named stays, so that it shows.
+  const offered = pickableProviders(plugins, agents);
+  const defaults = providers.filter((provider) => offered.includes(provider) || provider.id === settings.default_provider);
   const broken = allPlugins.filter((plugin) => plugin.error).map((plugin) => plugin.name ?? plugin.id);
   const tabs: Tab[] = [
     { id: GENERAL_TAB, title: "General" },
-    { id: AGENTS_TAB, title: "Agents", problem: missing.length > 0 ? `${missing.join(", ")} not found` : undefined },
+    { id: AGENTS_TAB, title: "Agents", problem: missing.length > 0 ? `${missing.join(", ")} not installed` : undefined },
     { id: PLUGINS_TAB, title: "Plugins", problem: broken.length > 0 ? `${broken.join(", ")} cannot start` : undefined },
     { id: LAYOUT_TAB, title: "Layout" },
     ...sections.map((section) => ({ id: section.id, title: section.title })),
@@ -225,14 +231,17 @@ export function SettingsView() {
               <ExamplesSetting />
             </Group>
             <Group title="Behaviour">
-              <Setting title="Default agent" hint="What a new thread starts with, here and in the CLI.">
+              <Setting
+                title="Default agent"
+                hint="What a new thread starts with, here and in the CLI. Without one, or while it is not installed, the app takes the last used and the CLI the first installed."
+              >
                 <Choice
                   aria-label="Default agent"
                   className="w-52"
                   value={settings.default_provider ?? null}
                   options={[
                     { value: null, label: "Last used" },
-                    ...providers.map((provider) => ({ value: provider.id, label: provider.name })),
+                    ...defaults.map((provider) => ({ value: provider.id, label: provider.name })),
                   ]}
                   onChange={(value) => setDraft({ ...settings, default_provider: value })}
                 />
@@ -264,8 +273,9 @@ export function SettingsView() {
         <TabsContent value={AGENTS_TAB} className="min-h-0 overflow-auto">
           <Pane
             title="Agents"
-            hint="Where each agent's program is, and what its threads start with. Saved in the daemon, so the CLI uses them too."
+            hint="Which agents new threads are offered, where each one's program is, and what its threads start with. Unless you choose, an agent is offered when it is installed. Saved in the daemon, so the CLI uses them too."
           >
+            <LookForAgents />
             <div className="flex flex-col gap-2">
               {providers.map((provider) => (
                 <AgentSettings
@@ -309,6 +319,22 @@ export function SettingsView() {
         ))}
       </Tabs>
     </div>
+  );
+}
+
+/** The daemon is asked again when the tab opens, and on demand: agents get installed. */
+function LookForAgents() {
+  const [looking, setLooking] = useState(false);
+  const look = async () => {
+    setLooking(true);
+    await Promise.all([store().reloadAgents(), store().reloadSettings()]);
+    setLooking(false);
+  };
+  useEffect(() => void look(), []);
+  return (
+    <Button variant="outline" size="sm" className="self-start" disabled={looking} onClick={() => void look()}>
+      <RefreshCwIcon /> Check again
+    </Button>
   );
 }
 
@@ -373,8 +399,13 @@ function AgentSettings(props: {
   const programs = props.programs.filter((program) => props.plugin && program.plugins.includes(props.plugin.id));
   const modes = provider.capabilities.permission_modes ?? [];
   const update = (patch: Parameters<typeof withProvider>[2]) => change(withProvider(settings, provider.id, patch));
+  const agent = useApp((state) => agentOf(state.agents, provider.id));
+  const installed = agent?.installed !== false;
+  // What is chosen in the draft shows at once; with nothing chosen, installedness decides.
+  const offered = own.enabled ?? installed;
 
-  const missing = missingPrograms(programs);
+  // Its other programs: the agent's own is told by its state.
+  const missing = missingPrograms(programs).filter((name) => name !== agent?.program?.name);
 
   // Folded by default; the header keeps what must not hide: the pickers switch and a
   // program that cannot run.
@@ -386,6 +417,11 @@ function AgentSettings(props: {
           {provider.id !== provider.name && (
             <Badge variant="outline" className="hidden shrink-0 font-mono @lg:inline-flex">
               {provider.id}
+            </Badge>
+          )}
+          {!installed && (
+            <Badge variant={offered ? "destructive" : "outline"} className="shrink-0">
+              {offered && <CircleAlertIcon />} not installed
             </Badge>
           )}
           {missing.length > 0 && (
@@ -401,12 +437,25 @@ function AgentSettings(props: {
           <span className="hidden @lg:inline">Offer in pickers</span>
           <Switch
             aria-label={`Offer ${provider.name} in pickers`}
-            checked={!own.hidden}
-            onCheckedChange={(checked) => update({ hidden: !checked })}
+            checked={offered}
+            onCheckedChange={(checked) => update({ enabled: checked })}
           />
         </label>
       }
     >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-compact text-muted-foreground">
+          {typeof own.enabled === "boolean" ? (
+            <>
+              <span>{own.enabled ? "Turned on" : "Turned off"} by you.</span>
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => update({ enabled: null })}>
+                Offer it when it is installed
+              </Button>
+            </>
+          ) : (
+            <span>{installed ? "Offered because it is installed." : "Not offered until it is installed."}</span>
+          )}
+        </div>
+        {!installed && agent?.program && <InstallHint name={provider.name} program={agent.program} />}
         {programs.map((program) => (
           <ProgramRow
             key={program.name}
@@ -497,7 +546,13 @@ function ProgramRow(props: { program: ProgramStatus; value: string; change: (pat
             <CircleAlertIcon className="size-3.5 text-destructive" /> {program.error ?? "Not found"}
           </>
         )}
-        <Button variant="ghost" size="icon-xs" aria-label="Check again" title="Check again" onClick={() => void store().reloadSettings()}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Check again"
+          title="Check again"
+          onClick={() => void Promise.all([store().reloadSettings(), store().reloadAgents()])}
+        >
           <RefreshCwIcon />
         </Button>
       </p>

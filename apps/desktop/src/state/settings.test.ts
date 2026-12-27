@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import type { PluginInfo } from "../api/protocol.gen";
-import { agentSummary, envOf, envRows, missingAgentPrograms, missingPrograms, withProgram, withProvider } from "./settings";
+import { agentSummary, envOf, envRows, missingPrograms, withProgram, withProvider } from "./settings";
 
 describe("settings drafts", () => {
   it("drop an agent once nothing is set for it", () => {
     let settings = withProvider({}, "codex", { model: "gpt-x" });
     expect(settings.providers).toEqual({ codex: { model: "gpt-x" } });
     settings = withProvider(settings, "codex", { model: null });
+    expect(settings.providers).toEqual({});
+  });
+
+  it("keep a choice to offer an agent or not until it is left to installedness again", () => {
+    let settings = withProvider({}, "codex", { enabled: false });
+    expect(settings.providers).toEqual({ codex: { enabled: false } });
+    settings = withProvider(settings, "codex", { enabled: null });
     expect(settings.providers).toEqual({});
   });
 
@@ -25,7 +31,7 @@ describe("settings drafts", () => {
   it("sum up a folded agent card", () => {
     const label = (mode: string) => `mode ${mode}`;
     expect(agentSummary({}, label)).toBe("Agent's own defaults");
-    expect(agentSummary({ hidden: true }, label)).toBe("Agent's own defaults");
+    expect(agentSummary({ enabled: false }, label)).toBe("Agent's own defaults");
     expect(agentSummary({ model: "opus", effort: "high", permission_mode: "auto", env: { A: "1", B: "2" } }, label)).toBe(
       "opus · high · mode auto · 2 variables",
     );
@@ -41,13 +47,4 @@ describe("settings drafts", () => {
     ).toEqual(["codex"]);
   });
 
-  it("name the missing programs of the agents shown, not of other plugins", () => {
-    const plugin = (id: string, providers: number) => ({ id, providers: Array(providers).fill({}) }) as unknown as PluginInfo;
-    const programs = [
-      { name: "claude", plugins: ["provider-claude"], path: null },
-      { name: "git", plugins: ["env-git-worktree"], path: null },
-      { name: "codex", plugins: ["provider-codex"], path: null },
-    ];
-    expect(missingAgentPrograms([plugin("provider-claude", 1), plugin("env-git-worktree", 0)], programs)).toEqual(["claude"]);
-  });
 });

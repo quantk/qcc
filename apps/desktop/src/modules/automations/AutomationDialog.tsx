@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
@@ -24,10 +24,12 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
   const allPlugins = useApp((state) => state.allPlugins);
   const projects = useApp((state) => state.projects);
   const settings = useApp((state) => state.settings?.settings);
-  const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
+  const agents = useApp((state) => state.agents);
+  const providers = useMemo(() => pickableProviders(plugins, agents), [plugins, agents]);
+  useEffect(() => void store().reloadAgents(), []);
   const environments = useMemo(() => environmentsOf(plugins), [plugins]);
   const [draft, setDraft] = useState<AutomationDraft>(() =>
-    draftOf(automation, { provider: settings?.default_provider ?? providers[0]?.id, cwd: projects[0]?.folders[0] }),
+    draftOf(automation, { provider: agents?.default_provider ?? providers[0]?.id, cwd: projects[0]?.folders[0] }),
   );
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);

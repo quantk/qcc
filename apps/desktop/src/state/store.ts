@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 
 import { type Api, ApiError, type DaemonState, type Notification, codes } from "../api/api";
 import type {
+  AgentListResult,
   AgentSkill,
   ArchiveProgress,
   AutomationEntry,
@@ -218,6 +219,8 @@ export type AppState = {
    *  redirect URI of its own; null while the daemon does not listen. */
   mcpRedirectUri: string | null;
   settings: SettingsResult | null;
+  /** Which agents are installed and offered, as the daemon last looked. */
+  agents: AgentListResult | null;
   /** What the user chose for the app, kept by the daemon; `blockLayout`, `sidebarWidth`,
    *  `sidePanel.width` and `showExamples` are read from it. */
   desktop: DesktopSettings;
@@ -301,6 +304,7 @@ export class AppStore {
     mcpAuth: {},
     mcpRedirectUri: null,
     settings: null,
+    agents: null,
     desktop: this.starting.settings,
     seen: readSeen() ?? {},
     history: startHistory,
@@ -399,7 +403,7 @@ export class AppStore {
     const watch = this.nextSubscription++;
     this.watch = watch;
     try {
-      const [list, plugins, projects, settings, skills, automations, limits, secrets, mcpAuth] = await Promise.all([
+      const [list, plugins, projects, settings, skills, automations, limits, secrets, mcpAuth, agents] = await Promise.all([
         this.api.call("thread.watch", { subscription: watch }),
         this.api.call("plugin.list", {}),
         this.api.call("project.list", {}),
@@ -409,6 +413,7 @@ export class AppStore {
         this.api.call("provider.limits", {}),
         this.api.call("secret.list", {}),
         this.api.call("mcp.status", {}),
+        this.api.call("agent.list", {}),
       ]);
       if (this.watch !== watch) return;
       this.mergeThreads(list.threads);
@@ -423,6 +428,7 @@ export class AppStore {
       this.set({
         projects: projects.projects,
         settings,
+        agents,
         skills: skills.skills,
         automations: automations.automations,
         secrets,
@@ -447,6 +453,8 @@ export class AppStore {
       if (notification.params.subscription === this.watch) this.mergeThreads([notification.params.thread]);
     } else if (notification.method === "plugins.updated") {
       if (notification.params.subscription === this.watch) this.pluginsChanged(notification.params.plugins);
+    } else if (notification.method === "agents.updated") {
+      if (notification.params.subscription === this.watch) this.set({ agents: notification.params.result });
     } else if (notification.method === "projects.updated") {
       if (notification.params.subscription === this.watch) this.set({ projects: notification.params.projects });
     } else if (notification.method === "desktop.updated") {
@@ -1434,6 +1442,12 @@ export class AppStore {
     const settings = await this.attempt(() => this.api.call("settings.get", {}));
     if (settings) this.set({ settings });
   }
+
+  /** Has the daemon look for the agents' programs again: where agents are picked, and on demand. */
+  reloadAgents = async () => {
+    const agents = await this.attempt(() => this.api.call("agent.list", {}));
+    if (agents) this.set({ agents });
+  };
 
   async saveSettings(settings: Settings): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("settings.set", { settings }));

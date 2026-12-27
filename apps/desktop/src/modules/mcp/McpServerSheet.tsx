@@ -179,9 +179,9 @@ function Secrets({ label, names }: { label: string; names: string[] }) {
 
 function ManagedAgents({ off }: { off: boolean }) {
   const plugins = useApp((state) => state.allPlugins);
-  const settings = useApp((state) => state.settings?.settings);
+  const agents = useApp((state) => state.agents);
   if (off) return <span className="text-muted-foreground">None while it is off</span>;
-  const names = pickableProviders(plugins, settings).map((provider) => provider.name);
+  const names = pickableProviders(plugins, agents).map((provider) => provider.name);
   return <span>{names.length ? `Every agent: ${names.join(", ")}` : "Every agent"}</span>;
 }
 

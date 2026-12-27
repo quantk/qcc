@@ -1233,7 +1233,10 @@ Modules add items through `ui.threadMenuItem`.
 
 ### New thread
 
-`Ctrl+N`. The agents are cards in a row: pick one with a click. The first message is the large
+`Ctrl+N`. The agents on offer (the installed ones and those you turned on, see
+[Which agents are offered](agents.md#which-agents-are-offered)) are cards in a row: pick one with a
+click. One you turned on whose program is missing is marked "not installed" and cannot start a
+thread; with none on offer the dialog shows how to install one, with **Check again**. The first message is the large
 field; files and pictures are attached to it as in a thread's composer (the paperclip, a paste or a
 drop). Under its text, inside its frame, are chips for the project, the folder (one of the
 project's, a recent one, or any directory typed in) and the worktree: "Worktree on" makes the agent
@@ -1245,7 +1248,7 @@ foot.
 
 The agent, model, effort and permission mode start as they were for the last thread in the same
 project, or, in a project with no threads started from the dialog yet and outside projects, for
-the last thread overall. The project does not carry over: the dialog opened with `Ctrl+N`, the "New
+the last thread overall; when that agent is not on offer, the dialog takes the first installed one. The project does not carry over: the dialog opened with `Ctrl+N`, the "New
 thread" button or the palette starts with "No project" and the directory of the last thread
 started outside a project; opened with a project's "new thread in the project" button, it starts
 in that project and the folder last used there (the first one otherwise).
@@ -1365,8 +1368,8 @@ as everywhere else.
 ### Settings
 
 The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
-plugin or module adds (Keyboard, Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
-program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
+plugin or module adds (Keyboard, Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent you
+turned on or made the default whose program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
 the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
 **Save** or **Discard** in the header.
@@ -1383,10 +1386,13 @@ interface scale is the browser's own zoom: the page is laid out narrower and str
 [Open in editor](#open-in-editor) runs.
 
 Agents: one folded card per agent. Its header shows the name, a short summary of what its new
-threads start with (model, effort, permission mode, how many environment variables), a red mark
-when its program is not found, and the "Offer in pickers" switch (whether to show the agent in
-lists). A click on the header (or Enter/Space) unfolds the card: the program path, and the model,
-effort, permission mode and environment variables of new threads.
+threads start with (model, effort, permission mode, how many environment variables), "not
+installed" when its program is not found, and the "Offer in pickers" switch (whether to offer the
+agent for new threads). Unless you flip the switch, it is on exactly when the agent is installed. A
+click on the header (or Enter/Space) unfolds the card: whether you chose or installedness decides
+(with a way back to the latter), how to install a missing agent, the program path, and the model,
+effort, permission mode and environment variables of new threads. **Check again** looks for the
+programs once more.
 
 Plugins: one folded card per plugin, like the agents'. Its header shows the name, id and version,
 the start of its description, "bundled", "example" and "off" marks, a red mark when it cannot start,

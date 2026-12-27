@@ -64,9 +64,9 @@ function usePluginEntries(): SkillEntry[] {
 
 function useGroups(): Group[] {
   const plugins = useApp((state) => state.plugins);
-  const settings = useApp((state) => state.settings?.settings);
   const agentSkills = useApp((state) => state.agentSkills);
-  const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
+  const agents = useApp((state) => state.agents);
+  const providers = useMemo(() => pickableProviders(plugins, agents), [plugins, agents]);
   const qcc = usePluginEntries();
 
   useEffect(() => {

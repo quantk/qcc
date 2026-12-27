@@ -96,16 +96,17 @@ function readChoice(value: Record<string, unknown>): AgentChoice {
 
 /**
  * The agent the dialog starts with: the one last used in the project, else the default from the
- * settings, else the last one used.
+ * settings, else the last one used; with none of them pickable, `fallback`.
  */
 export function startingProvider(
   memory: NewThreadMemory,
   settings: Settings | undefined,
   pickable: readonly { id: ProviderId }[],
   project?: ProjectId | null,
+  fallback?: ProviderId | null,
 ): ProviderId | undefined {
   const own = project ? memory.projects?.[project]?.provider : undefined;
-  const wanted = [own, settings?.default_provider ?? memory.provider];
+  const wanted = [own, settings?.default_provider ?? memory.provider, fallback];
   for (const id of wanted) {
     if (id && pickable.some((candidate) => candidate.id === id)) return id;
   }

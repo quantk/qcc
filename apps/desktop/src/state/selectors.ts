@@ -1,5 +1,6 @@
 import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util/format";
-import type { PermissionMode, PluginInfo, Project, ProviderInfo, Settings, Thread } from "../api/protocol.gen";
+import type { AgentListResult, PermissionMode, PluginInfo, Project, ProviderInfo, Thread } from "../api/protocol.gen";
+import { agentOf } from "./agents";
 import { doing, progressText, todoProgress, todosOf } from "./todos";
 
 export function visiblePlugins(plugins: readonly PluginInfo[], showExamples: boolean): readonly PluginInfo[] {
@@ -16,8 +17,10 @@ export function providersOf(plugins: readonly PluginInfo[]): ProviderInfo[] {
   return plugins.flatMap((plugin) => plugin.providers);
 }
 
-export function pickableProviders(plugins: readonly PluginInfo[], settings: Settings | undefined): ProviderInfo[] {
-  return providersOf(plugins).filter((provider) => !settings?.providers?.[provider.id]?.hidden);
+/** The agents offered for new threads: on, by the user's choice or because they are installed. */
+export function pickableProviders(plugins: readonly PluginInfo[], agents: AgentListResult | null): ProviderInfo[] {
+  // Until the daemon says which there are, none is left out.
+  return providersOf(plugins).filter((provider) => agentOf(agents, provider.id)?.enabled !== false);
 }
 
 export function environmentsOf(plugins: readonly PluginInfo[]) {

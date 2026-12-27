@@ -1,5 +1,5 @@
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, PaperclipIcon, SparklesIcon } from "lucide-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, PaperclipIcon, RefreshCwIcon, SparklesIcon } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
@@ -15,10 +15,12 @@ import {
   rememberNewThread,
   startingProvider,
 } from "../../state/newThread";
+import { agentOf, installable, isMissing } from "../../state/agents";
 import { agentMark, environmentsOf, pickableProviders } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { AgentMarkView, Choice, EffortPicker, ModePicker, ModelPicker, ProjectIconView } from "../../ui/kit";
+import { AgentMarkView, Choice, EffortPicker, InstallHint, ModePicker, ModelPicker, ProjectIconView } from "../../ui/kit";
 import { readJson, saveJson } from "../../util/storage";
+import { AGENTS_TAB, openSettings } from "../settings/tabs";
 import { ComposerAttachmentList, useComposerAttachments } from "../timeline/ComposerAttachments";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -48,7 +50,10 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   const projects = useApp((state) => state.projects);
   const threads = useApp((state) => state.threads);
   const settings = useApp((state) => state.settings?.settings);
-  const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
+  const agents = useApp((state) => state.agents);
+  const providers = useMemo(() => pickableProviders(plugins, agents), [plugins, agents]);
+  // An agent may have been installed since the window last asked.
+  useEffect(() => void store().reloadAgents(), []);
   const environments = useMemo(() => environmentsOf(plugins), [plugins]);
   const saved = useMemo(remembered, []);
   // Only a dialog opened from a project starts in one; see `newThreadStart`.
@@ -70,9 +75,12 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   const [prompt, setPrompt] = useState("");
   const [starting, setStarting] = useState(false);
 
-  const providerId = picked ?? startingProvider(last, settings, providers, project?.id);
+  const installed = providers.filter((candidate) => !isMissing(agents, candidate.id));
+  const providerId =
+    picked ?? startingProvider(last, settings, installed.length ? installed : providers, project?.id, agents?.default_provider);
   const provider = providers.find((candidate) => candidate.id === providerId) ?? providers[0];
   const modelList = useApp((state) => (provider ? state.models[provider.id] : undefined));
+  const missing = provider && isMissing(agents, provider.id) ? agentOf(agents, provider.id) : undefined;
   const { model, effort, mode } = provider
     ? (edited[provider.id] ?? agentChoice(last, settings, provider.id, modelList))
     : { model: null, effort: null, mode: "" };
@@ -94,7 +102,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   };
 
   const start = async () => {
-    if (!provider || !cwd.trim()) return;
+    if (!provider || missing || !cwd.trim()) return;
     setStarting(true);
     const thread = await store().spawn({
       provider: provider.id,
@@ -131,7 +139,23 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
             <SheetTitle>New thread</SheetTitle>
           </SheetHeader>
 
-          <AgentCards providers={providers} value={provider?.id} onChange={setPicked} />
+          {providers.length > 0 ? (
+            <AgentCards providers={providers} value={provider?.id} onChange={setPicked} />
+          ) : (
+            agents && <NoAgents close={close} />
+          )}
+          {missing?.program && (
+            <div role="status" className="flex flex-col gap-item text-compact">
+              <p>
+                {missing.name} is not installed, so a thread cannot start. Install it, or say where its program is in
+                Settings, then check again.
+              </p>
+              <InstallHint name={missing.name} program={missing.program} />
+              <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => void store().reloadAgents()}>
+                <RefreshCwIcon /> Check again
+              </Button>
+            </div>
+          )}
 
           <InputGroup
             className={cn(files.dragging && "border-primary ring-3 ring-primary/30")}
@@ -295,7 +319,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
             <Button
               type="submit"
               className="narrow:h-10 narrow:w-full"
-              disabled={starting || !provider || !cwd.trim() || !files.ready}
+              disabled={starting || !provider || Boolean(missing) || !cwd.trim() || !files.ready}
               title={cwd.trim() ? "Ctrl+Enter" : "Choose a folder first"}
             >
               {starting ? "Starting…" : "Start thread"}
@@ -418,6 +442,50 @@ function FolderChip(props: {
   );
 }
 
+/** What the dialog says instead of the agents when there is none to offer. */
+function NoAgents({ close }: { close: () => void }) {
+  const agents = useApp((state) => state.agents);
+  const missing = installable(agents);
+  const off = agents?.agents.some((agent) => agent.installed && !agent.example);
+  return (
+    <div role="status" className="flex flex-col gap-group rounded-card border p-3 text-compact">
+      <p className="font-medium">{off ? "Every installed agent is turned off" : "No agent is installed"}</p>
+      {!off && (
+        <>
+          <p className="text-muted-foreground">
+            qcc runs the coding agents installed on the computer of its daemon. Install one of these, then check again.
+          </p>
+          {missing.map(
+            (agent) =>
+              agent.program && (
+                <div key={agent.provider} className="flex flex-col gap-1">
+                  <span className="font-medium">{agent.name}</span>
+                  <InstallHint name={agent.name} program={agent.program} />
+                </div>
+              ),
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap gap-item">
+        <Button type="button" variant="outline" size="sm" onClick={() => void store().reloadAgents()}>
+          <RefreshCwIcon /> Check again
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            close();
+            openSettings(AGENTS_TAB);
+          }}
+        >
+          Agent settings
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** The agents side by side, each a card with its mark; picking one is a radio choice. */
 function AgentCards(props: {
   providers: readonly ProviderInfo[];
@@ -425,6 +493,7 @@ function AgentCards(props: {
   onChange: (id: string) => void;
 }) {
   const plugins = useApp((state) => state.plugins);
+  const agents = useApp((state) => state.agents);
   return (
     <div role="radiogroup" aria-label="Agent" className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-item">
       {props.providers.map((candidate) => {
@@ -444,6 +513,7 @@ function AgentCards(props: {
           >
             <AgentMarkView mark={agentMark(plugins, candidate.id)} className={chosen ? "text-primary" : "text-muted-foreground"} />
             <span className="min-w-0 flex-1 truncate text-left">{candidate.name}</span>
+            {isMissing(agents, candidate.id) && <span className="shrink-0 text-meta text-destructive">not installed</span>}
             {chosen && <CheckIcon className="text-primary" />}
           </Button>
         );

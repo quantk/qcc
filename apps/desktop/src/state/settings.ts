@@ -1,4 +1,4 @@
-import type { PermissionMode, PluginInfo, ProgramStatus, ProviderId, ProviderSettings, Settings } from "../api/protocol.gen";
+import type { PermissionMode, ProgramStatus, ProviderId, ProviderSettings, Settings } from "../api/protocol.gen";
 
 export function providerSettings(settings: Settings, provider: ProviderId): ProviderSettings {
   return settings.providers?.[provider] ?? {};
@@ -12,7 +12,7 @@ export function withProvider(settings: Settings, provider: ProviderId, patch: Pa
     !next.model &&
     !next.effort &&
     !next.permission_mode &&
-    !next.hidden &&
+    typeof next.enabled !== "boolean" &&
     Object.keys(next.env ?? {}).length === 0;
   if (empty) delete providers[provider];
   else providers[provider] = next;
@@ -51,10 +51,4 @@ export function agentSummary(own: ProviderSettings, modeLabel: (mode: Permission
 
 export function missingPrograms(programs: readonly ProgramStatus[]): string[] {
   return programs.filter((program) => !program.path).map((program) => program.name);
-}
-
-/** The programs of the agents shown in the settings that cannot run. */
-export function missingAgentPrograms(plugins: readonly PluginInfo[], programs: readonly ProgramStatus[]): string[] {
-  const agents = plugins.filter((plugin) => plugin.providers.length > 0).map((plugin) => plugin.id);
-  return missingPrograms(programs.filter((program) => program.plugins.some((plugin) => agents.includes(plugin))));
 }

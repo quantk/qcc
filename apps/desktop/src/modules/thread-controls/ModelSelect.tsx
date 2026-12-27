@@ -53,12 +53,12 @@ export function lockReason(thread: Thread): string | null {
 function useProviders(thread: Thread) {
   const plugins = useApp((state) => state.plugins);
   const allPlugins = useApp((state) => state.allPlugins);
-  const settings = useApp((state) => state.settings?.settings);
+  const agents = useApp((state) => state.agents);
   return useMemo(() => {
-    const shown = pickableProviders(plugins, settings);
+    const shown = pickableProviders(plugins, agents);
     const own = findProvider(allPlugins, thread.provider);
     return own && !shown.some((candidate) => candidate.id === own.id) ? [own, ...shown] : shown;
-  }, [plugins, allPlugins, settings, thread.provider]);
+  }, [plugins, allPlugins, agents, thread.provider]);
 }
 
 /** The chip beside the composer: agent and model opening the selector, and the effort beside it. */

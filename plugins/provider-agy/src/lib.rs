@@ -1,6 +1,6 @@
 //! Agent Client Protocol provider for local Antigravity CLI (`agy acp`).
 
-use qcc_acp::{Acp, Agent, Catalog, EffortSuffix, Format, Location, ModelsListing, Place};
+use qcc_acp::{Acp, Agent, Catalog, Dialect, EffortSuffix, Format, Location, ModelsListing, Place};
 use qcc_plugin_sdk::prelude::*;
 
 /// Where `agy` looks for skills on disk without starting a session, and its built-in slash
@@ -81,6 +81,7 @@ const AGENTS: &[Agent] = &[Agent {
     untitled_prefix: None,
     icon: Some(include_str!("../icon.svg")),
     catalog: Some(&AGY_CATALOG),
+    dialect: Dialect::PLAIN,
 }];
 
 struct AgyPlugin(Acp);

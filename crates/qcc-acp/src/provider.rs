@@ -10,6 +10,8 @@ use qcc_plugin_sdk::stdio::{ProbeParser, Probes, Sessions, exit_reason};
 
 use crate::bridge::{Bridge, Config, McpStdioBridge, Prompt};
 use crate::catalog::{Catalog, Fs, Place};
+use crate::dialect::{Dialect, Launch, Launched};
+use crate::listing::{Listing, Listings};
 use crate::models::{self, ModelTable, ModelsListing};
 
 pub type ExtraArgs = fn(Option<PermissionMode>) -> &'static [&'static str];
@@ -61,6 +63,7 @@ pub struct Agent {
     pub icon: Option<&'static str>,
     /// For listing skills and commands without a session.
     pub catalog: Option<&'static Catalog>,
+    pub dialect: Dialect,
 }
 
 struct HostFs {
@@ -112,6 +115,7 @@ impl Acp {
                     agent,
                     sessions: Sessions::default(),
                     probes: Probes::default(),
+                    listings: Listings::default(),
                     models: ModelTable::default(),
                     envs: HashMap::new(),
                     usage_reads: HashMap::new(),
@@ -128,6 +132,7 @@ impl Acp {
             let unclaimed = provider
                 .probes
                 .on_process(event)
+                .and_then(|event| provider.listings.on_process(event))
                 .and_then(|event| provider.on_usage_read(event))
                 .and_then(|event| provider.on_version_read(event));
             match unclaimed {
@@ -145,7 +150,7 @@ impl Acp {
 
     pub fn on_timer(&mut self, timer: u64) {
         for provider in &mut self.providers {
-            if provider.probes.on_timer(timer) {
+            if provider.probes.on_timer(timer) || provider.listings.on_timer(timer) {
                 return;
             }
         }
@@ -156,6 +161,8 @@ struct AcpProvider {
     agent: &'static Agent,
     sessions: Sessions<Bridge>,
     probes: Probes,
+    /// Model listings that go through a session (`Dialect::models_from_session`).
+    listings: Listings,
     /// Filled by the model listing, read by the sessions.
     models: ModelTable,
     /// Each session's environment, for the programs run about it.
@@ -215,6 +222,13 @@ impl Provider for AcpProvider {
         if let Some(extra) = self.agent.extra_args {
             args.extend(extra(start.permission_mode).iter().map(|arg| (*arg).to_owned()));
         }
+        let launched = (self.agent.dialect.launch)(&Launch {
+            mode: start.permission_mode,
+            resume: start.resume.is_some(),
+            listing: false,
+            extra_dirs: &start.extra_dirs,
+        })?;
+        add(&mut args, &mut env, &launched);
         let process = process::spawn(&process::SpawnOptions {
             program: self.agent.program.into(),
             args,
@@ -243,6 +257,7 @@ impl Provider for AcpProvider {
             untitled_prefix: self.agent.untitled_prefix,
             models: self.models.clone(),
             last_request_usage_before: self.agent.session_usage.as_ref().map(|usage| usage.before),
+            dialect: self.agent.dialect,
         });
         self.sessions.insert(&start.thread, process, bridge);
 
@@ -305,6 +320,9 @@ impl Provider for AcpProvider {
     }
 
     fn models(&mut self) -> Result<Reply<Vec<ModelInfo>>, String> {
+        if self.agent.dialect.models_from_session {
+            return Ok(Reply::Later(self.list_models_in_session()?));
+        }
         if self.agent.models.is_none() {
             return Ok(Reply::Now(Vec::new()));
         }
@@ -332,6 +350,21 @@ impl AcpProvider {
             cwd: None,
             workload: None,
         }
+    }
+
+    fn list_models_in_session(&mut self) -> Result<u64, String> {
+        let launched = (self.agent.dialect.launch)(&Launch {
+            mode: None,
+            resume: false,
+            listing: true,
+            extra_dirs: &[],
+        })?;
+        let mut options = self.options(self.agent.args);
+        add(&mut options.args, &mut options.env, &launched);
+        let cwd = launched.listing_cwd.ok_or("the listing's session has no working directory")?;
+        options.cwd = Some(cwd.clone());
+        let (listing, initialize) = Listing::new(self.agent.name, cwd, self.agent.dialect.model_id);
+        self.listings.start(&options, listing, &initialize)
     }
 
     /// The model listing for the version known now.
@@ -440,6 +473,15 @@ impl AcpProvider {
         if let Err(error) = deltas::emit(thread, &deltas) {
             log::warn(format!("cannot report usage of {thread}: {error}"));
         }
+    }
+}
+
+/// Puts what a dialect's launch asks for on top of the arguments and the environment.
+fn add(args: &mut Vec<String>, env: &mut Vec<(String, String)>, launched: &Launched) {
+    args.extend(launched.args.iter().cloned());
+    for (name, value) in &launched.env {
+        env.retain(|(set, _)| set != name);
+        env.push((name.clone(), value.clone()));
     }
 }
 

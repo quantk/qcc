@@ -12,6 +12,8 @@ const METHOD_NOT_FOUND: i64 = -32601;
 pub struct RpcError {
     pub code: i64,
     pub message: String,
+    /// `error.data.details`, where an agent says why behind a generic message.
+    pub details: Option<String>,
 }
 
 impl std::fmt::Display for RpcError {
@@ -115,6 +117,7 @@ impl<T> Peer<T> {
                     .and_then(Value::as_str)
                     .unwrap_or("unknown error")
                     .to_owned(),
+                details: error["data"]["details"].as_str().map(str::to_owned),
             }),
             _ => Ok(message.remove("result").unwrap_or(Value::Null)),
         };
@@ -145,7 +148,7 @@ mod tests {
             ),
             Incoming::Response {
                 tag: "init",
-                result: Err(RpcError { code: -32000, message: "no auth".into() })
+                result: Err(RpcError { code: -32000, message: "no auth".into(), details: None })
             }
         );
         // Answered once; a duplicate is not ours any more.

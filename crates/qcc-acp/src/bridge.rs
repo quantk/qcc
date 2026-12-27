@@ -25,6 +25,7 @@ use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{add_usage, base64, boundary_at, slash_command};
 use serde_json::{Value, json};
 
+use crate::dialect::Dialect;
 use crate::models::{ModelTable, ModelTraits, major_version};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -156,6 +157,8 @@ pub struct Config {
     /// a prompt's `usage`: the session's total is then read some other way, which the bridge asks
     /// for with [`Bridge::take_usage_read`].
     pub last_request_usage_before: Option<u64>,
+    /// What the agent does its own way.
+    pub dialect: Dialect,
 }
 
 /// `qcc mcp connect <server>`: the HTTP server through the daemon, over stdio.
@@ -265,6 +268,7 @@ pub struct Bridge {
     last: TokenUsage,
     /// A turn ended; what the session spent should be read.
     usage_read_wanted: bool,
+    dialect: Dialect,
 }
 
 const NOTHING: TokenUsage =
@@ -363,6 +367,16 @@ impl Tool {
     fn subagent_kind(&self) -> Option<&str> {
         first_str(&self.input, &["subagent_type"])
             .or_else(|| self.input.get("prompt").and_then(|_| first_str(&self.input, &["agent"])))
+    }
+
+    /// What the call is about to do, in one line.
+    fn subject(&self) -> Option<String> {
+        let subject = match self.shape() {
+            ItemShape::Command(command) => command.command,
+            ItemShape::FileChange(change) => change.path,
+            _ => self.title.clone(),
+        };
+        Some(subject).filter(|subject| !subject.is_empty())
     }
 
     fn description(&self) -> &str {
@@ -548,6 +562,7 @@ impl Bridge {
             untitled_prefix,
             models,
             last_request_usage_before,
+            dialect,
         } = config;
         let mut bridge = Self {
             agent,
@@ -597,6 +612,7 @@ impl Bridge {
             last_request_usage: false,
             last: NOTHING,
             usage_read_wanted: false,
+            dialect,
         };
         let initialize = bridge.peer.request(
             "initialize",
@@ -864,6 +880,19 @@ impl Bridge {
                 output.deltas.push(Delta::SessionIdentity(session.clone()));
                 self.session_ready(session, output);
             }
+            (Call::NewSession | Call::Continue, Err(error))
+                if self.leave_out_failed_server(&error, &mut output.deltas) =>
+            {
+                let request = match (call, &self.resume) {
+                    (Call::Continue, Some(session)) => {
+                        let method = if self.replaying { "session/load" } else { "session/resume" };
+                        let params = json!({"sessionId": session, "cwd": self.cwd, "mcpServers": self.mcp_param});
+                        self.peer.request(method, params, Call::Continue)
+                    }
+                    _ => self.new_session(),
+                };
+                output.writes.push(request);
+            }
             (Call::Continue, Err(error)) => {
                 // The old session is gone on the agent's side; the user has to know a fresh one
                 // loses the context.
@@ -871,13 +900,13 @@ impl Bridge {
                 self.resume = None;
                 output.deltas.push(Delta::ProviderWarning(format!(
                     "could not continue the previous session ({}); starting a new one",
-                    error.message
+                    self.why(&error)
                 )));
                 output.writes.push(self.new_session());
             }
             // A fork that failed must not quietly become a conversation of its own.
             (Call::Initialize | Call::NewSession | Call::Fork, Err(error)) => {
-                let reason = format!("the agent refused to start a session: {}", error.message);
+                let reason = format!("the agent refused to start a session: {}", self.why(&error));
                 output.deltas.push(Delta::ProviderError(reason.clone()));
                 output.deltas.push(Delta::SessionEnded(Some(reason)));
                 output.fatal = true;
@@ -887,7 +916,7 @@ impl Bridge {
                     Ok(result) => self.remember_options(&result),
                     Err(error) => output.deltas.push(Delta::ProviderWarning(format!(
                         "could not select the model: {}",
-                        error.message
+                        self.why(&error)
                     ))),
                 }
                 self.learn_context_window(&mut output.deltas);
@@ -901,7 +930,7 @@ impl Bridge {
                     Ok(result) => self.remember_options(&result),
                     Err(error) => output.deltas.push(Delta::ProviderWarning(format!(
                         "could not set the effort: {}",
-                        error.message
+                        self.why(&error)
                     ))),
                 }
                 self.configuring = self.set_mode(output);
@@ -913,7 +942,7 @@ impl Bridge {
                     Ok(result) => self.remember_options(&result),
                     Err(error) => output.deltas.push(Delta::ProviderWarning(format!(
                         "could not set the permission mode: {}",
-                        error.message
+                        self.why(&error)
                     ))),
                 }
                 self.configuring = false;
@@ -972,7 +1001,42 @@ impl Bridge {
                 },
             }
         }
+        for server in &mut servers {
+            (self.dialect.mcp_server)(server);
+        }
         Value::Array(servers)
+    }
+
+    /// An error in words for the user, with what to do about it when the agent's dialect knows.
+    fn why(&self, error: &RpcError) -> String {
+        let mut why = error.message.clone();
+        if let Some(details) = error.details.as_deref().filter(|details| !details.is_empty()) {
+            why = format!("{why}: {details}");
+        }
+        if let Some(hint) = (self.dialect.explain)(&why) {
+            why = format!("{why}. {hint}");
+        }
+        why
+    }
+
+    /// Takes the MCP server the agent says it could not reach off `mcpServers`, so that one dead
+    /// server does not cost the whole session. Whether there was one.
+    fn leave_out_failed_server(&mut self, error: &RpcError, deltas: &mut Vec<Delta>) -> bool {
+        let Some(details) = error.details.as_deref() else { return false };
+        let Some(servers) = self.mcp_param.as_array_mut() else { return false };
+        let Some(failed) = servers
+            .iter()
+            .position(|server| (self.dialect.mcp_failure)(details, str_field(server, "name")))
+        else {
+            return false;
+        };
+        let server = servers.remove(failed);
+        deltas.push(Delta::ProviderWarning(format!(
+            "{} could not reach the MCP server {}; the session goes without it: {details}",
+            self.agent,
+            str_field(&server, "name")
+        )));
+        true
     }
 
     fn new_session(&mut self) -> String {
@@ -986,9 +1050,10 @@ impl Bridge {
     /// The model goes first: an agent may offer effort levels only for the model it has.
     fn session_ready(&mut self, session: String, output: &mut Output) {
         self.configuring = if let Some(model) = &self.model {
+            let value = self.model_value(model);
             output.writes.push(self.peer.request(
                 "session/set_config_option",
-                json!({"sessionId": session, "configId": "model", "value": model}),
+                json!({"sessionId": session, "configId": "model", "value": value}),
                 Call::SetModel,
             ));
             true
@@ -1002,6 +1067,20 @@ impl Bridge {
             self.report_running(&mut output.deltas);
         }
         self.send_next_prompt(output);
+    }
+
+    /// The value of the `model` option that stands for `model`; `model` itself when none does, for
+    /// the agent to refuse.
+    fn model_value(&self, model: &str) -> String {
+        self.config_options
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|option| str_field(option, "category") == "model")
+            .flat_map(|option| select_values(&option["options"]))
+            .find(|value| *value == model || (self.dialect.model_id)(value) == model)
+            .unwrap_or(model)
+            .to_owned()
     }
 
     /// The model and effort the session runs, once qcc is done choosing them and whenever they
@@ -1020,7 +1099,7 @@ impl Bridge {
             let value = option.get("currentValue")?.as_str()?;
             Some(value.to_owned()).filter(|value| !value.is_empty())
         };
-        let model = current("model");
+        let model = current("model").map(|value| (self.dialect.model_id)(&value));
         let effort = current("thought_level").filter(|effort| effort != "default");
         if model.is_none() && effort.is_none() {
             return;
@@ -1091,7 +1170,10 @@ impl Bridge {
         if skip_if_current && str_field(option, "currentValue") == value {
             return false;
         }
-        if !select_values(&option["options"]).contains(&value) {
+        let offered = select_values(&option["options"]);
+        // qcc calls the agent's own choice `default`; an agent may spell it as an empty value.
+        let value = if value == "default" && !offered.contains(&value) { "" } else { value };
+        if !offered.contains(&value) {
             output.deltas.push(Delta::ProviderWarning(warnings.1()));
             return false;
         }
@@ -1155,7 +1237,7 @@ impl Bridge {
     fn prompt_finished(&mut self, result: Result<Value, RpcError>, deltas: &mut Vec<Delta>) {
         let result = match result {
             Ok(result) => result,
-            Err(error) => return self.settle(TurnStatus::Failed, Some(error.message), deltas),
+            Err(error) => return self.settle(TurnStatus::Failed, Some(self.why(&error)), deltas),
         };
         // The answer is complete; close it before the turn's bookkeeping. Sub-agents' first.
         let mut streams: Vec<_> = self.streams.drain().collect();
@@ -1241,7 +1323,11 @@ impl Bridge {
         match str_field(update, "sessionUpdate") {
             "agent_message_chunk" => self.chunk(Stream::Message, update, deltas),
             "agent_thought_chunk" => self.chunk(Stream::Thought, update, deltas),
-            "tool_call" | "tool_call_update" => self.tool_update(update, deltas),
+            "tool_call" | "tool_call_update" => {
+                let mut update = update.clone();
+                (self.dialect.tool_call)(&mut update, &self.cwd);
+                self.tool_update(&update, deltas);
+            }
             "plan" => {
                 // Each update is the whole plan: a new snapshot item every time. The
                 // core ends the text stream above it; so do we.
@@ -1337,6 +1423,10 @@ impl Bridge {
             channel: stream.channel(),
             text: text.to_owned(),
         }));
+        if self.dialect.whole_messages {
+            self.streams.remove(&parent);
+            close_stream(stream, parent.as_deref(), deltas);
+        }
     }
 
     /// The tool a call or a permission request is about, made when it is new.
@@ -1422,7 +1512,9 @@ impl Bridge {
             output.writes.push(self.peer.respond(&id, cancelled));
             return;
         }
-        let call = &params["toolCall"];
+        let mut call = params["toolCall"].clone();
+        (self.dialect.tool_call)(&mut call, &self.cwd);
+        let call = &call;
         let tool_id = str_field(call, "toolCallId").to_owned();
         // The request often knows more about the call than the updates so far did. A
         // sub-agent's request (opencode 2.0) comes in the main session, about its own call.
@@ -1456,6 +1548,23 @@ impl Bridge {
             output.writes.push(self.peer.respond(&id, outcome));
             return;
         }
+        // Read-only asks nobody: what needs permission is refused.
+        if self.mode == Some(PermissionMode::ReadOnly) {
+            let reject = params["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|offered| str_field(offered, "kind").starts_with("reject"));
+            let outcome = match reject {
+                Some(offered) => {
+                    json!({"outcome": "selected", "optionId": str_field(offered, "optionId")})
+                }
+                None => json!({"outcome": "cancelled"}),
+            };
+            self.refused.insert(tool_id);
+            output.writes.push(self.peer.respond(&id, json!({"outcome": outcome})));
+            return;
+        }
 
         let mut options = Vec::new();
         let mut rejecting = Vec::new();
@@ -1481,9 +1590,13 @@ impl Bridge {
             item: Some(ItemKey::Provider(tool_id.clone())),
             request: InteractionRequest::Approval(ApprovalRequest {
                 title: format!("Allow {}?", if tool.kind.is_empty() { "this" } else { &tool.kind }),
-                detail: Some(str_field(call, "title")).filter(|title| !title.is_empty()).map(
-                    |title| child.as_ref().map_or(title.to_owned(), |child| child.strip(title)),
-                ),
+                detail: Some(str_field(call, "title"))
+                    .filter(|title| !title.is_empty())
+                    .map(|title| {
+                        child.as_ref().map_or(title.to_owned(), |child| child.strip(title))
+                    })
+                    // A request that only names the call: what it is about is what it does.
+                    .or_else(|| tool.subject()),
                 options: options.clone(),
             }),
         }));
@@ -3049,5 +3162,115 @@ mod tests {
         assert_eq!(appended(&long, &slid), "line 400\n");
         // More came than it keeps: nothing to join it to.
         assert_eq!(appended("one\n", "nine\nten\n"), "nine\nten\n");
+    }
+
+    /// The `n`th line an output writes, as JSON.
+    fn written(output: &Output, n: usize) -> Value {
+        serde_json::from_str(&output.writes[n]).unwrap()
+    }
+
+    #[test]
+    fn a_dead_mcp_server_is_left_out_and_the_session_still_starts() {
+        let server = |name: &str| McpServer {
+            name: name.into(),
+            transport: McpTransport::Stdio(McpStdio {
+                command: "/bin/mcp".into(),
+                args: Vec::new(),
+                env: Vec::new(),
+            }),
+        };
+        let dialect = Dialect {
+            mcp_failure: |error, server| error.contains(&format!("mcp({server})")),
+            ..Dialect::PLAIN
+        };
+        let failed = |id: u64| {
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error",
+                   "data": {"details": "mcp(dead): no connection"}}})
+            .to_string()
+        };
+        for resume in [None, Some("old".to_owned())] {
+            let method = if resume.is_some() { "session/resume" } else { "session/new" };
+            let (mut bridge, _) = Bridge::new(Config {
+                mcp_servers: vec![server("dead"), server("live")],
+                resume,
+                dialect,
+                ..config()
+            });
+            bridge.on_line(INIT);
+            let retried = bridge.on_line(&failed(2));
+            let request = written(&retried, 0);
+            assert_eq!(request["method"], method);
+            assert_eq!(request["params"]["mcpServers"].as_array().unwrap().len(), 1);
+            assert_eq!(request["params"]["mcpServers"][0]["name"], "live");
+            assert!(matches!(&retried.deltas[..], [Delta::ProviderWarning(w)]
+                if w.contains("dead") && w.contains("no connection")));
+        }
+
+        // Any other failure ends the session, with what the agent said behind its message.
+        let (mut bridge, _) = Bridge::new(Config { dialect, ..config() });
+        bridge.on_line(INIT);
+        let refused = bridge.on_line(&failed(2));
+        assert!(refused.fatal);
+        assert!(matches!(&refused.deltas[0], Delta::ProviderError(e)
+            if e.ends_with("Internal error: mcp(dead): no connection")));
+    }
+
+    #[test]
+    fn read_only_refuses_what_the_agent_asks_to_be_allowed() {
+        let (mut bridge, _) =
+            Bridge::new(Config { mode: Some(PermissionMode::ReadOnly), ..config() });
+        bridge.on_line(INIT);
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#);
+        bridge.prompt("go");
+        let asked = bridge.on_line(
+            &json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": {
+                "toolCall": {"toolCallId": "t", "kind": "execute", "title": "rm x"},
+                "options": [{"optionId": "yes", "kind": "allow_once", "name": "Allow"},
+                            {"optionId": "no", "kind": "reject_once", "name": "Reject"}]}})
+            .to_string(),
+        );
+        assert_eq!(written(&asked, 0)["result"]["outcome"]["optionId"], "no");
+        assert!(!asked.deltas.iter().any(|d| matches!(d, Delta::InteractionRequest(_))));
+    }
+
+    #[test]
+    fn a_dialect_names_models_and_takes_whole_messages() {
+        let dialect = Dialect {
+            model_id: |value| value.replace('|', "/"),
+            whole_messages: true,
+            ..Dialect::PLAIN
+        };
+        let (mut bridge, _) = Bridge::new(Config {
+            model: Some("p/b".into()),
+            effort: Some("default".into()),
+            dialect,
+            ..config()
+        });
+        bridge.on_line(INIT);
+        let options = |model: &str| {
+            json!([
+                {"id": "model", "category": "model", "type": "select", "currentValue": model,
+                 "options": [{"group": "g", "options": [{"value": "p|a"}, {"value": "p|b"}]}]},
+                {"id": "effort", "category": "thought_level", "type": "select", "currentValue": "",
+                 "options": [{"value": ""}, {"value": "high"}]},
+            ])
+        };
+        let response = |id: u64, result: Value| {
+            json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
+        };
+        let ready = bridge
+            .on_line(&response(2, json!({"sessionId": "s", "configOptions": options("p|a")})));
+        assert_eq!(written(&ready, 0)["params"]["value"], "p|b");
+        let model = bridge.on_line(&response(3, json!({"configOptions": options("p|b")})));
+        assert_eq!(written(&model, 0)["params"]["value"], "");
+        let effort = bridge.on_line(&response(4, json!({"configOptions": options("p|b")})));
+        assert_eq!(
+            effort.deltas,
+            [Delta::SessionModel(SessionModel { model: Some("p/b".into()), effort: None })]
+        );
+
+        bridge.prompt("go");
+        let said = bridge.on_line(&chunk("agent_message_chunk", "One."));
+        assert!(matches!(&said.deltas[..], [Delta::ItemTextDelta(_), Delta::ItemTextClose(_)]));
     }
 }

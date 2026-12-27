@@ -2,7 +2,7 @@
 
 pub mod opencode;
 
-use qcc_acp::{Acp, Agent, Catalog, Location, Place, SessionUsage};
+use qcc_acp::{Acp, Agent, Catalog, Dialect, Location, Place, SessionUsage};
 use qcc_plugin_sdk::prelude::*;
 
 /// As opencode's docs (opencode.ai/docs/skills, /docs/commands) say it finds them, what wins
@@ -69,6 +69,7 @@ const AGENTS: &[Agent] = &[Agent {
     untitled_prefix: Some("New session - "),
     icon: Some(include_str!("../icons/opencode.svg")),
     catalog: Some(&OPENCODE_CATALOG),
+    dialect: Dialect::PLAIN,
 }];
 
 struct OpencodePlugin(Acp);

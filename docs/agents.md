@@ -28,9 +28,9 @@ The `dsh` provider runs DeepSeek's agent through its Agent Client Protocol profi
 
 - **A DeepSeek account:** run `dsh web` and sign in in its settings. The `acp` profile uses the
   same sign-in.
-- **An API key:** save it in `dsh web` under Settings → Models, or export `DEEPSEEK_API_KEY` for
-  qcc's daemon. `qcc settings provider dsh --env DEEPSEEK_API_KEY=…` reaches sessions, but not
-  the listing of models.
+- **An API key:** save it in `dsh web` under Settings → Models, or give it to qcc with
+  `qcc settings provider dsh --env DEEPSEEK_API_KEY=…`. That variable reaches sessions, but not
+  the listing of models. A variable exported in your shell does not reach the agent.
 
 With neither, a session starts and its first turn fails with dsh's own error and these two ways.
 dsh's default model needs an API key: with an account and no key, qcc's sessions that name no

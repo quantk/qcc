@@ -242,7 +242,8 @@ fn explain(error: &str) -> Option<&'static str> {
     ];
     SIGNED_OUT.iter().any(|sign| error.contains(sign)).then_some(
         "Sign DeepSeek Harness in: run `dsh web` and either sign in with your DeepSeek account or \
-         save an API key (Settings → Models), or set DEEPSEEK_API_KEY for qcc's sessions.",
+         save an API key (Settings → Models), or give qcc the key: \
+         `qcc settings provider dsh --env DEEPSEEK_API_KEY=…`.",
     )
 }
 

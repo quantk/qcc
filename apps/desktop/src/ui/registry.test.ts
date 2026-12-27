@@ -108,6 +108,20 @@ describe("UiRegistry", () => {
   });
 });
 
+it("orders the keys of the keyboard mode and takes them out with their module", () => {
+  const ui = new UiRegistry();
+  ui.activate({
+    id: "a",
+    activate(ui) {
+      ui.modeKey({ id: "down", keys: ["j"], title: "Down", context: "list", order: 2, run: () => {} });
+      ui.modeKey({ id: "up", keys: ["k"], title: "Up", context: "list", order: 1, run: () => {} });
+    },
+  });
+  expect(ui.getSnapshot().modeKeys.map((key) => key.id)).toEqual(["up", "down"]);
+  ui.deactivate("a");
+  expect(ui.getSnapshot().modeKeys).toEqual([]);
+});
+
 describe("thread menu", () => {
   it("keeps entries in order and lets a module take its own out", () => {
     const registry = new UiRegistry();

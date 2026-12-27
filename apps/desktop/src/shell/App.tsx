@@ -10,12 +10,14 @@ import { store, useApp } from "../state/store";
 import { useSlot } from "../ui/blocks";
 import { matchesShortcut, ui, useUi } from "../ui/registry";
 import { isAppBlock } from "../ui/views";
+import { ZONE_FRAME } from "../ui/zones";
 import { CommandPalette } from "./CommandPalette";
 import { PhoneTabs } from "./PhoneTabs";
 import { Rail } from "./Rail";
 import { Sidebar } from "./Sidebar";
 import { ThreadView } from "./ThreadView";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const PALETTE_SHORTCUT = "Ctrl+K";
 
@@ -51,7 +53,7 @@ export function App() {
   // out of the screens' list; only blocks that need nothing can fill the window.
   const shownView = blocks.filter(isAppBlock).find((block) => block.id === viewId) ?? views.find(isAppBlock) ?? foot.find(isAppBlock);
   const View = shownView?.render;
-  const [palette, setPalette] = useState(false);
+  const palette = useUi((snapshot) => snapshot.paletteShown);
   const sidebarWidth = useApp((state) => state.sidebarWidth);
   const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW);
@@ -79,7 +81,7 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       if (matchesShortcut(event, PALETTE_SHORTCUT)) {
         event.preventDefault();
-        setPalette(true);
+        ui.showPalette();
         return;
       }
       const command = commands.find((candidate) => candidate.shortcut && matchesShortcut(event, candidate.shortcut));
@@ -145,7 +147,7 @@ export function App() {
       ) : (
         <>
           {sidebarCollapsed ? <Rail /> : <Sidebar />}
-          <main className="main">
+          <main data-zone="main" className={cn("main", selected === null && ZONE_FRAME.main)}>
             <ConnectionBanner daemon={daemon} />
             {content}
           </main>
@@ -155,7 +157,7 @@ export function App() {
         <layer.render key={layer.id} />
       ))}
       {Dialog && <Dialog close={ui.closeDialog} />}
-      {palette && <CommandPalette commands={commands} close={() => setPalette(false)} />}
+      {palette && <CommandPalette commands={commands} close={() => ui.showPalette(false)} />}
       {notice && !error && (
         <div className="toast notice" role="status">
           <span>{notice}</span>

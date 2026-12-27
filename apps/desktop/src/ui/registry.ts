@@ -7,6 +7,7 @@ import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { pressesShortcut } from "../../electron/shared.mjs";
 import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
+import type { Bound, KeyContext } from "../state/modeKeys";
 import type { Found, Word, WordChars } from "../state/sourceText";
 import type { ClosedTab, OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
@@ -489,6 +490,23 @@ export type ProjectSection = {
   render: ComponentType<{ project: Project }>;
 };
 
+/**
+ * Keys of the Vim mode's NORMAL, where letters are commands (`docs/desktop.md`, "Vim mode").
+ * `keys` are written as Vim does (`gg`, `<C-d>`, `<Enter>`), each on its own. The help lists what
+ * is registered here, so `title` says what it does.
+ */
+export type ModeKey = Bound & {
+  id: string;
+  title: string;
+  /** Asked before a `window` key of the same name. */
+  context: KeyContext | readonly KeyContext[];
+  order: number;
+  /** Enter and Space belong to a focused button unless this is set. */
+  onControls?: boolean;
+  /** `count` was typed in front (`5j`). False leaves the key to whoever else wants it. */
+  run: (count: number | null) => void | boolean;
+};
+
 export type UiModule = {
   id: string;
   /** Whatever it returns undoes what it registered. */
@@ -529,6 +547,8 @@ type Snapshot = {
   linkTargets: readonly LinkTarget[];
   /** Keys the window listens for besides the commands'. */
   keys: readonly string[];
+  modeKeys: readonly ModeKey[];
+  paletteShown: boolean;
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
   pluginSettingsOpener: PluginSettingsOpener | null;
@@ -561,6 +581,8 @@ export class UiRegistry {
     layers: [],
     linkTargets: [],
     keys: [],
+    modeKeys: [],
+    paletteShown: false,
     dialog: null,
     changesOpener: null,
     pluginSettingsOpener: null,
@@ -761,6 +783,11 @@ export class UiRegistry {
     });
   }
 
+  modeKey(key: ModeKey): () => void {
+    this.update({ modeKeys: [...this.snapshot.modeKeys.filter((other) => other.id !== key.id), key].sort(byOrder) });
+    return this.track(() => this.update({ modeKeys: this.snapshot.modeKeys.filter((other) => other !== key) }));
+  }
+
   command(command: Command): () => void {
     this.update({ commands: [...this.snapshot.commands.filter((other) => other.id !== command.id), command] });
     return this.track(() => this.update({ commands: this.snapshot.commands.filter((other) => other !== command) }));
@@ -829,6 +856,11 @@ export class UiRegistry {
     );
     return true;
   }
+
+  /** The list of commands to search and run. */
+  showPalette = (paletteShown = true): void => {
+    this.update({ paletteShown });
+  };
 
   showDialog(dialog: DialogRenderer): void {
     this.update({ dialog });

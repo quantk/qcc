@@ -7,13 +7,21 @@ use std::collections::VecDeque;
 const INTRODUCER: &[u8] = b"\x1b]7727;";
 const LONGEST: usize = 128;
 
+/// Whether the shell reads its lines through an editor (zle, readline), which takes a pasted text
+/// as such. Without one the terminal itself does the editing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineEditor {
+    On,
+    Off,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mark {
     /// A command starts; its output follows.
     Started,
     Ended(i32),
     /// The shell is about to show its prompt.
-    Prompt,
+    Prompt(LineEditor),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +91,8 @@ impl Scanner {
         let what = body.strip_prefix(&self.secret[..])?.strip_prefix(b";")?;
         match what {
             b"C" => Some(Mark::Started),
-            b"P" => Some(Mark::Prompt),
+            b"P;edits" => Some(Mark::Prompt(LineEditor::On)),
+            b"P;plain" => Some(Mark::Prompt(LineEditor::Off)),
             _ => {
                 let status = std::str::from_utf8(what.strip_prefix(b"D;")?).ok()?;
                 status.parse().ok().map(Mark::Ended)
@@ -141,13 +150,13 @@ mod tests {
     use super::*;
 
     const OUTPUT: &[u8] =
-        b"a\x1b[31mb\x1b]7727;key;C\x07out\x1b]7727;bad;D;1\x07put\x1b]7727;key;D;42\x07\x1b]7727;key;P\x07$ ";
+        b"a\x1b[31mb\x1b]7727;key;C\x07out\x1b]7727;bad;D;1\x07put\x1b]7727;key;D;42\x07\x1b]7727;key;P;edits\x07$ ";
 
     #[test]
     fn finds_marks_however_the_output_is_cut() {
         let whole = Scanner::new("key").read(OUTPUT);
         let marks: Vec<Mark> = whole.iter().map(|found| found.mark).collect();
-        assert_eq!(marks, [Mark::Started, Mark::Ended(42), Mark::Prompt]);
+        assert_eq!(marks, [Mark::Started, Mark::Ended(42), Mark::Prompt(LineEditor::On)]);
         let between = &OUTPUT[whole[0].end as usize..whole[1].start as usize];
         assert_eq!(between, b"out\x1b]7727;bad;D;1\x07put");
         for size in 1..OUTPUT.len() {
@@ -166,7 +175,7 @@ mod tests {
             assert_eq!(scanner.read(&[b'x'; 100]), []);
             assert!(scanner.carry.len() < LONGEST);
         }
-        assert_eq!(scanner.read(b"\x1b]7727;key;P\x07").len(), 1);
+        assert_eq!(scanner.read(b"\x1b]7727;key;P;plain\x07").len(), 1);
     }
 
     #[test]

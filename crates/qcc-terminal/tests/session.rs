@@ -267,6 +267,42 @@ async fn waiting_for_a_text_does_not_find_the_command_itself() {
 }
 
 #[tokio::test]
+async fn a_command_is_not_typed_before_the_shell_edits_the_line() {
+    // As powerlevel10k does: it turns bracketed paste on for a first prompt of its own, and the
+    // real one takes its time.
+    let slow = "PS1='$ '; printf '\\e[?2004h'\n";
+    let startup = [
+        ("zsh", ".zshrc", format!("{slow}slow() {{ sleep 0.6 }}; precmd_functions+=(slow)\n")),
+        ("bash", ".bash_profile", format!("{slow}PROMPT_COMMAND='sleep 0.6'\n")),
+        (
+            "fish",
+            ".config/fish/config.fish",
+            "function fish_prompt; sleep 0.6; echo '$ '; end\n".to_owned(),
+        ),
+    ];
+    for (shell, file, script) in startup {
+        let Some(program) = found(shell) else { continue };
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, script).unwrap();
+        let terminal = Terminal::start_at(&program, home).await;
+        terminal.session.start_command("echo fi''rst".to_owned());
+        let report = terminal.session.wait(Some("first".into()), 50, SOON).await.unwrap();
+        assert_eq!(report.end, End::Found, "{shell}: {}", report.output.text);
+        let report = terminal.session.wait(None, 50, SOON).await.unwrap();
+        assert_eq!(report.end, End::Finished { code: Some(0) }, "{shell}");
+        // At once, while the shell is still busy with its next prompt.
+        assert_eq!(terminal.run("echo sec''ond").await.1, "second", "{shell}");
+
+        let screen = terminal.session.text(100).await.unwrap().text;
+        assert!(!screen.contains("200~"), "{shell}: {screen}");
+        assert_eq!(screen.matches("echo fi''rst").count(), 1, "{shell}: {screen}");
+        assert_eq!(screen.matches("echo sec''ond").count(), 1, "{shell}: {screen}");
+    }
+}
+
+#[tokio::test]
 async fn a_line_typed_ahead_counts_as_about_to_run() {
     for shell in shells() {
         let terminal = Terminal::start(&shell).await;

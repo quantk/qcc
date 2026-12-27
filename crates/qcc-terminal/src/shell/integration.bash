@@ -14,8 +14,9 @@ unset QCC_TERMINAL_MARK
 
 if [ -n "$__qcc_mark" ]; then
   __qcc_prompt() {
-    local status=$?
-    printf '\e]7727;%s;D;%s\a\e]7727;%s;P\a' "$__qcc_mark" "$status" "$__qcc_mark"
+    local status=$? line=plain
+    if [[ -o emacs || -o vi ]]; then line=edits; fi
+    printf '\e]7727;%s;D;%s\a\e]7727;%s;P;%s\a' "$__qcc_mark" "$status" "$__qcc_mark" "$line"
     return "$status"
   }
   PS0="\e]7727;$__qcc_mark;C\a${PS0-}"

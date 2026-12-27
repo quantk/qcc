@@ -10,6 +10,6 @@ if test -n "$__qcc_mark"
         printf '\e]7727;%s;D;%s\a' $__qcc_mark $status
     end
     function __qcc_prompt --on-event fish_prompt
-        printf '\e]7727;%s;P\a' $__qcc_mark
+        printf '\e]7727;%s;P;edits\a' $__qcc_mark
     end
 end

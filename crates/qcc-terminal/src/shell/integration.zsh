@@ -14,7 +14,9 @@ unset QCC_TERMINAL_MARK
 if [[ -o interactive && -n "$__qcc_mark" ]]; then
   __qcc_precmd() {
     local exit_status=$?
-    builtin printf '\e]7727;%s;D;%s\a\e]7727;%s;P\a' "$__qcc_mark" "$exit_status" "$__qcc_mark"
+    local line=plain
+    [[ -o zle ]] && line=edits
+    builtin printf '\e]7727;%s;D;%s\a\e]7727;%s;P;%s\a' "$__qcc_mark" "$exit_status" "$__qcc_mark" "$line"
   }
   __qcc_preexec() {
     builtin printf '\e]7727;%s;C\a' "$__qcc_mark"

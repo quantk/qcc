@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use crate::ghostty::Library;
 use crate::keys::{self, Key};
-use crate::marks::{Found, Mark, Recording, Scanner, without_prompt_sp};
+use crate::marks::{Found, LineEditor, Mark, Recording, Scanner, without_prompt_sp};
 use crate::shell::{Integration, Kind, Shell, existing_dir};
 use crate::viewers::{Claim, ViewEvent, ViewId, Viewers};
 use crate::{Emulator, Look, Mode, Size, process};
@@ -38,9 +38,12 @@ const LAST_WORDS: Duration = Duration::from_millis(100);
 const TO_LEAVE: Duration = Duration::from_secs(2);
 /// For the shell's startup files, before we take it that they never get to our marks.
 const FIRST_PROMPT: Duration = Duration::from_secs(10);
-/// For the shell to turn the terminal's own line editing off, so that what we type is not
-/// echoed twice.
+/// For a shell without our marks to turn the terminal's own line editing off, so that what we
+/// type is not echoed twice.
 const LINE_EDITOR: Duration = Duration::from_millis(300);
+/// The same for one that has told of its prompt: what the user's configuration does before
+/// the shell reads a line comes after our mark, and may take long.
+const LINE_EDITOR_AFTER_PROMPT: Duration = Duration::from_secs(3);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
 /// Between two reports of a status, which a program can change with every byte (its title).
 const REPORT: Duration = Duration::from_millis(50);
@@ -322,7 +325,6 @@ struct Ended {
 struct Queued {
     command: String,
     lines: usize,
-    since: Instant,
     wait: Option<(Instant, Reply<Result<Report, Refusal>>)>,
 }
 
@@ -368,8 +370,9 @@ struct Actor {
     unsent: Vec<u8>,
     sent_at: Option<Instant>,
 
-    /// The shell has shown a prompt of ours at least once.
-    prompted: bool,
+    /// When the shell last told of a prompt.
+    prompted: Option<Instant>,
+    line_editor: LineEditor,
     at_prompt: bool,
     half_typed: bool,
     last_typist: Typist,
@@ -449,7 +452,8 @@ impl Actor {
             size_owner: None,
             unsent: Vec::new(),
             sent_at: None,
-            prompted: false,
+            prompted: None,
+            line_editor: LineEditor::Off,
             at_prompt: false,
             half_typed: false,
             last_typist: Typist::User,
@@ -799,7 +803,10 @@ impl Actor {
                 self.entered = None;
                 self.at_prompt = false;
                 self.half_typed = false;
-                self.ran = Some(Ran { start: found.end, end: None });
+                // bash marks every line of a command pasted as several.
+                if self.ran.as_ref().is_none_or(|ran| ran.end.is_some()) {
+                    self.ran = Some(Ran { start: found.end, end: None });
+                }
             }
             Mark::Ended(code) => {
                 let ended = Some(Ended { at: found.start, code: Some(code) });
@@ -812,16 +819,17 @@ impl Actor {
                     _ => {}
                 }
             }
-            Mark::Prompt => {
+            Mark::Prompt(line_editor) => {
+                self.line_editor = line_editor;
                 if let Some(ran) = &mut self.ran {
                     ran.end.get_or_insert(Ended { at: found.start, code: None });
                 }
                 // The line may have been typed ahead: the shell reads it only now, unless the
                 // program before took it.
-                if self.prompted && self.entered.is_some() {
+                if self.prompted.is_some() && self.entered.is_some() {
                     self.entered = Some(Instant::now() + LINE_EDITOR);
                 }
-                self.prompted = true;
+                self.prompted = Some(Instant::now());
                 self.at_prompt = true;
                 self.half_typed = false;
                 self.status.running = None;
@@ -837,7 +845,7 @@ impl Actor {
     /// What has the terminal, when it is not the shell waiting for a command.
     fn running(&self) -> Option<String> {
         let foreground = self.foreground()?;
-        let in_command = self.prompted && !self.at_prompt;
+        let in_command = self.prompted.is_some() && !self.at_prompt;
         if foreground == self.shell && !in_command {
             return None;
         }
@@ -846,7 +854,7 @@ impl Actor {
 
     fn look_at_programs(&mut self) {
         // The startup files of the shell run programs, too.
-        if self.integrated && !self.prompted && self.started.elapsed() < FIRST_PROMPT {
+        if self.starting() && self.started.elapsed() < FIRST_PROMPT {
             return;
         }
         self.status.running = self.running();
@@ -871,7 +879,7 @@ impl Actor {
         match (refusal, wait) {
             (None, wait) => {
                 let command = keys::typed(command.trim());
-                self.queued = Some(Queued { command, lines, since: Instant::now(), wait });
+                self.queued = Some(Queued { command, lines, wait });
             }
             (Some(refusal), Some((_, reply))) => {
                 let _ = reply.send(Err(refusal));
@@ -881,7 +889,7 @@ impl Actor {
     }
 
     fn starting(&self) -> bool {
-        self.integrated && !self.prompted
+        self.integrated && self.prompted.is_none()
     }
 
     fn type_queued(&mut self, now: Instant) {
@@ -900,12 +908,20 @@ impl Actor {
             // The startup files went another way, say to another shell.
             self.integrated = false;
         }
-        let editor_by = if self.integrated { queued.since } else { self.started } + LINE_EDITOR;
+        let editor_by = match (self.prompted, self.line_editor) {
+            (Some(prompted), LineEditor::On) if self.integrated => {
+                prompted + LINE_EDITOR_AFTER_PROMPT
+            }
+            (Some(prompted), LineEditor::Off) if self.integrated => prompted,
+            _ => self.started + LINE_EDITOR,
+        };
         if !self.line_editor_is_on() && now < editor_by {
             return;
         }
         let Some(Queued { command, lines, wait, .. }) = self.queued.take() else { return };
-        let bracketed = self.emulator.mode(Mode::BracketedPaste);
+        // The mode alone may be of a prompt drawn before there was an editor.
+        let bracketed = self.emulator.mode(Mode::BracketedPaste)
+            && (!self.integrated || self.line_editor == LineEditor::On);
         let plain = !command.contains(['\n', '\t']);
         let bytes = if self.integrated && (bracketed || plain) {
             Ok(keys::pasted(&command, bracketed))
@@ -936,10 +952,9 @@ impl Actor {
     }
 
     fn line_editor_is_on(&self) -> bool {
-        self.pty
-            .as_ref()
-            .and_then(|pty| tcgetattr(pty).ok())
-            .is_some_and(|modes| !modes.local_modes.contains(LocalModes::ICANON))
+        self.pty.as_ref().and_then(|pty| tcgetattr(pty).ok()).is_some_and(|modes| {
+            !modes.local_modes.intersects(LocalModes::ICANON | LocalModes::ECHO)
+        })
     }
 
     fn on_wait(

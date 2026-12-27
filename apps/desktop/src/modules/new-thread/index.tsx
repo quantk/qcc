@@ -5,7 +5,7 @@ import { store } from "../../state/store";
 import { type UiModule, ui } from "../../ui/registry";
 import { NewThreadDialog } from "./NewThreadDialog";
 
-function openNewThread(preset: { project?: ProjectId } = {}) {
+export function openNewThread(preset: { project?: ProjectId } = {}) {
   ui.showDialog(({ close }) => <NewThreadDialog close={close} project={preset.project} />);
 }
 

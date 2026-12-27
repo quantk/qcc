@@ -1112,7 +1112,8 @@ export class AppStore {
     } else this.goToThread(threadId);
   };
 
-  openView = (view: string) => {
+  /** Null: the screen the app starts on. */
+  openView = (view: string | null) => {
     this.set({ history: settle(this.state.history, this.here()) });
     this.go({ thread: null, view }, true);
   };

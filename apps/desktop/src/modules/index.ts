@@ -18,6 +18,7 @@ import { metricsModule } from "./metrics";
 import { navigationModule } from "./navigation";
 import { newThreadModule } from "./new-thread";
 import { notificationsModule } from "./notifications";
+import { onboardingModule } from "./onboarding";
 import { openInEditorModule } from "./open-in-editor";
 import { pluginCommandsModule } from "./plugin-commands";
 import { pluginUiModule } from "./plugin-ui";
@@ -63,6 +64,7 @@ export const builtinModules: UiModule[] = [
   newThreadModule,
   navigationModule,
   projectsModule,
+  onboardingModule,
   pluginUiModule,
   pluginCommandsModule,
   mcpModule,

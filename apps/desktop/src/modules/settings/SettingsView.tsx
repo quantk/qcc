@@ -521,7 +521,7 @@ function ProgramRow(props: { program: ProgramStatus; value: string; change: (pat
           aria-label={`Path of ${program.name}`}
           value={value}
           onChange={(event) => change(event.target.value)}
-          placeholder={program.path ? "From PATH" : "Not found on PATH: give the full path"}
+          placeholder={program.path ? "Found by qcc" : "Not found: give the full path"}
           spellCheck={false}
           className="font-mono text-xs"
         />
@@ -531,7 +531,7 @@ function ProgramRow(props: { program: ProgramStatus; value: string; change: (pat
           </Button>
         )}
         {value && (
-          <Button variant="ghost" size="icon" aria-label="Look it up on PATH again" title="Look it up on PATH again" onClick={() => change(null)}>
+          <Button variant="ghost" size="icon" aria-label="Look it up again" title="Look it up again" onClick={() => change(null)}>
             <XIcon />
           </Button>
         )}

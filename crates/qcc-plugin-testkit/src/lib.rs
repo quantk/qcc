@@ -160,6 +160,7 @@ impl HarnessBuilder {
             native_memory: true,
             context: Vec::new(),
             skills: Vec::new(),
+            mcp_servers: Vec::new(),
         }
     }
 }
@@ -189,6 +190,7 @@ pub struct Harness {
     native_memory: bool,
     context: Vec<String>,
     skills: Vec<SkillRef>,
+    mcp_servers: Vec<qcc_domain::McpServer>,
 }
 
 impl Harness {
@@ -266,6 +268,11 @@ impl Harness {
         self.skills = skills.to_vec();
     }
 
+    /// MCP servers passed to sessions started from now on.
+    pub fn set_mcp_servers(&mut self, servers: impl IntoIterator<Item = qcc_domain::McpServer>) {
+        self.mcp_servers = servers.into_iter().collect();
+    }
+
     /// Hand the plugin its settings by id, the way the daemon does when it starts
     /// and when the user changes one. Taken before anything sent after it.
     pub fn settings(&mut self, values: &[(&str, &str)]) -> Result<(), PluginError> {
@@ -338,7 +345,7 @@ impl Harness {
             env: vec![("QCC_THREAD_ID".into(), self.thread_id.to_string())],
             skills: self.skills.clone(),
             extra_dirs: Vec::new(),
-            mcp_servers: Vec::new(),
+            mcp_servers: self.mcp_servers.clone(),
             native_memory: self.native_memory,
             context: self.context.clone(),
         })));

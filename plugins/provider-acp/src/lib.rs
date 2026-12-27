@@ -56,6 +56,7 @@ const AGENTS: &[Agent] = &[Agent {
     // accept-edits are not worth their rules.
     permission_modes: &[PermissionMode::Ask, PermissionMode::Full],
     permission_env: Some(opencode::apply_rules),
+    start_warning: None,
     session_mode: None,
     server_password_env: Some("OPENCODE_SERVER_PASSWORD"),
     // 2.0 counts the whole turn.

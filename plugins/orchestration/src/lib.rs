@@ -229,7 +229,7 @@ impl Commands for Orchestration {
                     param(
                         "to",
                         "Agent",
-                        "claude-code, codex, opencode, agy, dsh; default: the same",
+                        "claude-code, codex, opencode, agy, cursor, dsh; default: the same",
                     ),
                     param("note", "What to do next", "default: continue where it stopped"),
                 ],
@@ -245,7 +245,7 @@ impl Commands for Orchestration {
                     param(
                         "by",
                         "Reviewer",
-                        "claude-code, codex, opencode, agy, dsh; default: the same",
+                        "claude-code, codex, opencode, agy, cursor, dsh; default: the same",
                     ),
                     param("focus", "Focus", "what to look at most closely"),
                 ],

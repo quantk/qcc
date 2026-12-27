@@ -51,6 +51,7 @@ const AGENTS: &[Agent] = &[Agent {
         PermissionMode::Full,
     ],
     permission_env: None,
+    start_warning: None,
     session_mode: None,
     server_password_env: None,
     session_usage: None,

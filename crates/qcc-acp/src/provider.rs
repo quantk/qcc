@@ -44,6 +44,9 @@ pub struct Agent {
     /// Sets the agent's own rules for a mode in its environment, for its major version as last
     /// learned; returns a warning for the user.
     pub permission_env: Option<PermissionEnv>,
+    /// Warning shown in the timeline whenever a session starts (for example, a flag the agent
+    /// always requires that widens trust).
+    pub start_warning: Option<&'static str>,
     /// Maps a qcc [`PermissionMode`] to the session's ACP `mode` config option value.
     pub session_mode: Option<fn(PermissionMode) -> Option<&'static str>>,
     /// The variable that sets the password of the agent's local server, given a fresh random one
@@ -215,6 +218,9 @@ impl Provider for AcpProvider {
         let context = session_context(&start);
         let mut env = start.env;
         let mut warnings = Vec::new();
+        if let Some(warning) = self.agent.start_warning {
+            warnings.push(warning.to_owned());
+        }
         if let (Some(mode), Some(apply)) = (start.permission_mode, self.agent.permission_env) {
             warnings.extend(apply(mode, self.version, &mut env));
         }

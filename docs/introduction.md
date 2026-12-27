@@ -1,7 +1,7 @@
 # Introduction
 
-qcc is a control center for coding agents. It runs Claude Code, Codex, opencode, Antigravity and DeepSeek Harness
-side by side:
+qcc is a control center for coding agents. It runs Claude Code, Codex, opencode, Antigravity, Cursor
+and DeepSeek Harness side by side:
 you watch every agent in one place, answer whichever one needs you, and agents can hand work to
 other agents.
 
@@ -13,8 +13,9 @@ agents start other agents, and is extended with WebAssembly plugins.
 
 ## What it does
 
-- **One timeline for every agent.** Claude Code, Codex, opencode, Antigravity and DeepSeek Harness speak different
-  protocols. qcc turns each into the same timeline: messages, commands with output, edits with diffs, tool and
+- **One timeline for every agent.** Claude Code, Codex, opencode, Antigravity, Cursor and DeepSeek
+  Harness speak different protocols. qcc turns each into the same timeline: messages, commands with
+  output, edits with diffs, tool and
   MCP calls, permission prompts and questions, and the agent's task list ticked off as it goes.
 - **Many agents at once.** The sidebar of the app shows who needs you, who is working and who is
   done, and which idle agents still wait on a background job or a timer.
@@ -43,7 +44,8 @@ agents start other agents, and is extended with WebAssembly plugins.
   and wait for them.
 - **The desktop app** (Electron + React) is a control panel over the same daemon.
 - **Plugins** connect the daemon to the agents (`provider-claude-code`, `provider-codex`,
-  `provider-acp` for opencode, `provider-agy` for Antigravity, `provider-dsh` for DeepSeek Harness),
+  `provider-acp` for opencode, `provider-agy` for Antigravity, `provider-cursor` for Cursor,
+  `provider-dsh` for DeepSeek Harness),
   make worktrees (`env-git-worktree`), teach agents to delegate
   (`orchestration`), show notifications, GitHub pull requests and GitLab merge requests.
 

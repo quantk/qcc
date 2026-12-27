@@ -1020,6 +1020,7 @@ fn plugins_and_daemon_are_listed() {
             "provider-agy",
             "provider-claude-code",
             "provider-codex",
+            "provider-cursor",
             "provider-dsh",
             "provider-echo",
             "secrets"
@@ -1040,7 +1041,7 @@ fn plugins_and_daemon_are_listed() {
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][14];
+    let echo = &plugins["plugins"][15];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
     assert!(plugins["plugins"][2].get("example").is_none());

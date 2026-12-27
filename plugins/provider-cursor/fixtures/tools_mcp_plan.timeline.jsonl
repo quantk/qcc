@@ -1,0 +1,142 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"cursor","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Reply in English. Do these four steps in order:\n1. Create a todo list with two items: 'Check MCP' and 'Run shell'.\n2. Call the stdio_ping MCP tool and the http_ping MCP tool.\n3. Run the shell command `echo hello_from_shell`.\n4. Mark both todo items completed and reply concisely with the three outputs."}
+{"type":"session/started","resumed":false}
+{"type":"provider/warning","message":"Cursor runs with --trust: project rules, skills, hooks and MCP servers in this folder are trusted automatically."}
+{"type":"session/identified","provider_session":"20e65041-bd5b-4de1-b4f2-d51b6831bfd2"}
+{"type":"session/model","model":"composer-2.5"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The"}
+{"type":"item/text/delta","item_id":"item_1","text":" user"}
+{"type":"item/text/delta","item_id":"item_1","text":" wants"}
+{"type":"item/text/delta","item_id":"item_1","text":" me"}
+{"type":"item/text/delta","item_id":"item_1","text":" to"}
+{"type":"item/text/delta","item_id":"item_1","text":" follow"}
+{"type":"item/text/delta","item_id":"item_1","text":" four"}
+{"type":"item/text/delta","item_id":"item_1","text":" steps"}
+{"type":"item/text/delta","item_id":"item_1","text":" in"}
+{"type":"item/text/delta","item_id":"item_1","text":" order:\n\nCreating a todo list"}
+{"type":"item/text/delta","item_id":"item_1","text":" with 'Check MCP' and"}
+{"type":"item/text/delta","item_id":"item_1","text":" 'Run shell'."}
+{"type":"item/text/delta","item_id":"item_1","text":"\n\nI'll fetch the MCP tool schemas next, then run both ping tools and the shell command. Finally I'll mark the todos complete and reply with the three outputs."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to follow four steps in order:\n\nCreating a todo list with 'Check MCP' and 'Run shell'.\n\nI'll fetch the MCP tool schemas next, then run both ping tools and the shell command. Finally I'll mark the todos complete and reply with the three outputs."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"В"}
+{"type":"item/text/delta","item_id":"item_2","text":"ып"}
+{"type":"item/text/delta","item_id":"item_2","text":"ол"}
+{"type":"item/text/delta","item_id":"item_2","text":"ня"}
+{"type":"item/text/delta","item_id":"item_2","text":"ю"}
+{"type":"item/text/delta","item_id":"item_2","text":" ш"}
+{"type":"item/text/delta","item_id":"item_2","text":"аг"}
+{"type":"item/text/delta","item_id":"item_2","text":"и"}
+{"type":"item/text/delta","item_id":"item_2","text":" по"}
+{"type":"item/text/delta","item_id":"item_2","text":" пор"}
+{"type":"item/text/delta","item_id":"item_2","text":"яд"}
+{"type":"item/text/delta","item_id":"item_2","text":"ку"}
+{"type":"item/text/delta","item_id":"item_2","text":":"}
+{"type":"item/text/delta","item_id":"item_2","text":" соз"}
+{"type":"item/text/delta","item_id":"item_2","text":"да"}
+{"type":"item/text/delta","item_id":"item_2","text":"ю"}
+{"type":"item/text/delta","item_id":"item_2","text":" сп"}
+{"type":"item/text/delta","item_id":"item_2","text":"ис"}
+{"type":"item/text/delta","item_id":"item_2","text":"ок"}
+{"type":"item/text/delta","item_id":"item_2","text":" зада"}
+{"type":"item/text/delta","item_id":"item_2","text":"ч"}
+{"type":"item/text/delta","item_id":"item_2","text":" и"}
+{"type":"item/text/delta","item_id":"item_2","text":" пров"}
+{"type":"item/text/delta","item_id":"item_2","text":"ер"}
+{"type":"item/text/delta","item_id":"item_2","text":"я"}
+{"type":"item/text/delta","item_id":"item_2","text":"ю"}
+{"type":"item/text/delta","item_id":"item_2","text":" с"}
+{"type":"item/text/delta","item_id":"item_2","text":"х"}
+{"type":"item/text/delta","item_id":"item_2","text":"ем"}
+{"type":"item/text/delta","item_id":"item_2","text":"ы"}
+{"type":"item/text/delta","item_id":"item_2","text":" MCP"}
+{"type":"item/text/delta","item_id":"item_2","text":"-"}
+{"type":"item/text/delta","item_id":"item_2","text":"ин"}
+{"type":"item/text/delta","item_id":"item_2","text":"стру"}
+{"type":"item/text/delta","item_id":"item_2","text":"мент"}
+{"type":"item/text/delta","item_id":"item_2","text":"ов"}
+{"type":"item/text/delta","item_id":"item_2","text":".\n"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"Выполняю шаги по порядку: создаю список задач и проверяю схемы MCP-инструментов.\n"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"tool","name":"todo_write","input":null}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"todos","todos":[{"text":"Check MCP","status":"pending"},{"text":"Run shell","status":"pending"}]}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"todos","todos":[{"text":"Check MCP","status":"pending"},{"text":"Run shell","status":"pending"}]}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"todos","todos":[{"text":"Check MCP","status":"pending"},{"text":"Run shell","status":"pending"}]}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","type":"tool","name":"search_tool","input":{"query":"test-stdio__stdio_ping"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"completed","type":"tool","name":"Search tools test-stdio__stdio_ping","input":{"query":"test-stdio__stdio_ping","variant":"SearchTool"}}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_6","status":"pending","type":"tool","name":"search_tool","input":{"query":"test-http__http_ping"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_6","status":"completed","type":"tool","name":"Search tools test-http__http_ping","input":{"query":"test-http__http_ping","variant":"SearchTool"}}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_7","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_7","text":"Now"}
+{"type":"item/text/delta","item_id":"item_7","text":" call"}
+{"type":"item/text/delta","item_id":"item_7","text":" both MCP tools and run the shell command for step 2 and 3."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_7","status":"completed","type":"reasoning","text":"Now call both MCP tools and run the shell command for step 2 and 3."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_8","status":"pending","type":"tool","name":"use_tool","input":{"tool_input":{},"tool_name":"test-stdio__stdio_ping"}}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_8","request":{"type":"approval","title":"Allow other?","detail":"test-stdio__stdio_ping","options":[{"id":"always-allow","label":"always allow","kind":"allow"},{"id":"allow-once","label":"allow once","kind":"allow"},{"id":"reject-once","label":"reject once","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"allow-once"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_9","status":"pending","type":"tool","name":"use_tool","input":{"tool_input":{},"tool_name":"test-http__http_ping"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_8","status":"completed","type":"tool","name":"test-stdio__stdio_ping","input":{"tool_input":{},"tool_name":"test-stdio__stdio_ping","variant":"MCPTool"}}}
+{"type":"session/title","title":"Reply in English. Do these four steps in order: 1."}
+{"type":"interaction/requested","interaction_id":"int_2","turn_id":"turn_1","item_id":"item_9","request":{"type":"approval","title":"Allow other?","detail":"test-http__http_ping","options":[{"id":"always-allow","label":"always allow","kind":"allow"},{"id":"allow-once","label":"allow once","kind":"allow"},{"id":"reject-once","label":"reject once","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_2","resolution":{"type":"selected","option_id":"allow-once"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_10","status":"pending","type":"tool","name":"run_terminal_command","input":{"command":"echo hello_from_shell","description":"Echo hello_from_shell to stdout"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_9","status":"completed","type":"tool","name":"test-http__http_ping","input":{"tool_input":{},"tool_name":"test-http__http_ping","variant":"MCPTool"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_10","status":"completed","type":"command","command":"echo hello_from_shell","output":"hello_from_shell\n","exit_code":0}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_11","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_11","text":"Now"}
+{"type":"item/text/delta","item_id":"item_11","text":" mark both todos as completed."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_11","status":"completed","type":"reasoning","text":"Now mark both todos as completed."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_12","status":"pending","type":"tool","name":"todo_write","input":null}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_12","status":"completed","type":"todos","todos":[{"text":"Check MCP","status":"completed"},{"text":"Run shell","status":"completed"}]}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_13","status":"pending","type":"todos","todos":[{"text":"Check MCP","status":"completed"},{"text":"Run shell","status":"completed"}]}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_13","status":"completed","type":"todos","todos":[{"text":"Check MCP","status":"completed"},{"text":"Run shell","status":"completed"}]}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_14","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_14","text":"User"}
+{"type":"item/text/delta","item_id":"item_14","text":" asked"}
+{"type":"item/text/delta","item_id":"item_14","text":" to"}
+{"type":"item/text/delta","item_id":"item_14","text":" reply"}
+{"type":"item/text/delta","item_id":"item_14","text":" in English despite user rule saying Russian - the explicit query says \"Reply in English\" which overrides.\n\nPreparing a concise reply with the three outputs.\n\nThe three outputs are:\n- stdio_ping: STDIO_TOKEN_42\n- http_ping: HTTP_TOKEN_99\n- shell: hello_from_shell"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_14","status":"completed","type":"reasoning","text":"User asked to reply in English despite user rule saying Russian - the explicit query says \"Reply in English\" which overrides.\n\nPreparing a concise reply with the three outputs.\n\nThe three outputs are:\n- stdio_ping: STDIO_TOKEN_42\n- http_ping: HTTP_TOKEN_99\n- shell: hello_from_shell"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_15","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_15","text":"**"}
+{"type":"item/text/delta","item_id":"item_15","text":"stdio"}
+{"type":"item/text/delta","item_id":"item_15","text":"_ping"}
+{"type":"item/text/delta","item_id":"item_15","text":":**"}
+{"type":"item/text/delta","item_id":"item_15","text":" `"}
+{"type":"item/text/delta","item_id":"item_15","text":"STD"}
+{"type":"item/text/delta","item_id":"item_15","text":"IO"}
+{"type":"item/text/delta","item_id":"item_15","text":"_TOKEN"}
+{"type":"item/text/delta","item_id":"item_15","text":"_"}
+{"type":"item/text/delta","item_id":"item_15","text":"42"}
+{"type":"item/text/delta","item_id":"item_15","text":"`"}
+{"type":"item/text/delta","item_id":"item_15","text":"  \n"}
+{"type":"item/text/delta","item_id":"item_15","text":"**"}
+{"type":"item/text/delta","item_id":"item_15","text":"http"}
+{"type":"item/text/delta","item_id":"item_15","text":"_ping"}
+{"type":"item/text/delta","item_id":"item_15","text":":**"}
+{"type":"item/text/delta","item_id":"item_15","text":" `"}
+{"type":"item/text/delta","item_id":"item_15","text":"HTTP"}
+{"type":"item/text/delta","item_id":"item_15","text":"_TOKEN"}
+{"type":"item/text/delta","item_id":"item_15","text":"_"}
+{"type":"item/text/delta","item_id":"item_15","text":"99"}
+{"type":"item/text/delta","item_id":"item_15","text":"`"}
+{"type":"item/text/delta","item_id":"item_15","text":"  \n"}
+{"type":"item/text/delta","item_id":"item_15","text":"**"}
+{"type":"item/text/delta","item_id":"item_15","text":"shell"}
+{"type":"item/text/delta","item_id":"item_15","text":":**"}
+{"type":"item/text/delta","item_id":"item_15","text":" `"}
+{"type":"item/text/delta","item_id":"item_15","text":"hello"}
+{"type":"item/text/delta","item_id":"item_15","text":"_from"}
+{"type":"item/text/delta","item_id":"item_15","text":"_shell"}
+{"type":"item/text/delta","item_id":"item_15","text":"`\n\n"}
+{"type":"item/text/delta","item_id":"item_15","text":"Both"}
+{"type":"item/text/delta","item_id":"item_15","text":" todos"}
+{"type":"item/text/delta","item_id":"item_15","text":" are"}
+{"type":"item/text/delta","item_id":"item_15","text":" marked"}
+{"type":"item/text/delta","item_id":"item_15","text":" completed"}
+{"type":"item/text/delta","item_id":"item_15","text":"."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_15","status":"completed","type":"agentMessage","text":"**stdio_ping:** `STDIO_TOKEN_42`  \n**http_ping:** `HTTP_TOKEN_99`  \n**shell:** `hello_from_shell`\n\nBoth todos are marked completed."}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed"}
+{"type":"thread/status","status":"idle"}

@@ -217,6 +217,7 @@ What "off" means for each agent:
   learn from it later.
 - **opencode** has no memory of its own to turn off.
 - **Antigravity (`agy`)** does not expose a native memory setting to turn off.
+- **Cursor (`agent`)**: qcc turns nothing off.
 - **DeepSeek Harness**: qcc turns nothing off.
 
 ## Read-only threads

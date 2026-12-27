@@ -45,6 +45,7 @@ export function App() {
   const Dialog = useUi((snapshot) => snapshot.dialog);
   const narrowBar = useUi((snapshot) => snapshot.narrowBar);
   const layers = useUi((snapshot) => snapshot.layers);
+  const statusLines = useUi((snapshot) => snapshot.statusLines);
   const views = useSlot("views");
   const foot = useSlot("views.foot");
   const blocks = useUi((snapshot) => snapshot.blocks);
@@ -114,6 +115,7 @@ export function App() {
         gridTemplateColumns: narrow
           ? "minmax(0, 1fr)"
           : `${sidebarColumn(sidebarCollapsed, sidebarWidth)}px minmax(0, 1fr)`,
+        ...(statusLines.length > 0 && { gridTemplateRows: "minmax(0, 1fr) auto" }),
       }}
     >
       {narrow ? (
@@ -153,13 +155,20 @@ export function App() {
           </main>
         </>
       )}
+      {statusLines.length > 0 && (
+        <footer className="col-span-full min-w-0">
+          {statusLines.map((line) => (
+            <line.render key={line.id} />
+          ))}
+        </footer>
+      )}
       {layers.map((layer) => (
         <layer.render key={layer.id} />
       ))}
       {Dialog && <Dialog close={ui.closeDialog} />}
       {palette && <CommandPalette commands={commands} close={() => ui.showPalette(false)} />}
       {notice && !error && (
-        <div className="toast notice" role="status">
+        <div className={cn("toast notice", statusLines.length > 0 && "mb-6")} role="status">
           <span>{notice}</span>
           <Button variant="outline" size="sm" onClick={store().dismissNotice}>
             Dismiss
@@ -167,7 +176,7 @@ export function App() {
         </div>
       )}
       {error && (
-        <div className="toast" role="alert">
+        <div className={cn("toast", statusLines.length > 0 && "mb-6")} role="alert">
           <span>{error}</span>
           <Button variant="outline" size="sm" onClick={store().dismissError}>
             Dismiss

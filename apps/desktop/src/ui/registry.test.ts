@@ -122,6 +122,16 @@ it("orders the keys of the keyboard mode and takes them out with their module", 
   expect(ui.getSnapshot().modeKeys).toEqual([]);
 });
 
+it("orders the lines at the bottom of the window and takes them out with their module", () => {
+  const ui = new UiRegistry();
+  ui.activate({ id: "a", activate: (ui) => void ui.statusLine({ id: "late", order: 50, render: Nothing }) });
+  ui.activate({ id: "b", activate: (ui) => void ui.statusLine({ id: "early", order: 10, render: Nothing }) });
+  expect(ui.getSnapshot().statusLines.map((line) => line.id)).toEqual(["early", "late"]);
+  ui.deactivate("a");
+  ui.deactivate("b");
+  expect(ui.getSnapshot().statusLines).toEqual([]);
+});
+
 describe("thread menu", () => {
   it("keeps entries in order and lets a module take its own out", () => {
     const registry = new UiRegistry();

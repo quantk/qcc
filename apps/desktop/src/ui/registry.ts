@@ -501,10 +501,22 @@ export type ModeKey = Bound & {
   /** Asked before a `window` key of the same name. */
   context: KeyContext | readonly KeyContext[];
   order: number;
+  /**
+   * In a word or two, for the status line, which has room for a few: `copy`. Null while the key has
+   * nothing to do where the cursor is.
+   */
+  hint?: string | (() => string | null);
   /** Enter and Space belong to a focused button unless this is set. */
   onControls?: boolean;
   /** `count` was typed in front (`5j`). False leaves the key to whoever else wants it. */
   run: (count: number | null) => void | boolean;
+};
+
+/** A line along the bottom of the window, under every screen; it takes no room until there is one. */
+export type StatusLine = {
+  id: string;
+  order: number;
+  render: ComponentType;
 };
 
 export type UiModule = {
@@ -542,6 +554,7 @@ type Snapshot = {
   sidebarFoot: readonly SidebarFootItem[];
   rail: readonly RailItem[];
   narrowBar: readonly NarrowBarItem[];
+  statusLines: readonly StatusLine[];
   projectSections: readonly ProjectSection[];
   layers: readonly WindowLayer[];
   linkTargets: readonly LinkTarget[];
@@ -577,6 +590,7 @@ export class UiRegistry {
     sidebarFoot: [],
     rail: [],
     narrowBar: [],
+    statusLines: [],
     projectSections: [],
     layers: [],
     linkTargets: [],
@@ -746,6 +760,11 @@ export class UiRegistry {
       narrowBar: [...this.snapshot.narrowBar.filter((other) => other.id !== item.id), item].sort(byOrder),
     });
     return this.track(() => this.update({ narrowBar: this.snapshot.narrowBar.filter((other) => other !== item) }));
+  }
+
+  statusLine(line: StatusLine): () => void {
+    this.update({ statusLines: [...this.snapshot.statusLines.filter((other) => other.id !== line.id), line].sort(byOrder) });
+    return this.track(() => this.update({ statusLines: this.snapshot.statusLines.filter((other) => other !== line) }));
   }
 
   projectSection(section: ProjectSection): () => void {

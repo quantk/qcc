@@ -24,6 +24,7 @@ import { closedText, profileCommands } from "./browser.cjs";
 import type { Request as BrowserRequest } from "./commands.cjs";
 import { Daemon } from "./daemon.cjs";
 import { detectEditor, openInEditor, openWithDefaultApp } from "./editor.cjs";
+import { FileServers, type Listing } from "./fileServers.cjs";
 import { browserCommands, Guests } from "./guests.cjs";
 import { defaultSocket, launchDaemon, leaveLaunchersCgroup } from "./launch.cjs";
 import { applicationMenu, showTextMenu } from "./menu.cjs";
@@ -98,8 +99,19 @@ const daemon = new Daemon(defaultSocket(process.env), launchDaemon, {
   },
 });
 
+/** The folders of threads as the in-app browser reaches them. */
+const fileServers = new FileServers({
+  folder: async (id) => {
+    const { thread } = (await daemon.call("thread.get", { thread_id: id })) as { thread: { cwd: string; archived?: boolean } };
+    if (thread.archived) throw "the thread is archived";
+    return thread.cwd;
+  },
+  list: (id, path) => daemon.call("thread.list_dir", { thread_id: id, path, include_ignored: true }) as Promise<Listing>,
+});
+
 const guests = new Guests({
   send,
+  headers: (url) => fileServers.headers(url),
   closed: ({ thread, page }, id, apart) => agents?.gone(thread, page, id, apart),
   adopt: (thread, contents) => askWindow({ ask: "adopt", thread, contents, own: false }),
 });
@@ -230,6 +242,9 @@ const commands: Record<string, (args: Args) => unknown> = {
     return result;
   },
   daemon_state: () => daemon.state,
+  files_serve: (args) =>
+    fileServers.serve(text(args, "thread"), text(args, "path"), typeof args.port === "number" ? args.port : undefined),
+  files_keep: (args) => fileServers.keep(strings(args, "origins"), strings(args, "seen")),
   attachment_preview: (args) => attachmentPreview(text(args, "path")),
   show_notification: (args) =>
     showNotification(text(args, "title"), text(args, "body"), typeof args.thread === "string" ? args.thread : null),
@@ -275,6 +290,12 @@ const commands: Record<string, (args: Args) => unknown> = {
     window?.webContents.setZoomFactor(factor);
   },
 };
+
+function strings(args: Args, key: string): string[] {
+  const value = args[key];
+  if (!Array.isArray(value) || !value.every((each) => typeof each === "string")) throw `${key} is not a list of strings`;
+  return value;
+}
 
 function fromAppPage(frame: WebFrameMain | null): boolean {
   return frame !== null && frame === window?.webContents.mainFrame && isAppUrl(frame.url);
@@ -456,7 +477,10 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("will-quit", () => daemon.stop());
+  app.on("will-quit", () => {
+    fileServers.close();
+    daemon.stop();
+  });
   void app.whenReady().then(() => {
     protocol.handle(APP_SCHEME, serveBundle);
     protocol.handle(PLUGIN_SCHEME, servePlugin);

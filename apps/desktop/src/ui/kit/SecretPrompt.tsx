@@ -33,6 +33,7 @@ export function SecretPrompt(props: { threadId: ThreadId; id: InteractionId; req
       variant="outline"
       size="sm"
       className="border-(--blue) bg-card"
+      data-waiting-card
       role="group"
       aria-label="The agent is waiting for a secret"
       onClick={(event) => event.stopPropagation()}

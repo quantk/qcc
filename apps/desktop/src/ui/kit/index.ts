@@ -15,7 +15,7 @@ export { ModelPicker } from "./ModelPicker";
 export { ThreadMenu } from "./ThreadMenu";
 export { EnvEditor } from "./EnvEditor";
 export { ResizeHandle } from "./ResizeHandle";
-export { Remembered, RememberedScope, rememberOpen, useRemembered } from "./Remembered";
+export { Remembered, RememberedScope, rememberOpen, remembersOpen, useRemembered } from "./Remembered";
 export { AttachmentTile, MessageAttachments } from "./Attachments";
 export { PictureStamp, PictureStrip, ReadPicture } from "./Pictures";
 export { showPicture } from "./PictureViewer";

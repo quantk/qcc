@@ -228,7 +228,7 @@ What needs the desktop app's backend is left out in a browser:
 - dropping files from the computer's file manager onto the composer;
 - plugin views drawn from a plugin's own web page (views made of qcc's UI nodes work).
 
-The zoom, the timeline text size and the panel widths are the device's own, kept by the daemon
+The zoom, the timeline text size, the panel widths and the Vim mode are the device's own, kept by the daemon
 apart from the computer's and from other devices' (`qcc desktop set zoom 90% --device phone`); the
 layout, the editor and the rest are shared. See
 [Settings kept by the daemon](desktop.md#settings-kept-by-the-daemon).

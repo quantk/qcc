@@ -3,6 +3,7 @@
 import { isOpenTabId, tabsOf } from "../../state/openTabs";
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
+import { registerTabKeys } from "./keys";
 
 function shownOpenTab(): { threadId: string; id: string } | null {
   const { selected, threadTabs } = store().getState();
@@ -14,6 +15,7 @@ function shownOpenTab(): { threadId: string; id: string } | null {
 export const tabsModule: UiModule = {
   id: "core.tabs",
   activate(ui) {
+    registerTabKeys(ui);
     ui.command({
       id: "tabs.close",
       title: "Close the tab",

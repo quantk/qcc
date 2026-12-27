@@ -77,6 +77,8 @@ function QuestionPrompt(props: Props & { request: Extract<InteractionRequest, { 
       variant="outline"
       size="sm"
       className="border-(--blue) bg-card"
+      data-waiting-card
+      data-approval={request.type === "approval" ? "" : undefined}
       role="group"
       aria-label="The agent is waiting for your answer"
       onClick={(event) => event.stopPropagation()}

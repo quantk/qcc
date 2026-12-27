@@ -10,7 +10,8 @@ import { CompletionList, useCompletion } from "../../ui/kit/Completion";
 import { type ThreadContext, useUi } from "../../ui/registry";
 import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
-import { insertAt, listenComposer, readDraft, saveDraft } from "../../state/composerInput";
+import { insertAt, listenComposer, listenComposerFocus, readDraft, saveDraft } from "../../state/composerInput";
+import { keyMode } from "../../state/keyMode";
 import { composeMessage, notePictures } from "../../state/notes";
 import { type CardField, ComposerCards } from "./Cards";
 import { clearNotes, sendsCards, typeInNote, useThreadNotes } from "../../state/threadNotes";
@@ -105,7 +106,12 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     }
   }, [thread.id, text]);
 
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    if (keyMode.fieldsMayFocus()) input.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!thread.archived) return listenComposerFocus(thread.id, () => input.current?.focus());
+  }, [thread.id, thread.archived]);
 
   // Text another module puts in (what was dictated) goes in at the caret of the field last
   // written in, and the caret stays right after it.
@@ -154,7 +160,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
       files.clear();
       clearNotes(thread.id, notes);
     }
-    input.current?.focus();
+    if (keyMode.fieldsMayFocus()) input.current?.focus();
   };
 
   // Enter sends from any field, unless the completion list takes the key.

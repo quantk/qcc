@@ -8,6 +8,7 @@ import { store } from "../../state/store";
 import { listPrefs } from "../../state/threadList";
 import type { UiModule } from "../../ui/registry";
 import { ActivityFoot, ActivityRail, ActivityStrip } from "./Activity";
+import { registerThreadKeys } from "./keys";
 
 /** Until the daemon has said what exists, every pin is kept. */
 function connected(): boolean {
@@ -17,6 +18,7 @@ function connected(): boolean {
 export const threadListModule: UiModule = {
   id: "core.thread-list",
   activate(ui) {
+    registerThreadKeys(ui);
     ui.threadMenuItem({
       id: "pin",
       title: (thread) => (listPrefs.get().pins.threads.has(thread.id) ? "Unpin" : "Pin to the top"),

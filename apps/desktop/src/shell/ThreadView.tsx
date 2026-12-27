@@ -13,6 +13,7 @@ import { ResizeHandle, ThreadFiles } from "../ui/kit";
 import { BlockContent, useSlot } from "../ui/blocks";
 import { type Panel, usePanel } from "../ui/panel";
 import { type ThreadContext, blockApplies, useUi } from "../ui/registry";
+import { ZONE_FRAME } from "../ui/zones";
 import { tailPath } from "../util/format";
 import { PanelStart } from "./PanelStart";
 import { PanelStrip } from "./PanelStrip";
@@ -66,7 +67,9 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
   useEffect(() => {
     if (!covers) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") store().toggleSidePanel();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      store().toggleSidePanel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -104,7 +107,9 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
       {panelOpen && (
         <aside
           key="panel"
+          data-zone="panel"
           className={cn(
+            ZONE_FRAME.panel,
             "flex min-h-0 min-w-0 flex-col bg-background",
             stands && "relative border-l",
             covers && "absolute inset-y-0 right-0 z-20 border-l shadow-xl",
@@ -143,7 +148,7 @@ function ThreadHeader({ context, panelOpen, expanded }: { context: ThreadContext
   const actions = useUi((snapshot) => snapshot.actions).filter((action) => action.when?.(context) ?? true);
   const attention = attentionOf(thread);
   return (
-    <header className="thread-head min-w-0" style={{ gridArea: expanded ? "1 / 1 / 2 / -1" : "1 / 1 / 2 / 2" }}>
+    <header className={cn("thread-head min-w-0", ZONE_FRAME.main)} style={{ gridArea: expanded ? "1 / 1 / 2 / -1" : "1 / 1 / 2 / 2" }}>
       <div className="thread-head-main">
         <h1>
           <span className={`dot ${attention}`} title={attentionLabel[attention]} />

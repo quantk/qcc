@@ -12,19 +12,21 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from 
 
 import type { Thread } from "../api/protocol.gen";
 
-import { startsBranch, threadGroups, threadTree, type ThreadGroup } from "../state/selectors";
-import { groupSummary, visibleRows } from "../state/groups";
+import { startsBranch, threadGroups, type ThreadGroup } from "../state/selectors";
+import { groupSummary } from "../state/groups";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
 import { store, useApp } from "../state/store";
 import {
   groupPlace,
+  groupRows,
   listPrefs,
   pinnedFirst,
   searchThreads,
   useListPrefs,
 } from "../state/threadList";
 import { useUi } from "../ui/registry";
+import { ZONE_FRAME } from "../ui/zones";
 import { ResizeHandle } from "../ui/kit";
 import { plural } from "../util/format";
 import { useNow } from "../util/useNow";
@@ -101,7 +103,7 @@ export function Sidebar() {
 
   return (
     <TooltipProvider delay={300}>
-      <aside className="sidebar relative">
+      <aside data-zone={narrow ? undefined : "list"} className={cn("sidebar relative", ZONE_FRAME.list)}>
         {/* A container: in a narrow sidebar "New thread" is left with its icon. */}
         <div className={cn("sidebar-head narrow:px-gutter", !narrow && "@container pl-[9px]")}>
           {!narrow && <SidebarToggle expanded />}
@@ -213,9 +215,8 @@ export function Sidebar() {
               )}
               {groups.map((group) => {
                 const folded = foldedGroups.has(group.key);
-                const rows = threadTree(group.threads, collapsed, pins.threads);
-                // Folded, the selected thread stays in sight under the heading, even from a folded family.
-                const peek = folded ? visibleRows(threadTree(group.threads, new Set(), pins.threads), true, selected) : [];
+                const rows = groupRows(group, { folded: false, collapsed, pins, selected });
+                const peek = folded ? groupRows(group, { folded, collapsed, pins, selected }) : [];
                 return (
                   <GroupSection
                     key={group.key}

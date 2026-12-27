@@ -4,6 +4,7 @@ import type { UiModule } from "../../ui/registry";
 import { Composer } from "./Composer";
 import { CoveredTimeline } from "./Covered";
 import { CORE_ITEM_TYPES, CoreItem } from "./items";
+import { registerTimelineKeys } from "./keys";
 import { TimelineView } from "./TimelineView";
 
 export const timelineModule: UiModule = {
@@ -26,6 +27,7 @@ export const timelineModule: UiModule = {
           <div className="empty">Loading…</div>
         ),
     });
+    registerTimelineKeys(ui);
     for (const type of CORE_ITEM_TYPES) ui.itemRenderer(type, CoreItem);
   },
 };

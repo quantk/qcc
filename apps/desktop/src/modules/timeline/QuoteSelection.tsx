@@ -95,7 +95,9 @@ export function QuoteSelection(props: {
       if (!selection || selection.isCollapsed || selection.toString().trim() === "") hide();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") hide();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      hide();
     };
     const press = (event: PointerEvent) => {
       if (!button.current?.contains(event.target as Node)) hide();

@@ -36,6 +36,7 @@ import { timelineModule } from "./timeline";
 import { todosModule } from "./todos";
 import { turnSummaryModule } from "./turn-summary";
 import { updatesModule } from "./updates";
+import { vimModule } from "./vim";
 import { voiceInputModule } from "./voice-input";
 import { waitsModule } from "./waits";
 
@@ -76,5 +77,6 @@ export const builtinModules: UiModule[] = [
   secretsModule,
   remoteModule,
   settingsModule,
+  vimModule,
   updatesModule,
 ];

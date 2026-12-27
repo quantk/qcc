@@ -39,6 +39,7 @@ import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentN
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
+import { CursorMark, CursorMarks, useTimelineCursor } from "./useTimelineCursor";
 import { SpawnGroupView } from "./SpawnGroup";
 import { StopReport } from "../activity/StopReport";
 import { ChildReport } from "../subthreads/ChildReport";
@@ -221,7 +222,8 @@ const EntryRow = memo(function EntryRow(props: {
                     return (
                       <Remembered key={key} memory={memory} entryKey={key}>
                         <NoteTargetProvider threadId={threadId} entryKey={key}>
-                          <div data-entry-key={key} className="flex min-w-0 flex-col">
+                          <div data-entry-key={key} className="relative flex min-w-0 flex-col">
+                            <CursorMark at={key} />
                             <EntryView thread={thread} entry={step} />
                             <EntryNotes threadId={threadId} entryKey={key} />
                           </div>
@@ -405,6 +407,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   // following the end (which moved what they clicked by all it unfolded), until
   // they scroll or send the next message.
   const pinned = useRef(false);
+  const cursorAt = useRef<string | null>(null);
   const [, setPinnedAt] = useState(0);
   const previousEntries = useRef(entries);
   if (previousEntries.current !== entries) {
@@ -413,6 +416,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       turn.current = key;
       hold.current = { key, offset: PEEK };
       pinned.current = false;
+      cursorAt.current = null;
     }
     previousEntries.current = entries;
   }
@@ -628,6 +632,39 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     return () => clearTimeout(timer);
   }, [flash]);
 
+  const { mark, pressed } = useTimelineCursor(cursorAt, {
+    threadId: thread.id,
+    archived: thread.archived ?? false,
+    rows,
+    memory,
+    viewport: viewportRef,
+    virtualizer,
+    pin: place.pin,
+    hold: (key, offset) => {
+      place.pin();
+      hold.current = { key, offset };
+      setPinnedAt(performance.now());
+    },
+    follow: () => {
+      unpin();
+      hold.current = turn.current !== null && room > 0 ? { key: turn.current, offset: PEEK } : null;
+      if (hold.current) setPinnedAt(performance.now());
+      else virtualizer.scrollToEnd({ behavior: "auto" });
+    },
+    press: (row) => {
+      if (row.key === "earlier") {
+        cursorAt.current = rows[rows.findIndex((each) => each.key === "earlier") + 1]?.key ?? null;
+        showEarlier();
+      } else if (row.key === "forked") setOriginFor(originShown ? null : thread.id);
+      else if (row.entry?.kind === "rewind") {
+        if (row.entry.undone || rewoundTurns(timeline, row.entry.seq) === 0) return false;
+        toggleRewind(row.key);
+      } else return false;
+      return true;
+    },
+    peek: PEEK,
+  });
+
   // Item ids are unique across threads, so a fork's origin can lend its sub-agents' steps.
   const originSteps = origin?.timeline.steps;
   const steps = useMemo(
@@ -638,6 +675,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   const items = virtualizer.getVirtualItems();
   return (
     <StepsContext value={steps}>
+    <CursorMarks value={mark}>
     <div ref={frameRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={viewportRef}
@@ -650,7 +688,10 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
         onTouchMove={scrolling}
         onKeyDown={(event) => SCROLL_KEYS.has(event.key) && scrolling()}
         // Dragging the scrollbar: the press lands on the viewport itself.
-        onPointerDown={(event) => event.target === event.currentTarget && scrolling()}
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) scrolling();
+          else pressed(event.target);
+        }}
       >
         {/* Opaque under all of the content, so that the compositor scrolls it as a layer. The viewport's own
             background does not count: with a stable scrollbar gutter it is painted outside the content. */}
@@ -673,6 +714,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
                       className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
                       style={{ transform: `translateY(${virtual.start}px)` }}
                     >
+                      <CursorMark at={row.key} heading={row.entry?.kind === "steps"} />
                       {row.entry ? (
                         <EntryRow
                           key={opened?.row === row.key ? opened.at : undefined}
@@ -740,6 +782,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       </Button>
       <QuoteSelection threadId={thread.id} viewport={viewportRef} frame={frameRef} />
     </div>
+    </CursorMarks>
     </StepsContext>
   );
 }

@@ -1197,10 +1197,48 @@ to the definition. Moving between a word's occurrences with `F3` / `Shift+F3`, s
 tab's own switches (Usages' whole-word and case toggles) are not steps. The last 100 places are
 kept, and only while the window is open.
 
+### Vim mode
+
+For working the window with the keyboard alone. It is off until you turn it on in **Settings →
+Keyboard** (or with "Turn the Vim mode on or off" in the palette, or `qcc desktop set vim-mode on`),
+and each device keeps its own choice. There is no such mode in a phone's narrow layout.
+
+In INSERT you type as usual. `Esc` in the message box goes to NORMAL, where letters are commands,
+and `i` goes back to writing; so does a click into any text field. The chip in the message box says
+which it is, with the part of a command typed so far. `Esc` belongs first to what is open: a
+completion list, a recording, a menu, a dialog, the search in Changes, a panel over the thread.
+
+`?` lists every key, and so does the Keyboard tab. In short:
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` | The next and the previous block of the timeline. A block taller than the view is scrolled first |
+| `{` `}` | Your previous and next message |
+| `Ctrl+D` `Ctrl+U`, `gg`, `G` | Half a page, the start, the end, where the timeline follows the answer again |
+| `o` or `Enter` | Fold or unfold a step or a group of steps; `j` and `k` go through the steps of an open one |
+| `y`, `r`, `c` | Copy the block's text, reply with a quote of it, leave a note on it |
+| `H` `L` | The zone on the left or on the right: thread list, thread, side panel. A line along the top marks the one that has the keys |
+| `J` `K` | The next and the previous thread, in the order of the list |
+| `ga` | A thread that waits for you, one after another |
+| `gt` `gT` | The next and the previous tab of the side panel; `3gt` is the third |
+| `:` `?` | The command palette, the list of keys |
+
+In the thread list `j` and `k` go through its rows and headings, and `Enter` or `o` opens a thread or
+folds a group. In the side panel and on the other screens they scroll. A number in front repeats:
+`5j`. The window's shortcuts (`Ctrl+K`, `Ctrl+W`…) work in both modes, and letters are taken by
+their place on the keyboard when the layout is not a Latin one.
+
+When the cursor comes to a card that waits for you, the card has the keys: digits, arrows and
+`Enter` answer questions as they do without the mode. A permission is never given by a letter: `h`
+and `l` (or the first `Enter`) choose a button, and `Enter` on it presses it.
+
+A page in the [browser](#browser) has every key for itself, `Esc` too; `Ctrl+[` goes from it, or
+from any field, back to NORMAL.
+
 ### Settings
 
 The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
-plugin or module adds (Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
+plugin or module adds (Keyboard, Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
 program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
 the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
@@ -1457,8 +1495,8 @@ qcc desktop layout hide files.tree           # layout show / layout reset [block
 qcc desktop set zoom 125%                    # show, set, unset, reset for the rest
 ```
 
-The interface scale, the timeline text size and the widths of the sidebar and the side panel
-suit a screen, so each device keeps its own: the app on this computer is one device, and each
+The interface scale, the timeline text size, the widths of the sidebar and the side panel and the
+[Vim mode](#vim-mode) suit a screen or its keyboard, so each device keeps its own: the app on this computer is one device, and each
 phone or tablet paired for [remote access](remote-access.md) another. A device that never set
 them has the defaults, not this computer's values; changing them on one device changes no other,
 and revoking a device forgets them. Everything else is shared by every device. `qcc desktop`

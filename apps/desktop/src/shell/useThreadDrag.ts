@@ -87,6 +87,7 @@ export function useThreadDrag() {
     };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && press.current?.dragging) {
+        event.preventDefault();
         setTimeout(() => (dragged.current = false));
         end();
       }

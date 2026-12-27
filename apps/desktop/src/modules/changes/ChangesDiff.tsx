@@ -485,6 +485,7 @@ export function ChangesDiff({
           event.preventDefault();
           openFind();
         } else if (event.key === "Escape" && find.open && event.target === scrollRef.current) {
+          event.preventDefault();
           closeFind();
         }
       }}

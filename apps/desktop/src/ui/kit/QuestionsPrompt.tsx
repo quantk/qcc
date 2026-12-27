@@ -109,6 +109,7 @@ export function QuestionsPrompt({ threadId, id, questions }: Props) {
         refocus();
         confirm();
       } else if (event.key === "Escape") {
+        event.preventDefault();
         refocus();
       }
       return;
@@ -142,6 +143,7 @@ export function QuestionsPrompt({ threadId, id, questions }: Props) {
       size="sm"
       // The blue border is the sidebar's color for "waiting for you".
       className="@container flex-col items-stretch gap-2 border-(--blue) bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      data-waiting-card="keys"
       role="group"
       aria-label="The agent is waiting for your answers"
       tabIndex={0}

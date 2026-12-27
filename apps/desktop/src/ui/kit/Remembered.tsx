@@ -35,7 +35,15 @@ export function useRemembered<T>(name: string, initial: T): [T, (value: T) => vo
   return [value, remember];
 }
 
+const openId = (entryKey: string) => `${entryKey}\u0000trace-open`;
+
 /** Opens a trace that may be scrolled out: it finds the choice here when it comes back. */
 export function rememberOpen(memory: Map<string, unknown>, entryKey: string): void {
-  memory.set(`${entryKey}\u0000trace-open`, true);
+  memory.set(openId(entryKey), true);
+}
+
+/** Whether the user has opened a trace or closed it; null while they have done neither. */
+export function remembersOpen(memory: ReadonlyMap<string, unknown>, entryKey: string): boolean | null {
+  const open = memory.get(openId(entryKey));
+  return typeof open === "boolean" ? open : null;
 }

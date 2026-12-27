@@ -78,7 +78,9 @@ function useBlockDrag() {
       end();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && press.current) end();
+      if (event.key !== "Escape" || !press.current) return;
+      event.preventDefault();
+      end();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);

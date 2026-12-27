@@ -37,6 +37,22 @@ export function insertIntoComposer(threadId: string, text: string): void {
   saveDraft(threadId, insertAt(draft, draft.length, draft.length, text).text);
 }
 
+const focusers = new Map<string, () => void>();
+
+export function listenComposerFocus(threadId: string, focus: () => void): () => void {
+  focusers.set(threadId, focus);
+  return () => {
+    if (focusers.get(threadId) === focus) focusers.delete(threadId);
+  };
+}
+
+/** Whether there is a composer to write in: an archived thread has none. */
+export function focusComposer(threadId: string): boolean {
+  const focus = focusers.get(threadId);
+  focus?.();
+  return focus !== undefined;
+}
+
 type FileListener = (files: readonly NewAttachment[]) => void;
 
 const fileListeners = new Map<string, FileListener>();

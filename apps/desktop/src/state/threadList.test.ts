@@ -9,9 +9,12 @@ import {
   activityOf,
   activityText,
   listPrefs,
+  listedThreads,
+  nextWaiting,
   pinnedFirst,
   searchThreads,
   showsProjectLabel,
+  threadFrom,
   togglePin,
 } from "./threadList";
 
@@ -136,5 +139,61 @@ describe("a request to focus the search", () => {
     listPrefs.openSearch();
     expect(listPrefs.get().focusSearch).toBe(1);
     listPrefs.setQuery(null);
+  });
+});
+
+describe("going through the list", () => {
+  const list = Object.fromEntries(
+    [
+      thread("a", { cwd: "/one", created_at: 4, updated_at: 9 }),
+      thread("b", { cwd: "/one", created_at: 3, pending_interactions: [{}] } as Partial<Thread>),
+      thread("b1", { cwd: "/one", parent: "b", created_at: 5 }),
+      thread("c", { cwd: "/two", created_at: 2, updated_at: 5, title: "Third" }),
+      thread("d", { cwd: "/two", created_at: 1, pending_interactions: [{}] } as Partial<Thread>),
+      thread("gone", { cwd: "/two", archived: true }),
+      thread("secret", { cwd: "/two", hidden: true }),
+    ].map((each) => [each.id, each]),
+  );
+  const state = {
+    threads: list,
+    projects: [],
+    archivedShown: { all: false, groups: new Set<string>() },
+    foldedGroups: new Set<string>(),
+    collapsed: new Set<string>(),
+    selected: "a",
+  };
+  const prefs = { pins: { threads: new Set<string>(), groups: new Set<string>() }, query: null };
+  const ids = (change: Partial<typeof state> = {}, query: string | null = null) =>
+    listedThreads({ ...state, ...change }, { ...prefs, query }).map((each) => each.id);
+
+  it("has the threads the sidebar shows, in its order", () => {
+    expect(ids()).toEqual(["a", "b", "b1", "c", "d"]);
+    expect(ids({ collapsed: new Set(["b"]) })).toEqual(["a", "b", "c", "d"]);
+    expect(ids({ foldedGroups: new Set(["folder:/one"]) })).toEqual(["a", "c", "d"]);
+    expect(ids({ foldedGroups: new Set(["folder:/one"]), selected: "c" })).toEqual(["c", "d"]);
+    expect(ids({}, "third")).toEqual(["c"]);
+  });
+
+  it("steps down and up to the edges", () => {
+    const listed = listedThreads(state, prefs);
+    expect(threadFrom(listed, "a", 1)?.id).toBe("b");
+    expect(threadFrom(listed, "a", 3)?.id).toBe("c");
+    expect(threadFrom(listed, "a", -1)?.id).toBe("a");
+    expect(threadFrom(listed, "c", 9)?.id).toBe("d");
+    expect(threadFrom(listed, null, 1)?.id).toBe("a");
+    expect(threadFrom(listed, null, -1)?.id).toBe("d");
+    expect(threadFrom([], "a", 1)).toBeUndefined();
+  });
+
+  it("goes round those that wait, listed or not", () => {
+    const listed = listedThreads(state, prefs);
+    const next = (selected: string | null, shown = listed) => nextWaiting(list, shown, selected)?.id;
+    expect(next("a")).toBe("b");
+    expect(next("b")).toBe("d");
+    expect(next("c")).toBe("d");
+    expect(next("d")).toBe("b");
+    expect(next(null)).toBe("b");
+    expect(next("d", listed.slice(0, 1))).toBe("b");
+    expect(nextWaiting({}, [], null)).toBeUndefined();
   });
 });

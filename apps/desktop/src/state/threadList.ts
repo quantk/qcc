@@ -3,10 +3,21 @@
 
 import { useSyncExternalStore } from "react";
 
-import type { Thread, ThreadId } from "../api/protocol.gen";
+import type { Project, Thread, ThreadId } from "../api/protocol.gen";
 import { baseName } from "../util/format";
 import { readJson, saveJson } from "../util/storage";
-import { attentionOf, folderOf, threadProject, threadTitle, type ThreadGroup } from "./selectors";
+import { visibleRows } from "./groups";
+import {
+  type ArchivedShown,
+  type ThreadGroup,
+  type TreeRow,
+  attentionOf,
+  folderOf,
+  threadGroups,
+  threadProject,
+  threadTitle,
+  threadTree,
+} from "./selectors";
 
 /** Words of the query may come in any order; each must be found in the title, the folder or the worktree. */
 export function matchesQuery(thread: Thread, query: string): boolean {
@@ -43,6 +54,55 @@ export function togglePin(pins: ReadonlySet<string>, key: string, existing: Read
   if (!next.delete(key)) next.add(key);
   if (existing) for (const each of next) if (!existing.has(each)) next.delete(each);
   return next;
+}
+
+/** The rows of a group in the list. Folded, the selected thread stays in sight, even from a folded family. */
+export function groupRows(
+  group: ThreadGroup,
+  list: { folded: boolean; collapsed: ReadonlySet<string>; pins: Pins; selected: string | null },
+): TreeRow[] {
+  return list.folded
+    ? visibleRows(threadTree(group.threads, new Set(), list.pins.threads), true, list.selected)
+    : threadTree(group.threads, list.collapsed, list.pins.threads);
+}
+
+export type Listed = {
+  threads: Readonly<Record<string, Thread>>;
+  projects: readonly Project[];
+  archivedShown: ArchivedShown;
+  foldedGroups: ReadonlySet<string>;
+  collapsed: ReadonlySet<string>;
+  selected: string | null;
+};
+
+/** The threads as the sidebar lists them from top to bottom, whether it is drawn or not. */
+export function listedThreads(state: Listed, { pins, query }: Pick<ListPrefs, "pins" | "query">): Thread[] {
+  const all = Object.values(state.threads).filter((thread) => !thread.hidden);
+  if (query !== null && query.trim() !== "") return searchThreads(all, query);
+  return pinnedFirst(threadGroups(all, state.threads, state.projects, state.archivedShown), pins.groups)
+    .flatMap((group) => groupRows(group, { ...state, folded: state.foldedGroups.has(group.key), pins }))
+    .map((row) => row.thread);
+}
+
+/** `by` threads down the list or up, up to its edge; from outside it, its first or last. */
+export function threadFrom(listed: readonly Thread[], selected: string | null, by: number): Thread | undefined {
+  const place = listed.findIndex((thread) => thread.id === selected);
+  if (place === -1) return by > 0 ? listed[0] : listed.at(-1);
+  return listed[Math.max(0, Math.min(listed.length - 1, place + by))];
+}
+
+/** The next thread that waits for the user, round and round: those of the list in its order, then those it does not show. */
+export function nextWaiting(threads: Readonly<Record<string, Thread>>, listed: readonly Thread[], selected: string | null): Thread | undefined {
+  const { waiting } = activityOf(Object.values(threads));
+  const place = (thread: Thread) => {
+    const at = listed.findIndex((each) => each.id === thread.id);
+    return at === -1 ? listed.length : at;
+  };
+  const ordered = [...waiting].sort((a, b) => place(a) - place(b));
+  const current = ordered.findIndex((thread) => thread.id === selected);
+  if (current !== -1) return ordered[(current + 1) % ordered.length];
+  const here = listed.findIndex((thread) => thread.id === selected);
+  return ordered.find((thread) => place(thread) > here) ?? ordered[0];
 }
 
 /** What a group's heading already says about where its threads work. */

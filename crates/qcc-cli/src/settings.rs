@@ -16,7 +16,7 @@ pub(crate) enum SettingsCommand {
     /// Print the settings and which file each agent program is.
     Show,
     /// Run this file whenever a plugin runs the program NAME (`claude`, `codex`,
-    /// `opencode`); without a path, go back to looking it up on PATH.
+    /// `opencode`, `agy`, `agent`); without a path, go back to looking it up on PATH.
     Program { name: String, path: Option<PathBuf> },
     /// The agent new threads get when none is named; `none` to unset.
     DefaultProvider { provider: String },

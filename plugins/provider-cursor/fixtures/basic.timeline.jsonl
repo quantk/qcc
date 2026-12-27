@@ -1,0 +1,23 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"cursor","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Reply with exactly: pong"}
+{"type":"session/started","resumed":false}
+{"type":"provider/warning","message":"Cursor runs with --trust: project rules, skills, hooks and MCP servers in this folder are trusted automatically."}
+{"type":"session/identified","provider_session":"c62b0a0f-8fe3-4814-aba7-bd40047378c9"}
+{"type":"session/model","model":"composer-2.5"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The"}
+{"type":"item/text/delta","item_id":"item_1","text":" user"}
+{"type":"item/text/delta","item_id":"item_1","text":" wants"}
+{"type":"item/text/delta","item_id":"item_1","text":" me"}
+{"type":"item/text/delta","item_id":"item_1","text":" to"}
+{"type":"item/text/delta","item_id":"item_1","text":" reply"}
+{"type":"item/text/delta","item_id":"item_1","text":" with exactly: pong"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to reply with exactly: pong"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"p"}
+{"type":"item/text/delta","item_id":"item_2","text":"ong"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"pong"}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed"}
+{"type":"thread/status","status":"idle"}

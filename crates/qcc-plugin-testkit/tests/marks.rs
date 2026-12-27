@@ -26,6 +26,7 @@ fn real_agents_come_with_their_marks() {
         ("provider-codex", "codex"),
         ("provider-acp", "opencode"),
         ("provider-agy", "agy"),
+        ("provider-cursor", "cursor"),
     ] {
         let icon = mark(plugin, id).unwrap_or_else(|| panic!("{id} has no mark"));
         assert!(plausible_icon(&icon), "{id}: {icon}");

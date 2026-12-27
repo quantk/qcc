@@ -73,6 +73,7 @@ const AGENTS: &[Agent] = &[Agent {
     models: Some(models_listing),
     permission_modes: &[PermissionMode::Ask, PermissionMode::AcceptEdits, PermissionMode::Full],
     permission_env: None,
+    start_warning: None,
     session_mode: Some(session_mode),
     server_password_env: None,
     session_usage: None,

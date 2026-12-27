@@ -147,6 +147,7 @@ impl HarnessBuilder {
             permission_mode: None,
             native_memory: true,
             context: Vec::new(),
+            mcp_servers: Vec::new(),
         }
     }
 }
@@ -174,6 +175,7 @@ pub struct Harness {
     permission_mode: Option<PermissionMode>,
     native_memory: bool,
     context: Vec<String>,
+    mcp_servers: Vec<qcc_domain::McpServer>,
 }
 
 impl Harness {
@@ -244,6 +246,11 @@ impl Harness {
     /// (`session-start.context`).
     pub fn set_context(&mut self, context: &[&str]) {
         self.context = context.iter().map(|text| (*text).to_owned()).collect();
+    }
+
+    /// MCP servers passed to sessions started from now on.
+    pub fn set_mcp_servers(&mut self, servers: impl IntoIterator<Item = qcc_domain::McpServer>) {
+        self.mcp_servers = servers.into_iter().collect();
     }
 
     /// Hand the plugin its settings by id, the way the daemon does when it starts
@@ -318,7 +325,7 @@ impl Harness {
             env: vec![("QCC_THREAD_ID".into(), self.thread_id.to_string())],
             skills: Vec::new(),
             extra_dirs: Vec::new(),
-            mcp_servers: Vec::new(),
+            mcp_servers: self.mcp_servers.clone(),
             native_memory: self.native_memory,
             context: self.context.clone(),
         })));

@@ -1511,6 +1511,8 @@ export type PluginPermissions = {
 	comments?: boolean,
 	/**  Reads files in threads' working directories and its own folder. */
 	files?: boolean,
+	/**  Writes files in its own folder. */
+	own_files?: boolean,
 	/**  Hears of every thread's changes. */
 	thread_events?: boolean,
 	/**  Shows the user notifications. */

@@ -23,6 +23,8 @@ pub struct Permissions {
     /// Folders under the user's home, relative to it (`.config/opencode`), whose
     /// files the plugin may read through `files` (which it needs as well).
     pub home_files: Vec<String>,
+    /// Write files in the plugin's own data folder (`own-files`).
+    pub own_files: bool,
     /// Files in the temporary folder that agents write their commands' output to, which the
     /// plugin may read as they grow (`output-files`): `agent-{uid}/*/tasks/*.output`, where
     /// `{uid}` is the user's id and `*` any part of one name.
@@ -72,6 +74,7 @@ impl Permissions {
                 .filter(|dir| other.home_files.contains(dir))
                 .cloned()
                 .collect(),
+            own_files: self.own_files && other.own_files,
             output_files: self
                 .output_files
                 .iter()

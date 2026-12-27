@@ -29,6 +29,7 @@ fn permissions_info(permissions: &Permissions) -> PluginPermissions {
         turn_events: permissions.turn_events,
         comments: permissions.comments,
         files: permissions.files,
+        own_files: permissions.own_files,
         thread_events: permissions.thread_events,
         notifications: permissions.notifications,
         session_context: permissions.session_context,

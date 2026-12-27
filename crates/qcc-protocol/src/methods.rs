@@ -1920,6 +1920,9 @@ pub struct PluginPermissions {
     /// Reads files in threads' working directories and its own folder.
     #[serde(default)]
     pub files: bool,
+    /// Writes files in its own folder.
+    #[serde(default)]
+    pub own_files: bool,
     /// Hears of every thread's changes.
     #[serde(default)]
     pub thread_events: bool,

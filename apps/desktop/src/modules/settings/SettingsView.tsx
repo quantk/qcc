@@ -537,6 +537,7 @@ function PluginCard(props: {
     permissions.turn_events && "turn events",
     permissions.comments && "comments",
     permissions.files && "reads files",
+    permissions.own_files && "writes files in its own folder",
     permissions.thread_events && "follows all threads",
     permissions.notifications && "notifications",
     permissions.session_context && "adds to sessions",

@@ -483,6 +483,7 @@ pub fn plugin(plugin: &PluginInfo) -> String {
         ("turn-events", permissions.turn_events),
         ("comments", permissions.comments),
         ("files", permissions.files),
+        ("own-files", permissions.own_files),
         ("thread-events", permissions.thread_events),
         ("notifications", permissions.notifications),
         ("session-context", permissions.session_context),

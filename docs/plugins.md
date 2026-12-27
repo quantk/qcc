@@ -206,6 +206,9 @@ at a thread's changes when its agent is done and comments on them:
   the home, not out of it). The app and `qcc plugin list` show those folders among the plugin's
   permissions. `files::head` reads only the start of a file, however large (up to `max-bytes`,
   1 MiB at most, never cutting a character): the first lines of an agent's session log, say.
+- **Writing its own files** (permission `own-files`): `own_files::write(path, content)` creates or
+  replaces a file in the plugin's own folder, atomically and up to 1 MiB, and returns its absolute
+  path. For what a program the plugin runs reads from disk, such as a settings overlay.
 - **Commands' output files** (permission `output-files = ["claude-{uid}/*/*/tasks/*.output"]`): for
   an agent that writes what its commands print to files in the system's temporary folder.
   `output_files::read(path, offset, max-bytes)` gives what was added since `offset`, in whole

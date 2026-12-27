@@ -860,6 +860,18 @@ impl imports::files::Host for State {
     }
 }
 
+impl imports::own_files::Host for State {
+    fn write(&mut self, path: String, content: String) -> Result<String, String> {
+        if !self.permissions.own_files {
+            return Err(self.denied("own-files"));
+        }
+        match (self.services.threads)(&self.plugin_id, ThreadsCall::WriteFile { path, content })? {
+            ThreadsAnswer::File(Some(path)) => Ok(path),
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+}
+
 impl imports::agent_memory::Host for State {
     fn providers(&mut self) -> Result<Vec<wit::ProviderInfo>, String> {
         match self.agent_memory(ThreadsCall::NativeMemoryProviders)? {

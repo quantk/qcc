@@ -94,6 +94,16 @@ impl HarnessBuilder {
         services.on_crash = Arc::new(move |_plugin, reason| {
             *crash_slot.lock().unwrap() = Some(reason.to_owned());
         });
+        let written: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+        let files = written.clone();
+        services.threads = Arc::new(move |_plugin, call| match call {
+            ThreadsCall::WriteFile { path, content } => {
+                let written = format!("/own/{path}");
+                files.lock().unwrap().push((path, content));
+                Ok(ThreadsAnswer::File(Some(written)))
+            }
+            _ => Err("the harness has no daemon to answer".into()),
+        });
         services.output_files = OutputFiles::under(self.temp_dir.into_iter().collect());
         if let Some(kv) = self.kv {
             services.kv = kv;
@@ -138,6 +148,7 @@ impl HarnessBuilder {
             rx,
             events,
             violations: Vec::new(),
+            written,
             crash,
             foreign_deltas: 0,
             rate_limits: Vec::new(),
@@ -162,6 +173,7 @@ pub struct Harness {
     rx: Receiver<(ThreadId, Vec<Delta>)>,
     events: Vec<ThreadEvent>,
     violations: Vec<GrammarViolation>,
+    written: Arc<Mutex<Vec<(String, String)>>>,
     crash: Arc<Mutex<Option<String>>>,
     foreign_deltas: usize,
     /// Reports of the account's usage limits, which the daemon keeps per provider
@@ -546,6 +558,12 @@ impl Harness {
     /// What an item printed while it ran, as followers of the thread were told.
     pub fn printed(&self, item: &ItemId) -> &str {
         self.printed.iter().find(|(known, _)| known == item).map_or("", |(_, text)| text)
+    }
+
+    /// The files the plugin wrote into its own folder, with their text, in order.
+    /// The harness says each one is at `/own/<path>`.
+    pub fn written(&self) -> Vec<(String, String)> {
+        self.written.lock().unwrap().clone()
     }
 
     /// The rules every bridge owes the core. Returns one line per broken rule.

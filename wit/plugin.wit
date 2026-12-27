@@ -12,7 +12,7 @@
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`).
-package qcc:plugin@0.20.0;
+package qcc:plugin@0.21.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1774,6 +1774,15 @@ interface files {
   head: func(root: root, path: string, max-bytes: u32) -> result<option<string>, string>;
 }
 
+/// Permission `own-files`. Write text files in the plugin's own data folder, for
+/// what a program it runs reads from disk: a settings overlay, a script.
+interface own-files {
+  /// Creates or replaces `path`, relative to the folder, with `content` (up to
+  /// 1 MiB) and says where the file is, as an absolute path. The write is atomic:
+  /// a program reading the file meanwhile sees the old text or the new one.
+  write: func(path: string, content: string) -> result<string, string>;
+}
+
 /// Permission `output-files`, which names the files: `["agent-{uid}/*/tasks/*.output"]`.
 /// What an agent's command prints, from the file in the system's temporary folder the
 /// agent has it written to.
@@ -1881,6 +1890,7 @@ world plugin {
   import threads;
   import comments;
   import files;
+  import own-files;
   import output-files;
   import views;
   import notifications;

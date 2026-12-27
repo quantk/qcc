@@ -344,6 +344,9 @@ impl Core {
             ThreadsCall::FileHead { root, path, max_bytes } => {
                 self.plugin_file_head(plugin, &root, &path, max_bytes).map(ThreadsAnswer::File)
             }
+            ThreadsCall::WriteFile { path, content } => self
+                .plugin_write_file(plugin, &path, &content)
+                .map(|path| ThreadsAnswer::File(Some(path))),
             ThreadsCall::NativeMemoryProviders => Ok(ThreadsAnswer::Providers(
                 self.host
                     .providers()

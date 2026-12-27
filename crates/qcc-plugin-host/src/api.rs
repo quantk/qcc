@@ -422,6 +422,12 @@ pub enum ThreadsCall {
         path: String,
         max_bytes: u32,
     },
+    /// The `own-files` import, checked against the `own-files` permission: replace a
+    /// file of the plugin's own folder. Answered with its absolute path.
+    WriteFile {
+        path: String,
+        content: String,
+    },
     /// The `agent-memory` import, checked against the `read-native-memory`
     /// permission: the providers that read their agent's memory.
     NativeMemoryProviders,

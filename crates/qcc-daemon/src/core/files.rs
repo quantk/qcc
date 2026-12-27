@@ -26,7 +26,7 @@ use qcc_protocol::methods::{
 use super::{Core, Responder, thread_not_found};
 use crate::paths::{DEFAULT_LIMIT, MAX_LIMIT, list_dir, slashed, walker};
 
-/// The largest file a plugin reads whole.
+/// The largest file a plugin reads or writes whole.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The largest text `thread.read_file` reads unless asked for less or more.
@@ -196,6 +196,16 @@ impl Core {
             return Err(format!("{path:?} is larger than {MAX_FILE_BYTES} bytes"));
         }
         String::from_utf8(bytes).map(Some).map_err(|_| format!("{path:?} is not text"))
+    }
+
+    /// Replaces a text file of the plugin's own folder and says where it is.
+    pub(super) fn plugin_write_file(
+        &self,
+        plugin: &str,
+        path: &str,
+        content: &str,
+    ) -> Result<String, String> {
+        write_inside(&self.config.plugin_data_dir(plugin), path, content)
     }
 
     /// The start of a file of any size, up to `max_bytes` (at most
@@ -550,9 +560,56 @@ fn inside(root: &Path, relative: &str) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
+/// Replaces `relative` under `root` atomically and returns its absolute path.
+fn write_inside(root: &Path, relative: &str, content: &str) -> Result<String, String> {
+    let relative = Path::new(relative);
+    let plain = relative.components().all(|c| matches!(c, Component::Normal(_)));
+    if !plain || relative.file_name().is_none() {
+        return Err(format!("{relative:?} must be a relative path to a file inside the folder"));
+    }
+    if content.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("{relative:?} is larger than {MAX_FILE_BYTES} bytes"));
+    }
+    let failed = |error: std::io::Error| format!("cannot write {relative:?}: {error}");
+    let path = std::path::absolute(root.join(relative)).map_err(failed)?;
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(format!("{relative:?} names no file"));
+    };
+    std::fs::create_dir_all(parent).map_err(failed)?;
+    let inside = parent.canonicalize().map_err(failed)?;
+    if !inside.starts_with(root.canonicalize().map_err(failed)?) {
+        return Err(format!("{relative:?} leads out of its folder"));
+    }
+    let mut draft = name.to_os_string();
+    draft.push(".new");
+    let draft = parent.join(draft);
+    std::fs::write(&draft, content).map_err(failed)?;
+    std::fs::rename(&draft, &path).map_err(failed)?;
+    path.into_os_string().into_string().map_err(|path| format!("{path:?} is not UTF-8"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugin_writes_only_inside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("own");
+
+        let written = write_inside(&root, "a/overlay.yml", "one").unwrap();
+        write_inside(&root, "a/overlay.yml", "two").unwrap();
+        assert!(Path::new(&written).is_absolute());
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), "two");
+        for outside in ["../x", "/etc/passwd", "a/../../x", ""] {
+            assert!(write_inside(&root, outside, "x").is_err(), "{outside:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path(), root.join("up")).unwrap();
+            assert!(write_inside(&root, "up/x", "x").is_err(), "a link out is refused");
+        }
+    }
 
     #[test]
     fn a_path_stays_inside_its_root() {

@@ -172,7 +172,6 @@ const SCENARIOS = {
   },
   timeline: async (page) => {
     await click(page, "BENCH long");
-    await tab(page, "Timeline");
     await sleep(1500);
     await mark(page, "[aria-label=Timeline]");
   },
@@ -207,7 +206,6 @@ const SCENARIOS = {
   },
   streaming: async (page) => {
     await click(page, "BENCH streaming");
-    await tab(page, "Timeline");
     await sleep(1000);
     await mark(page, "[aria-label=Timeline]");
     const id = threadId("BENCH streaming thread");
@@ -223,7 +221,6 @@ const threadKinds = new Set(["charts", "mermaid", "html", "tables", "lines", "pi
 for (const kind of threadKinds) {
   SCENARIOS[kind] = async (page) => {
     await click(page, `KIND ${kind}`);
-    await tab(page, "Timeline");
     await sleep(1200);
     await mark(page, "[aria-label=Timeline]");
     // Commands that go on printing: spinners, a live output and a ticking clock at the end, and a badge in the sidebar.

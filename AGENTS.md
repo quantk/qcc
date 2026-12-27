@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Инструкции для кодовых агентов (Claude Code, Codex, opencode, Antigravity), работающих с этим репозиторием.
+Инструкции для кодовых агентов (Claude Code, Codex, opencode, Antigravity, DeepSeek Harness), работающих с этим репозиторием.
 Что такое qcc — в [README.md](README.md); как им пользоваться и как он устроен — в
 [docs/](docs/README.md); устройство desktop-приложения для разработчика — в
 [apps/desktop/README.md](apps/desktop/README.md).
@@ -8,7 +8,7 @@
 ## Коротко о проекте
 
 qcc — центр управления кодовыми агентами на Rust. Своего агентского цикла нет: работают реальные
-CLI (Claude Code, Codex, opencode, Antigravity), а qcc ведёт сессии (треды), хранит их ленту и расширяется
+CLI (Claude Code, Codex, opencode, Antigravity, DeepSeek Harness), а qcc ведёт сессии (треды), хранит их ленту и расширяется
 WASM-плагинами.
 
 - `qccd` — демон: ядро, журнал SQLite, хост плагинов, JSON-RPC по unix-сокету.
@@ -50,10 +50,10 @@ WASM-плагинами.
 | `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `terminals/` (терминалы мимо общего цикла ядра, права агента на них), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
 | `crates/qcc-terminal` | терминалы тредов: шелл на PTY, экран Ghostty (официальный WASM в `vendor/`) под wasmtime, снимок и поток для нескольких зрителей с подтверждениями, метки команд в шелле; не знает ни тредов, ни RPC. Устройство — `researches/terminal.md` |
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
-| `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`): мост, зонды моделей и версий, каталог skill'ов и команд |
+| `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`, `dsh`): мост, зонды моделей и версий, диалект агента, каталог skill'ов и команд |
 | `crates/qcc-scope` | systemd-scope для демона, приложения и каждой сессии агента, чтобы нехватка памяти убивала одну сессию, а не весь qcc; без systemd ничего не делает |
 | `crates/qcc-cli` | `qcc`; e2e-тесты в `tests/e2e.rs` |
-| `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `agy` (Antigravity), `echo` (тестовый) |
+| `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `agy` (Antigravity), `dsh` (DeepSeek Harness), `echo` (тестовый) |
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |
 | `plugins/orchestration` | skill `qcc-orchestration` и команды `handoff`/`review` |
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
@@ -113,7 +113,8 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # tsc, vitest, vite build
 - **Поведение провайдера.** Тесты моста — conformance по записанным фикстурам
   (`plugins/provider-*/fixtures/*.ndjson` → `*.timeline.jsonl`). Если лента изменилась намеренно,
   перезапишите golden: `QCC_UPDATE_GOLDEN=1 cargo test -p <плагин>`. Новые записи реальных агентов
-  делаются скриптами `scripts/fixtures/record-*.py` и обязательно проходят через
+  делаются скриптами `scripts/fixtures/record-*.py` (`dsh` — `record-dsh.py` против заглушки API
+  `dsh-stub.py`, без ключа) и обязательно проходят через
   `scripts/fixtures/redact.py` перед коммитом (пути, домашний каталог, идентификаторы).
 - **Зависимости фронтенда.** Изменился `apps/desktop/pnpm-lock.yaml` — обновите
   `pnpmDeps.hash` в `nix/desktop.nix`: `nix build .#desktop.pnpmDeps` упадёт и напечатает

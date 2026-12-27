@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <b>Run Claude Code, Codex, opencode and Antigravity side by side.<br>
+  <b>Run Claude Code, Codex, opencode, Antigravity and DeepSeek Harness side by side.<br>
   Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.</b>
 </p>
 
@@ -42,7 +42,7 @@ agents start other agents, and is extended with WebAssembly plugins.
   <tr>
     <td width="33%" valign="top">
       <h3>🧵 One timeline for every agent</h3>
-      Claude Code, Codex, opencode and Antigravity speak different protocols. qcc turns each into the same
+      Claude Code, Codex, opencode, Antigravity and DeepSeek Harness speak different protocols. qcc turns each into the same
       timeline: messages, commands with output, edits with diffs, tool and MCP calls, permission
       prompts and questions, and the agent's task list ticked off as it goes.
     </td>
@@ -144,6 +144,7 @@ flowchart LR
     codex["provider-codex"]
     acp["provider-acp"]
     agy["provider-agy"]
+    dsh["provider-dsh"]
     wt["env-git-worktree"]
     orch["orchestration"]
     notify["notify"]
@@ -154,6 +155,7 @@ flowchart LR
   qccd --> codex --> c2["codex app-server"]
   qccd --> acp --> c3["opencode acp"]
   qccd --> agy --> c4["agy acp"]
+  qccd --> dsh --> c5["dsh acp"]
   qccd --> wt --> git["git"]
   qccd --> orch
   qccd --> notify -. "notification.show" .-> app
@@ -216,7 +218,7 @@ git clone https://github.com/quantk/qcc.git && cd qcc
 The CLI of that build is `~/.local/lib/qcc/qcc`; put the directory on your `PATH` to call it as
 `qcc`. An installed release has `qcc` on your `PATH` already.
 
-Install the agents you want (`claude`, `codex`, `opencode`, `agy`) and log in to them as usual. qcc finds
+Install the agents you want (`claude`, `codex`, `opencode`, `agy`, `dsh`) and log in to them as usual. qcc finds
 them in `PATH`, or you can point it at a binary in the settings. Then:
 
 ```sh
@@ -237,6 +239,7 @@ temporary daemon.
 | Codex       | `codex`       | `codex app-server`       | codex-cli 0.166.0   |
 | opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4, 2.0.32 |
 | Antigravity | `agy`         | `agy acp`                | Antigravity CLI 1.5.27  |
+| DeepSeek Harness | `dsh`    | `dsh --profile acp`      | DeepSeek Harness 0.3.0-rc.5 |
 
 ## Documentation
 

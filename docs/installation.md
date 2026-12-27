@@ -193,10 +193,11 @@ qcc does not bring an agent of its own. Install the agents you want and log in t
 | Codex       | `codex`    | `codex`       | codex-cli 0.166.0            |
 | opencode    | `opencode` | `opencode`    | opencode 1.19.4              |
 | Antigravity | `agy`      | `agy`         | Antigravity CLI 1.5.27       |
+| DeepSeek Harness | `dsh` | `dsh`         | DeepSeek Harness 0.3.0-rc.5  |
 
 qcc finds them in `PATH`, or you can point it at a binary in the settings (`qcc settings program`,
 or **Settings** in the app). How each one is driven is described in [Agents and
-sessions](agents.md).
+sessions](agents.md); DeepSeek Harness has its own notes on signing in [there](agents.md#deepseek-harness).
 
 ## Starting the daemon
 

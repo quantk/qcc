@@ -9,6 +9,7 @@ qcc has no agent loop of its own. Real agent CLIs do the work, each through a pr
 | `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4, 2.0.32      |
 | `codex`       | `codex app-server`                | codex-cli 0.166.0            |
 | `agy`         | `agy acp` (shared ACP bridge)      | Antigravity CLI 1.5.27       |
+| `dsh`         | `dsh --profile acp` (shared ACP bridge) | DeepSeek Harness 0.3.0-rc.5 |
 | `echo`        | test agent, example plugin        | —                            |
 
 `echo` is not a real agent. It repeats the text it receives, and on commands (`/slow`, `/ask`,
@@ -16,6 +17,65 @@ qcc has no agent loop of its own. Real agent CLIs do the work, each through a pr
 example of a plugin with UI (the "Echo" and "Echo canvas" tabs on its threads). Its manifest marks
 it `example = true`, and the app hides such plugins until **Show example plugins** is turned on in
 the settings. In the CLI it is always available.
+
+## DeepSeek Harness
+
+The `dsh` provider runs DeepSeek's agent through its Agent Client Protocol profile. Install `dsh`
+(the `@deepseek-ai/dsh` package) so that qcc finds it in `PATH`, or name the file with
+`qcc settings program dsh <path>`. The first start creates the `acp` profile in `~/.dsh`.
+
+**Signing in.** Once, outside qcc, in either way:
+
+- **A DeepSeek account:** run `dsh web` and sign in in its settings. The `acp` profile uses the
+  same sign-in.
+- **An API key:** save it in `dsh web` under Settings → Models, or export `DEEPSEEK_API_KEY` for
+  qcc's daemon. `qcc settings provider dsh --env DEEPSEEK_API_KEY=…` reaches sessions, but not
+  the listing of models.
+
+With neither, a session starts and its first turn fails with dsh's own error and these two ways.
+dsh's default model needs an API key: with an account and no key, qcc's sessions that name no
+model run the account's first one.
+
+**How qcc drives it.** Every start of dsh gets a patch of the profile (`--patch`) and a small
+plugin, both written into the qcc plugin's data folder; your dsh configuration and profiles are
+not edited. The plugin applies the thread's [permission mode](#permission-mode) to every agent of
+the session, and picks the account's model as above. To list models qcc starts a session whose
+history goes to a folder that is removed with it, so nothing is added to your dsh sessions.
+
+**Permission modes.** `DSH_PERMISSION_MODE` alone would not hold — a `permission.defaultPreset`
+saved in dsh overrides it, and a resumed session keeps the mode it had — so qcc's plugin sets the
+mode inside dsh:
+
+| Mode           | dsh sandbox, approvals          | What runs without a question                              |
+| -------------- | ------------------------------- | --------------------------------------------------------- |
+| *(not set)*    | your dsh configuration          | what your configuration lets                              |
+| `read-only`    | `read-only`, `never`            | reading and searching, the task list, sub-agents, one looking command at a time (below) |
+| `ask`          | `workspace-write`, `ask`        | reading and searching, web search, the task list, sub-agents |
+| `accept-edits` | `workspace-write`, `ask`        | also commands and edits inside the working directory, `web_fetch`, `workflow` |
+| `full`         | `danger-full-access`, `never`   | everything                                                |
+
+In `ask` and `accept-edits` anything else is asked about, MCP tools included; a command that asks
+to leave the sandbox is asked about once. In `read-only` everything else is refused, and `bash`
+runs only one of the commands that look (listed under [Permission mode](#permission-mode)) with no
+second command, redirection or substitution. `auto` is not offered. Sub-agents never ask you: what
+would need your approval is refused to them, so in `ask` they can only read.
+
+**Limits of `ask` and `accept-edits`:** dsh's sandbox limits which files a command may write, not
+the network or local sockets, so a command running without a question in `accept-edits` can reach
+both.
+
+**What dsh does not do over ACP:**
+
+- Messages and thoughts arrive whole, not word by word.
+- No steering (a message to a busy thread is queued), forks, compaction, slash commands or
+  session titles; it asks no questions of its own.
+- No token counts: qcc shows how full the context is, not what was spent. No breakdown of the
+  context and no usage limits.
+- A sub-agent shows as its call only, not its steps.
+- It takes no images in a prompt: attached images reach it as paths of the files, which it can
+  read.
+- No status of MCP servers. A server it cannot reach would fail the whole session, so qcc starts
+  the session without it and says so in the thread.
 
 ## Models
 
@@ -25,7 +85,9 @@ qcc asks the agent itself for the list of models instead of keeping its own: Cla
 `opencode api --standalone GET /api/model` (2.x, which has no `--verbose`; `--standalone` keeps it
 from starting opencode's background service and leaving it running). Which one, qcc learns from
 `opencode --version`, run before each listing. Antigravity answers `agy models`, whose
-effort-suffixed entries are grouped by base model. The request costs nothing: no message is sent to
+effort-suffixed entries are grouped by base model. DeepSeek Harness tells its models only in a
+session, so qcc starts one, selects each model to learn its effort levels, and leaves no history
+of it. The request costs nothing: no message is sent to
 the agent, and the process exits right after the answer (or after 20 s). The daemon remembers the
 answer until `--refresh`.
 
@@ -63,7 +125,8 @@ itself: Claude Code reports `supportedEffortLevels` in the same `initialize` ans
 the `--effort` flag); Codex reports `supportedReasoningEfforts` and `defaultReasoningEffort` in
 `model/list` (passed as `model_reasoning_effort`); opencode lists a model's `variants` in its
 model listing (set through the session's `thought_level` option over ACP, after the model);
-Antigravity groups the effort levels from `agy models` and sets `thought_level` over ACP too.
+Antigravity groups the effort levels from `agy models` and sets `thought_level` over ACP too;
+DeepSeek Harness names them in the session (`reasoning_effort`, the same `thought_level` option).
 opencode does not say which level is its default. Without an effort the agent works at its default
 level; a level the agent does not offer for the model is reported as a warning in the thread and
 the turn goes on at the agent's own level.
@@ -160,7 +223,8 @@ qcc mcp remove search
 
 A server name consists of Latin letters, digits, `_` and `-`. Bridges pass the servers the way the
 agent accepts them: Claude Code through `--mcp-config`, Codex through an override of `mcp_servers`
-in the thread's config, opencode and Antigravity through `mcpServers` of the ACP protocol. An ACP
+in the thread's config, opencode, Antigravity and DeepSeek Harness through `mcpServers` of the ACP
+protocol. An ACP
 agent that does not take HTTP servers gets each of them as a stdio server, `qcc mcp connect <name>`
 (see [below](#stdio-for-agents-without-http)); without the daemon's socket in the session's
 environment it is left out, with a warning in the timeline.
@@ -256,7 +320,7 @@ its own. Requests with a `Host` other than the loopback names are refused.
 a session shows it as needing sign-in, with the hint `qcc mcp login <name>`. After the sign-in the
 server reaches running sessions the way any change does (see
 [below](#changes-reach-running-sessions)): at once for Claude Code, after the turn for Codex,
-opencode and Antigravity; the same when a sign-in expires or is signed out.
+opencode, Antigravity and DeepSeek Harness; the same when a sign-in expires or is signed out.
 
 ### Stdio for agents without HTTP
 
@@ -278,7 +342,7 @@ How the change gets into a running session depends on the agent:
   down and leaves the status list, one set up anew (`qcc mcp add` with the same name) connects
   again with its new configuration. The servers of Claude Code's own configuration stay as they
   are.
-- **Codex, opencode and Antigravity** cannot change the servers of a running session. qcc releases
+- **Codex, opencode, Antigravity and DeepSeek Harness** cannot change the servers of a running session. qcc releases
   their session as soon as the current turn ends, and the next message continues it (`resume`) with
   the new servers. A thread without a session gets them when its next session starts.
 
@@ -293,7 +357,7 @@ the thread and shown in `qcc thread show` (the `mcp` lines), in the app (see
 [MCP servers](desktop.md#mcp-servers) in the desktop docs) and in `thread.mcp_servers` of the
 protocol. Claude Code is asked right after the session starts, before the first turn (once a second
 while servers are connecting, and again after every turn). Codex reports server startup by itself.
-opencode and Antigravity do not report status. A new session starts the list over.
+opencode, Antigravity and DeepSeek Harness do not report status. A new session starts the list over.
 
 ### Turning a server off in one thread
 
@@ -308,8 +372,8 @@ qcc thread mcp <id> --on docs
 
 A server kept off is not given to the agent at all. The switch reaches a running session the same
 way a change of the settings does (see [above](#changes-reach-running-sessions)): Claude Code drops
-or connects the server at once, Codex, opencode and Antigravity get the change in the session that
-continues after the current turn.
+or connects the server at once, Codex, opencode, Antigravity and DeepSeek Harness get the change in
+the session that continues after the current turn.
 
 ## Permission mode
 
@@ -384,6 +448,9 @@ only when it can enforce it, not just tell the agent:
 - **Codex**: the `read-only` sandbox with the approval policy `never`. A command that writes fails
   in the sandbox. The sandbox also keeps `qcc` from reaching the daemon's socket, so a Codex
   session in this mode reads changes with git and cannot save to [memory](memory.md).
+- **DeepSeek Harness**: its `read-only` sandbox with approvals `never`, set inside dsh by qcc's
+  plugin, which also refuses every tool that does more than read and every command but the ones
+  above (see [DeepSeek Harness](#deepseek-harness)).
 - **opencode** does not offer `read-only`.
 - **Antigravity (`agy`)** does not offer `read-only`.
 
@@ -409,7 +476,8 @@ Antigravity have no tool that asks the user.
 
 By default `qcc thread send` to a busy thread puts the message **in the queue**: it goes out as a
 separate turn when the current one ends. With `--steer` the message is **mixed into the running
-turn** (Claude Code, Codex). If the provider cannot do that (opencode, Antigravity), the message is
+turn** (Claude Code, Codex). If the provider cannot do that (opencode, Antigravity, DeepSeek Harness),
+the message is
 queued. The queue is stored in the journal and survives a daemon restart. `qcc thread stop` clears
 it, and `qcc thread unqueue <thread-id> <queue-id>` takes one message back (the id is printed by
 `thread send --json`).
@@ -453,6 +521,7 @@ list of each thread:
 | Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
 | opencode    | its `todowrite` tool, before 2.0 (2.0 has none; any ACP agent's `plan` updates too) |
 | Antigravity | ACP `plan` updates                                 |
+| DeepSeek Harness | its `todo_write` tool                         |
 | echo        | `/todo [x] done; [~] in progress; to do` sets one  |
 
 Each entry is to do, in progress or done. An entry in progress may also say what it is doing
@@ -501,6 +570,7 @@ starts a turn on its own. Until then the thread looks idle, so qcc shows what it
 | Codex       | its sleep tool, while it sleeps within a turn; commands it left running, though it does not come back for them |
 | opencode    | nothing: ACP has no background work                                           |
 | Antigravity | nothing: ACP has no background work                                           |
+| DeepSeek Harness | nothing: ACP has no background work                                      |
 | echo        | `/wake <seconds> <text>` sets a wakeup that starts a turn saying `<text>`     |
 
 Each wait has a kind (command, monitor, sub-agent, timer, scheduled prompt), a label in the agent's
@@ -543,7 +613,7 @@ everything that can be stopped.
 | ----------- | ----------------------------------------------------------------------------- |
 | Claude Code | commands, in the background and, from some 3 seconds in, within a turn; monitors; sub-agents. Not timers and scheduled prompts |
 | Codex       | commands, within a turn and left running                                      |
-| opencode, Antigravity | nothing: ACP has no way to stop less than the turn                  |
+| opencode, Antigravity, DeepSeek Harness | nothing: ACP has no way to stop less than the turn |
 | echo        | `/run`, `/run-bg`, `/serve`, `/subagent-bg`                                   |
 
 - A task is **stopping** until the agent confirms that it ended. If the agent refuses, or says
@@ -568,6 +638,7 @@ thread, as far as the agent tells:
 | Codex       | what it prints, also after the turn ended and left it running                     |
 | opencode    | what it prints                                                                   |
 | Antigravity | what it prints, if the agent says                                                |
+| DeepSeek Harness | only when the command ends                                                  |
 | Claude Code | what it prints, from some 3 seconds in; commands in the background and monitors at once |
 | echo        | `/run <ms> <n> <command>` and `/run-bg …` print a line every `<ms>`              |
 
@@ -603,6 +674,7 @@ output is what the sub-agent reported back.
 | Codex       | every step, streamed: a sub-agent is a thread of its own on the same connection |
 | opencode    | 2.0: every step, streamed, with its calls counted: opencode sends them in the thread's session. 1.x: only the call and its result, as ACP does not report the session a task runs in |
 | Antigravity | only the tool call and its result, as ACP does not report a sub-agent's session |
+| DeepSeek Harness | only the call that starts it, for the same reason                          |
 | echo        | `/subagent <task>` runs one; `/subagent-bg <ms> <task>` one in the background, a step every `<ms>` |
 
 How a sub-agent reports back depends on the agent. A Claude Code sub-agent either ends with its
@@ -693,8 +765,8 @@ turn runs, the files as they are now are saved when the fork is made.
 - A checkpoint holds the files as they were when the next turn started, so it includes what you
   changed between the turns.
 
-`thread turns` says why a turn cannot be forked from: an agent that cannot fork, earlier turns of
-ACP agents (opencode, Antigravity), or a turn without a point to fork from — turns made before qcc
+`thread turns` says why a turn cannot be forked from: an agent that cannot fork (DeepSeek
+Harness), earlier turns of ACP agents (opencode, Antigravity), or a turn without a point to fork from — turns made before qcc
 could fork, or a turn in which the agent said nothing. Claude Code's `--resume-session-at` is not
 in its `--help`; should a later version drop it, the fork fails with Claude's error rather than
 starting without the conversation.
@@ -806,7 +878,7 @@ Where the numbers come from (the `rate_limits` capability, visible in `qcc plugi
   `account/rateLimits/updated` after every turn. Its windows are named by their length: on some
   plans there is only a weekly one. Buckets of single models (`rateLimitsByLimitId`) are listed
   with their name as the scope.
-- **opencode and Antigravity** do not say, so nothing is shown for them.
+- **opencode, Antigravity and DeepSeek Harness** do not say, so nothing is shown for them.
 
 Without `--refresh` the command shows what the daemon remembers and asks the agents only when it
 knows nothing yet. `--refresh` (and the method `provider.limits` with `refresh`) asks each
@@ -843,7 +915,7 @@ writes to it. With `qcc settings resume-after-limit on` (off by default) or `qcc
 Along with a message, qcc can tell the agent a few facts the user did not write: what the message
 is about (`--about <thread-id>`: "the user is looking at thread X, its title, agent and state"), or
 what has changed since the session started. The bridge passes the notes the way its agent accepts
-them; Claude Code, Codex, opencode and Antigravity receive them as a `<qcc-notes>` block before the
+them; Claude Code, Codex, opencode, Antigravity and DeepSeek Harness receive them as a `<qcc-notes>` block before the
 text. Notes are stored in the timeline with the message and are shown under it, both in the app and
 in `qcc thread show`.
 
@@ -945,6 +1017,8 @@ in the folders above it, which opencode also reads) and `~/.config/opencode/skil
 `~/.agents/skills`, `~/.claude/skills`. opencode's own skills (`customize-opencode` in 1.x,
 `opencode` and `report` in 2.0) are not listed. Antigravity's skills are read from `.agents/skills`
 and `.agent/skills` in the working directory and `~/.agents/skills` and `~/.gemini/config/skills`.
+DeepSeek Harness's are read from `.dsh/skills` and `.agents/skills` in the working directory and
+`~/.dsh/skills` and `~/.agents/skills`.
 Turning these skills on and off is up to the agent's own configuration.
 
 Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or
@@ -982,6 +1056,7 @@ the skills:
 - **Antigravity (`agy`)**: while the thread's session runs, what the session itself lists via
   `available_commands_update`; without a session, its built-in commands (`/goal`, `/compact`,
   `/schedule`, `/browser`, `/plan`, `/grill-me`, `/teamwork`, `/learn`, `/boost`).
+- **DeepSeek Harness** runs no commands from a message over ACP, so none are listed.
 - **Codex** runs no commands from a message (its own are part of its terminal UI), so none are
   listed. A skill is still written `/name`: the bridge sends a message that starts with the name of
   one of Codex's skills as Codex's own skill mention, `$name` with the skill's file, and asks Codex

@@ -10,6 +10,7 @@ const KNOWN: Record<string, AgentMcpConfig> = {
   codex: { files: ["~/.codex/config.toml"], command: "codex mcp" },
   opencode: { files: ["~/.config/opencode/opencode.json", "opencode.json in the project"] },
   agy: { files: ["~/.gemini/config/mcp_config.json"], command: "agy mcp" },
+  dsh: { files: ["~/.dsh/cordis.patch.yml", "~/.dsh/profiles/acp/cordis.patch.yml"] },
 };
 
 export function agentMcpConfig(provider: string): AgentMcpConfig | undefined {

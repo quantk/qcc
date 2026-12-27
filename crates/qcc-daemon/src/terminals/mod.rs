@@ -532,8 +532,10 @@ fn show(out: &UnboundedSender<String>, view: u32, event: ViewEvent) {
             let data = BASE64.encode(data);
             notify(out, TERMINAL_OUTPUT, TerminalOutputNotification { view, offset, data });
         }
-        ViewEvent::Resized { offset, size: Size { cols, rows } } => {
-            notify(out, TERMINAL_RESIZED, TerminalResizedNotification { view, offset, cols, rows });
+        ViewEvent::Resized { offset, size: Size { cols, rows }, cursor } => {
+            let cursor = cursor.map(|cell| (cell.col, cell.row));
+            let resized = TerminalResizedNotification { view, offset, cols, rows, cursor };
+            notify(out, TERMINAL_RESIZED, resized);
         }
     }
 }

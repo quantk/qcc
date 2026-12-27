@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::Size;
+use crate::{Cell, Size};
 
 pub type ViewId = u64;
 
@@ -13,20 +13,11 @@ pub type ViewId = u64;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewEvent {
     /// The terminal as it is after `offset` bytes of output.
-    Snapshot {
-        offset: u64,
-        size: Size,
-        data: Vec<u8>,
-    },
+    Snapshot { offset: u64, size: Size, data: Vec<u8> },
     /// More output; `offset` counts its last byte.
-    Output {
-        offset: u64,
-        data: Vec<u8>,
-    },
-    Resized {
-        offset: u64,
-        size: Size,
-    },
+    Output { offset: u64, data: Vec<u8> },
+    /// The lines are wrapped anew, and terminals differ in where that leaves the cursor.
+    Resized { offset: u64, size: Size, cursor: Option<Cell> },
 }
 
 /// Whether a viewer that tells its size wants the terminal to take it.
@@ -117,9 +108,9 @@ impl Viewers {
         }
     }
 
-    pub(crate) fn resized(&self, offset: u64, size: Size) {
+    pub(crate) fn resized(&self, offset: u64, size: Size, cursor: Option<Cell>) {
         for viewer in self.0.iter().filter(|viewer| viewer.state != State::Behind) {
-            (viewer.sink)(ViewEvent::Resized { offset, size });
+            (viewer.sink)(ViewEvent::Resized { offset, size, cursor });
         }
     }
 

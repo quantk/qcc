@@ -2468,6 +2468,11 @@ export type TerminalResizedNotification = {
 	offset: number,
 	cols: number,
 	rows: number,
+	/**
+	 *  Column and row of the cursor from 0, after the lines were wrapped anew. Absent when
+	 *  it is not to be moved now.
+	 */
+	cursor?: [number, number] | null,
 };
 
 export type TerminalSetSharedParams = {

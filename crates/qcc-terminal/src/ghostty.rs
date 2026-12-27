@@ -45,6 +45,8 @@ enum Opt {
 
 #[derive(Clone, Copy)]
 enum Data {
+    CursorX = 3,
+    CursorY = 4,
     ActiveScreen = 6,
     Title = 12,
     ScrollbackRows = 15,
@@ -66,6 +68,7 @@ const EXTRAS: u32 = 0xFFF & !(1 << 0) & !(1 << 4) & !(1 << 10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     CursorKeys = 1,
+    Origin = 6,
     Wraparound = 7,
     AltScreenLegacy = 47,
     AltScreen = 1047,
@@ -296,6 +299,16 @@ impl Vm {
     pub(crate) fn on_alternate_screen(&mut self) -> anyhow::Result<bool> {
         self.get(Data::ActiveScreen)?;
         Ok(self.read_i32(self.scratch)? != 0)
+    }
+
+    /// Column and row on the screen, from 0.
+    pub(crate) fn cursor(&mut self) -> anyhow::Result<(u16, u16)> {
+        let mut at = [0u16; 2];
+        for (to, data) in at.iter_mut().zip([Data::CursorX, Data::CursorY]) {
+            self.get(data)?;
+            *to = (self.read_i32(self.scratch)? & 0xffff) as u16;
+        }
+        Ok((at[0], at[1]))
     }
 
     pub(crate) fn scrollback_rows(&mut self) -> anyhow::Result<usize> {

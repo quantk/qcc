@@ -104,7 +104,7 @@ impl Watcher {
                 self.screen.as_mut().expect("a snapshot comes first").write(&data);
                 self.offset = offset;
             }
-            ViewEvent::Resized { offset, size } => {
+            ViewEvent::Resized { offset, size, .. } => {
                 assert_eq!(self.offset, offset, "resized out of turn");
                 self.screen.as_mut().expect("a snapshot comes first").resize(size);
             }
@@ -264,6 +264,25 @@ async fn waiting_for_a_text_does_not_find_the_command_itself() {
     session.type_in(vec![Typed::Key("Ctrl+C".parse().unwrap())]).await.unwrap();
     let report = session.wait(Some("never".to_owned()), 10, SOON).await.unwrap();
     assert!(matches!(report.end, End::Finished { .. }), "{report:?}");
+}
+
+#[tokio::test]
+async fn a_line_typed_ahead_counts_as_about_to_run() {
+    for shell in shells() {
+        let terminal = Terminal::start(&shell).await;
+        terminal.input("sleep 0.2; echo fi''rst\r").await;
+        let report = terminal.session.wait(Some("first".into()), 50, SOON).await.unwrap();
+        assert_eq!(report.end, End::Found, "{}: {}", shell.display(), report.output.text);
+        if !["bash", "zsh", "fish"].iter().any(|told| shell.ends_with(told)) {
+            continue; // Such a shell does not say when it is at its prompt.
+        }
+        terminal.input("timeout 0.5 sleep 9\r").await;
+        let runs = |status: &Status| status.running.as_deref() == Some("timeout");
+        terminal.until("it runs", runs).await;
+        terminal.input("echo sec''ond\r").await;
+        let report = terminal.session.wait(Some("second".into()), 50, SOON).await.unwrap();
+        assert_eq!(report.end, End::Found, "{}: {}", shell.display(), report.output.text);
+    }
 }
 
 #[tokio::test]

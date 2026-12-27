@@ -17,6 +17,18 @@ importers:
       '@tree-sitter-grammars/tree-sitter-kotlin':
         specifier: 1.1.0
         version: 1.1.0
+      '@xterm/addon-search':
+        specifier: 0.17.0-beta.334
+        version: 0.17.0-beta.334(@xterm/xterm@6.1.0-beta.340)
+      '@xterm/addon-unicode-graphemes':
+        specifier: 0.5.0-beta.334
+        version: 0.5.0-beta.334(@xterm/xterm@6.1.0-beta.340)
+      '@xterm/addon-webgl':
+        specifier: 0.20.0-beta.333
+        version: 0.20.0-beta.333(@xterm/xterm@6.1.0-beta.340)
+      '@xterm/xterm':
+        specifier: 6.1.0-beta.340
+        version: 6.1.0-beta.340
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -102,6 +114,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.0
         version: 6.3.0(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
+      '@xterm/headless':
+        specifier: 6.1.0-beta.338
+        version: 6.1.0-beta.338
       electron:
         specifier: 43.7.11
         version: 43.7.11
@@ -1169,6 +1184,27 @@ packages:
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
     engines: {node: '>=14.6'}
+
+  '@xterm/addon-search@0.17.0-beta.334':
+    resolution: {integrity: sha512-EWfEkYY5Dx7/NxPkjsd/11s81TXgdnPa2fSpDmI9dEzqrk3OTdNqFArmDlunmKs6WSsawwjGpacxfkihDfRvTA==}
+    peerDependencies:
+      '@xterm/xterm': ^6.1.0-beta.340
+
+  '@xterm/addon-unicode-graphemes@0.5.0-beta.334':
+    resolution: {integrity: sha512-7rNQaaA4v5ttAlWf6tbksCyhtwvUKmKXGo9nswLnu7dtflhGVXxyG06nMzLp1X7vCSXQ/Mr1ywRN6TDzdQsu2Q==}
+    peerDependencies:
+      '@xterm/xterm': ^6.1.0-beta.340
+
+  '@xterm/addon-webgl@0.20.0-beta.333':
+    resolution: {integrity: sha512-XtI5fOB4rpnaTGMZKjpapCY9a1p/lJzRnPQK6J85WPTySEZbeVax04G3Nkd35HFtXrGC26xRMQlFQEmsE8DbeQ==}
+    peerDependencies:
+      '@xterm/xterm': ^6.1.0-beta.340
+
+  '@xterm/headless@6.1.0-beta.338':
+    resolution: {integrity: sha512-zw+xYbky9x5RGgSk6iY19RoWUS8syJUogFPZaYWUQU9gAnLgQgzbbbszSrEG+RzyG6O3kVFZcfBUbn3cccRvtg==}
+
+  '@xterm/xterm@6.1.0-beta.340':
+    resolution: {integrity: sha512-lZcQAUI/CRT5MktEUmmEOo+MIDSEJjuHB2FxNNyJocr9jX114w2r5NL+xgTmCUmXE3YvzC79OnXOvBkLfVs8Gw==}
 
   ajv-formats@2.1.1:
     resolution: {integrity: sha512-Wx0Kx52hxE7C18hkMEggYlEifqWZtYaRgouJor+WMdPnQyEK13vgEWyVNup7SoeeoLMsr4kf5h6dOW11I15MUA==}
@@ -4109,6 +4145,22 @@ snapshots:
   '@vitest/spy@5.1.0': {}
 
   '@xmldom/xmldom@0.9.12': {}
+
+  '@xterm/addon-search@0.17.0-beta.334(@xterm/xterm@6.1.0-beta.340)':
+    dependencies:
+      '@xterm/xterm': 6.1.0-beta.340
+
+  '@xterm/addon-unicode-graphemes@0.5.0-beta.334(@xterm/xterm@6.1.0-beta.340)':
+    dependencies:
+      '@xterm/xterm': 6.1.0-beta.340
+
+  '@xterm/addon-webgl@0.20.0-beta.333(@xterm/xterm@6.1.0-beta.340)':
+    dependencies:
+      '@xterm/xterm': 6.1.0-beta.340
+
+  '@xterm/headless@6.1.0-beta.338': {}
+
+  '@xterm/xterm@6.1.0-beta.340': {}
 
   ajv-formats@2.1.1:
     dependencies:

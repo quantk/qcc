@@ -406,4 +406,8 @@ pub struct TerminalResizedNotification {
     pub offset: u64,
     pub cols: u16,
     pub rows: u16,
+    /// Column and row of the cursor from 0, after the lines were wrapped anew. Absent when
+    /// it is not to be moved now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<(u16, u16)>,
 }

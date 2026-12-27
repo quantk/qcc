@@ -375,7 +375,7 @@ struct Actor {
     last_typist: Typist,
     /// Where the output stood when the agent last typed.
     agent_typed_at: u64,
-    /// Enter was sent to the shell, which has not said yet what came of it.
+    /// Until when a line that was entered counts as about to run, unless the shell says so.
     entered: Option<Instant>,
     ran: Option<Ran>,
     queued: Option<Queued>,
@@ -603,7 +603,7 @@ impl Actor {
                 if typed && result.is_ok() {
                     self.last_typist = Typist::User;
                     self.half_typed = self.at_prompt && !ends_line(&bytes);
-                    self.entered = bytes.ends_with(b"\r").then(Instant::now);
+                    self.on_enter(bytes.ends_with(b"\r"));
                 }
                 let _ = reply.send(result);
             }
@@ -693,7 +693,8 @@ impl Actor {
             tracing::warn!(%error, "cannot resize a terminal");
         }
         self.answer(&report);
-        self.viewers.resized(self.recording.end(), size);
+        let cursor = self.emulator.cursor();
+        self.viewers.resized(self.recording.end(), size, cursor);
     }
 
     fn on_end(&mut self, status: ExitStatus) {
@@ -779,16 +780,23 @@ impl Actor {
     fn by_agent(&mut self, entered: bool) {
         self.last_typist = Typist::Agent;
         self.agent_typed_at = self.recording.end();
-        self.entered = entered.then(Instant::now);
+        self.on_enter(entered);
     }
 
     // Commands
 
+    /// A shell that reports its commands says soon what it made of a line; one that does
+    /// not gets a moment.
+    fn on_enter(&mut self, entered: bool) {
+        let grace = if self.integrated { 10 * LINE_EDITOR } else { LINE_EDITOR };
+        self.entered = entered.then(|| Instant::now() + grace);
+    }
+
     fn on_mark(&mut self, found: Found) {
-        self.entered = None;
         self.check_at = Instant::now();
         match found.mark {
             Mark::Started => {
+                self.entered = None;
                 self.at_prompt = false;
                 self.half_typed = false;
                 self.ran = Some(Ran { start: found.end, end: None });
@@ -807,6 +815,11 @@ impl Actor {
             Mark::Prompt => {
                 if let Some(ran) = &mut self.ran {
                     ran.end.get_or_insert(Ended { at: found.start, code: None });
+                }
+                // The line may have been typed ahead: the shell reads it only now, unless the
+                // program before took it.
+                if self.prompted && self.entered.is_some() {
+                    self.entered = Some(Instant::now() + LINE_EDITOR);
                 }
                 self.prompted = true;
                 self.at_prompt = true;
@@ -958,11 +971,8 @@ impl Actor {
 
     /// Whether nothing runs, nor is about to.
     fn idle(&self, now: Instant) -> bool {
-        // A shell that reports its commands says soon what it made of a line; one that
-        // does not gets a moment.
-        let grace = if self.integrated { 10 * LINE_EDITOR } else { LINE_EDITOR };
         self.queued.is_none()
-            && self.entered.is_none_or(|at| at + grace <= now)
+            && self.entered.is_none_or(|until| until <= now)
             && !self.starting()
             && self.running().is_none()
     }

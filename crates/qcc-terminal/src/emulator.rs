@@ -1,5 +1,5 @@
 use crate::ghostty::{Format, Library, Mode, Vm};
-use crate::{Look, Size};
+use crate::{Cell, Look, Size};
 
 /// The screen of a program: it reads what the program writes, answers its questions and
 /// can be drawn on another terminal or read as text.
@@ -73,6 +73,16 @@ impl Emulator {
 
     pub fn on_alternate_screen(&mut self) -> bool {
         self.vm.on_alternate_screen().unwrap_or(false)
+    }
+
+    /// Where the cursor stands, from 0, when a sequence that moves it there may be written
+    /// to another terminal that has read the same: not inside of another sequence.
+    pub fn cursor(&mut self) -> Option<Cell> {
+        if self.mode(Mode::Origin) || !self.vm.continuation().ok()?.is_empty() {
+            return None;
+        }
+        let (col, row) = self.vm.cursor().ok()?;
+        Some(Cell { col, row })
     }
 
     /// As the program set it: any text at all.

@@ -27,6 +27,13 @@ pub struct Size {
     pub rows: u16,
 }
 
+/// A place on the screen, from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cell {
+    pub col: u16,
+    pub row: u16,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub [u8; 3]);
 

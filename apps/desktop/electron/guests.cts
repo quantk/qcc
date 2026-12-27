@@ -518,6 +518,8 @@ const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host :
 /** What the app does about pages that open and close others. */
 export type Hearers = {
   send: Send;
+  /** What the app adds to a request of a page of its browser. */
+  headers: (url: string) => Record<string, string>;
   /** A page is gone; `apart`: it had a window of its own, so nothing brings it back. */
   closed: (page: PageRef, id: number, apart: boolean) => void;
   /** Gives a window of the user's a tab that stands for it. */
@@ -699,6 +701,10 @@ export class Guests {
     pages.setDisplayMediaRequestHandler((_, answer) => answer({}));
     // Sites serve their ordinary pages to an ordinary Chrome.
     pages.setUserAgent(pages.getUserAgent().replace(/ (Electron|qcc[\w-]*)\/\S+/g, ""));
+    // The app's own file servers answer no one without this (`fileServers.cts`).
+    pages.webRequest.onBeforeSendHeaders({ urls: ["http://127.0.0.1/*"] }, ({ url, requestHeaders }, send) => {
+      send({ requestHeaders: { ...requestHeaders, ...this.hearers.headers(url) } });
+    });
     pages.on("will-download", (event, item) => {
       // Asks where to save, and only for what the user clicked.
       if (!item.hasUserGesture()) return event.preventDefault();

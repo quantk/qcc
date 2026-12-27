@@ -18,7 +18,13 @@ vi.mock("electron", async () => {
       const fresh = Object.assign(new Emitter(), {
         setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {},
         setDisplayMediaRequestHandler: () => {}, setUserAgent: () => {}, getUserAgent: () => "Chrome",
-        webRequest: { onCompleted: () => {}, onErrorOccurred: () => {} },
+        webRequest: {
+          onCompleted: () => {},
+          onErrorOccurred: () => {},
+          onBeforeSendHeaders(this: { adds?: unknown }, filter: { urls: string[] }, handler: unknown) {
+            (fresh as { adds?: unknown }).adds = { filter, handler };
+          },
+        },
       });
       sessions.set(partition, fresh);
       return fresh;
@@ -82,6 +88,8 @@ class Contents extends EventEmitter {
 let host: never;
 const send = vi.fn();
 const adopt = vi.fn((_thread: string, _id: number) => Promise.resolve("2"));
+/** As the app's file servers answer. */
+const headers = (url: string): Record<string, string> => (url.startsWith("http://127.0.0.1:4000/") ? { "x-qcc-files-token": "secret" } : {});
 const closed = vi.fn();
 const throttle = vi.fn();
 let guests: InstanceType<typeof Guests>;
@@ -106,12 +114,28 @@ beforeEach(() => {
   vi.clearAllMocks();
   made.windows.length = 0;
   host = Object.assign(new EventEmitter(), { isDestroyed: () => false, setBackgroundThrottling: throttle }) as never;
-  guests = new Guests({ send, adopt, closed });
+  guests = new Guests({ send, adopt, closed, headers });
   partition = guests.prepare("prj_1");
   guests.watch(host);
   page = new Contents(1, session.fromPartition(partition));
   (host as EventEmitter).emit("did-attach-webview", {}, page);
   guests.bind(host, { thread: "t1", page: "1" }, 1);
+});
+
+describe("the app's file servers", () => {
+  it("hear their token from the browser's sessions, and nobody else does", () => {
+    const { adds } = session.fromPartition(partition) as unknown as {
+      adds: { filter: { urls: string[] }; handler: (details: object, send: (answer: object) => void) => void };
+    };
+    expect(adds.filter.urls).toEqual(["http://127.0.0.1/*"]);
+    const sent = (url: string) => {
+      let answer: object = {};
+      adds.handler({ url, requestHeaders: { Accept: "*/*" } }, (said) => (answer = said));
+      return answer;
+    };
+    expect(sent("http://127.0.0.1:4000/a.js")).toEqual({ requestHeaders: { Accept: "*/*", "x-qcc-files-token": "secret" } });
+    expect(sent("http://127.0.0.1:5173/a.js")).toEqual({ requestHeaders: { Accept: "*/*" } });
+  });
 });
 
 describe("what a page of the user's opens", () => {

@@ -32,11 +32,13 @@ import {
   cookieJar,
   fitPage,
   keptPages,
+  moveServed,
   pageId,
   pageRef,
   parsePages,
   projectKey,
   sameAddress,
+  servedOrigin,
 } from "../../state/browser";
 import { store } from "../../state/store";
 import { sentPage } from "../../state/threadNotes";
@@ -88,10 +90,12 @@ type State = {
   handBackNotes: Readonly<Record<string, string>>;
   /** Pages that are drawn though nobody sees them. */
   awake: ReadonlySet<PageId>;
+  /** Pages of served files whose server cannot be started again, with why. */
+  unserved: Readonly<Record<string, string>>;
   profiles: BrowserProfiles;
 };
 
-let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, handBackNotes: {}, awake: new Set(), profiles: NO_PROFILES };
+let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, handBackNotes: {}, awake: new Set(), unserved: {}, profiles: NO_PROFILES };
 /** The pages shown, the latest first. */
 let recent: readonly PageId[] = [];
 /** The web contents of each page: news of one that was replaced is dropped. */
@@ -108,6 +112,7 @@ const profilesKnown = new Promise<void>((done) => (known = done));
 function set(patch: Partial<State>): void {
   if (patch.saved && patch.saved !== state.saved) saveJson(SAVED, patch.saved);
   state = { ...state, ...patch };
+  if (patch.saved) keepServers();
   for (const watcher of watchers) watcher();
 }
 
@@ -153,6 +158,78 @@ function save(id: PageId, patch: Partial<SavedPage>): void {
 function without<T>(record: Readonly<Record<string, T>>, keys: ReadonlySet<string>): Readonly<Record<string, T>> {
   if (![...keys].some((key) => key in record)) return record;
   return Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
+}
+
+// ----- files of threads' folders, served to the browser (`electron/fileServers.cts`) -----
+
+/** The origins last named to the app, as one string; null before any. */
+let needed: string | null = null;
+
+/** A file server stays while a tab of its own is there, or one that shows a page of its. */
+function keepServers(seen: readonly string[] = []): void {
+  const origins = new Set<string>();
+  for (const thread of Object.keys(state.saved)) {
+    for (const id of pagesOf(thread)) {
+      const { url, served } = savedPage(state, id);
+      for (const origin of [servedOrigin(url), served?.origin]) if (origin) origins.add(origin);
+    }
+  }
+  const list = [...origins].sort();
+  if (list.join() === needed && seen.length === 0) return;
+  needed = list.join();
+  browser.keepServers(list, seen).catch((error) => console.error("the browser's file servers:", error));
+}
+
+const portOf = (origin: string): number => Number(new URL(origin).port);
+
+/**
+ * A tab that comes to a served page by itself, as one a link opened, is brought back after a
+ * restart as the tab it came from is.
+ */
+function servedAt(id: PageId, url: string): Partial<SavedPage> {
+  const origin = servedOrigin(url);
+  if (!origin || savedPage(state, id).served?.origin === origin) return {};
+  const all = Object.values(state.saved).flatMap((kept) => Object.values(kept.pages));
+  const served = all.find((each) => each.served?.origin === origin)?.served;
+  return served ? { served } : {};
+}
+
+/** Starts the server a saved page is from, which did not outlive the app or its own tabs. */
+async function serveAgain(id: PageId): Promise<void> {
+  const { url, served } = savedPage(state, id);
+  if (!served || servedOrigin(url) !== served.origin) return;
+  const again = await browser.serveFile(pageRef(id).thread, served.file, portOf(served.origin));
+  if (again.origin !== served.origin) set({ saved: moveServed(state.saved, served.origin, again.origin) });
+  keepServers([again.origin]);
+}
+
+/** Tries again to serve a page whose server could not be started. */
+export function serveAnew(id: PageId): void {
+  void load(id);
+}
+
+/**
+ * Shows a file of the thread's folder as a web server would, so that its styles and scripts work:
+ * in the tab that has it, loaded anew, or in one more.
+ */
+export async function openFile(thread: string, file: string): Promise<void> {
+  const known = pagesOf(thread).map((id) => savedPage(state, id).served).find((served) => served?.file === file);
+  const { url, origin } = await browser.serveFile(thread, file, known ? portOf(known.origin) : undefined);
+  const pages = pagesOf(thread).filter((id) => !isApart(state, id));
+  const there =
+    pages.find((id) => sameAddress(addressOf(state, id), url)) ?? pages.find((id) => savedPage(state, id).served?.file === file);
+  const id = there ?? pages.find(isEmpty) ?? nextId(thread);
+  const shown = addressOf(state, id);
+  const drawn = contents.has(id);
+  save(id, { served: { file, origin } });
+  if (!there) openPage(id, url);
+  showPage(id);
+  // An agent at work there is not disturbed.
+  if (there && agentOf(state, id)?.control !== "agent") {
+    if (!sameAddress(shown, url)) goTo(id, url);
+    else if (drawn) pageOf(pageRef(id)).go("reload").catch(fail);
+  }
+  keepServers([origin]);
 }
 
 // ----- the tabs of a thread -----
@@ -259,6 +336,15 @@ async function load(id: PageId, made = false): Promise<void> {
   loading.add(id);
   try {
     await profilesKnown;
+    if (id in state.unserved) set({ unserved: without(state.unserved, new Set([id])) });
+    try {
+      await serveAgain(id);
+    } catch (error) {
+      set({ unserved: { ...state.unserved, [id]: errorMessage(error) } });
+      unload(new Set([id]));
+      if (made) throw error;
+      return;
+    }
     const jar = jarOf(thread);
     const partition = await browser.prepare(jar);
     const page: LoadedPage = { id, key: `page-${++counter}`, partition, jar, made };
@@ -622,7 +708,7 @@ export function startPages(): () => void {
     const id = pageId(page);
     if (contents.get(id) !== page.contents) return;
     set({ pages: { ...state.pages, [id]: page } });
-    if (/^https?:/.test(page.url) && !isApart(state, id)) save(id, { url: page.url });
+    if (/^https?:/.test(page.url) && !isApart(state, id)) save(id, { url: page.url, ...servedAt(id, page.url) });
   });
   const stopOpen = browser.onOpen(openFromPage);
   const stopGone = browser.onGone((ref) => forgetPage(pageId(ref)));
@@ -633,13 +719,18 @@ export function startPages(): () => void {
   };
   const stopProfiles = profilesApi.onChange(profilesCame);
   profilesApi.get().then(profilesCame, fail);
-  let threads = store().getState().threads;
+  let { threads, threadTabs } = store().getState();
   const stopStore = store().subscribe(() => {
-    const next = store().getState().threads;
-    if (next === threads) return;
-    threads = next;
+    const next = store().getState();
+    if (next.threadTabs !== threadTabs) {
+      threadTabs = next.threadTabs;
+      keepServers();
+    }
+    if (next.threads === threads) return;
+    threads = next.threads;
     forgetGone();
   });
+  keepServers();
   const stopTabs = store().onTabsClosed((thread, closed) => {
     for (const { kind, key } of closed) {
       if (kind !== PAGE_TAB) continue;

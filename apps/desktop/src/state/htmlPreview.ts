@@ -30,6 +30,22 @@ export function previewScale(pagePx: number | null, columnPx: number): number {
   return columnPx / pagePx;
 }
 
+/**
+ * What of a page its preview leaves out though the file asks for it: its scripts, and the
+ * stylesheets it has beside it.
+ */
+export function leftOutOfPreview(html: string): { scripts: boolean; styles: boolean } {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const scripts = [...page.querySelectorAll("script")].some((script) =>
+    /^(|module|(text|application)\/(java|ecma)script)$/i.test(script.getAttribute("type")?.trim() ?? ""),
+  );
+  const styles = [...page.querySelectorAll("link[href]")].some((link) => {
+    const href = link.getAttribute("href")!.trim();
+    return /(^|\s)stylesheet(\s|$)/i.test(link.getAttribute("rel") ?? "") && href !== "" && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href);
+  });
+  return { scripts, styles };
+}
+
 function languageNames(className: unknown): string[] {
   return Array.isArray(className) ? className.map(String) : String(className ?? "").split(" ");
 }

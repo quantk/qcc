@@ -10,6 +10,7 @@ import {
   keptPages,
   loopbackAddresses,
   mentionedPages,
+  servedOrigin,
   servedPages,
   pageId,
   pageNames,
@@ -85,14 +86,26 @@ it("tells a page from others and its thread from its id", () => {
 
 describe("parsePages", () => {
   it("brings back what was saved", () => {
-    const page = { url: "http://localhost:5173/", chosenSize: "phone", expandedSize: "desktop", scheme: "dark", own: true, apart: false };
+    const page = { url: "http://localhost:5173/", chosenSize: "phone", expandedSize: "desktop", scheme: "dark", own: true, apart: false, served: null };
     const saved = { t1: { pages: { "2": page, "5": NEW_PAGE }, next: 9, last: "5" } };
     expect(parsePages(saved)).toEqual(saved);
   });
 
   it("makes the one page a thread had its first tab, as it was", () => {
     const page = { url: "http://localhost:5173/a", chosenSize: "phone", expandedSize: "desktop", scheme: "dark" };
-    expect(parsePages({ t1: page })).toEqual({ t1: { pages: { "1": { ...page, own: false, apart: false } }, next: 2, last: "1" } });
+    expect(parsePages({ t1: page })).toEqual({ t1: { pages: { "1": { ...page, own: false, apart: false, served: null } }, next: 2, last: "1" } });
+  });
+
+  it("keeps which file a tab is served from, and nothing that names another kind of server", () => {
+    const served = (value: unknown) => parsePages({ t: { pages: { "1": { served: value } } } }).t!.pages["1"]!.served;
+    const kept = { file: "site/index.html", origin: "http://127.0.0.1:4000" };
+    expect(served(kept)).toEqual(kept);
+    for (const bad of [null, "x", { file: "", origin: kept.origin }, { file: "a", origin: "https://example.com" }, { file: "a", origin: `${kept.origin}/x` }]) {
+      expect(served(bad)).toBeNull();
+    }
+    expect(servedOrigin("http://127.0.0.1:4000/a?b")).toBe("http://127.0.0.1:4000");
+    expect(servedOrigin("http://127.0.0.1:4000.evil.example/")).toBeNull();
+    expect(servedOrigin("http://localhost:4000/")).toBeNull();
   });
 
   it("gives no number twice, whatever is written there", () => {

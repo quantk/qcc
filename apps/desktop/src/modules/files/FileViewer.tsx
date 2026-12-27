@@ -144,6 +144,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const surface = useSourceSurface(documents);
   usePosition({ thread, params, tab }, document, surface);
   const caret = useCaret(document, surface, line, params.column, tab.opened);
+  const offered = actions.filter((action) => action.when?.(context) ?? true);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -172,11 +173,9 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
             ))}
           </span>
         )}
-        {actions
-          .filter((action) => action.when?.(context) ?? true)
-          .map((action) => (
-            <action.render key={action.id} {...context} />
-          ))}
+        {offered.map((action) => (
+          <action.render key={action.id} {...context} />
+        ))}
         <Button
           variant="ghost"
           size="icon-xs"
@@ -187,6 +186,10 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           <RefreshCwIcon className={read.state === "reading" ? "animate-spin" : undefined} />
         </Button>
       </div>
+      {rendering === "html" &&
+        !asSource &&
+        text !== null &&
+        offered.map((action) => action.previewNote && <action.previewNote key={action.id} {...context} text={text} />)}
       {read.state === "failed" ? (
         <div className="notice error m-3">{read.error}</div>
       ) : !shown ? (

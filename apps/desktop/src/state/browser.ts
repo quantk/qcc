@@ -45,7 +45,15 @@ export type SavedPage = {
   own: boolean;
   /** It has a window of its own, which does not outlive the app: nothing of it is brought back. */
   apart: boolean;
+  /**
+   * The tab has shown a file of the thread's folder, served by the app at `origin`. The server
+   * does not outlive the app: by this it is started again.
+   */
+  served: ServedFrom | null;
 };
+
+/** `file` is relative to the thread's folder. */
+export type ServedFrom = { file: string; origin: string };
 
 /** The pages of a thread by the numbers of their tabs. */
 export type KeptPages = {
@@ -58,7 +66,7 @@ export type KeptPages = {
 
 export type SavedPages = Readonly<Record<string, KeptPages>>;
 
-export const NEW_PAGE: SavedPage = { url: "", chosenSize: null, expandedSize: "fit", scheme: "system", own: false, apart: false };
+export const NEW_PAGE: SavedPage = { url: "", chosenSize: null, expandedSize: "fit", scheme: "system", own: false, apart: false, served: null };
 export const NO_PAGES: KeptPages = { pages: {}, next: 1, last: null };
 
 /** Names a page among those of all threads. */
@@ -77,7 +85,7 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function parsePage(entry: Json): SavedPage {
-  const { url, chosenSize, size, expandedSize, scheme, own, apart } = entry;
+  const { url, chosenSize, size, expandedSize, scheme, own, apart, served } = entry;
   // Kept as `size` before it could be set for all: then `desktop` was what nobody had chosen.
   const chosen = chosenSize === undefined && size !== "desktop" ? size : chosenSize;
   return {
@@ -87,7 +95,40 @@ function parsePage(entry: Json): SavedPage {
     scheme: scheme === "light" || scheme === "dark" ? scheme : "system",
     own: own === true,
     apart: apart === true,
+    served: parseServed(served),
   };
+}
+
+function parseServed(value: unknown): ServedFrom | null {
+  if (!isObject(value)) return null;
+  const { file, origin } = value;
+  return typeof file === "string" && file !== "" && typeof origin === "string" && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin)
+    ? { file, origin }
+    : null;
+}
+
+/** Where an address is on the app's kind of file server; null for one that is on none. */
+export function servedOrigin(url: string): string | null {
+  return /^http:\/\/127\.0\.0\.1:\d{1,5}(?=[/?#]|$)/.exec(url)?.[0] ?? null;
+}
+
+/** The server is at another origin now: what named the old one follows it. */
+export function moveServed(saved: SavedPages, from: string, to: string): SavedPages {
+  const moved = (url: string) => (servedOrigin(url) === from ? to + url.slice(from.length) : url);
+  return Object.fromEntries(
+    Object.entries(saved).map(([thread, kept]) => [
+      thread,
+      {
+        ...kept,
+        pages: Object.fromEntries(
+          Object.entries(kept.pages).map(([page, each]) => [
+            page,
+            { ...each, url: moved(each.url), served: each.served?.origin === from ? { ...each.served, origin: to } : each.served },
+          ]),
+        ),
+      },
+    ]),
+  );
 }
 
 const isNumber = (page: string): boolean => /^[1-9]\d{0,8}$/.test(page);

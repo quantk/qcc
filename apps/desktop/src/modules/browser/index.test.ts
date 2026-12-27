@@ -7,6 +7,7 @@ vi.mock("../../api/platform", () => platform);
 vi.mock("../../api/browser", () => ({
   browser: {
     setShortcuts: () => Promise.resolve(),
+    keepServers: () => Promise.resolve(),
     onPage: () => () => {},
     onKey: () => () => {},
     onOpen: () => () => {},
@@ -38,8 +39,8 @@ afterEach(() => {
 });
 
 it("adds nothing in another browser, where links work as they do", async () => {
-  const { blocks, layers, linkTargets, badges, settingsSections } = (await activated(false)).getSnapshot();
-  expect([...blocks, ...layers, ...linkTargets, ...badges, ...settingsSections]).toEqual([]);
+  const { blocks, layers, linkTargets, badges, settingsSections, fileActions } = (await activated(false)).getSnapshot();
+  expect([...blocks, ...layers, ...linkTargets, ...badges, ...settingsSections, ...fileActions]).toEqual([]);
 });
 
 it("takes links to this computer in the app's window, and no others", async () => {

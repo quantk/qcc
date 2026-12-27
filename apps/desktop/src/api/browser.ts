@@ -19,6 +19,7 @@ import type {
   PageRef,
   PageState,
   Picture,
+  ServedFile,
   SiteAnswer,
   SitePermission,
   SiteQuestion,
@@ -33,7 +34,7 @@ import { invoke, subscribe } from "./invoke";
 
 export type {
   AgentRule, AllowedSite, BrowserProfile, BrowserProfiles, ImportReport, ImportSites, ImportSource, LinkRule, MissedReason,
-  Box, ColorScheme, Inspected, PageAgent, PageKey, PageOpened, PageRef, PageState, Picture, SiteAnswer, SitePermission, SiteQuestion, ThreadAgent, ThreadPage, ThreadPages, WindowRequest,
+  Box, ColorScheme, Inspected, PageAgent, PageKey, PageOpened, PageRef, PageState, Picture, ServedFile, SiteAnswer, SitePermission, SiteQuestion, ThreadAgent, ThreadPage, ThreadPages, WindowRequest,
 };
 
 export type PageMove = "back" | "forward" | "reload" | "reload-all" | "stop";
@@ -76,6 +77,13 @@ export function pageOf({ thread, page }: PageRef): PageControl {
 }
 
 export const browser = {
+  /**
+   * The address at which a file of the thread's folder is served to the browser, with what it
+   * names beside it. `port`: the one the folder's server had before.
+   */
+  serveFile: (thread: string, path: string, port?: number) => invoke<ServedFile>("files_serve", { thread, path, port }),
+  /** Which origins tabs need: the file servers of no other stay. `seen`: those just given. */
+  keepServers: (origins: readonly string[], seen: readonly string[]) => invoke<void>("files_keep", { origins, seen }),
   /** Sets up a set of cookies and storage (`cookieJar`); resolves to its partition. */
   prepare: (jar: string) => invoke<string>("browser_prepare", { jar }),
   /** Forgets everything sites have kept in a jar, and reloads its pages. */

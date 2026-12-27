@@ -138,7 +138,7 @@ export function ThreadRow({
         <RowTitle thread={thread} status={status} mark={mark} now={now}>
           <span
             className={cn(
-              "min-w-0 flex-1 truncate text-[13px]",
+              "min-w-0 flex-1 truncate text-compact",
               parent && "font-medium",
               unread && "font-semibold",
               child && !unread && !selected && "text-foreground/80",
@@ -155,7 +155,7 @@ export function ThreadRow({
           <FamilyCount row={row} />
         ) : (
           !child && (
-            <span className="min-w-[3ch] flex-none text-right text-[11px] text-muted-foreground tabular-nums">
+            <span className="min-w-[3ch] flex-none text-right text-count text-muted-foreground tabular-nums">
               {relativeTime(thread.updated_at, now)}
             </span>
           )

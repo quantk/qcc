@@ -334,7 +334,7 @@ function RequestHistory({ points, window, buffer }: { points: readonly UsagePoin
           <div key={first + index} className="flex h-full min-w-0 flex-1 items-end" onMouseEnter={() => setHovered(index)}>
             <div
               className={cn(
-                "w-full rounded-t-[3px] transition-colors duration-(--motion-fast)",
+                "w-full rounded-t-xs transition-colors duration-(--motion-fast)",
                 index === focus ? "bg-primary" : index === latest ? "bg-primary/80" : "bg-primary/35",
               )}
               style={{ height: `${Math.max(2, (value / scale) * 100)}%` }}

@@ -67,7 +67,7 @@ function RefreshButton({ label = false }: { label?: boolean }) {
 function WindowRow({ window }: { window: WindowView }) {
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-baseline gap-2 text-[13px]">
+      <div className="flex items-baseline gap-2 text-compact">
         <span className="min-w-0 flex-1 truncate">{window.name}</span>
         <span className={cn("font-medium tabular-nums", textColor[window.level])}>{window.percent}%</span>
       </div>
@@ -100,7 +100,7 @@ export function ProviderLimitsDetails({ id, name, limits }: { id: ProviderId; na
         </span>
       </header>
       {windows.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-compact text-muted-foreground">
           This account has no subscription limits (an API key or a cloud provider).
         </p>
       ) : (
@@ -223,14 +223,14 @@ export function LimitsView() {
         <h2 className="flex-1 text-sm font-semibold">Subscription usage limits</h2>
         <RefreshButton label />
       </div>
-      {providers.length === 0 && <p className="text-[13px] text-muted-foreground">No agent reports usage limits.</p>}
+      {providers.length === 0 && <p className="text-compact text-muted-foreground">No agent reports usage limits.</p>}
       {known.map((entry) => (
         <ProviderLimitsDetails key={entry.id} {...entry} />
       ))}
       {providers
         .filter((provider) => !known.some((entry) => entry.id === provider.id))
         .map((provider) => (
-          <p key={provider.id} className="text-[13px] text-muted-foreground">
+          <p key={provider.id} className="text-compact text-muted-foreground">
             {provider.name}: not known yet.
           </p>
         ))}

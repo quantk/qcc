@@ -156,7 +156,7 @@ function Mark({ badge, apart }: { badge: ViewBadge | null; apart: boolean }) {
     return (
       <Badge
         aria-hidden
-        className={cn("pointer-events-none h-4 min-w-4 px-1 text-[10px] tabular-nums", apart && "absolute -top-0.5 -right-1 ring-2 ring-muted", tone)}
+        className={cn("pointer-events-none h-4 min-w-4 px-1 text-count tabular-nums", apart && "absolute -top-0.5 -right-1 ring-2 ring-muted", tone)}
       >
         {badge.count > 99 ? "99+" : badge.count}
       </Badge>

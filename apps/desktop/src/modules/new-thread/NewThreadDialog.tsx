@@ -35,7 +35,7 @@ const DRAFT = "\u0000new-thread";
 
 /** A select drawn as a chip: as wide as its value, a finger's height on a phone. */
 const CHIP =
-  "h-8 w-auto max-w-full min-w-0 gap-1.5 rounded-control px-2.5 text-meta font-normal narrow:h-9 [&_svg:not([class*='size-'])]:size-3.5";
+  "h-8 w-auto max-w-full min-w-0 gap-1.5 rounded-control px-2.5 font-normal narrow:h-9 [&_svg:not([class*='size-'])]:size-3.5";
 /** The chips inside the message's frame have no border of their own. */
 const INNER_CHIP = `${CHIP} border-transparent bg-muted/60 hover:bg-muted dark:bg-muted/60 dark:hover:bg-muted`;
 
@@ -134,7 +134,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
           <AgentCards providers={providers} value={provider?.id} onChange={setPicked} />
 
           <InputGroup
-            className={cn("rounded-card", files.dragging && "border-primary ring-3 ring-primary/30")}
+            className={cn(files.dragging && "border-primary ring-3 ring-primary/30")}
             // In a browser a drop arrives here; the app's window hands it to the hook itself.
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
@@ -224,7 +224,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   </div>
                   {chosenEnvironment && environments.length > 1 && (
                     <Field>
-                      <FieldLabel className="text-meta text-muted-foreground">Kind of copy</FieldLabel>
+                      <FieldLabel className="text-muted-foreground">Kind of copy</FieldLabel>
                       <Choice
                         aria-label="Kind of copy"
                         className="w-full"
@@ -236,7 +236,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   )}
                   {chosenEnvironment && (
                     <Field>
-                      <FieldLabel htmlFor="new-thread-base" className="text-meta text-muted-foreground">
+                      <FieldLabel htmlFor="new-thread-base" className="text-muted-foreground">
                         Start from
                       </FieldLabel>
                       <Input
@@ -438,7 +438,7 @@ function AgentCards(props: {
             aria-checked={chosen}
             onClick={() => props.onChange(candidate.id)}
             className={cn(
-              "h-10 min-w-0 justify-start gap-item rounded-card px-3 narrow:h-11",
+              "h-10 min-w-0 justify-start gap-item px-3 narrow:h-11",
               chosen && "border-primary bg-(--brand-bg) hover:bg-(--brand-bg) dark:bg-(--brand-bg) dark:hover:bg-(--brand-bg)",
             )}
           >

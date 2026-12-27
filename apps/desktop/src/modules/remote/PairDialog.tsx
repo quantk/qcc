@@ -38,7 +38,7 @@ export function PairDialog({ api, close }: { api: WebSocketApi; close: () => voi
               setWrong(false);
             }}
           />
-          {wrong && <p className="text-[13px] text-destructive">This is not a pairing link or token.</p>}
+          {wrong && <p className="text-compact text-destructive">This is not a pairing link or token.</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
               Later

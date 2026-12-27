@@ -305,7 +305,7 @@ function Bar({ id, thread, page, url }: ViewProps & { page: PageState | undefine
         >
           <TerminalIcon />
           {problems > 0 && (
-            <Badge className="pointer-events-none absolute -top-1 -right-1 h-4 min-w-4 bg-(--red) px-1 text-[10px] text-background tabular-nums">
+            <Badge className="pointer-events-none absolute -top-1 -right-1 h-4 min-w-4 bg-(--red) px-1 text-count text-background tabular-nums">
               {problems > 99 ? "99+" : problems}
             </Badge>
           )}

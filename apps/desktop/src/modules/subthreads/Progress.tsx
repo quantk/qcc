@@ -88,7 +88,7 @@ export function Segments(props: { segments: readonly Segment[]; wide?: boolean; 
           key={index}
           className={cn(
             "transition-colors duration-(--motion-base)",
-            wide ? "h-1 min-w-1 flex-1 rounded-full" : "h-[7px] w-[15px] rounded-[2px]",
+            wide ? "h-1 min-w-1 flex-1 rounded-full" : "h-[7px] w-[15px] rounded-xs",
             segmentColor[segment],
           )}
         />

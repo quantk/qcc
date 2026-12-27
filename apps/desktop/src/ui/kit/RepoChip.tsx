@@ -16,8 +16,8 @@ export function RepoChip({ thread, className }: { thread: Thread; className?: st
         render={
           <span
             className={cn(
-              "inline-flex h-5 max-w-[45%] min-w-0 flex-none items-center gap-1 rounded-[4px] border border-foreground/15",
-              "bg-foreground/5 px-1.5 text-[11px] leading-none text-muted-foreground",
+              "inline-flex h-5 max-w-[45%] min-w-0 flex-none items-center gap-1 rounded-sm border border-foreground/15",
+              "bg-foreground/5 px-1.5 text-meta leading-none text-muted-foreground",
               className,
             )}
           />

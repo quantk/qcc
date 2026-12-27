@@ -277,7 +277,7 @@ function Marker(props: {
         />
       }
     >
-      {mark.number === null ? <Icon className="size-3.5" /> : <NumberBadge number={mark.number} className="h-3.5 min-w-3.5 text-[10px]" />}
+      {mark.number === null ? <Icon className="size-3.5" /> : <NumberBadge number={mark.number} className="h-3.5 min-w-3.5" />}
     </PopoverTrigger>
   );
 

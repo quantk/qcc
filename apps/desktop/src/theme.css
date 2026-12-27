@@ -48,6 +48,20 @@
   --timeline-mono-text: calc(var(--timeline-step-text) * 0.96);
 }
 
+/*
+ * The sizes Tailwind has no name for. The type scale is 12 (`text-xs`, `text-meta`), 13
+ * (`text-compact`), 14 (`text-sm`), 16 (`text-base`) and 18 (`text-lg`). Not `inline`, so that
+ * `.timeline-text` can scale them and `styles.css` can read them.
+ */
+@theme {
+  /* Secondary text: hints, sidebar rows, small buttons. */
+  --text-compact: 0.8125rem;
+  /* Paths and code outside the timeline, the size of `--timeline-mono-text`. */
+  --text-code: 0.78rem;
+  /* Counters and times, and the names under the phone's tabs, which 12px would cut off. */
+  --text-count: 0.6875rem;
+}
+
 @theme inline {
   --font-sans: var(--sans);
   --font-mono: var(--mono);
@@ -91,6 +105,7 @@
   --spacing-touch: var(--touch-target);
   --text-meta: var(--text-xs);
   --text-meta--line-height: var(--text-xs--line-height);
+  --spacing-header: 55px;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --color-faint: var(--text-faint);
   --color-info: var(--blue);
@@ -161,7 +176,10 @@
   .timeline-text {
     --text-scale: var(--timeline-text, 1);
     --spacing: calc(0.25rem * var(--text-scale));
+    --text-count: calc(0.6875rem * var(--text-scale));
     --text-xs: calc(0.75rem * var(--text-scale));
+    --text-code: calc(0.78rem * var(--text-scale));
+    --text-compact: calc(0.8125rem * var(--text-scale));
     --text-sm: calc(0.875rem * var(--text-scale));
     --text-base: calc(1rem * var(--text-scale));
     --text-lg: calc(1.125rem * var(--text-scale));

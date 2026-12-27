@@ -103,7 +103,7 @@ export function GroupSection({
           <CollapsibleTrigger
             data-group-heading
             className={cn(
-              "flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-[13px] font-semibold text-foreground",
+              "flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-compact font-semibold text-foreground",
               "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               color ? "hover:bg-foreground/6" : "hover:bg-card/70",
               group.kind === "folder" && "font-medium text-foreground/80",
@@ -169,7 +169,7 @@ export function GroupSection({
 /** Waiting comes first and stands out: an agent is stopped until the user answers it. */
 function Summary({ summary }: { summary: GroupSummary }) {
   return (
-    <span aria-label={summaryText(summary)} className="ml-auto flex flex-none items-center gap-1 pl-1 text-[11px] font-medium tabular-nums">
+    <span aria-label={summaryText(summary)} className="ml-auto flex flex-none items-center gap-1 pl-1 text-count font-medium tabular-nums">
       {summary.waiting > 0 && (
         <Pill className="bg-info text-background" tone="waiting" count={summary.waiting} inverted />
       )}

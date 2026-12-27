@@ -12,12 +12,12 @@ import { Button } from "@/components/ui/button";
 import { TOKEN_CLASS } from "@/lib/highlighter";
 import { cn } from "@/lib/utils";
 
-export const SEARCH_HIT_CLASS = "rounded-[2px] bg-(--yellow)/30";
-export const SEARCH_CURRENT_CLASS = "rounded-[2px] bg-(--yellow)/60 ring-1 ring-(--yellow)";
+export const SEARCH_HIT_CLASS = "rounded-xs bg-(--yellow)/30";
+export const SEARCH_CURRENT_CLASS = "rounded-xs bg-(--yellow)/60 ring-1 ring-(--yellow)";
 
 export const DECORATION_CLASSES: Record<SourceDecorationKind, string> = {
-  occurrence: "rounded-[2px] bg-(--blue)/20",
-  "occurrence-current": "rounded-[2px] bg-(--blue)/40 ring-1 ring-(--blue)",
+  occurrence: "rounded-xs bg-(--blue)/20",
+  "occurrence-current": "rounded-xs bg-(--blue)/40 ring-1 ring-(--blue)",
   link: "cursor-pointer underline decoration-(--blue) underline-offset-2",
   search: SEARCH_HIT_CLASS,
   "search-current": SEARCH_CURRENT_CLASS,

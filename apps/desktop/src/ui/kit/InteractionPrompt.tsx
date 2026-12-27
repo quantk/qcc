@@ -24,7 +24,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { QuestionsPrompt } from "./QuestionsPrompt";
 import { SecretPrompt } from "./SecretPrompt";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 function optionVariant(option: InteractionOption) {
   return option.kind === "allow" ? "default" : option.kind === "deny" ? "destructive" : "outline";

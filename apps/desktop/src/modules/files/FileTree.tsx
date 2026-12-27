@@ -161,7 +161,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
               data-path={path}
               data-dir={entry.dir || undefined}
               className={cn(
-                "flex w-full items-center gap-1.5 rounded-sm py-0.5 pr-2 text-left text-[13px] hover:bg-background",
+                "flex w-full items-center gap-1.5 rounded-sm py-0.5 pr-2 text-left text-compact hover:bg-background",
                 shown && "bg-background font-medium",
               )}
               style={style}
@@ -183,7 +183,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
               >
                 {entry.name}
               </span>
-              {kind && <ChangeKindMark kind={kind} className="text-[11px]" />}
+              {kind && <ChangeKindMark kind={kind} className="text-meta" />}
               {marked && <span className="size-1.5 flex-none rounded-full bg-(--orange)" title="Changed files inside" />}
             </button>
           </li>

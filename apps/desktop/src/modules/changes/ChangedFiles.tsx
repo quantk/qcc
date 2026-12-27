@@ -49,8 +49,8 @@ export function ChangedFiles({
                   title={file.path}
                   onClick={() => open(file.path)}
                 >
-                  <ChangeKindMark kind={file.kind} className="w-3 text-[11.5px]" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{name}</span>
+                  <ChangeKindMark kind={file.kind} className="w-3 text-meta" />
+                  <span className="min-w-0 flex-1 truncate font-mono text-code">{name}</span>
                   {file.additions != null && (
                     <span className={cn("flex-none text-xs", actions && "group-hover/file:invisible group-has-[[data-slot=button]:focus-visible]/file:invisible")}>
                       <DiffStat additions={file.additions} deletions={file.deletions ?? 0} />

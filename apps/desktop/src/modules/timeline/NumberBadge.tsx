@@ -5,7 +5,7 @@ export function NumberBadge({ number, className }: { number: number; className?:
   return (
     <span
       className={cn(
-        "grid h-[17px] min-w-[17px] flex-none place-items-center rounded-full bg-primary px-1 text-[11px] leading-none font-semibold text-primary-foreground tabular-nums",
+        "grid h-[17px] min-w-[17px] flex-none place-items-center rounded-full bg-primary px-1 text-count leading-none font-semibold text-primary-foreground tabular-nums",
         className,
       )}
     >

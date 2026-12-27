@@ -147,7 +147,7 @@ function Sources(props: { sources: readonly ImportSource[]; chosen: ImportSource
           >
             <span className="min-w-0 flex-1">
               <span className="block font-semibold">{source.browserName}</span>
-              <span className="block truncate text-[13px] text-muted-foreground" title={source.profileName}>
+              <span className="block truncate text-compact text-muted-foreground" title={source.profileName}>
                 {source.profileName}
               </span>
             </span>
@@ -335,7 +335,7 @@ function SiteList(props: {
                 style={{ height: ROW, transform: `translateY(${start}px)` }}
               >
                 <Checkbox checked={props.chosen.has(site)} disabled={props.disabled} onCheckedChange={() => toggle(site)} />
-                <span className="min-w-0 truncate font-mono text-[13px]">{site}</span>
+                <span className="min-w-0 truncate font-mono text-compact">{site}</span>
               </label>
             );
           })}

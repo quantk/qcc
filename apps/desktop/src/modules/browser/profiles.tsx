@@ -72,7 +72,7 @@ export function ProfileTag({ thread }: { thread: Thread }) {
           <InputGroupButton
             aria-label={`Browser profile: ${name}`}
             title={own ? `Profile “${name}”: its cookies and sign-ins` : `Cookies and sign-ins of ${project} only`}
-            className="h-5.5 min-w-0 p-0 font-normal"
+            className="h-6 min-w-0 p-0 font-normal"
           />
         }
       >

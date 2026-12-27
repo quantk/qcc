@@ -117,7 +117,7 @@ export function SourceLines({
         onMouseLeave={() => leaveSource(sessions)}
         onKeyDown={(event) => keySource(event, sessions)}
         // The background makes the scrolled layer opaque, so Chromium scrolls it off the main thread.
-        className="min-h-0 flex-1 overflow-auto bg-background font-[family-name:var(--mono)] text-[12.5px] outline-none"
+        className="min-h-0 flex-1 overflow-auto bg-background font-[family-name:var(--mono)] text-code outline-none"
       >
         <div className="relative min-w-full" style={{ height: virtualizer.getTotalSize(), width: `${widest + width + 9}ch` }}>
           {virtualizer.getVirtualItems().map((item) => {

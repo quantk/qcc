@@ -102,7 +102,7 @@ function Tab({ title, icon: Icon, active, onPress, badge }: TabProps) {
       aria-current={active ? "page" : undefined}
       aria-label={badge ? `${title}: ${badge.label}` : title}
       className={cn(
-        "flex min-h-touch min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-none border-0 bg-transparent px-0.5 pt-1.5 pb-1 text-[11px] leading-tight",
+        "flex min-h-touch min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-none border-0 bg-transparent px-0.5 pt-1.5 pb-1 text-count leading-tight",
         "transition-colors duration-(--motion-fast)",
         active ? "text-primary" : "text-muted-foreground",
       )}
@@ -114,7 +114,7 @@ function Tab({ title, icon: Icon, active, onPress, badge }: TabProps) {
           <span
             aria-hidden
             className={cn(
-              "absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground tabular-nums ring-2 ring-secondary",
+              "absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-count text-primary-foreground tabular-nums ring-2 ring-secondary",
               badge?.tone === "attention" && "bg-info text-background",
             )}
           >

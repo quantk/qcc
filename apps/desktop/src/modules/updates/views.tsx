@@ -51,7 +51,7 @@ export function AboutSettings() {
     <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
       <div className="min-w-60 flex-1">
         <h4 className="text-sm font-semibold">qcc {current ? `v${current}` : ""}</h4>
-        <p className="text-[13px] text-muted-foreground">{status(update, checkedAt, now)}</p>
+        <p className="text-compact text-muted-foreground">{status(update, checkedAt, now)}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <Button variant="outline" size="sm" disabled={checking} onClick={() => void checkForUpdates()}>

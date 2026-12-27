@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 import type { ItemStatus } from "../../api/protocol.gen";
 import type { StatusTone } from "../../state/status";

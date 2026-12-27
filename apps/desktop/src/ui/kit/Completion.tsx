@@ -238,7 +238,7 @@ export function CompletionList({ completion, id, className }: { completion: Comp
                   className="gap-2"
                 >
                   {Icon && <Icon className="size-4 text-muted-foreground" />}
-                  <span className="shrink-0 font-mono text-[13px]">
+                  <span className="shrink-0 font-mono text-compact">
                     <Highlighted text={item.label} positions={item.positions} />
                   </span>
                   {item.detail && (
@@ -248,7 +248,7 @@ export function CompletionList({ completion, id, className }: { completion: Comp
                   )}
                   {!item.detail && <span className="flex-1" />}
                   {item.badge && (
-                    <span className="shrink-0 rounded border px-1 text-[11px] text-muted-foreground">{item.badge}</span>
+                    <span className="shrink-0 rounded border px-1 text-meta text-muted-foreground">{item.badge}</span>
                   )}
                 </CommandItem>
               );

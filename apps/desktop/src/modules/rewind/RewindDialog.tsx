@@ -19,7 +19,7 @@ const FATE: Record<ChangeKind, string> = {
 
 function FileList({ files }: { files: readonly ChangedFile[] }) {
   return (
-    <ul className="max-h-48 overflow-y-auto rounded-md border border-border py-1 text-[13px]" aria-label="Files that change">
+    <ul className="max-h-48 overflow-y-auto rounded-md border border-border py-1 text-compact" aria-label="Files that change">
       {files.map((file) => (
         <li key={file.path} className="flex items-center gap-2 px-2.5 py-0.5">
           <ChangeKindMark kind={file.kind} />
@@ -40,10 +40,10 @@ function plural(count: number, one: string, many = `${one}s`): string {
 /** The files part of the dialog: the list, and what is and is not touched. */
 function FilesPart(props: { preview: RewindPreview; undo: boolean }) {
   const { preview, undo } = props;
-  if (preview.files_blocker) return <p className="text-[13px] text-muted-foreground">{preview.files_blocker}</p>;
+  if (preview.files_blocker) return <p className="text-compact text-muted-foreground">{preview.files_blocker}</p>;
   const checkpoint = preview.checkpoint?.slice(0, 12);
   return (
-    <div className="grid gap-2 text-[13px] text-muted-foreground">
+    <div className="grid gap-2 text-compact text-muted-foreground">
       {preview.files.length === 0 ? (
         <p>The files in {preview.cwd} are already as they were then: nothing changes.</p>
       ) : (
@@ -118,7 +118,7 @@ export function RewindDialog(props: { thread: Thread; turnId?: TurnId; undo?: bo
           </DialogDescription>
         </DialogHeader>
         {preview === null ? (
-          <p className="text-[13px] text-muted-foreground">Looking at the files…</p>
+          <p className="text-compact text-muted-foreground">Looking at the files…</p>
         ) : blocked ? (
           <p className="text-sm text-destructive">{blocked}</p>
         ) : undo ? (
@@ -139,7 +139,7 @@ export function RewindDialog(props: { thread: Thread; turnId?: TurnId; undo?: bo
           </label>
         )}
         {withFiles && sharing.length > 0 && (
-          <div className="flex items-start gap-2 text-[13px] text-(--yellow)">
+          <div className="flex items-start gap-2 text-compact text-(--yellow)">
             <TriangleAlertIcon className="mt-0.5 size-3.5 flex-none" />
             <div className="grid min-w-0 gap-0.5">
               <p>Also in this checkout; their agents will find the files changed:</p>

@@ -209,7 +209,7 @@ function Place({ thread, parent }: ThreadContext) {
 function Path({ path, home, label }: { path: string; home: string | null; label: string }) {
   return (
     <>
-      <code className="min-w-0 py-1 font-mono text-[12.5px] break-all" title={path}>
+      <code className="min-w-0 py-1 font-mono text-code break-all" title={path}>
         {tildePath(path, home)}
       </code>
       <CopyButton text={path} label={`Copy the ${label}`} />
@@ -220,7 +220,7 @@ function Path({ path, home, label }: { path: string; home: string | null; label:
 function Id({ label, value }: { label: string; value: string }) {
   return (
     <Row label={label}>
-      <code className="truncate font-mono text-[12.5px]" title={value}>
+      <code className="truncate font-mono text-code" title={value}>
         {value}
       </code>
       <CopyButton text={value} label={`Copy the ${label === "Base" ? "base" : label}`} />

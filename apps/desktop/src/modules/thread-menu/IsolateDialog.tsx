@@ -33,7 +33,7 @@ export function IsolateDialog({ thread, close }: { thread: Thread; close: () => 
           <Checkbox checked={carry} onCheckedChange={(checked) => setCarry(checked)} className="mt-0.5" />
           <span>
             Take the uncommitted changes along
-            <span className="block text-[13px] text-muted-foreground">
+            <span className="block text-compact text-muted-foreground">
               All of them, new files included, also any you made yourself: they leave this directory and continue in
               the worktree. Unchecked, the worktree starts clean and the changes stay here.
             </span>

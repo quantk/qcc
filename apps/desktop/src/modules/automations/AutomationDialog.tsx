@@ -105,7 +105,7 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
                 />
               </Field>
             </div>
-            <div className="-mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+            <div className="-mt-2 flex flex-wrap items-center gap-2 text-compact text-muted-foreground">
               <span>{described ?? "A cron expression (minute hour day month weekday), local time."}</span>
               <span className="flex-1" />
               {SCHEDULE_EXAMPLES.map((example) => (
@@ -182,7 +182,7 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
               <Field orientation="horizontal" className="items-start justify-between gap-4">
                 <div className="flex flex-col gap-0.5">
                   <FieldLabel htmlFor="automation-isolated">Separate git worktree</FieldLabel>
-                  <p className="text-[13px] text-muted-foreground">
+                  <p className="text-compact text-muted-foreground">
                     {draft.environment
                       ? "Each new thread works in a copy on a branch of its own; your checkout stays as it is."
                       : "Off: the agent works right in this directory."}
@@ -273,7 +273,7 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
               </FieldLabel>
             </Field>
           </FieldGroup>
-          {refusal && <p className="text-[13px] text-destructive">{refusal}</p>}
+          {refusal && <p className="text-compact text-destructive">{refusal}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
               Cancel

@@ -75,7 +75,7 @@ export function ForkDialog(props: { thread: Thread; turnId: TurnId; close: () =>
             disabled={restoring}
             onChange={(value) => setPlace((value as Place | null) ?? "same")}
           />
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-compact text-muted-foreground">
             {restoring
               ? "A worktree of its own, on a new branch from the commit the files were on then."
               : place === "environment"
@@ -92,7 +92,7 @@ export function ForkDialog(props: { thread: Thread; turnId: TurnId; close: () =>
           />
           <span>
             Restore the files as they were after this reply
-            <span className="block text-[13px] text-muted-foreground">
+            <span className="block text-compact text-muted-foreground">
               {files
                 ? filesNote(files)
                 : "No checkpoint holds them: the reply came before qcc saved checkpoints, or its directory is not a git checkout."}{" "}

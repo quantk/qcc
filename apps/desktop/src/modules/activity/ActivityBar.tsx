@@ -354,7 +354,7 @@ export function ActivityBar(context: ThreadContext) {
   // One stopped task has nothing to unfold: the line says it all.
   const folds = more > 0 || lead.kind !== "stopped" || lead.tasks.length > 1;
   return (
-    <Collapsible open={open && folds} onOpenChange={setOpen} className="@container/activity rounded-lg border bg-card text-[13px]">
+    <Collapsible open={open && folds} onOpenChange={setOpen} className="@container/activity rounded-lg border bg-card text-compact">
       <div className="flex min-h-[38px] min-w-0 items-center gap-1 pr-1.5">
         {folds ? (
           <CollapsibleTrigger

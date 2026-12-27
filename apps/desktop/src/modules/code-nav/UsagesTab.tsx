@@ -199,7 +199,7 @@ const UsageFileView = memo(function UsageFileView({
     ui.openTab(thread.id, { kind: FILE_TAB, params: { path: file.path, line: line.line, column: line.column } });
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="mb-2 overflow-hidden rounded-[7px] border">
+    <Collapsible open={open} onOpenChange={setOpen} className="mb-2 overflow-hidden rounded-lg border">
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 bg-[var(--panel)] px-2.5 py-[5px] text-left text-sm">
         <ChevronRightIcon className="size-3.5 flex-none text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
         <span className="diff-path min-w-0 truncate" title={file.path}>
@@ -209,13 +209,13 @@ const UsageFileView = memo(function UsageFileView({
         <span className="ml-auto flex-none text-xs text-muted-foreground tabular-nums">{file.count}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="border-t font-[family-name:var(--mono)] text-[12.5px]">
+        <div className="border-t font-[family-name:var(--mono)] text-code">
           {file.lines.map((line, index) => (
             <Button
               key={`${line.line}:${line.column}`}
               variant="ghost"
               title={`Open ${file.path}:${line.line}:${line.column}`}
-              className="flex h-5 w-full justify-start gap-0 rounded-none p-0 text-left font-[family-name:var(--mono)] text-[12.5px] leading-5 font-normal whitespace-pre focus-visible:bg-muted focus-visible:ring-0 active:not-aria-[haspopup]:translate-y-0"
+              className="flex h-5 w-full justify-start gap-0 rounded-none p-0 text-left font-[family-name:var(--mono)] text-code leading-5 font-normal whitespace-pre focus-visible:bg-muted focus-visible:ring-0 active:not-aria-[haspopup]:translate-y-0"
               onClick={() => go(line)}
             >
               <span

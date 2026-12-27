@@ -17,7 +17,7 @@ export function StopReport(props: { tasks: readonly StoppedTask[]; text: string 
       title={`You stopped ${tasks.length === 1 ? "a task" : plural(tasks.length, "task")} of the agent`}
       text={props.text}
     >
-      <ul className="flex flex-col border-t px-1 py-1 text-[13px]">
+      <ul className="flex flex-col border-t px-1 py-1 text-compact">
         {tasks.map((task) => {
           const Icon = WAIT_ICONS[task.kind];
           return (

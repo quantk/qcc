@@ -537,7 +537,7 @@ export function ChangesDiff({
           </div>
         )}
         <div
-          className="relative font-[family-name:var(--mono)] text-[12.5px]"
+          className="relative font-[family-name:var(--mono)] text-code"
           style={{ height: virtualizer.getTotalSize(), width, lineHeight: `${LINE_HEIGHT}px` }}
         >
           {items.map((item) => {
@@ -925,7 +925,7 @@ function PinnedRow({
       const wholeLabel = whole ? "Show only the changes" : "Show the whole file";
       return (
         <div
-          className={`flex overflow-hidden border bg-[var(--panel)] ${stuck ? "rounded-b-[7px] shadow-sm" : "rounded-t-[7px] border-b-0"}`}
+          className={`flex overflow-hidden border bg-[var(--panel)] ${stuck ? "rounded-b-lg shadow-sm" : "rounded-t-lg border-b-0"}`}
         >
           <Button
             variant="ghost"
@@ -970,7 +970,7 @@ function PinnedRow({
         </div>
       );
     case "end":
-      return <div className="mb-3 h-px rounded-b-[7px] border-x border-b" />;
+      return <div className="mb-3 h-px rounded-b-lg border-x border-b" />;
     case "head":
     case "below": {
       const content = file && (row.kind === "head" ? review.addon.head?.(file) : review.addon.below?.(file, row.index));

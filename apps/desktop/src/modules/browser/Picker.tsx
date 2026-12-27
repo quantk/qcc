@@ -178,7 +178,7 @@ function Mark(props: { label: string; width: number; height: number; rect: Rect;
         style={{ left: rect.left - 1, top: rect.top - 1, width: rect.width + 2, height: rect.height + 2 }}
       />
       <div
-        className="pointer-events-none absolute flex max-w-[calc(100%-8px)] gap-2 rounded-sm bg-primary px-1.5 font-mono text-[11px] leading-5 text-primary-foreground"
+        className="pointer-events-none absolute flex max-w-[calc(100%-8px)] gap-2 rounded-sm bg-primary px-1.5 font-mono text-meta leading-5 text-primary-foreground"
         style={{
           top: Math.min(Math.max(2, above ? rect.top - LABEL_HEIGHT - 3 : rect.top + 2), room.height - LABEL_HEIGHT - 2),
           ...(rightward ? { left: Math.max(4, rect.left - 1) } : { right: Math.max(4, room.width - rect.left - rect.width - 1) }),

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
-import { cn } from "cn"
+import { cn } from "@/lib/utils";
 
 import { POPUP_EDGE_GAP } from "@/components/ui/popup"
 

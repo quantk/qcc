@@ -47,7 +47,8 @@ WASM-плагинами.
 | `crates/qcc-plugins-bundle` | собирает `plugins/*` в wasm и встраивает в демон |
 | `crates/qcc-protocol` | методы JSON-RPC, пути и переменные окружения (`paths.rs`) |
 | `crates/qcc-client` | клиент протокола |
-| `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
+| `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `terminals/` (терминалы мимо общего цикла ядра, права агента на них), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
+| `crates/qcc-terminal` | терминалы тредов: шелл на PTY, экран Ghostty (официальный WASM в `vendor/`) под wasmtime, снимок и поток для нескольких зрителей с подтверждениями, метки команд в шелле; не знает ни тредов, ни RPC. Устройство — `researches/terminal.md` |
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
 | `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`): мост, зонды моделей и версий, каталог skill'ов и команд |
 | `crates/qcc-scope` | systemd-scope для демона, приложения и каждой сессии агента, чтобы нехватка памяти убивала одну сессию, а не весь qcc; без systemd ничего не делает |
@@ -58,7 +59,7 @@ WASM-плагинами.
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
 | `plugins/memory` | общая память агентов (`qcc memory`): журнал и записи в `kv`, поиск, индекс в начале сессии через `session-context`, выключение собственной памяти агентов (`native-memory`) |
 | `plugins/secrets` | skill `qcc-secrets`: как агентам пользоваться секретами (`qcc secret`), не видя значений |
-| `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`); skill `qcc-browser`: как смотреть и трогать страницу треда во встроенном браузере (`qcc browser`); skill `qcc-charts`: блоки ```` ```chart ````, ```` ```mermaid ```` и ```` ```html ````, которые рисует лента; короткий список возможностей ленты (`CONTEXT.md`) в начале каждой сессии через `session-context` |
+| `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`); skill `qcc-browser`: как смотреть и трогать страницу треда во встроенном браузере (`qcc browser`); skill `qcc-terminal`: когда брать общий терминал треда, а когда свой Bash (`qcc terminal`); skill `qcc-charts`: блоки ```` ```chart ````, ```` ```mermaid ```` и ```` ```html ````, которые рисует лента; короткий список возможностей ленты (`CONTEXT.md`) в начале каждой сессии через `session-context` |
 | `plugins/plugin-dev` | skill `qcc-plugins`: как агентам написать, собрать, установить и перезагрузить сторонний плагин qcc; тело `SKILL.md`, версия релиза и API плагинов подставляются при сборке |
 | `plugins/github` | pull request'ы ветки треда в правой панели (GitHub и GitHub Enterprise); один GraphQL-запрос, токен из секретов |
 | `plugins/gitlab` | merge request'ы ветки треда в правой панели; токен из секретов (`secrets`), API через `http` |

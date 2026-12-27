@@ -54,7 +54,8 @@ What the gateway does to keep others out:
   must come from a page of the gateway itself, which stops other sites from opening a WebSocket to
   it.
 - A device may not manage remote access (pair others, revoke, turn it off) and may not read
-  secret values (`secret.reveal`), which would cross the network in the clear.
+  secret values (`secret.reveal`), which would cross the network in the clear. For the same reason it
+  has no [terminals](desktop.md#terminal): the gateway refuses all of `terminal.*`.
 
 ## Turning it on
 

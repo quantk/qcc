@@ -113,6 +113,8 @@ at a time, deepest first, and prints a line per archived thread, the one asked f
   you archive included; the other branches are archived. No archived thread is left with live
   threads under it. The command prints why each thread stayed and exits with 1; run it again with
   `--force` to discard the uncommitted work, or commit it first.
+- **Programs in terminals.** A thread with a program running in one of its
+  [terminals](desktop.md#terminal) refuses too, and says which; `--stop-terminals` ends them.
 - `--no-descendants` archives only the thread and leaves its children as they are.
 - **Progress.** An archive that takes longer than 300 ms (removing large worktrees, agents slow to
   let go of their sessions) shows a live list on a terminal: each thread with its step (waiting,

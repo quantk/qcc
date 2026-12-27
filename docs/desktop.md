@@ -158,7 +158,8 @@ shows the same numbers as the "Context" tab;
 switching agent, model, effort and permission mode from chips beside the composer; archiving with a confirmation if the worktree
 has uncommitted work. Archiving a thread with threads under it asks first: the dialog lists every
 descendant that will be archived with it, marks the working ones (they are stopped) and the ones
-whose worktree has uncommitted work (it is discarded). An archive that takes longer than 300 ms
+whose worktree has uncommitted work (it is discarded). It asks as well when a program runs in a
+[terminal](#terminal) of one of them, and names it (it is ended). An archive that takes longer than 300 ms
 shows its progress in the dialog: a bar, every thread of the tree with its step (stopping the
 agent, removing its worktree, archived, not archived, kept) and how many are done; hiding the
 dialog lets the archive go on. A quick archive shows nothing extra. If a thread still refuses, the
@@ -479,8 +480,8 @@ diagrams, [charts](#charts), [HTML mockups](#html-mockups), [pictures](#pictures
 path and file paths in backticks, which become links. It asks the agent to use them only when they
 are clearer than prose. The format of charts is in the `qcc-charts` skill; with that skill off, the
 list tells the agent to use a table instead. The list is sent wherever the thread is read from, so
-it also says that outside the app a reply reads as its source. A line at the end tells the agent of
-[`qcc browser`](#agents-in-the-browser). To stop it, turn the plugin off
+it also says that outside the app a reply reads as its source. Two lines at the end tell the agent of
+[`qcc browser`](#agents-in-the-browser) and [`qcc terminal`](#agents-in-the-terminal). To stop it, turn the plugin off
 (`qcc plugin disable desktop`, which also takes away its skills); sessions started after that do
 not get it.
 
@@ -736,7 +737,7 @@ thread header shows and hides it. Its strip has, from the left:
   one, and shows the panel if it was hidden. The tab shown closes with its cross or `Ctrl+W`, any tab
   with the middle mouse button; the right-click menu has Close, Close others and Close all. Drag a tab
   to move it. When the tabs no longer fit, the strip scrolls sideways;
-- **+**, with everything the panel can open: **Page** `B` (one more page of the [browser](#browser)), **Files** `F`, **Changes** `D`,
+- **+**, with everything the panel can open: **Page** `B` (one more page of the [browser](#browser)), **Terminal** `T` (one more [terminal](#terminal)), **Files** `F`, **Changes** `D`,
   **Agents** `A` (in a thread that has started some), and plugins' sections such as **Merge
   requests** `M`. The letters work while the menu is open; a plugin's section gets the first letter of
   its title if nothing else has it. Beside some of them is what the app knows already: how many files
@@ -746,7 +747,7 @@ thread header shows and hides it. Its strip has, from the left:
   Under it stay the agent's last reply on one line and the message box with its cards. It stays
   expanded from tab to tab; **Show chat**, the same button or `Ctrl+B` brings the conversation back.
 
-What an agent opens by itself (a page in the browser) gets a tab, but neither shows the panel nor
+What an agent opens by itself (a page in the browser, a terminal) gets a tab, but neither shows the panel nor
 takes you away from the tab you are on.
 
 With no tab open, the panel shows its first page. "In this thread" has what there is to look at: the
@@ -1072,6 +1073,68 @@ Know the limits of this:
 - What a page says is marked in the output as the website's text, not instructions. That helps an agent
   to tell them apart and cannot make it.
 
+### Terminal
+
+A shell beside the chat, for you and the thread's agent alike. Open one with **+** → **Terminal** (`T`),
+with `Ctrl+Shift+~` or, if the thread has none, with ``Ctrl+` ``. It starts your login shell in the
+thread's directory: its worktree, if it has one. A thread may have up to 16, each a tab of the
+[side panel](#side-panel) named by its number and the program that runs in it.
+
+The shell runs in the daemon, not in the window. Closing or reloading the window ends nothing: when it
+is back, the terminal shows the same screen, `vim` or `htop` included, with up to 10 000 lines above it.
+Two windows can show one terminal; its size is that of the window you type in. A terminal ends when you
+close its tab, when its thread is archived and when the daemon stops. What it wrote is never saved to
+disk.
+
+- **Closing the tab** ends the shell. If a program runs in it, the app asks first; to keep it out of
+  sight, hide the side panel instead (`Ctrl+B`). Archiving a thread asks too and names what runs in its
+  terminals.
+- **When the shell has ended**, a line says with which code. What it wrote stays until you close the
+  tab, and **New terminal** opens another in its place.
+- **Keys.** Nearly all go to the program: `Ctrl+W`, `Ctrl+K` and `Esc` too, also with the
+  [Vim mode](#vim-mode) on. ``Ctrl+` `` goes from the terminal to the message box and back. The window
+  keeps `Ctrl+,`, the zoom and its shortcuts with `Shift`.
+- **Copy and paste**: `Ctrl+Shift+C` and `Ctrl+Shift+V`, or the right-click menu. In a program that uses
+  the mouse, hold `Shift` to select.
+- **Add to message**, over the terminal and in its menu, puts the selected text into the message box as
+  a block of code.
+- **Find**: `Ctrl+Shift+F`. `Enter` goes up from the latest match, `Shift+Enter` down.
+- **Links** open with `Ctrl`+click: addresses of this computer in the [browser](#browser) beside the
+  thread, others in the system's, paths of files that exist in the [file viewer](#files) at their line.
+  Hovering shows where a link goes.
+
+The colors are those of the app's theme, light or dark, and a program cannot change them. It cannot
+reach the clipboard either (OSC 52 is ignored): what it put there you would paste into a shell.
+
+There are no terminals in a [remote browser](remote-access.md), as its connection is not encrypted, and
+none on Windows. To have another shell than your login shell, start the daemon with
+`QCC_TERMINAL_SHELL=/path/to/shell`.
+
+#### Agents in the terminal
+
+An agent keeps its own shell for ordinary commands. What goes on for long or needs a screen (a dev
+server, logs, tests that watch, a REPL) it can run in a terminal here, where you see it live and can
+step in. It does so with [`qcc terminal`](cli.md#qcc-terminal), which the bundled `qcc-terminal` skill
+explains to every agent; you can run the same commands with `--thread`.
+
+A terminal the agent opens gets a tab with the agent's mark, behind the one you are on. While the agent
+works in a terminal, its tab has a dot and the line over it says so. You can type there at any time.
+
+An agent sees all terminals of its thread, and none of another. It types freely in those it has opened.
+In one of yours, which may be a root shell or another machine, a card over the message box shows what it
+wants to type and asks you:
+
+- **Allow once** is for this command only;
+- **Allow until it is closed** is for the terminal as long as it lives. The line over it then says that
+  the agent may type there, and the cross beside it takes that back;
+- **Deny** tells the agent to use a terminal of its own.
+
+If you hide the **Terminal permission** block, nobody asks you and your terminals stay closed to agents.
+
+This guards against an agent's mistakes, not against a hostile program: whatever runs as you can talk to
+the daemon as the app does. What programs write is marked in the output of `qcc terminal` as not being
+instructions, which helps an agent to tell them apart and cannot make it.
+
 ### Open in editor
 
 The file viewer has the same button for its file: the editor opens the file, started in the
@@ -1248,7 +1311,8 @@ When the cursor comes to a card that waits for you, the card has the keys: digit
 and `l` (or the first `Enter`) choose a button, and `Enter` on it presses it.
 
 A page in the [browser](#browser) has every key for itself, `Esc` too; `Ctrl+[` goes from it, or
-from any field, back to NORMAL.
+from any field, back to NORMAL. A [terminal](#terminal) has them too, all but ``Ctrl+` ``, which
+leads to the message box.
 
 ### Settings
 

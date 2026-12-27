@@ -280,7 +280,7 @@ works as a screen, a tab or a panel tab.
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
 | A block: a screen, a sidebar section, a section of the side panel, a tab over the conversation, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
-| A kind of tab in the side panel (a file, the diff of one file, a page), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`), `modules/browser` (`page`) |
+| A kind of tab in the side panel (a file, the diff of one file, a page), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`), `modules/browser` (`page`), `modules/terminal` (`terminal`) |
 | How the "+" menu offers a section, and what the summary and the panel's first page say of it | `menu` and `useGlance` of `ui.block` | `modules/changes`, `modules/lineage`, `modules/browser`, `modules/plugin-ui` |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
@@ -485,7 +485,7 @@ ui.tabKind<{ path: string; line?: number }>({
 ```
 
 `useTitle` and `useHint` stand in for `title` and `hint` where they change while the tab is open,
-`useBadge` puts a dot or a count on it, `hidden` keeps the tab out of the strip while its content stands elsewhere,
+`useBadge` puts a dot or a count on it, `mark` draws something in place of the icon, `hidden` keeps the tab out of the strip while its content stands elsewhere,
 and any module opens one without knowing who draws it:
 `ui.openTab(thread.id, { kind: "file", params: { path, line } })`. It says whether the
 kind is drawn at all, goes to the thread and shows its panel unless `{ select: false }`, and on a key
@@ -506,7 +506,7 @@ tabs kept (`qcc.thread-tabs`, the section shown, the pages); it runs once, when 
 The panel shows a tab, a pinned block or, with neither, its first page (`shell/PanelStart.tsx`): what
 there is in the thread and what can be opened. `ui/panel.ts` works out what the strip and the menu
 hold; `state/panelMenu.ts` gives the letters: a block's own (`menu.letter`) first, then for the others
-the first letter of the title if it is free. `menu.tab` says which tab an entry opens, a new one if it likes. A block with `menu.linked` is reached from elsewhere (Context from the
+the first letter of the title if it is free. `menu.tab` says which tab an entry opens, a new one if it likes, and `menu.open` does something else instead (a new terminal). A block with `menu.linked` is reached from elsewhere (Context from the
 summary), so the menu offers it only when the user placed it in the panel.
 
 `useGlance` is how the summary and the first page speak of a block without knowing it: a line for the
@@ -952,6 +952,38 @@ has the same preferences, session and guards, and nothing it asked for but its s
 served to the app's session only, and commands are answered only to the app's own page. The rules are
 in `policy.cts`, with tests. What a page says of itself (names, text, errors) is cut where it is read
 and quoted in the message (`noteMarkdown`), so that it can neither end the quote nor write markdown.
+
+### Terminals
+
+`modules/terminal` draws the terminals of a thread with xterm.js. The shells and their emulator, Ghostty,
+live in the daemon (`crates/qcc-terminal`), and the window is one of several viewers:
+`researches/terminal.md` (Russian) says why, and has the protocol and what was measured.
+
+`live.ts` follows `terminal.watch` for all threads and keeps a tab for each terminal: one without a tab
+would be a program nobody sees. A `Screen` (`screen.ts`) lives only while its tab is shown and is made
+from a snapshot each time. xterm.js comes with the first of them (`lazy`), and draws with WebGL where
+that works.
+
+What is drawn has to be what the daemon has, so xterm.js is held to it:
+
+- **It never answers a program** (`silence.ts`). The daemon's emulator does; a second answer would be
+  typed into the program, and a snapshot would have old questions answered anew.
+- **It counts columns as Ghostty does** (`widths.ts`). The table comes from Ghostty itself:
+  `QCC_UPDATE_FIXTURES=1 cargo test -p qcc-terminal --test fixtures` writes `ghosttyWidths.json` and
+  `ghostty.fixture.json`, with which `widths.test.ts` compares screens. Run it when the vendored Ghostty
+  or xterm.js changes; the few differences that stay are listed in the test.
+- **Its size changes only where the daemon says so in the stream** (`stream.ts`), with the place of the
+  cursor, as the two reflow lines differently. `resize` of xterm.js parses at once what still waits, so
+  the stream keeps a queue of its own.
+- **It acknowledges what it has parsed** (`terminal.ack`). The daemon sends no more than 512 KiB ahead.
+
+`keys.ts` says which keys stay the window's. `finder.ts` goes around a bug of the search addon. Pasting
+from the menu goes through the main process (`paste`), so the page needs no right to read the clipboard.
+The colors are the `--ansi-*` tokens of `styles.css` and the theme's own; `look.ts` turns them into what
+xterm.js knows and tells the daemon, which answers programs that ask.
+
+The xterm.js packages are one set of betas, pinned: `addon-unicode-graphemes` needs one, and mixed
+versions do not work together. Update all of them at once.
 
 ### Voice input
 

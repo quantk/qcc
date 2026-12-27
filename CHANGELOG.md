@@ -4,6 +4,29 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [Unreleased]
+
+Protocol version 42: update the daemon, the CLI and the app together. The plugin API stays at 0.20.
+
+### Added
+
+- Terminals beside the chat, in the desktop app: your login shell in the thread's directory, in as many
+  tabs as you need, with search, links to the thread's files and dev servers, and **Add to message** for
+  what you have selected. The shells live in the daemon, so closing the window ends nothing. See
+  [Terminal](docs/desktop.md#terminal).
+- Agents can use the same terminals: run a dev server, a REPL or tests that watch where you see them, with
+  `qcc terminal`, which the new `qcc-terminal` skill explains to them. In a terminal you opened an agent
+  has to ask first. See [Agents in the terminal](docs/desktop.md#agents-in-the-terminal).
+
+### Changed
+
+- Archiving a thread asks first when a program runs in one of its terminals; `qcc thread archive` refuses
+  without `--stop-terminals`.
+
+### Fixed
+
+- Many open tabs no longer make the side panel wider than its place.
+
 ## [0.14.0] - 2026-12-26
 
 Protocol version 40: the daemon, CLI and app of 0.13 cannot talk to those of this release; update

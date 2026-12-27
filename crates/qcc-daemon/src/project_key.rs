@@ -36,6 +36,19 @@ pub(crate) fn of_dir<'a>(
     Ok(ProjectKey { key: format!("path:{root}"), root })
 }
 
+/// The main checkout of the repository whose linked worktree `dir`, a canonical path,
+/// lies in. None outside one, and for the worktrees of a bare repository and for
+/// submodules, which stand for no checkout but themselves.
+pub(crate) fn main_checkout_of_worktree(dir: &Path) -> Option<PathBuf> {
+    let dot_git = dir.ancestors().map(|dir| dir.join(".git")).find(|path| path.exists())?;
+    if dot_git.is_dir() {
+        return None;
+    }
+    let repository = Repository::around(dir)?;
+    // The root is above the common folder only for a `.git` of a checkout.
+    (repository.root != repository.common).then_some(repository.root)
+}
+
 /// A git repository as its files describe it.
 struct Repository {
     /// The `.git` folder shared by the main checkout and its worktrees.

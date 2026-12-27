@@ -169,10 +169,9 @@ impl Core {
             }
             // Which folders under it may be read, the host checked against the
             // plugin's `home-files` permission.
-            FileRoot::Home => std::env::var_os("HOME")
-                .filter(|home| !home.is_empty())
-                .map(PathBuf::from)
-                .ok_or_else(|| "the home folder is not known".to_owned()),
+            FileRoot::Home => {
+                self.config.home().ok_or_else(|| "the home folder is not known".to_owned())
+            }
         }
     }
 

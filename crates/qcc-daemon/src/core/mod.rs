@@ -43,6 +43,7 @@ mod desktop;
 mod environments;
 mod extensions;
 mod files;
+mod first_run;
 mod fork;
 mod limits;
 mod mcp;
@@ -616,6 +617,7 @@ impl Core {
             mcp_signed_in: Default::default(),
             fatal: None,
         };
+        core.settle_setup();
         core.load_secrets(migration);
         core.mcp_sync();
         core.remote.resume();

@@ -2287,6 +2287,82 @@ pub struct AgentsUpdatedNotification {
     pub result: AgentListResult,
 }
 
+// ----- first run --------------------------------------------------------------------
+
+/// A folder the user worked in with some agent, offered as a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct FoundFolder {
+    /// Canonical. A linked git worktree is its repository's main checkout.
+    pub path: String,
+    /// What an agent calls it, or the folder's own name.
+    pub name: String,
+    /// The agents it was used in.
+    pub providers: Vec<ProviderId>,
+    /// When it was last used, in milliseconds since the Unix epoch. Absent: no
+    /// agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<u64>,
+    /// How many sessions ran in it, as far as the agents count them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<u32>,
+    /// Used within the last 30 days.
+    pub recent: bool,
+    /// The project it already belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+}
+
+/// An agent whose folders could not be listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct DiscoverError {
+    pub provider: ProviderId,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ProjectDiscoverResult {
+    /// The latest used first.
+    pub folders: Vec<FoundFolder>,
+    pub errors: Vec<DiscoverError>,
+}
+
+// Asks every installed agent; only reads their files.
+method!(ProjectDiscover, "project.discover", Empty => ProjectDiscoverResult);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ProjectImportFolder {
+    pub path: String,
+    /// Absent: the folder's own name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ProjectImportParams {
+    pub folders: Vec<ProjectImportFolder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ProjectImportResult {
+    /// The projects made. A folder that already belongs to one makes none.
+    pub projects: Vec<Project>,
+}
+
+// A project for each folder.
+method!(ProjectImport, "project.import", ProjectImportParams => ProjectImportResult);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SetupStatus {
+    /// The first-run setup was finished or skipped.
+    pub completed: bool,
+    /// Worth showing: not completed, and there is neither a thread nor a project.
+    pub pending: bool,
+}
+
+method!(SetupGet, "setup.status", Empty => SetupStatus);
+
+method!(SetupComplete, "setup.complete", Empty => SetupStatus);
+
 // ----- settings ---------------------------------------------------------------------
 
 /// What the user set for the daemon. Kept in `<data>/settings.json`.
@@ -2318,6 +2394,10 @@ pub struct Settings {
     /// `plugin.disable`, which start and stop them: `settings.set` keeps it as it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_plugins: Vec<String>,
+    /// The first-run setup was finished or skipped. Changed only by
+    /// `setup.complete`: `settings.set` keeps it as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setup_completed: bool,
     /// A thread whose turn a usage limit cut off goes on by itself once the limit
     /// starts over, unless it is set otherwise (`thread.set_auto_resume`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

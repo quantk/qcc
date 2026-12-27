@@ -8,20 +8,20 @@ use qcc_protocol::methods::{
     CommandList, CommandRun, CommentAdd, CommentDelete, CommentList, CommentResolve, DaemonStatus,
     DaemonStatusResult, DesktopGet, DesktopPublish, DesktopSet, Empty, InteractionResolve,
     McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
-    PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectList, ProjectListResult,
-    ProjectUpdate, ProviderCommands, ProviderModels, ProviderRateLimits, ProviderSkills,
-    SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet,
-    SettingsSet, SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume,
-    ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
-    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
-    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
-    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
+    ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
+    ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
+    SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList,
+    SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
+    ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate,
+    ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
+    ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind, ThreadRewindPreview,
+    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode,
+    ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop,
+    ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
+    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
+    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
+    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -87,6 +87,16 @@ impl Core {
             }
             SettingsGet::NAME => responder.reply(Ok(self.settings_result())),
             AgentList::NAME => responder.reply(Ok(self.agent_list())),
+            ProjectDiscover::NAME => self.project_discover(responder),
+            ProjectImport::NAME => {
+                let result = params::<ProjectImport>(raw).and_then(|p| self.project_import(p));
+                responder.reply(result);
+            }
+            SetupGet::NAME => responder.reply(Ok(self.setup_status())),
+            SetupComplete::NAME => {
+                let result = self.setup_complete();
+                responder.reply(result);
+            }
             DesktopGet::NAME => {
                 let result =
                     params::<DesktopGet>(raw).and_then(|p| self.desktop_get(connection, p));

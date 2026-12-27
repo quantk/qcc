@@ -735,6 +735,7 @@ Group threads by project: named sets of repositories and folders.
 - [`qcc project icon`](#qcc-project-icon) — Set the icon the app draws for a project: a name from the app's icon set (`rocket`, `gamepad-2`), an emoji, or `none` for the default.
 - [`qcc project color`](#qcc-project-color) — Set the background of a project's threads in the app's sidebar: brand, red, orange, yellow, green, teal, blue, violet, pink, gray, or `none`.
 - [`qcc project delete`](#qcc-project-delete) — Delete a project. Its threads stay, outside any project.
+- [`qcc project import`](#qcc-project-import) — Make projects of folders you worked in with your agents.
 
 ### qcc project list
 
@@ -820,6 +821,18 @@ qcc project delete [OPTIONS] <PROJECT>
 ```
 
 - `<PROJECT>`
+
+### qcc project import
+
+Make projects of folders you worked in with your agents. Lists what the installed agents remember, latest first. Without folders, `--recent` or `--all` it asks which to import when run in a terminal, and otherwise only lists. With `--json` and nothing chosen it prints the list and imports nothing. Only folders are taken, not conversations, and nothing of the agents' is changed.
+
+```sh
+qcc project import [OPTIONS] [FOLDERS]...
+```
+
+- `<FOLDERS>` — Folders to import, listed or not.
+- `--all` — Every listed folder that is in no project yet.
+- `--recent` — Those used within the last 30 days.
 
 ## qcc automation
 

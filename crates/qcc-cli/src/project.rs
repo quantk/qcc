@@ -12,6 +12,8 @@ use qcc_domain::{IconColor, Project, ProjectIcon};
 
 use crate::{absolute, out, print_json};
 
+mod import;
+
 /// `none` on the command line is no color.
 #[derive(Clone, Copy)]
 pub(crate) struct Background(Option<IconColor>);
@@ -68,6 +70,22 @@ pub(crate) enum ProjectCommand {
     /// Delete a project. Its threads stay, outside any project.
     Delete {
         project: String,
+    },
+    /// Make projects of folders you worked in with your agents.
+    ///
+    /// Lists what the installed agents remember, latest first. Without folders, `--recent` or
+    /// `--all` it asks which to import when run in a terminal, and otherwise only lists. With
+    /// `--json` and nothing chosen it prints the list and imports nothing. Only folders are
+    /// taken, not conversations, and nothing of the agents' is changed.
+    Import {
+        /// Folders to import, listed or not.
+        folders: Vec<PathBuf>,
+        /// Every listed folder that is in no project yet.
+        #[arg(long, conflicts_with_all = ["folders", "recent"])]
+        all: bool,
+        /// Those used within the last 30 days.
+        #[arg(long, conflicts_with = "folders")]
+        recent: bool,
     },
 }
 
@@ -145,6 +163,11 @@ pub(crate) async fn run(
             let project = find_project(client, &project).await?;
             let params = ProjectUpdateParams { color: Some(color), ..update(&project) };
             client.call::<ProjectUpdate>(params).await?
+        }
+        ProjectCommand::Import { folders, all, recent } => {
+            let folders = folders.into_iter().map(absolute).collect::<anyhow::Result<Vec<_>>>()?;
+            import::run(client, folders, all, recent, json).await?;
+            return Ok(ExitCode::SUCCESS);
         }
         ProjectCommand::Delete { project } => {
             let project = find_project(client, &project).await?;

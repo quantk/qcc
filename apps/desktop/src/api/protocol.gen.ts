@@ -830,6 +830,12 @@ export type DirEntry = {
 	ignored?: boolean,
 };
 
+/**  An agent whose folders could not be listed. */
+export type DiscoverError = {
+	provider: ProviderId,
+	message: string,
+};
+
 export type Empty = Record<string, never>;
 
 /**  What a thread changed in its environment. */
@@ -1050,6 +1056,27 @@ export type ForkSupport = "none" |
 "latest" | 
 /**  From the end of any turn that reported a point. */
 "any";
+
+/**  A folder the user worked in with some agent, offered as a project. */
+export type FoundFolder = {
+	/**  Canonical. A linked git worktree is its repository's main checkout. */
+	path: string,
+	/**  What an agent calls it, or the folder's own name. */
+	name: string,
+	/**  The agents it was used in. */
+	providers: ProviderId[],
+	/**
+	 *  When it was last used, in milliseconds since the Unix epoch. Absent: no
+	 *  agent says.
+	 */
+	last_used?: number | null,
+	/**  How many sessions ran in it, as far as the agents count them. */
+	sessions?: number | null,
+	/**  Used within the last 30 days. */
+	recent: boolean,
+	/**  The project it already belongs to. */
+	project?: ProjectId | null,
+};
 
 /**
  *  A color from the app's palette. The app picks the shade for its light or dark
@@ -1645,6 +1672,12 @@ export type ProjectDeleteParams = {
 	id: ProjectId,
 };
 
+export type ProjectDiscoverResult = {
+	/**  The latest used first. */
+	folders: FoundFolder[],
+	errors: DiscoverError[],
+};
+
 export type ProjectIcon = 
 /**
  *  An icon of the app's set by its kebab-case name (`"rocket"`, `"gamepad-2"`).
@@ -1659,6 +1692,21 @@ color?: IconColor | null } |
 
 /**  Minted by the daemon when the user creates a project. */
 export type ProjectId = string;
+
+export type ProjectImportFolder = {
+	path: string,
+	/**  Absent: the folder's own name. */
+	name?: string | null,
+};
+
+export type ProjectImportParams = {
+	folders: ProjectImportFolder[],
+};
+
+export type ProjectImportResult = {
+	/**  The projects made. A folder that already belongs to one makes none. */
+	projects: Project[],
+};
 
 export type ProjectListResult = {
 	projects: Project[],
@@ -2227,6 +2275,11 @@ export type Settings = {
 	 */
 	disabled_plugins?: string[],
 	/**
+	 *  The first-run setup was finished or skipped. Changed only by
+	 *  `setup.complete`: `settings.set` keeps it as it is.
+	 */
+	setup_completed?: boolean,
+	/**
 	 *  A thread whose turn a usage limit cut off goes on by itself once the limit
 	 *  starts over, unless it is set otherwise (`thread.set_auto_resume`).
 	 */
@@ -2247,6 +2300,13 @@ export type SettingsResult = {
 
 export type SettingsSetParams = {
 	settings: Settings,
+};
+
+export type SetupStatus = {
+	/**  The first-run setup was finished or skipped. */
+	completed: boolean,
+	/**  Worth showing: not completed, and there is neither a thread nor a project. */
+	pending: boolean,
 };
 
 export type SkillFile = {
@@ -3723,6 +3783,10 @@ export type Methods = {
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
 	"agent.list": { params: Empty; result: AgentListResult },
+	"project.discover": { params: Empty; result: ProjectDiscoverResult },
+	"project.import": { params: ProjectImportParams; result: ProjectImportResult },
+	"setup.status": { params: Empty; result: SetupStatus },
+	"setup.complete": { params: Empty; result: SetupStatus },
 	"desktop.get": { params: DesktopGetParams; result: DesktopResult },
 	"desktop.set": { params: DesktopSetParams; result: DesktopResult },
 	"desktop.publish": { params: DesktopPublishParams; result: Empty },

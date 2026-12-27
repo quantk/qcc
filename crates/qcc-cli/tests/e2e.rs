@@ -75,6 +75,8 @@ impl Daemon {
             data_dir: data_dir.to_path_buf(),
             socket: data_dir.join("qccd.sock"),
             cache_dir: cache_dir(),
+            // Plugins read agents' files: never the developer's own.
+            home: Some(data_dir.join("home")),
             secrets_backend: qcc_daemon::SecretsBackend::File,
             web_dir: None,
             terminal_shell: Some(shell(data_dir)),
@@ -1064,6 +1066,7 @@ fn plugins_and_daemon_are_listed() {
         data_dir: dir.path().to_path_buf(),
         socket: daemon.socket.clone(),
         cache_dir: cache_dir(),
+        home: None,
         secrets_backend: qcc_daemon::SecretsBackend::File,
         web_dir: None,
         terminal_shell: None,
@@ -6853,7 +6856,8 @@ fn archiving_closes_the_terminals_unless_something_runs_in_them() {
 fn pretend_nothing_is_installed(daemon: &Daemon, dir: &Path) -> impl Fn(&str) + use<> {
     let missing = dir.join("missing");
     for program in ["claude", "codex", "opencode", "agy", "dsh"] {
-        let set = daemon.qcc(&["settings", "program", program, missing.join(program).to_str().unwrap()]);
+        let set =
+            daemon.qcc(&["settings", "program", program, missing.join(program).to_str().unwrap()]);
         assert!(set.ok, "{}", set.stderr);
     }
     let missing = missing.clone();
@@ -6952,5 +6956,120 @@ fn an_agent_hidden_before_stays_turned_off() {
     let daemon = Daemon::start(data.path());
     let echo = agent(&daemon, "echo");
     assert_eq!((&echo["choice"], &echo["enabled"]), (&false.into(), &false.into()), "{echo}");
+    daemon.stop();
+}
+
+#[test]
+fn folders_of_the_agents_are_imported_as_projects() {
+    use qcc_client::protocol::methods::{Empty, SetupComplete, SetupGet};
+
+    let data = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(data.path());
+    let install = pretend_nothing_is_installed(&daemon, data.path());
+    for program in ["claude", "codex", "dsh"] {
+        install(program);
+    }
+    let setup = || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let client = qcc_client::Client::connect(&daemon.socket).await.unwrap();
+            let status = client.call::<SetupGet>(Empty {}).await.unwrap();
+            (status.completed, status.pending)
+        })
+    };
+    assert_eq!(setup(), (false, true), "a clean install");
+
+    // What the agents keep, in the daemon's home.
+    let home = data.path().join("home");
+    let folder = |name: &str| {
+        let folder = home.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.canonicalize().unwrap()
+    };
+    let write = |path: &str, content: String| {
+        let path = home.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    };
+    let app = folder("work/app");
+    let lib = folder("work/lib");
+    // A worktree of the app, as `git worktree add` lays it out.
+    let task = folder("tasks/one/app");
+    let git = folder("work/app/.git/worktrees/one");
+    std::fs::write(git.join("commondir"), "../..\n").unwrap();
+    std::fs::write(task.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    let slug = task.display().to_string().replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    write(&format!(".claude/projects/{slug}/1.jsonl"), "{}\n".to_owned());
+    write(
+        ".claude.json",
+        serde_json::json!({
+            "oauthAccount": {"accessToken": "not to be read"},
+            "projects": {app.to_str().unwrap(): {}, task.to_str().unwrap(): {},
+                         "/nowhere/at/all": {}, home.to_str().unwrap(): {}},
+        })
+        .to_string(),
+    );
+    write(
+        ".codex/config.toml",
+        format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", app.display()),
+    );
+    let meta = serde_json::json!({"type": "session_meta", "payload": {"cwd": lib}});
+    write(".codex/sessions/2026/12/01/a.jsonl", format!("{meta}\n"));
+    write(".dsh/storages/workspace.json", "broken".to_owned());
+
+    let listed = daemon.qcc(&["project", "import", "--json"]);
+    assert!(listed.ok, "{}", listed.stderr);
+    let found = listed.json();
+    let folders: Vec<(String, Vec<String>)> = found["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|folder| {
+            let mut agents: Vec<String> =
+                serde_json::from_value(folder["providers"].clone()).unwrap();
+            agents.sort();
+            (folder["path"].as_str().unwrap().to_owned(), agents)
+        })
+        .collect();
+    let mut sorted = folders.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        [
+            (app.display().to_string(), vec!["claude-code".to_owned(), "codex".to_owned()]),
+            (lib.display().to_string(), vec!["codex".to_owned()]),
+        ],
+        "{found}"
+    );
+    assert_eq!(found["errors"], serde_json::json!([]), "{found}");
+    // Listing makes nothing, and without a terminal nothing is asked.
+    let printed = daemon.qcc(&["project", "import"]);
+    assert!(printed.stdout.contains("--recent"), "{}", printed.stdout);
+    assert_eq!(
+        daemon.qcc(&["project", "list", "--json"]).json()["projects"],
+        serde_json::json!([])
+    );
+
+    let imported = daemon.qcc(&["project", "import", "--all", "--json"]);
+    assert!(imported.ok, "{}", imported.stderr);
+    assert_eq!(imported.json()["projects"].as_array().unwrap().len(), 2);
+    // Again, and by name: what is a project already makes no other.
+    let again = daemon.qcc(&["project", "import", app.to_str().unwrap()]);
+    assert!(again.stdout.contains("Nothing to import"), "{}", again.stdout);
+    let listed = daemon.qcc(&["project", "import", "--json"]).json();
+    let in_projects =
+        listed["folders"].as_array().unwrap().iter().filter(|f| !f["project"].is_null());
+    assert_eq!(in_projects.count(), 2, "{listed}");
+
+    assert_eq!(setup(), (false, false), "there is work now");
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let client = qcc_client::Client::connect(&daemon.socket).await.unwrap();
+        assert!(client.call::<SetupComplete>(Empty {}).await.unwrap().completed);
+    });
+    // Saving the settings does not bring the setup back.
+    let set = daemon.qcc(&["settings", "resume-after-limit", "on"]);
+    assert!(set.ok, "{}", set.stderr);
+    assert_eq!(setup(), (true, false));
     daemon.stop();
 }

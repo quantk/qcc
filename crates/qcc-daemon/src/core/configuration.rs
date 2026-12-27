@@ -18,6 +18,7 @@ impl Core {
         let SettingsSetParams { settings: mut next } = p;
         // Turning plugins on and off starts and stops them; that takes its own methods.
         next.disabled_plugins = self.settings.disabled_plugins.clone();
+        next.setup_completed = self.settings.setup_completed;
         settings::check(&next).map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?;
         self.check_plugin_settings(&mut next)?;
         let before = self.settings.plugins.clone();
@@ -205,7 +206,7 @@ impl Core {
 
     /// Store a new or changed project, then let threads outside any project that
     /// work in one of its folders join it.
-    fn save_project(&mut self, project: Project) -> Result<(), RpcError> {
+    pub(super) fn save_project(&mut self, project: Project) -> Result<(), RpcError> {
         self.store
             .save_project(&project)
             .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error.to_string()))?;

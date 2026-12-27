@@ -6,6 +6,7 @@
 //! to it through a channel.
 
 mod core;
+mod discover;
 mod handover;
 mod mcp;
 mod paths;
@@ -33,6 +34,8 @@ pub struct Config {
     pub socket: PathBuf,
     /// Compiled plugins and other things that can be thrown away.
     pub cache_dir: PathBuf,
+    /// Where the agents keep their files, for plugins' `home-files`. None: `$HOME`.
+    pub home: Option<PathBuf>,
     /// Where secret values are kept.
     pub secrets_backend: SecretsBackend,
     /// The browser app that remote access serves. None: the one installed beside the
@@ -46,6 +49,11 @@ pub struct Config {
 }
 
 impl Config {
+    pub fn home(&self) -> Option<PathBuf> {
+        let home = || std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+        self.home.clone().or_else(home)
+    }
+
     pub fn plugins_dir(&self) -> PathBuf {
         self.data_dir.join("plugins")
     }

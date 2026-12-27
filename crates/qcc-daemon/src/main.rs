@@ -61,6 +61,7 @@ fn main() -> anyhow::Result<()> {
         data_dir: args.data_dir.unwrap_or_else(paths::default_data_dir),
         socket,
         cache_dir: paths::default_cache_dir(),
+        home: None,
         secrets_backend: args.secrets_backend,
         web_dir: args.web_dir,
         terminal_shell: args.terminal_shell,

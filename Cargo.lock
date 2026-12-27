@@ -514,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "codex-transcribe"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "base64 0.22.1",
  "qcc-plugin-host",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
 ]
@@ -955,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "env-git-worktree"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
  "serde_json",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "github"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-forge",
  "qcc-plugin-sdk",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "gitlab"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-forge",
  "qcc-plugin-sdk",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "memory"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
  "serde",
@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
 ]
@@ -2060,7 +2060,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "orchestration"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
 ]
@@ -2112,7 +2112,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plugin-dev"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
 ]
@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "provider-acp"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-acp",
  "qcc-domain",
@@ -2218,7 +2218,7 @@ dependencies = [
 
 [[package]]
 name = "provider-agy"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-acp",
  "qcc-domain",
@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "provider-claude-code"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-plugin-sdk",
@@ -2240,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "provider-codex"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-plugin-sdk",
@@ -2250,7 +2250,7 @@ dependencies = [
 
 [[package]]
 name = "provider-cursor"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-acp",
  "qcc-domain",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "provider-dsh"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-acp",
  "qcc-domain",
@@ -2273,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "provider-echo"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
  "serde_json",
@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-acp"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "getrandom 0.3.4",
  "qcc-plugin-sdk",
@@ -2324,7 +2324,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-cli"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2349,7 +2349,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-client"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-protocol",
@@ -2360,7 +2360,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-daemon"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2403,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-domain"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2412,7 +2412,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-forge"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-plugin-sdk",
@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-plugin-host"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-scope",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-plugin-sdk"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
@@ -2450,7 +2450,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-plugin-testkit"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-plugin-host",
@@ -2463,14 +2463,14 @@ dependencies = [
 
 [[package]]
 name = "qcc-plugins-bundle"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "qcc-protocol"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "serde",
@@ -2483,7 +2483,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-runtime"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "serde_json",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-scope"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "close_fds",
  "tempfile",
@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-store"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-domain",
  "qcc-runtime",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "qcc-terminal"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -2968,7 +2968,7 @@ dependencies = [
 
 [[package]]
 name = "secrets"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "qcc-plugin-sdk",
 ]

@@ -32,7 +32,11 @@ impl Core {
             .host
             .providers()
             .filter(|(_, info)| info.capabilities.rate_limits)
-            .filter(|(_, info)| provider.as_ref().is_none_or(|id| *id == info.id))
+            .filter(|(_, info)| match &provider {
+                Some(id) => *id == info.id,
+                // Asking an agent that is not installed only fails.
+                None => self.check_installed(&info.id).is_ok(),
+            })
             .map(|(plugin, info)| (info.id.clone(), plugin.clone()))
             .collect();
         let commands = self.commands.clone();

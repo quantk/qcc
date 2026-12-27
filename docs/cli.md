@@ -1012,7 +1012,7 @@ qcc settings provider [OPTIONS] <PROVIDER>
 - `--permission-mode <MODE>` — The permission mode new threads get; `default` to unset.
 - `--env <NAME=VALUE>` — A variable every session of this agent sees: NAME=VALUE. Repeatable.
 - `--unset-env <NAME>` — Stop setting this variable. Repeatable.
-- `--hidden <HIDDEN>` — Leave the agent out of the app's pickers (true or false). One of `true`, `false`.
+- `--enabled <on|off|auto>` — Whether the agent is offered for new threads: `on`, `off`, or `auto` to offer it exactly when its program is installed (`qcc provider list`).
 
 ## qcc desktop
 
@@ -1671,10 +1671,19 @@ qcc skill disable [OPTIONS] <NAME>
 
 Inspect agent providers.
 
+- [`qcc provider list`](#qcc-provider-list) — Which agents are offered for new threads, where their programs are, and how to install the missing ones. Looks for the programs anew.
 - [`qcc provider models`](#qcc-provider-models) — The models a provider's agent offers, for `thread spawn --model`.
 - [`qcc provider skills`](#qcc-provider-skills) — The skills a provider's agent finds by itself (its own folders, its plugins), as the agent reports them. qcc shows them; the agent's configuration decides.
 - [`qcc provider commands`](#qcc-provider-commands) — The slash commands a provider's agent runs when a message sent through qcc starts with `/name`: built-in, the user's and the project's.
 - [`qcc provider limits`](#qcc-provider-limits) — How much of the subscription's usage limits each provider's account has spent (the 5-hour and weekly windows) and when they start over, as the agents last reported. Asks the agents when nothing is known yet.
+
+### qcc provider list
+
+Which agents are offered for new threads, where their programs are, and how to install the missing ones. Looks for the programs anew.
+
+```sh
+qcc provider list [OPTIONS]
+```
 
 ### qcc provider models
 

@@ -51,6 +51,7 @@ impl Core {
             self.mcp_changed(&id, &servers);
         }
         self.mcp_statuses_everywhere();
+        self.agents_changed();
         Ok(self.settings_result())
     }
 

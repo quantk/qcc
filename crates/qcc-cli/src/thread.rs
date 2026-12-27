@@ -7,20 +7,20 @@ use clap::Subcommand;
 use qcc_client::protocol::jsonrpc::codes;
 use qcc_client::protocol::methods::{
     Delivery, Empty, FileContent, MessageContext, NewAttachment, RewindPreview, SendMode,
-    SettingsGet, SkillList, StopMode, ThreadArchiveParams, ThreadCancelResume,
-    ThreadCancelResumeParams, ThreadChanges, ThreadChangesParams, ThreadCompact,
-    ThreadCompactParams, ThreadDeliver, ThreadDeliverParams, ThreadDiff, ThreadDiffParams,
-    ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams,
-    ThreadList, ThreadListDir, ThreadListDirParams, ThreadListParams, ThreadPaths,
-    ThreadPathsParams, ThreadReadFile, ThreadReadFileParams, ThreadRename, ThreadRenameParams,
-    ThreadReportStopped, ThreadReportStoppedParams, ThreadReset, ThreadResetParams, ThreadRewind,
-    ThreadRewindParams, ThreadRewindPreview, ThreadSearch, ThreadSearchParams, ThreadSend,
-    ThreadSendParams, ThreadSetAgent, ThreadSetAgentParams, ThreadSetAutoResume,
-    ThreadSetAutoResumeParams, ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode,
-    ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
-    ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams,
-    ThreadStop, ThreadStopParams, ThreadStopTask, ThreadStopTaskParams, ThreadTurns,
-    ThreadTurnsParams, ThreadUnqueue, ThreadUnqueueParams, ThreadWait, ThreadWaitParams, TurnFiles,
+    SkillList, StopMode, ThreadArchiveParams, ThreadCancelResume, ThreadCancelResumeParams,
+    ThreadChanges, ThreadChangesParams, ThreadCompact, ThreadCompactParams, ThreadDeliver,
+    ThreadDeliverParams, ThreadDiff, ThreadDiffParams, ThreadFork, ThreadForkParams, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadIsolateParams, ThreadList, ThreadListDir,
+    ThreadListDirParams, ThreadListParams, ThreadPaths, ThreadPathsParams, ThreadReadFile,
+    ThreadReadFileParams, ThreadRename, ThreadRenameParams, ThreadReportStopped,
+    ThreadReportStoppedParams, ThreadReset, ThreadResetParams, ThreadRewind, ThreadRewindParams,
+    ThreadRewindPreview, ThreadSearch, ThreadSearchParams, ThreadSend, ThreadSendParams,
+    ThreadSetAgent, ThreadSetAgentParams, ThreadSetAutoResume, ThreadSetAutoResumeParams,
+    ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode, ThreadSetModeParams, ThreadSetParent,
+    ThreadSetParentParams, ThreadSetProject, ThreadSetProjectParams, ThreadSetSkill,
+    ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams, ThreadStop, ThreadStopParams,
+    ThreadStopTask, ThreadStopTaskParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
+    ThreadUnqueueParams, ThreadWait, ThreadWaitParams, TurnFiles,
 };
 use qcc_client::protocol::paths;
 use qcc_client::{Client, EventStream};
@@ -632,15 +632,7 @@ pub(crate) async fn run(
                         .thread
                         .provider
                 }
-                (None, None) => {
-                    match client.call::<SettingsGet>(Empty {}).await?.settings.default_provider {
-                        Some(provider) => provider,
-                        None => bail!(
-                            "name a provider with --provider (see `qcc plugin list`), or set one with \
-                         `qcc settings default-provider`"
-                        ),
-                    }
-                }
+                (None, None) => crate::provider::default_provider(client).await?,
             };
             let result = client
                 .call::<ThreadSpawn>(ThreadSpawnParams {

@@ -17,11 +17,35 @@ export type AgentCommand = {
 	source?: string | null,
 };
 
+export type AgentListResult = {
+	/**  Every agent of the running plugins. */
+	agents: AgentStatus[],
+	/**
+	 *  The agent a new thread gets when none is named: the one the settings name, if
+	 *  it is enabled and installed, or else the first that is both and not an
+	 *  example. Absent when there is none.
+	 */
+	default_provider?: ProviderId | null,
+};
+
 /**  The program of a provider's agent, as the provider describes it. */
 export type AgentProgram = {
 	/**  The name the plugin runs it by. */
 	name: string,
 	/**  How to install it: a command for the user to run, which qcc never runs. */
+	install: string,
+	/**  Where installing it is described. */
+	url?: string | null,
+};
+
+/**  The program an agent runs, as it is found now. */
+export type AgentProgramStatus = {
+	name: string,
+	/**  The file that runs. Absent: the agent is not installed. */
+	path?: string | null,
+	/**  Why there is none, or why the configured one cannot run. */
+	error?: string | null,
+	/**  A shell command that installs it, as the provider gives it. */
 	install: string,
 	/**  Where installing it is described. */
 	url?: string | null,
@@ -39,6 +63,20 @@ export type AgentSkill = {
 	 */
 	path?: string | null,
 	origin?: SkillOrigin,
+};
+
+export type AgentStatus = {
+	provider: ProviderId,
+	name: string,
+	/**  The agent of an example plugin, which the app shows only on request. */
+	example: boolean,
+	/**  Absent for an agent that runs no program: it is always installed. */
+	program?: AgentProgramStatus | null,
+	installed: boolean,
+	/**  What the user chose; absent when they chose nothing. */
+	choice?: boolean | null,
+	/**  Offered for new threads: `choice`, or else `installed`. */
+	enabled: boolean,
 };
 
 export type AgentWait = {
@@ -67,6 +105,11 @@ export type AgentWait = {
 export type AgentsDepth = "direct" | "all";
 
 export type AgentsSort = "started" | "recent" | "status";
+
+export type AgentsUpdatedNotification = {
+	subscription: number,
+	result: AgentListResult,
+};
 
 /**  Where one thread of an archive is. */
 export type ArchiveProgress = {
@@ -1766,8 +1809,12 @@ export type ProviderSettings = {
 	permission_mode?: PermissionMode | null,
 	/**  Variables every session of this agent sees (an API key, a config path). */
 	env?: { [key in string]: string },
-	/**  Left out where the app offers agents to pick from. */
-	hidden?: boolean,
+	/**
+	 *  Whether the agent is offered for new threads. Absent: the user chose nothing,
+	 *  and it is offered exactly when its program is found (`agent.list`). Threads
+	 *  it already has go on either way.
+	 */
+	enabled?: boolean | null,
 };
 
 export type ProviderSkillsParams = {
@@ -3675,6 +3722,7 @@ export type Methods = {
 	"voice.transcribe": { params: VoiceTranscribeParams; result: VoiceTranscribeResult },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
+	"agent.list": { params: Empty; result: AgentListResult },
 	"desktop.get": { params: DesktopGetParams; result: DesktopResult },
 	"desktop.set": { params: DesktopSetParams; result: DesktopResult },
 	"desktop.publish": { params: DesktopPublishParams; result: Empty },
@@ -3713,6 +3761,7 @@ export type Notifications = {
 	"thread.output": ThreadOutputNotification,
 	"thread.updated": ThreadUpdatedNotification,
 	"projects.updated": ProjectsUpdatedNotification,
+	"agents.updated": AgentsUpdatedNotification,
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
 	"secrets.updated": SecretsUpdatedNotification,

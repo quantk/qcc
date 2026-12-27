@@ -118,6 +118,7 @@ fn generate() -> String {
         .method::<VoiceTranscribe>()
         .method::<SettingsGet>()
         .method::<SettingsSet>()
+        .method::<AgentList>()
         .method::<DesktopGet>()
         .method::<DesktopSet>()
         .method::<DesktopPublish>()
@@ -154,6 +155,7 @@ fn generate() -> String {
         .register::<ThreadOutputNotification>()
         .register::<ThreadUpdatedNotification>()
         .register::<ProjectsUpdatedNotification>()
+        .register::<AgentsUpdatedNotification>()
         .register::<AutomationsUpdatedNotification>()
         .register::<CommentsUpdatedNotification>()
         .register::<SecretsUpdatedNotification>()
@@ -192,6 +194,7 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{THREAD_OUTPUT}\": ThreadOutputNotification,\n"));
     out.push_str(&format!("\t\"{THREAD_UPDATED}\": ThreadUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PROJECTS_UPDATED}\": ProjectsUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{AGENTS_UPDATED}\": AgentsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));

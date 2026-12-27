@@ -262,6 +262,7 @@ impl Core {
             let params = PluginsUpdatedNotification { subscription, plugins: plugins.clone() };
             notify(&watcher.out, PLUGINS_UPDATED, params)
         });
+        self.agents_changed();
     }
 
     /// The plugin turned off that contributed what `owns` looks for, as far as known.

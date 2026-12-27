@@ -17,7 +17,7 @@ use qcc_plugin_host::{
 use qcc_protocol::Method;
 use qcc_protocol::jsonrpc::{Request, Response, RpcError, codes};
 use qcc_protocol::methods::{
-    Settings, THREAD_EVENT, THREAD_UPDATED, ThreadEventNotification, ThreadResult,
+    AgentListResult, Settings, THREAD_EVENT, THREAD_UPDATED, ThreadEventNotification, ThreadResult,
     ThreadUpdatedNotification,
 };
 use qcc_runtime::{Supervisor, UuidMint};
@@ -30,6 +30,7 @@ use tokio::sync::oneshot;
 use crate::terminals::Terminals;
 use crate::{Config, plugins, settings};
 
+mod agents;
 mod archive;
 mod attachments;
 mod automations;
@@ -426,6 +427,8 @@ pub(crate) struct Core {
     /// Counts the timers set for automations; a tick of an earlier one is ignored.
     automation_timer: u64,
     settings: Settings,
+    /// What watchers last heard of the agents.
+    agents_told: Option<AgentListResult>,
     desktop: desktop::Stored,
     programs: ProgramPaths,
     /// What each provider said it offers, until asked to look again.
@@ -499,7 +502,7 @@ impl Core {
     ) -> anyhow::Result<Self> {
         let store = Store::open(config.database())
             .with_context(|| format!("cannot open {}", config.database().display()))?;
-        let settings: Settings = settings::load(&config.settings());
+        let settings: Settings = settings::load_settings(&config.settings());
         let desktop = desktop::Stored::load(&config.desktop());
         let programs = ProgramPaths::default();
         programs.set(settings.programs.iter().map(|(name, path)| (name.clone(), path.into())));
@@ -601,6 +604,7 @@ impl Core {
             automations,
             automation_timer: 0,
             settings,
+            agents_told: None,
             desktop,
             programs,
             cli_dir,

@@ -7,8 +7,8 @@ use qcc_client::Client;
 use qcc_client::protocol::methods::{
     AutomationCreate, AutomationDelete, AutomationEntry, AutomationIdParams, AutomationList,
     AutomationResult, AutomationRunNow, AutomationRuns, AutomationRunsParams, AutomationSetEnabled,
-    AutomationSetEnabledParams, AutomationUpdate, AutomationUpdateParams, Empty, SettingsGet,
-    ThreadGet, ThreadGetParams,
+    AutomationSetEnabledParams, AutomationUpdate, AutomationUpdateParams, Empty, ThreadGet,
+    ThreadGetParams,
 };
 use qcc_client::protocol::paths;
 use qcc_domain::{
@@ -301,13 +301,7 @@ async fn default_provider(client: &Client) -> anyhow::Result<ProviderId> {
         let params = ThreadGetParams { thread_id: ThreadId::new(thread_id) };
         return Ok(client.call::<ThreadGet>(params).await?.thread.provider);
     }
-    match client.call::<SettingsGet>(Empty {}).await?.settings.default_provider {
-        Some(provider) => Ok(provider),
-        None => bail!(
-            "name a provider with --provider (see `qcc plugin list`), or set one with \
-             `qcc settings default-provider`"
-        ),
-    }
+    crate::provider::default_provider(client).await
 }
 
 async fn set_enabled(

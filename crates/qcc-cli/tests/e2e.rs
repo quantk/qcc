@@ -6847,3 +6847,110 @@ fn archiving_closes_the_terminals_unless_something_runs_in_them() {
     assert!(opened.stderr.contains("is archived"), "{}", opened.stderr);
     daemon.stop();
 }
+
+/// Points every agent's program at a file of the test's, so that what this machine has
+/// installed does not tell. A path with no file there is an agent that is not installed.
+fn pretend_nothing_is_installed(daemon: &Daemon, dir: &Path) -> impl Fn(&str) + use<> {
+    let missing = dir.join("missing");
+    for program in ["claude", "codex", "opencode", "agy", "dsh"] {
+        let set = daemon.qcc(&["settings", "program", program, missing.join(program).to_str().unwrap()]);
+        assert!(set.ok, "{}", set.stderr);
+    }
+    let missing = missing.clone();
+    move |program| {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::create_dir_all(&missing).unwrap();
+        let file = missing.join(program);
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn agent(daemon: &Daemon, id: &str) -> Value {
+    let listed = daemon.qcc(&["provider", "list", "--json"]);
+    assert!(listed.ok, "{}", listed.stderr);
+    let agents = listed.json()["agents"].as_array().unwrap().clone();
+    agents.into_iter().find(|agent| agent["provider"] == id).expect("the agent is listed")
+}
+
+fn default_agent(daemon: &Daemon) -> Value {
+    daemon.qcc(&["provider", "list", "--json"]).json()["default_provider"].clone()
+}
+
+#[test]
+fn an_agent_is_offered_when_it_is_installed_or_when_the_user_says_so() {
+    let data = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(data.path());
+    let install = pretend_nothing_is_installed(&daemon, data.path());
+
+    let codex = agent(&daemon, "codex");
+    assert_eq!(codex["installed"], false, "{codex}");
+    assert_eq!(codex["enabled"], false, "{codex}");
+    assert_eq!(codex.get("choice"), None, "{codex}");
+    assert!(codex["program"]["install"].as_str().unwrap().contains("codex"), "{codex}");
+    assert_eq!(agent(&daemon, "echo")["enabled"], true, "an agent without a program is there");
+    // The example agent is no default of its own, so there is none.
+    assert_eq!(default_agent(&daemon), Value::Null);
+    let spawned = daemon.qcc(&["thread", "spawn", "--prompt", "hi"]);
+    assert!(!spawned.ok);
+    assert!(spawned.stderr.contains("no agent is installed"), "{}", spawned.stderr);
+    assert!(spawned.stderr.contains("claude.ai/install.sh"), "{}", spawned.stderr);
+    let spawned = daemon.qcc(&["thread", "spawn", "--provider", "codex", "--prompt", "hi"]);
+    assert!(!spawned.ok);
+    assert!(spawned.stderr.contains("Codex is not installed"), "{}", spawned.stderr);
+    assert!(spawned.stderr.contains("qcc settings program codex"), "{}", spawned.stderr);
+
+    // Installed while the daemon runs: found the next time it is asked about.
+    install("codex");
+    let codex = agent(&daemon, "codex");
+    assert_eq!((&codex["installed"], &codex["enabled"]), (&true.into(), &true.into()), "{codex}");
+    assert_eq!(default_agent(&daemon), "codex");
+
+    // Turned off, it is no default, and still runs when named.
+    let off = daemon.qcc(&["settings", "provider", "codex", "--enabled", "off"]);
+    assert!(off.ok, "{}", off.stderr);
+    let codex = agent(&daemon, "codex");
+    assert_eq!((&codex["installed"], &codex["enabled"]), (&true.into(), &false.into()), "{codex}");
+    assert_eq!(default_agent(&daemon), Value::Null);
+    let spawned = daemon.qcc(&["thread", "spawn", "--prompt", "hi"]);
+    assert!(spawned.stderr.contains("turned off"), "{}", spawned.stderr);
+    // Without a prompt no session starts, so the made-up program is not run.
+    let spawned = daemon.qcc(&["thread", "spawn", "--provider", "codex"]);
+    assert!(spawned.ok, "{}", spawned.stderr);
+
+    // Turned on by hand, an agent that is not installed stays listed as such.
+    let on = daemon.qcc(&["settings", "provider", "claude-code", "--enabled", "on"]);
+    assert!(on.ok, "{}", on.stderr);
+    let claude = agent(&daemon, "claude-code");
+    assert_eq!((&claude["installed"], &claude["enabled"]), (&false.into(), &true.into()));
+    assert_eq!(default_agent(&daemon), Value::Null);
+
+    // The saved default is used only while it can be.
+    let set = daemon.qcc(&["settings", "default-provider", "claude-code"]);
+    assert!(set.ok, "{}", set.stderr);
+    let auto = daemon.qcc(&["settings", "provider", "codex", "--enabled", "auto"]);
+    assert!(auto.ok, "{}", auto.stderr);
+    assert_eq!(default_agent(&daemon), "codex");
+    install("claude");
+    assert_eq!(default_agent(&daemon), "claude-code");
+
+    let printed = daemon.qcc(&["provider", "list"]);
+    assert!(printed.stdout.contains("not installed: npm install"), "{}", printed.stdout);
+    let shown = daemon.qcc(&["settings", "show"]);
+    assert!(shown.stdout.contains("enabled          on"), "{}", shown.stdout);
+    daemon.stop();
+}
+
+#[test]
+fn an_agent_hidden_before_stays_turned_off() {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(
+        data.path().join("settings.json"),
+        r#"{"providers": {"echo": {"hidden": true}}}"#,
+    )
+    .unwrap();
+    let daemon = Daemon::start(data.path());
+    let echo = agent(&daemon, "echo");
+    assert_eq!((&echo["choice"], &echo["enabled"]), (&false.into(), &false.into()), "{echo}");
+    daemon.stop();
+}

@@ -112,6 +112,7 @@ impl Core {
             }
         };
         self.check_mode(&p.provider, p.permission_mode)?;
+        self.check_installed(&p.provider)?;
         if let Some(parent) = &parent {
             check_ceiling(parent, p.permission_mode)?;
         }
@@ -809,6 +810,10 @@ impl Core {
     ) -> Result<ThreadResult, RpcError> {
         let ThreadSetAgentParams { thread_id, provider, model, effort } = p;
         let supported = self.permission_modes(&provider)?;
+        // A thread that keeps its agent is only given another model.
+        if self.supervisor.thread(&thread_id).is_some_and(|thread| thread.provider != provider) {
+            self.check_installed(&provider)?;
+        }
         let model = model.filter(|model| !model.trim().is_empty());
         let effort = effort.filter(|effort| !effort.trim().is_empty());
         self.reconfigure(&thread_id, "the agent", |engine, now| {

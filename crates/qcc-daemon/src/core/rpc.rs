@@ -3,9 +3,9 @@ use qcc_domain::{Thread, ThreadState};
 use qcc_plugin_host::UiRequest;
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
-    AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow, AutomationRuns,
-    AutomationSetEnabled, AutomationUpdate, BrowserAnswer, BrowserHost, BrowserRun, CommandList,
-    CommandRun, CommentAdd, CommentDelete, CommentList, CommentResolve, DaemonStatus,
+    AgentList, AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow,
+    AutomationRuns, AutomationSetEnabled, AutomationUpdate, BrowserAnswer, BrowserHost, BrowserRun,
+    CommandList, CommandRun, CommentAdd, CommentDelete, CommentList, CommentResolve, DaemonStatus,
     DaemonStatusResult, DesktopGet, DesktopPublish, DesktopSet, Empty, InteractionResolve,
     McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectList, ProjectListResult,
@@ -86,6 +86,7 @@ impl Core {
                 responder.reply(result);
             }
             SettingsGet::NAME => responder.reply(Ok(self.settings_result())),
+            AgentList::NAME => responder.reply(Ok(self.agent_list())),
             DesktopGet::NAME => {
                 let result =
                     params::<DesktopGet>(raw).and_then(|p| self.desktop_get(connection, p));

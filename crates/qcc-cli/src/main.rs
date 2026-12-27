@@ -12,6 +12,7 @@ mod mcp;
 mod mcp_connect;
 mod progress;
 mod project;
+mod provider;
 #[cfg(test)]
 mod reference;
 mod remote;
@@ -224,6 +225,9 @@ enum PluginCommand {
 
 #[derive(Subcommand)]
 enum ProviderCommand {
+    /// Which agents are offered for new threads, where their programs are, and how to
+    /// install the missing ones. Looks for the programs anew.
+    List,
     /// The models a provider's agent offers, for `thread spawn --model`.
     Models {
         provider: String,
@@ -485,6 +489,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 }
             }
         }
+
+        Command::Provider(ProviderCommand::List) => provider::list(&client, json).await?,
 
         Command::Provider(ProviderCommand::Skills { provider, refresh, thread }) => {
             let params = ProviderSkillsParams {

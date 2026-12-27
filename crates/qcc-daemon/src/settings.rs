@@ -21,6 +21,26 @@ pub(crate) fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
+/// The daemon's settings, with what an older qcc wrote brought up to date: an agent
+/// the user hid is one they turned off.
+pub(crate) fn load_settings(path: &Path) -> Settings {
+    let mut value: serde_json::Value = load(path);
+    if let Some(providers) = value.get_mut("providers").and_then(|p| p.as_object_mut()) {
+        for provider in providers.values_mut().filter_map(|p| p.as_object_mut()) {
+            if provider.remove("hidden") == Some(true.into()) && !provider.contains_key("enabled") {
+                provider.insert("enabled".into(), false.into());
+            }
+        }
+    }
+    if value.is_null() {
+        return Settings::default();
+    }
+    serde_json::from_value(value).unwrap_or_else(|error| {
+        tracing::warn!(path = %path.display(), %error, "settings are not valid; using the defaults");
+        Settings::default()
+    })
+}
+
 /// Written next to the old file and renamed over it, so a crash never leaves half
 /// a file. Only the user may read it: agents' variables are often API keys.
 pub(crate) fn save(path: &Path, settings: &impl Serialize) -> std::io::Result<()> {
@@ -120,6 +140,34 @@ mod tests {
     use qcc_protocol::methods::{McpServerSettings, ProviderSettings};
 
     use super::*;
+
+    #[test]
+    fn an_agent_hidden_by_an_older_qcc_stays_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(load_settings(&path), Settings::default());
+        std::fs::write(
+            &path,
+            r#"{"default_provider": "codex", "providers": {
+                "claude-code": {"hidden": true, "model": "opus"},
+                "codex": {"hidden": false},
+                "dsh": {"hidden": true, "enabled": true}
+            }}"#,
+        )
+        .unwrap();
+        let settings = load_settings(&path);
+        let enabled = |id: &str| settings.providers[&ProviderId::new(id)].enabled;
+        assert_eq!(enabled("claude-code"), Some(false));
+        assert_eq!(enabled("codex"), None);
+        assert_eq!(enabled("dsh"), Some(true));
+        assert_eq!(
+            settings.providers[&ProviderId::new("claude-code")].model.as_deref(),
+            Some("opus")
+        );
+        assert_eq!(settings.default_provider, Some(ProviderId::new("codex")));
+        std::fs::write(&path, "{ not json").unwrap();
+        assert_eq!(load_settings(&path), Settings::default());
+    }
 
     #[test]
     fn settings_round_trip_and_survive_a_broken_file() {

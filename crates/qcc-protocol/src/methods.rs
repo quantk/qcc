@@ -2227,6 +2227,66 @@ pub struct NotificationShowNotification {
     pub quiet_when_shown: bool,
 }
 
+// ----- agents -----------------------------------------------------------------------
+
+/// The program an agent runs, as it is found now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AgentProgramStatus {
+    pub name: String,
+    /// The file that runs. Absent: the agent is not installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Why there is none, or why the configured one cannot run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// A shell command that installs it, as the provider gives it.
+    pub install: String,
+    /// Where installing it is described.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AgentStatus {
+    pub provider: ProviderId,
+    pub name: String,
+    /// The agent of an example plugin, which the app shows only on request.
+    pub example: bool,
+    /// Absent for an agent that runs no program: it is always installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<AgentProgramStatus>,
+    pub installed: bool,
+    /// What the user chose; absent when they chose nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<bool>,
+    /// Offered for new threads: `choice`, or else `installed`.
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AgentListResult {
+    /// Every agent of the running plugins.
+    pub agents: Vec<AgentStatus>,
+    /// The agent a new thread gets when none is named: the one the settings name, if
+    /// it is enabled and installed, or else the first that is both and not an
+    /// example. Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_provider: Option<ProviderId>,
+}
+
+// Looks for the programs anew each time, so an agent installed a moment ago is found.
+method!(AgentList, "agent.list", Empty => AgentListResult);
+
+/// Sent to watchers when the answer of `agent.list` changes: settings, plugins, or a
+/// program that some client's `agent.list` found or missed.
+pub const AGENTS_UPDATED: &str = "agents.updated";
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct AgentsUpdatedNotification {
+    pub subscription: u64,
+    pub result: AgentListResult,
+}
+
 // ----- settings ---------------------------------------------------------------------
 
 /// What the user set for the daemon. Kept in `<data>/settings.json`.
@@ -2380,9 +2440,11 @@ pub struct ProviderSettings {
     /// Variables every session of this agent sees (an API key, a config path).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    /// Left out where the app offers agents to pick from.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hidden: bool,
+    /// Whether the agent is offered for new threads. Absent: the user chose nothing,
+    /// and it is offered exactly when its program is found (`agent.list`). Threads
+    /// it already has go on either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
 }
 
 /// A program some plugin may run, and which file that is now.

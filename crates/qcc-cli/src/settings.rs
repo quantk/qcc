@@ -46,8 +46,12 @@ pub(crate) enum SettingsCommand {
         /// Stop setting this variable. Repeatable.
         #[arg(long = "unset-env", value_name = "NAME")]
         unset_env: Vec<String>,
-        /// Leave the agent out of the app's pickers (true or false).
-        #[arg(long)]
+        /// Whether the agent is offered for new threads: `on`, `off`, or `auto` to
+        /// offer it exactly when its program is installed (`qcc provider list`).
+        #[arg(long, value_name = "on|off|auto")]
+        enabled: Option<String>,
+        /// The older name of `--enabled off` (true) and `--enabled auto` (false).
+        #[arg(long, hide = true, conflicts_with = "enabled")]
         hidden: Option<bool>,
     },
 }
@@ -97,8 +101,8 @@ pub(crate) async fn run(
                 for name in defaults.env.keys() {
                     out(format!("  env              {name}"));
                 }
-                if defaults.hidden {
-                    out("  hidden");
+                if let Some(enabled) = defaults.enabled {
+                    out(format!("  enabled          {}", if enabled { "on" } else { "off" }));
                 }
             }
             return Ok(ExitCode::SUCCESS);
@@ -135,6 +139,7 @@ pub(crate) async fn run(
             permission_mode,
             env,
             unset_env,
+            enabled,
             hidden,
         } => {
             let defaults = settings.providers.entry(ProviderId::new(provider)).or_default();
@@ -158,8 +163,16 @@ pub(crate) async fn run(
             for name in unset_env {
                 defaults.env.remove(&name);
             }
+            if let Some(enabled) = enabled {
+                defaults.enabled = match enabled.as_str() {
+                    "on" => Some(true),
+                    "off" => Some(false),
+                    "auto" => None,
+                    other => anyhow::bail!("{other:?} is not `on`, `off` or `auto`"),
+                };
+            }
             if let Some(hidden) = hidden {
-                defaults.hidden = hidden;
+                defaults.enabled = hidden.then_some(false);
             }
         }
     }

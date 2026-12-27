@@ -259,6 +259,7 @@ works as a screen, a tab or a panel tab.
 | A key the module listens for on the window by itself, so that a page inside the window gives it up; commands' shortcuts are known already | `ui.listensFor` | `modules/voice-input` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | Keys of the Vim mode's NORMAL, with what they do and where ([below](#vim-mode)) | `ui.modeKey` | `modules/vim`, `modules/timeline`, `modules/thread-list`, `modules/tabs` |
+| A line along the bottom of the window, under every screen; without one it takes no room | `ui.statusLine` | `modules/vim` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
 | A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say; its `rail` is the icon-sized face the collapsed sidebar draws, and without one it is left out there | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
@@ -390,7 +391,9 @@ knowing the others:
   written as Vim writes them (`gg`, `<C-d>`, `<Enter>`), several for one action. `context` is where
   they work: `timeline`, `list`, `panel`, `screen` (a screen other than a thread), or `window` for
   everywhere, which is asked last. `run` gets the count typed in front, or null. The help (`?`) and
-  the Keyboard tab draw this same list, so there is no second one to keep up.
+  the Keyboard tab draw this same list, so there is no second one to keep up. A key with a `hint`, a
+  word or two (or a function that gives null while the key has nothing to do), is also offered by the
+  status line (`modules/vim/StatusLine.tsx`) where it works.
 - **Reading a key** (`state/modeKeys.ts`): `latinKey` (`electron/shared.mts`), which the window's
   shortcuts use too, takes the letter by its place on a layout that has no Latin ones.
 - **The mode follows the focus** (`state/keyMode.ts`, `modules/vim/listener.ts`): in a field or a page
@@ -402,9 +405,19 @@ knowing the others:
 - **Zones** are elements with `data-zone` (`list`, `main`, `panel`). The root has `data-key-zone` only
   in NORMAL, and the styles of the zone's line (`ui/zones.ts`) and of the cursor hang on it.
 - **The timeline's cursor** (`modules/timeline/useTimelineCursor.tsx`, rules in
-  `state/timelineCursor.ts`) is the key of an entry and never the DOM focus, as rows out of view do
-  not exist. `CursorMark` in each row reads it from a small store, so moving it draws two marks and
-  no row. A card that waits for the user has `data-waiting-card`, and one that asks for a permission
+  `state/timelineCursor.ts`) is the key of an entry, a block in it and perhaps a sentence, and never
+  the DOM focus, as rows out of view do not exist. `CursorMark` in each row reads it from a small
+  store and only the one with the cursor measures its block, so moving it draws two marks and no row.
+- **Blocks and sentences.** `state/replyBlocks.ts` has the one rule of what a block of an answer is,
+  over an abstract tree. A drawn row gives its DOM (`modules/timeline/replyDom.ts`), one out of view
+  the tree its Markdown is parsed to, kept per text; so `20k` counts the blocks of rows nobody has
+  drawn. A new kind of thing the timeline draws has to be a block of the same number in both.
+  `state/sentences.ts` divides text with `Intl.Segmenter` and mends what it tears: file names,
+  abbreviations, code.
+- **A field a note is written in** has `data-note-editor`: it is INSERT though it stands in a popover,
+  and closing it goes back to NORMAL at the cursor. A note's mark in the margin has
+  `data-note-margin`, which the cursor's bar steps aside for.
+- **Cards.** One that waits for the user has `data-waiting-card`, and one that asks for a permission
   `data-approval`, whose buttons only a fresh press of Enter confirms.
 
 ### Open tabs

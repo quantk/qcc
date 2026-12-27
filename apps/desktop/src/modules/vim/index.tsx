@@ -1,8 +1,6 @@
 // A Vim mode for the whole window, off until chosen in the settings. Any module adds keys to it
 // with `ui.modeKey`; this one listens, shows the mode and has the keys that are nobody else's.
 
-import { KeyboardIcon } from "lucide-react";
-
 import { keyMode } from "../../state/keyMode";
 import { NARROW } from "../../state/layout";
 import { store } from "../../state/store";
@@ -12,7 +10,7 @@ import { registerKeys } from "./keys";
 import { KeyboardSettings } from "./KeyboardSettings";
 import { showKeys } from "./KeyList";
 import { listenToKeys } from "./listener";
-import { ModeChip } from "./ModeChip";
+import { StatusLine } from "./StatusLine";
 
 export const vimModule: UiModule = {
   id: "core.vim",
@@ -29,16 +27,7 @@ export const vimModule: UiModule = {
       const undo = [
         listenToKeys(ui),
         keyMode.subscribe(showZone),
-        ui.block({
-          id: "key-mode",
-          title: "Keyboard mode",
-          scope: "thread",
-          // First, as a chip that does not fit is not drawn.
-          placement: { slot: "thread.composer", order: -100 },
-          icon: KeyboardIcon,
-          chip: ModeChip,
-          render: ModeChip,
-        }),
+        ui.statusLine({ id: "key-mode", order: 0, render: StatusLine }),
         // Escape does not leave a page of the browser, which has it for itself; this does.
         ui.command({ id: "vim.normal", title: "Go to NORMAL from anywhere", shortcut: "Ctrl+[", run: () => !overlayOpen() && toNormal() }),
         ui.command({ id: "vim.keys", title: "Show the keys of the Vim mode", run: () => showKeys(ui) }),

@@ -1204,24 +1204,39 @@ Keyboard** (or with "Turn the Vim mode on or off" in the palette, or `qcc deskto
 and each device keeps its own choice. There is no such mode in a phone's narrow layout.
 
 In INSERT you type as usual. `Esc` in the message box goes to NORMAL, where letters are commands,
-and `i` goes back to writing; so does a click into any text field. The chip in the message box says
-which it is, with the part of a command typed so far. `Esc` belongs first to what is open: a
-completion list, a recording, a menu, a dialog, the search in Changes, a panel over the thread.
+and `i` goes back to writing; so does a click into any text field. `Esc` belongs first to what is
+open: a completion list, a recording, a menu, a dialog, the search in Changes, a panel over the
+thread.
+
+A line along the bottom of the window says which mode it is (a click on it changes the mode), which
+part of the window has the keys and what of a command is typed so far. At the right are a few keys
+that work where you are, and the place of the cursor among the messages and steps of the thread.
+
+A bar in the margin of the timeline marks the block the cursor is on. An answer is gone through by its
+paragraphs, headings, list items, quotes, blocks of code, tables, diagrams and pictures; your own
+message, a step and a card are a block each. While an answer is being written the cursor goes through
+the blocks that are finished, and at the end it follows the answer.
 
 `?` lists every key, and so does the Keyboard tab. In short:
 
 | Keys | What they do |
 | --- | --- |
 | `j` `k` | The next and the previous block of the timeline. A block taller than the view is scrolled first |
+| `)` `(` | The next and the previous sentence of an answer, highlighted. `j`, `k` or `Esc` go back to blocks |
+| `]` `[` | The next and the previous message or step as a whole |
 | `{` `}` | Your previous and next message |
 | `Ctrl+D` `Ctrl+U`, `gg`, `G` | Half a page, the start, the end, where the timeline follows the answer again |
 | `o` or `Enter` | Fold or unfold a step or a group of steps; `j` and `k` go through the steps of an open one |
-| `y`, `r`, `c` | Copy the block's text, reply with a quote of it, leave a note on it |
+| `y`, `r`, `c` | Copy the sentence or the block, reply with a quote of it, leave a note on it. A block of code is copied as code alone, other blocks as they were written, in Markdown |
+| `Y`, `R`, `C` | The same with the whole message |
 | `H` `L` | The zone on the left or on the right: thread list, thread, side panel. A line along the top marks the one that has the keys |
 | `J` `K` | The next and the previous thread, in the order of the list |
 | `ga` | A thread that waits for you, one after another |
 | `gt` `gT` | The next and the previous tab of the side panel; `3gt` is the third |
 | `:` `?` | The command palette, the list of keys |
+
+A note opens a field to write in; once it is saved or cancelled, you are back in NORMAL at the same
+place.
 
 In the thread list `j` and `k` go through its rows and headings, and `Enter` or `o` opens a thread or
 folds a group. In the side panel and on the other screens they scroll. A number in front repeats:

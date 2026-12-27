@@ -68,5 +68,5 @@ export function registerThreadKeys(ui: UiRegistry): void {
   ui.modeKey({ id: "list.half-up", keys: ["<C-u>"], title: `${HALF_PAGE} rows up`, context, order: 3, run: (count) => moveRow(-HALF_PAGE * (count ?? 1)) });
   ui.modeKey({ id: "list.first", keys: ["gg"], title: "First row", context, order: 4, run: () => focusRow(listRows()[0]) });
   ui.modeKey({ id: "list.last", keys: ["G"], title: "Last row", context, order: 5, run: () => focusRow(listRows().at(-1)) });
-  ui.modeKey({ id: "list.open", keys: ["<Enter>", "o"], title: "Open the thread, fold or unfold the group", context, order: 6, onControls: true, run: openRow });
+  ui.modeKey({ id: "list.open", keys: ["<Enter>", "o"], title: "Open the thread, fold or unfold the group", hint: "open", context, order: 6, onControls: true, run: openRow });
 }

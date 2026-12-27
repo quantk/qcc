@@ -45,65 +45,70 @@ export function PanelStrip(props: {
   const active = tab?.tab.id ?? pin?.id ?? null;
   const show = (id: string) => store().showTab(threadId, id);
   const { dragged, over, handlers } = useReordering(threadId);
+  // The header's buttons sit 12px from the top of the strip, and the header stretches the strip to
+  // its height: the row goes on their line, not in the middle of the strip.
   return (
-    <div className="flex flex-none items-center gap-1 border-b bg-muted px-2 py-1.5">
-      <TabStrip active={active} count={tabs.length} show={show} className="min-w-0" list="h-8 max-w-full gap-1 p-0 narrow:h-11" label="Side panel">
-        {pinned.length > 0 && (
-          // In view however far the tabs are scrolled.
-          <span data-strip-pinned className="sticky left-0 z-10 flex h-full flex-none items-center gap-1 bg-muted">
-            {pinned.map((block) => (
-              <Badged key={block.id} useBadge={block.useBadge}>
-                {(badge) => <PinnedTab block={block} badge={badge} threadId={threadId} />}
-              </Badged>
-            ))}
-            {tabs.length > 0 && <span className="mx-1 h-5 w-px flex-none bg-border" role="separator" aria-orientation="vertical" />}
-          </span>
-        )}
-        {tabs.map((shown) => (
-          <Badged key={shown.tab.id} useBadge={shown.useBadge}>
-            {(badge) => (
-              <Said say={shown.useTitle} otherwise={shown.title}>
-                {(title) => (
-                  <Said say={shown.useHint} otherwise={shown.hint}>
-                    {(hint) => (
-                      <OpenTab
-                        shown={shown}
-                        title={title}
-                        hint={hint}
-                        badge={badge}
-                        threadId={threadId}
-                        active={shown === tab}
-                        dragged={dragged === shown.tab.id}
-                        marked={over === shown.tab.id}
-                        handlers={handlers(shown.tab.id)}
-                      />
-                    )}
-                  </Said>
-                )}
-              </Said>
-            )}
-          </Badged>
-        ))}
-        {/* Room to drop a tab after the last one. */}
-        {dragged && <span className={cn("h-6 w-6 flex-none border-l-2 border-transparent", over === END && "border-primary")} {...handlers(null)} />}
-      </TabStrip>
-      <PanelMenu context={context} panel={panel} />
-      <span className="flex-1" />
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title={expanded ? "Back beside the chat" : "Expand over the chat"}
-        aria-pressed={expanded}
-        className={cn("flex-none", expanded && "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary dark:hover:bg-primary/25")}
-        onClick={() => store().expandPanel(threadId, !expanded)}
-      >
-        {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
-      </Button>
-      {hide && (
-        <Button variant="ghost" size="icon-sm" className="flex-none" title="Hide the side panel (Ctrl+B)" onClick={hide}>
-          <XIcon />
+    <div className="flex flex-none items-start border-b bg-muted px-2 pt-2.5 narrow:pt-1">
+      <div className="flex h-8 min-w-0 flex-1 items-center gap-1 narrow:h-11">
+        <TabStrip active={active} count={tabs.length} show={show} className="min-w-0" list="h-8 max-w-full gap-1 p-0 narrow:h-11" label="Side panel">
+          {pinned.length > 0 && (
+            // In view however far the tabs are scrolled. Its right padding is the gap before the first tab,
+            // so a tab sliding under it is hidden up to there; the negative margin gives the gap back.
+            <span data-strip-pinned className="sticky left-0 z-10 -mr-1 flex h-full flex-none items-center gap-1 bg-muted pr-1">
+              {pinned.map((block) => (
+                <Badged key={block.id} useBadge={block.useBadge}>
+                  {(badge) => <PinnedTab block={block} badge={badge} threadId={threadId} />}
+                </Badged>
+              ))}
+              {tabs.length > 0 && <span className="h-5 w-px flex-none bg-border" role="separator" aria-orientation="vertical" />}
+            </span>
+          )}
+          {tabs.map((shown) => (
+            <Badged key={shown.tab.id} useBadge={shown.useBadge}>
+              {(badge) => (
+                <Said say={shown.useTitle} otherwise={shown.title}>
+                  {(title) => (
+                    <Said say={shown.useHint} otherwise={shown.hint}>
+                      {(hint) => (
+                        <OpenTab
+                          shown={shown}
+                          title={title}
+                          hint={hint}
+                          badge={badge}
+                          threadId={threadId}
+                          active={shown === tab}
+                          dragged={dragged === shown.tab.id}
+                          marked={over === shown.tab.id}
+                          handlers={handlers(shown.tab.id)}
+                        />
+                      )}
+                    </Said>
+                  )}
+                </Said>
+              )}
+            </Badged>
+          ))}
+          {/* Room to drop a tab after the last one. */}
+          {dragged && <span className={cn("h-6 w-6 flex-none border-l-2 border-transparent", over === END && "border-primary")} {...handlers(null)} />}
+        </TabStrip>
+        <PanelMenu context={context} panel={panel} />
+        <span className="flex-1" />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title={expanded ? "Back beside the chat" : "Expand over the chat"}
+          aria-pressed={expanded}
+          className={cn("flex-none", expanded && "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary dark:hover:bg-primary/25")}
+          onClick={() => store().expandPanel(threadId, !expanded)}
+        >
+          {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
         </Button>
-      )}
+        {hide && (
+          <Button variant="ghost" size="icon-sm" className="flex-none" title="Hide the side panel (Ctrl+B)" onClick={hide}>
+            <XIcon />
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

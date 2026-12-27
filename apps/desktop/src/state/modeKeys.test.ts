@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type KeyContext, NOTHING_PENDING, type Pending, bindingsByContext, bindingsIn, keysLabel, pendingText, press, pressedToken, tokensOf } from "./modeKeys";
+import { type KeyContext, NOTHING_PENDING, type Pending, bindingsByContext, bindingsIn, keysLabel, pendingText, press, pressedToken, reachable, tokensOf } from "./modeKeys";
 
 const event = (key: string, code = "", held: ("ctrl" | "shift" | "alt" | "meta" | "altgr")[] = []) => ({
   key,
@@ -122,4 +122,24 @@ it("asks the zone before the window, and lists what works where", () => {
     ["Thread list", 1],
     ["Thread list, side panel", 1],
   ]);
+});
+
+it("gives a key to the next binding of the name while the first has nothing to do", () => {
+  let there = false;
+  const when = { get: () => there, subscribe: () => () => {} };
+  const all = [
+    { id: "write", keys: ["i"], context: "window" as const },
+    { id: "type", keys: ["i", "a"], context: "panel" as const, when },
+    { id: "keys", keys: ["?"], context: "window" as const },
+  ];
+  const got = (context: KeyContext, token: string) => {
+    const result = press(NOTHING_PENDING, token, bindingsIn(all, context));
+    return result.type === "run" ? result.binding.id : result.type;
+  };
+  const offered = (context: KeyContext) => reachable(bindingsIn(all, context)).map(({ id }) => id);
+  expect([got("panel", "i"), got("panel", "a"), offered("panel")]).toEqual(["write", "none", ["write", "keys"]]);
+  there = true;
+  expect([got("panel", "i"), got("panel", "a"), offered("panel")]).toEqual(["type", "type", ["type", "keys"]]);
+  expect([got("list", "i"), got("list", "a"), offered("list")]).toEqual(["write", "none", ["write", "keys"]]);
+  expect(bindingsByContext(all).flatMap(({ bindings }) => bindings.map(({ id }) => id))).toContain("type");
 });

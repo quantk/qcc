@@ -2,6 +2,7 @@
 // window, and the zones with what scrolls in them.
 
 import { type Zone, ZONES, keyMode } from "../../state/keyMode";
+import { type Scroller, scrollerIn } from "../../state/scrollers";
 import { store } from "../../state/store";
 import { timelineControls } from "../../state/timelineCursor";
 
@@ -11,7 +12,9 @@ const NOT_TYPED = new Set(["button", "checkbox", "color", "file", "image", "radi
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target instanceof HTMLInputElement) return !NOT_TYPED.has(target.type);
-  return target.isContentEditable || ["TEXTAREA", "SELECT", "WEBVIEW", "IFRAME"].includes(target.tagName);
+  // An ended terminal still has the focus, but there is nobody to type to.
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly;
+  return target.isContentEditable || ["SELECT", "WEBVIEW", "IFRAME"].includes(target.tagName);
 }
 
 const CONTROL = "button, a[href], input, summary, [role=button], [role=tab], [role=switch], [role=checkbox], [role=radio]";
@@ -63,6 +66,11 @@ export function scrollerOf(zone: Zone): HTMLElement | null {
   const area = (element: Element) => element.clientWidth * element.clientHeight;
   const all = [...root.querySelectorAll<HTMLElement>("*")].filter((element) => element.clientHeight > 0 && own(element) && scrolls(element));
   return all.find((element) => element.matches("[data-panel-scroll]")) ?? all.sort((a, b) => area(b) - area(a))[0] ?? null;
+}
+
+export function ownScrollerOf(zone: Zone): Scroller | null {
+  const root = zoneElement(zone);
+  return root && scrollerIn(root);
 }
 
 export const LIST_ROWS = "[data-group-heading], .thread-row";

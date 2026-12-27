@@ -1,18 +1,29 @@
 // The line along the bottom of the window: the mode, where the keys go and what of a command is
 // typed; at the right a few keys that work there and the cursor's place in the timeline.
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
-import { focusComposer } from "../../state/composerInput";
 import { type Zone, useKeyMode } from "../../state/keyMode";
-import { type KeyContext, bindingsIn, keysLabel } from "../../state/modeKeys";
-import { store, useApp } from "../../state/store";
+import { type KeyContext, NOTHING_PENDING, bindingsIn, keysLabel, press, reachable } from "../../state/modeKeys";
+import { useApp } from "../../state/store";
 import { cursorPlace } from "../../state/timelineCursor";
-import { useUi } from "../../ui/registry";
+import { type ModeKey, useUi } from "../../ui/registry";
 import { toNormal } from "./dom";
 import { cn } from "@/lib/utils";
 
 const ZONE_NAMES: Readonly<Record<Zone, string>> = { list: "Threads", main: "Timeline", panel: "Side panel" };
+
+/** Draws again as a key comes to be there or not. */
+function useConditions(bindings: readonly ModeKey[]): void {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = bindings.flatMap(({ when }) => (when ? [when.subscribe(listener)] : []));
+      return () => stops.forEach((stop) => stop());
+    },
+    [bindings],
+  );
+  useSyncExternalStore(subscribe, () => bindings.map(({ when }) => (when?.get() === false ? 0 : 1)).join(""));
+}
 
 export function StatusLine() {
   const normal = useKeyMode((state) => state.mode === "normal");
@@ -25,9 +36,11 @@ export function StatusLine() {
   const bindings = useUi((snapshot) => snapshot.modeKeys);
 
   const context: KeyContext = zone !== "main" ? zone : place ? "timeline" : "screen";
+  useConditions(bindings);
+  const there = bindingsIn(bindings, context);
   const hints = !normal
     ? []
-    : bindingsIn(bindings, context).flatMap(({ id, keys, hint }) => {
+    : reachable(there).flatMap(({ id, keys, hint }) => {
         const said = typeof hint === "function" ? hint() : hint;
         return said ? [{ id, said, keys: keysLabel(keys[0]!) }] : [];
       });
@@ -39,13 +52,13 @@ export function StatusLine() {
         data-slot="status-mode"
         tabIndex={-1}
         className={cn("flex-none px-2.5 font-semibold tracking-wide outline-none", normal ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}
-        title={normal ? "Letters are commands, ? lists them · i to write" : "Letters are typed · Esc for commands"}
+        title={normal ? "Letters are commands, ? lists them · i to type" : "Letters are typed · Esc for commands"}
         // The press would take the focus from the field, and the mode with it.
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           if (!normal) return toNormal();
-          const { selected } = store().getState();
-          if (selected !== null) focusComposer(selected);
+          const insert = press(NOTHING_PENDING, "i", there);
+          if (insert.type === "run") insert.binding.run(null);
         }}
       >
         {normal ? "NORMAL" : "INSERT"}

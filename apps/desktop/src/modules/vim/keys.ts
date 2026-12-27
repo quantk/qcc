@@ -5,13 +5,16 @@ import { focusComposer } from "../../state/composerInput";
 import { type Zone, keyMode, nextZone } from "../../state/keyMode";
 import { store } from "../../state/store";
 import type { UiRegistry } from "../../ui/registry";
-import { availableZones, currentZone, enterZone, scrollerOf } from "./dom";
+import { availableZones, currentZone, enterZone, ownScrollerOf, scrollerOf } from "./dom";
 import { showKeys } from "./KeyList";
 
 const LINE = 60;
 
 function scroll(by: (view: number) => number): void {
-  const element = scrollerOf(currentZone());
+  const zone = currentZone();
+  const own = ownScrollerOf(zone);
+  if (own) return own.scrollBy(by(own.element.clientHeight));
+  const element = scrollerOf(zone);
   element?.scrollBy({ top: by(element.clientHeight), behavior: "instant" });
 }
 

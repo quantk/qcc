@@ -101,14 +101,28 @@ export const KEY_CONTEXTS: readonly { context: KeyContext; title: string }[] = [
   { context: "screen", title: "Other screens" },
 ];
 
-type Placed = Bound & { context: KeyContext | readonly KeyContext[] };
+/** Something that may change while nothing else does, as `useSyncExternalStore` takes it. */
+export type Condition = { get(): boolean; subscribe(listener: () => void): () => void };
+
+type Placed = Bound & { context: KeyContext | readonly KeyContext[]; when?: Condition };
 
 const isOf = (binding: Placed, context: KeyContext) =>
   typeof binding.context === "string" ? binding.context === context : binding.context.includes(context);
 
 /** What is asked for a key pressed in `context`: its own bindings, then those of the whole window. */
 export function bindingsIn<B extends Placed>(bindings: readonly B[], context: KeyContext): B[] {
-  return [...bindings.filter((binding) => isOf(binding, context)), ...bindings.filter((binding) => isOf(binding, "window"))];
+  const there = bindings.filter(({ when }) => when === undefined || when.get());
+  return [...there.filter((binding) => isOf(binding, context)), ...there.filter((binding) => isOf(binding, "window"))];
+}
+
+/** Without those whose first key, the one a hint shows, goes to a binding asked before them. */
+export function reachable<B extends Bound>(bindings: readonly B[]): B[] {
+  const taken = new Set<string>();
+  return bindings.filter(({ keys }) => {
+    const free = !taken.has(keys[0]!);
+    for (const each of keys) taken.add(each);
+    return free;
+  });
 }
 
 /** For the help, under headings: what works in two places alike is told once. */

@@ -300,7 +300,7 @@ works as a screen, a tab or a panel tab.
 | Where links of a thread's texts go instead of the system browser; also an entry of their right-click menu | `ui.linkTarget` | `modules/browser` |
 | A key the module listens for on the window by itself, so that a page inside the window gives it up; commands' shortcuts are known already | `ui.listensFor` | `modules/voice-input` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
-| Keys of the Vim mode's NORMAL, with what they do and where ([below](#vim-mode)) | `ui.modeKey` | `modules/vim`, `modules/timeline`, `modules/thread-list`, `modules/tabs` |
+| Keys of the Vim mode's NORMAL, with what they do and where ([below](#vim-mode)) | `ui.modeKey` | `modules/vim`, `modules/timeline`, `modules/thread-list`, `modules/tabs`, `modules/terminal` |
 | A line along the bottom of the window, under every screen; without one it takes no room | `ui.statusLine` | `modules/vim` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
@@ -435,7 +435,11 @@ knowing the others:
   everywhere, which is asked last. `run` gets the count typed in front, or null. The help (`?`) and
   the Keyboard tab draw this same list, so there is no second one to keep up. A key with a `hint`, a
   word or two (or a function that gives null while the key has nothing to do), is also offered by the
-  status line (`modules/vim/StatusLine.tsx`) where it works.
+  status line (`modules/vim/StatusLine.tsx`) where it works. While its `when` is false a key is not
+  there, and the next one of the same name is asked: `i` writes a message, but the terminal module
+  has an `i` of its own while a live terminal is on the screen.
+- **What scrolls by itself**, not by the browser, tells of itself with `scrollsItself`
+  (`state/scrollers.ts`), and `j`, `Ctrl+D` or `G` in its zone go to it.
 - **Reading a key** (`state/modeKeys.ts`): `latinKey` (`electron/shared.mts`), which the window's
   shortcuts use too, takes the letter by its place on a layout that has no Latin ones.
 - **The mode follows the focus** (`state/keyMode.ts`, `modules/vim/listener.ts`): in a field or a page

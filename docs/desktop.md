@@ -1092,7 +1092,8 @@ disk.
 - **When the shell has ended**, a line says with which code. What it wrote stays until you close the
   tab, and **New terminal** opens another in its place.
 - **Keys.** Nearly all go to the program: `Ctrl+W`, `Ctrl+K` and `Esc` too, also with the
-  [Vim mode](#vim-mode) on. ``Ctrl+` `` goes from the terminal to the message box and back. The window
+  [Vim mode](#vim-mode) on. ``Ctrl+` `` goes from the terminal to the message box and back; in the Vim mode it goes to NORMAL, and `i` goes
+  back. The window
   keeps `Ctrl+,`, the zoom and its shortcuts with `Shift`.
 - **Copy and paste**: `Ctrl+Shift+C` and `Ctrl+Shift+V`, or the right-click menu. In a program that uses
   the mouse, hold `Shift` to select.
@@ -1311,8 +1312,13 @@ When the cursor comes to a card that waits for you, the card has the keys: digit
 and `l` (or the first `Enter`) choose a button, and `Enter` on it presses it.
 
 A page in the [browser](#browser) has every key for itself, `Esc` too; `Ctrl+[` goes from it, or
-from any field, back to NORMAL. A [terminal](#terminal) has them too, all but ``Ctrl+` ``, which
-leads to the message box.
+from any field, back to NORMAL.
+
+A [terminal](#terminal) you come to with `L` or `gt` leaves the keys to NORMAL: `j`, `k`, `Ctrl+D`,
+`Ctrl+U`, `gg` and `G` go through what it wrote. `i`, `a` or `Enter` starts typing in it, and then
+every key is the program's, `Esc` and `Ctrl+[` too. ``Ctrl+` `` goes back to NORMAL in the side panel,
+where `H`, `L` and `gt` lead on and `i` leads back in. Once its shell has ended, `i` writes a message,
+as everywhere else.
 
 ### Settings
 

@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import type { Terminal, Thread } from "../../api/protocol.gen";
+import { keyMode } from "../../state/keyMode";
 import { openTabId } from "../../state/openTabs";
 import { store } from "../../state/store";
 import { TERMINAL_TAB, exitText, terminalName } from "../../state/terminals";
@@ -75,7 +76,7 @@ function OpenTerminal({ thread, terminal }: { thread: Thread; terminal: Terminal
       pointed: setAddress,
     });
     setScreen(made);
-    if (takesFocus(id) || clickedTab()) made.focus();
+    if (takesFocus(id) || (clickedTab() && keyMode.fieldsMayFocus())) made.focus();
     return () => made.dispose();
   }, [id]);
   useEffect(() => {
@@ -175,7 +176,7 @@ function Whose({ terminal }: { terminal: Terminal }) {
   const own = terminal.opened_by === "agent";
   const revoke = () => store().api.call("terminal.set_shared", { terminal: terminal.id, shared: false }).catch(fail);
   return (
-    <span className="flex min-w-0 items-center gap-2" title={`${terminal.shell} in ${terminal.cwd}\nCtrl+\` goes to the message box and back (${TERMINAL_KEY})`}>
+    <span className="flex min-w-0 items-center gap-2" title={`${terminal.shell} in ${terminal.cwd}\n${TERMINAL_KEY} leaves the terminal and comes back`}>
       <span className="truncate">{own ? `Opened by ${agent}` : "Opened by you"}</span>
       {terminal.agent_active && (
         <span className="flex flex-none items-center gap-1.5 text-primary">

@@ -6,6 +6,8 @@ import { Terminal } from "@xterm/xterm";
 
 import type { Thread } from "../../api/protocol.gen";
 import { focusComposer, insertIntoComposer } from "../../state/composerInput";
+import { keyMode } from "../../state/keyMode";
+import { scrollsItself } from "../../state/scrollers";
 import { store } from "../../state/store";
 import { quotedOutput } from "../../state/terminals";
 import { matchesShortcut } from "../../ui/registry";
@@ -13,7 +15,7 @@ import { copyText } from "../../util/clipboard";
 import { Finder } from "./finder";
 import { COPY_KEY, FIND_KEY, PASTE_KEY, isWindowKey } from "./keys";
 import { LinkFinder, follows, isWebAddress, openAddress } from "./links";
-import { addView, drawn, fail, removeView } from "./live";
+import { addView, drawn, fail, live, removeView } from "./live";
 import { DARK, currentLook, fontOf } from "./look";
 import { onlyTyped } from "./silence";
 import { TerminalStream, toBase64 } from "./stream";
@@ -82,6 +84,8 @@ export class Screen {
     const stream = new TerminalStream(terminal, (offset) => void api.call("terminal.ack", { view: this.view, offset }).catch(() => {}));
     this.view = addView(stream);
     const send = (bytes: Uint8Array) => {
+      // xterm.js tells a program that the focus is lost, also as the terminal is taken away.
+      if (!live(id)) return;
       this.claim();
       api.call("terminal.input", { terminal: id, data: toBase64(bytes) }).catch(fail);
     };
@@ -97,6 +101,7 @@ export class Screen {
     dark.addEventListener("change", recolor);
     this.cleanups.push(() => dark.removeEventListener("change", recolor));
     this.cleanups.push(drawn(id, () => this.focus()));
+    this.cleanups.push(scrollsItself({ element: host, scrollBy: (pixels) => this.scrollBy(pixels) }));
   }
 
   dispose(): void {
@@ -116,6 +121,13 @@ export class Screen {
     this.terminal.options.disableStdin = true;
     this.terminal.options.cursorInactiveStyle = "none";
     this.terminal.blur();
+  }
+
+  private scrollBy(pixels: number): void {
+    const cell = this.terminal.dimensions?.css.cell.height;
+    if (!cell) return;
+    const all = this.terminal.buffer.active.length;
+    this.terminal.scrollLines(Math.max(-all, Math.min(all, Math.round(pixels / cell))));
   }
 
   selection(): string {
@@ -177,7 +189,8 @@ export class Screen {
       }
       // Chromium pastes by it, which xterm.js then hears of.
       if (matchesShortcut(event, PASTE_KEY)) return false;
-      if (!isWindowKey(event)) return true;
+      const unread = this.terminal.options.disableStdin && keyMode.get().on;
+      if (!unread && !isWindowKey(event)) return true;
       this.passed = event;
       return false;
     });

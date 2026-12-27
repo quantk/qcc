@@ -3,9 +3,11 @@ import { Suspense, lazy } from "react";
 
 import { native } from "../../api/platform";
 import { focusComposer } from "../../state/composerInput";
+import { keyMode } from "../../state/keyMode";
 import { store } from "../../state/store";
 import { TERMINAL_TAB } from "../../state/terminals";
 import type { TabProps, UiModule } from "../../ui/registry";
+import { toNormal } from "../vim/dom";
 import { EndDialog } from "./EndDialog";
 import { NEW_KEY, TERMINAL_KEY } from "./keys";
 import { currentTerminal, focusTerminal, idOf, openTerminal, showTerminal, startTerminals } from "./live";
@@ -18,6 +20,7 @@ import {
   useTerminalTitle,
   useTerminalsGlance,
 } from "./marks";
+import { registerTerminalKeys } from "./modeKeys";
 import { TerminalQuestionCard } from "./TerminalQuestion";
 
 /** xterm.js comes with the first terminal shown. */
@@ -35,10 +38,16 @@ function thread(): string | null {
   return selected !== null && threads[selected] && !threads[selected].archived ? selected : null;
 }
 
+/** Vim's NORMAL is where its keys go on from: `H`, `gt`, and `i` for the terminal again. */
+function leave(thread: string): void {
+  if (keyMode.get().on) toNormal();
+  else focusComposer(thread);
+}
+
 function goToOrLeave(): void {
   const here = thread();
   if (here === null) return;
-  if (document.activeElement?.closest("[data-terminal]")) return void focusComposer(here);
+  if (document.activeElement?.closest("[data-terminal]")) return leave(here);
   const terminal = currentTerminal(here);
   if (!terminal) return void openTerminal(here);
   if (!focusTerminal(terminal.id)) showTerminal(terminal);
@@ -86,10 +95,11 @@ export const terminalModule: UiModule = {
       render: TerminalQuestionCard,
       whenCovered: TerminalQuestionCard,
     });
+    registerTerminalKeys(ui);
     ui.threadBadge({ id: "terminal.question", order: 1, render: TerminalBadge });
     ui.command({
       id: "terminal.focus",
-      title: "Go to the terminal, or from it to the message box",
+      title: "Go to the terminal, or back from it",
       shortcut: TERMINAL_KEY,
       enabled: () => thread() !== null,
       run: goToOrLeave,

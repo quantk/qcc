@@ -7,7 +7,7 @@ import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { pressesShortcut } from "../../electron/shared.mjs";
 import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
-import type { Bound, KeyContext } from "../state/modeKeys";
+import type { Bound, Condition, KeyContext } from "../state/modeKeys";
 import type { Found, Word, WordChars } from "../state/sourceText";
 import type { ClosedTab, OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
@@ -507,6 +507,8 @@ export type ModeKey = Bound & {
   /** Asked before a `window` key of the same name. */
   context: KeyContext | readonly KeyContext[];
   order: number;
+  /** While it is false the key is not there, and a later one of the same name is asked. The help lists it all the same. */
+  when?: Condition;
   /**
    * In a word or two, for the status line, which has room for a few: `copy`. Null while the key has
    * nothing to do where the cursor is.

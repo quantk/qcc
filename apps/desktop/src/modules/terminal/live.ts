@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { Terminal, TerminalOutputNotification, TerminalResizedNotification, TerminalSnapshotNotification } from "../../api/protocol.gen";
+import type { Condition } from "../../state/modeKeys";
 import { type OpenTab, type TabParams, openTabId, tabsOf } from "../../state/openTabs";
 import { store } from "../../state/store";
 import { TERMINAL_TAB, type TerminalsById, terminalTab, terminalsOf } from "../../state/terminals";
@@ -22,9 +23,13 @@ let state: State = { connection: 0, all: null };
 let connections = 0;
 const listeners = new Set<() => void>();
 
+function tell(): void {
+  for (const listener of listeners) listener();
+}
+
 function set(change: Partial<State>): void {
   state = { ...state, ...change };
-  for (const listener of listeners) listener();
+  tell();
 }
 
 const watch = (listener: () => void) => {
@@ -63,8 +68,11 @@ const focusers = new Map<string, () => void>();
 /** A terminal is on the screen; returns how to say that it is not any more. */
 export function drawn(id: string, focus: () => void): () => void {
   focusers.set(id, focus);
+  tell();
   return () => {
-    if (focusers.get(id) === focus) focusers.delete(id);
+    if (focusers.get(id) !== focus) return;
+    focusers.delete(id);
+    tell();
   };
 }
 
@@ -73,6 +81,21 @@ export function focusTerminal(id: string): boolean {
   const focus = focusers.get(id);
   focus?.();
   return focus !== undefined;
+}
+
+/** Whether there is a shell in it. */
+export const live = (id: string): boolean => {
+  const terminal = allTerminals()[id];
+  return terminal !== undefined && !terminal.exited;
+};
+
+/** Whether such a one is on the screen. */
+export const typing: Condition = { get: () => [...focusers.keys()].some(live), subscribe: watch };
+
+/** The one on the screen. */
+export function focusTyping(): boolean {
+  const id = [...focusers.keys()].findLast(live);
+  return id !== undefined && focusTerminal(id);
 }
 
 let wantsFocus: string | null = null;
@@ -163,8 +186,8 @@ export function startTerminals(ending: (busy: readonly ClosedTerminal[]) => void
       case "terminal.closed": {
         const { terminal, thread_id } = notification.params;
         const { [terminal]: _, ...others } = allTerminals();
-        dropTab(thread_id, terminal);
         set({ all: others });
+        dropTab(thread_id, terminal);
         break;
       }
       case "terminal.snapshot":

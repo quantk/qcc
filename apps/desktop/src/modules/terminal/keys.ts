@@ -3,7 +3,7 @@
 
 import { matchesShortcut, ui, windowShortcuts } from "../../ui/registry";
 
-/** To the terminal and back to the message box. */
+/** To the terminal and out of it. */
 export const TERMINAL_KEY = "Ctrl+`";
 /** Ctrl+Shift+` as it is typed. */
 export const NEW_KEY = "Ctrl+Shift+~";

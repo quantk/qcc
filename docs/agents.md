@@ -88,7 +88,7 @@ from starting opencode's background service and leaving it running). Which one, 
 effort-suffixed entries are grouped by base model. DeepSeek Harness tells its models only in a
 session, so qcc starts one, selects each model to learn its effort levels, and leaves no history
 of it. The request costs nothing: no message is sent to
-the agent, and the process exits right after the answer (or after 20 s). The daemon remembers the
+the agent, and the process exits right after the answer (or after 20 s, 60 s for DeepSeek Harness). The daemon remembers the
 answer until `--refresh`.
 
 ```sh

@@ -4,27 +4,60 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
-## [Unreleased]
+## [0.15.0] - 2026-12-27
 
-Protocol version 42: update the daemon, the CLI and the app together. The plugin API stays at 0.20.
+Protocol version 43, plugin API 0.22: the daemon, CLI and app of 0.14 cannot talk to those of this
+release; update them together. Plugins built for API 0.20 must be rebuilt for 0.22.
 
 ### Added
 
 - Terminals beside the chat, in the desktop app: your login shell in the thread's directory, in as many
-  tabs as you need, with search, links to the thread's files and dev servers, and **Add to message** for
-  what you have selected. The shells live in the daemon, so closing the window ends nothing. See
-  [Terminal](docs/desktop.md#terminal).
+  tabs as you need (up to 16 a thread), with search, links to the thread's files and dev servers, and
+  **Add to message** for what you have selected. The shells live in the daemon, so closing the window
+  ends nothing. See [Terminal](docs/desktop.md#terminal).
 - Agents can use the same terminals: run a dev server, a REPL or tests that watch where you see them, with
   `qcc terminal`, which the new `qcc-terminal` skill explains to them. In a terminal you opened an agent
   has to ask first. See [Agents in the terminal](docs/desktop.md#agents-in-the-terminal).
+- Two more agents:
+  - **Cursor**, by Dmitrii Mitrichev ([#3](https://github.com/quantk/qcc/pull/3)). It offers the
+    permission modes `ask` and `full`. Every session trusts the working directory, with its rules, hooks
+    and MCP servers, and says so in the timeline; see [Permission mode](docs/agents.md#permission-mode).
+  - **DeepSeek Harness** (`dsh`). Its replies arrive whole rather than word by word; signing in and the
+    other limits are in [DeepSeek Harness](docs/agents.md#deepseek-harness).
+- A setup on a clean install: which agents were found and how to install the others, then projects from
+  the folders you used those agents in. Later it is in Settings → Setup, and `qcc project import` does
+  the same from the command line. Only folders are taken, not conversations. See
+  [Bring your projects](docs/quick-start.md#bring-your-projects).
+- A Vim mode for working the window from the keyboard: go through threads, tabs and the blocks and
+  sentences of an answer, copy them, quote them or leave a note. It is off until you turn it on in
+  Settings → Keyboard. See [Vim mode](docs/desktop.md#vim-mode).
+- **Open in browser** for an HTML file of the thread: the page opens in the browser beside the chat with
+  its styles, scripts and files. See
+  [A page made of the thread's files](docs/desktop.md#a-page-made-of-the-threads-files).
+- For plugins: a provider can name the program its agent runs and list the folders the user worked in
+  (permission `agent-folders`), and a plugin can write files into its own folder (permission
+  `own-files`). See [Plugins](docs/plugins.md).
 
 ### Changed
 
+- An agent is offered for new threads when it is installed, unless you chose otherwise; agents you had
+  hidden stay off. `qcc provider list` shows each agent, where its program is or how to install it. See
+  [Which agents are offered](docs/agents.md#which-agents-are-offered).
+- With no default agent set, or one that is off or not installed, `qcc thread spawn` and
+  `qcc automation add` without `--provider` take the first installed agent.
 - Archiving a thread asks first when a program runs in one of its terminals; `qcc thread archive` refuses
   without `--stop-terminals`.
+- The screens of the desktop app share one scale of sizes and the same headers, cards and empty states.
+
+### Removed
+
+- `qcc settings provider --hidden`: use `--enabled on|off|auto`.
 
 ### Fixed
 
+- Agents installed for one user (`~/.npm-global/bin`, `~/.bun/bin`, `~/.local/bin` and the like) are
+  found when the daemon's `PATH` lacks their folder, as it often does when the desktop app starts it.
+- Keyboard shortcuts work on layouts without Latin letters.
 - Many open tabs no longer make the side panel wider than its place.
 
 ## [0.14.0] - 2026-12-26

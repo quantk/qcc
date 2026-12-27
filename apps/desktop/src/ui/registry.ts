@@ -187,6 +187,8 @@ export type FileAction = {
   order: number;
   when?: (context: FileContext) => boolean;
   render: ComponentType<FileContext>;
+  /** A line over the preview of an HTML file, for what the action does that the preview does not. */
+  previewNote?: ComponentType<FileContext & { text: string }>;
 };
 
 /**

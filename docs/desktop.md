@@ -631,7 +631,10 @@ plain), at the line asked for, which is marked and scrolled to. A markdown file 
 switch to its source; its links to other files of the directory open them too. An HTML file
 (`.html`, `.htm`) has a **Preview** beside its source, the same as an
 [HTML mockup](#html-mockups) in an answer; it shows only what the file holds, not the styles or
-pictures next to it, and follows the file when it is read again, in place and keeping the scroll. A picture is shown
+pictures next to it, and follows the file when it is read again, in place and keeping the scroll.
+To see the page with its styles, scripts and files, press the globe button beside the switch,
+**Open in browser** ([below](#a-page-made-of-the-threads-files)); a line over the preview offers it
+when the page has scripts or stylesheets the preview leaves out. A picture is shown
 as itself; a binary file, or text over 2 MiB, only says its size. The header has the path, a
 button that copies it, **Open in editor** (the editor of [Open in editor](#open-in-editor), on that
 file) and a button that reads the file again. The file is also read again as the agent edits
@@ -862,7 +865,8 @@ or **Fit**, as wide as there is room. The address field shows both, as in `1280 
 relative to the interface's own. In a narrow panel the buttons that do not fit are in the ⋮ menu,
 together with the page's color scheme (the system's, light or dark), find on page, developer tools,
 **Open in the system browser**, **Copy address** and **Clear this project's browser data** (or that of
-the [profile](#browser-profiles) the page has).
+the [profile](#browser-profiles) the page has). **Open in the system browser** is off for
+[a page of the thread's files](#a-page-made-of-the-threads-files).
 
 **Expand** in the panel's strip gives the page the thread's whole view (see
 [Side panel](#side-panel)). The page has a size of its own there, **Fit** at first.
@@ -898,6 +902,44 @@ clipboard. That holds for windows of their own as well. A download asks where to
 
 The browser is part of the desktop app only: in a [remote browser](remote-access.md) there is no
 such block, and links open in a new tab as before.
+
+#### A page made of the thread's files
+
+**Open in browser** in the header of an HTML file (see [Files](#files)) shows it in a tab of the
+browser as a web server would: its stylesheets, scripts, modules, `fetch`, pictures, audio and video
+work. Pressing it again shows the same tab and loads it anew. You and the agent use the page as any
+other of this computer.
+
+The browser opens no `file://` addresses. Instead the app serves the thread's directory at
+`http://127.0.0.1:<port>`, one server for a directory:
+
+- Paths from the root (`/assets/logo.png`) start at the thread's directory. A page in a folder of
+  its own that expects that folder to be the root (`/app.js` next to `site/index.html`) works too:
+  what is not found at the root is looked for in the folder of the file that asks, and above it.
+- A thread that works in your home folder, or above it, serves only the folder of the file.
+- A file outside the thread's directory has no button, nor has a hidden one.
+
+The server only reads, and gives less than the directory holds:
+
+- **Hidden files and folders** (`.env`, `.git`, `.ssh`) are never served, and neither are files that
+  look like keys (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.env`,
+  `id_rsa` and its kin).
+- **What git ignores** is not served, with two exceptions: `node_modules`, which pages import from,
+  and what holds the page you opened. Opening `dist/index.html` serves `dist/`; nothing else that is
+  ignored opens with it.
+- A symbolic link leads nowhere that is not served under its own name, and never out of the
+  directory. There are no folder listings, only `index.html`.
+- **Only qcc's browser can read it.** The app adds a secret to the requests of its own browser; the
+  secret is not in the address or a cookie. Another program, your system browser and `curl` are refused,
+  which is why **Open in the system browser** is off for these pages. A page of another site in qcc's
+  browser may link to the server, but cannot load or read anything from it.
+
+The scripts of the page run as those of any website do: they can use the network. Open in the
+browser only what you would run.
+
+The server stops when its tabs are closed, when the thread is archived and when the app quits. After a
+restart it starts again when you come to such a tab, at the same port if that is free; if the file is
+gone, the tab says so.
 
 #### Windows of their own
 

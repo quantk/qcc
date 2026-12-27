@@ -27,7 +27,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, u
 
 import { type ColorScheme, type PageState, browser, pageOf } from "../../api/browser";
 import type { Thread } from "../../api/protocol.gen";
-import { PAGE_SIZES, type PageId, type PageSize, hostOf, mentionedPages, pageId, pageRef, shortAddress, sizeLabel, toAddress } from "../../state/browser";
+import { PAGE_SIZES, type PageId, type PageSize, hostOf, mentionedPages, pageId, pageRef, servedOrigin, shortAddress, sizeLabel, toAddress } from "../../state/browser";
 import { attachToComposer, insertIntoComposer } from "../../state/composerInput";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
@@ -56,6 +56,7 @@ import {
   pageStandsElsewhere,
   pagesOf,
   savedPage,
+  serveAnew,
   setScheme,
   setSize,
   setTools,
@@ -125,6 +126,7 @@ function PageView({ id, thread, timeline }: ViewProps & { timeline: Timeline | u
   const url = usePages((state) => addressOf(state, id));
   const page = usePages((state) => state.pages[id]);
   const apart = usePages((state) => isApart(state, id));
+  const unserved = usePages((state) => state.unserved[id]);
   const expanded = useApp((state) => state.expanded[thread.id] ?? false);
   const keys = useBrowserKeys(id);
   if (apart) return <ApartView id={id} thread={thread} url={url} />;
@@ -134,6 +136,8 @@ function PageView({ id, thread, timeline }: ViewProps & { timeline: Timeline | u
       <PagePlace id={id} thread={thread}>
         {url === "" ? (
           <NoPage id={id} timeline={timeline} />
+        ) : unserved ? (
+          <Unserved id={id} reason={unserved} />
         ) : page?.crashed ? (
           <Crashed id={id} />
         ) : page?.failure ? (
@@ -410,6 +414,8 @@ function PageMenu(props: ViewProps & {
 }) {
   const { id, thread, page, url, size, expanded, problems } = props;
   const scheme = usePages((state) => savedPage(state, id).scheme);
+  // The app's file servers answer its own browser alone.
+  const served = usePages((state) => savedPage(state, id).served?.origin === servedOrigin(url));
   const { name, own } = useProfile(thread);
   const viewed = hasView(page);
   const chosen = PAGE_SIZES.find((each) => each.id === size)!;
@@ -461,7 +467,11 @@ function PageMenu(props: ViewProps & {
           <DropdownMenuShortcut>{DEV_TOOLS_KEY}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!/^https?:/.test(url)} onClick={() => openExternal(url)}>
+        <DropdownMenuItem
+          disabled={served || !/^https?:/.test(url)}
+          title={served ? "qcc serves this file to its own browser only" : undefined}
+          onClick={() => openExternal(url)}
+        >
           <ExternalLinkIcon /> Open in the system browser
         </DropdownMenuItem>
         <DropdownMenuItem disabled={url === ""} onClick={() => void copyText(url)}>
@@ -592,6 +602,29 @@ function Failed({ id, failure }: { id: PageId; failure: NonNullable<PageState["f
             Ask the agent to start it
           </Button>
         )}
+      </EmptyContent>
+    </Empty>
+  );
+}
+
+/** A page of a file the app served, after it cannot serve it again. */
+function Unserved({ id, reason }: { id: PageId; reason: string }) {
+  const file = usePages((state) => savedPage(state, id).served?.file);
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia>
+          <UnplugIcon className="size-6 text-(--red)" />
+        </EmptyMedia>
+        <EmptyTitle className="wrap-anywhere">{file} is not served any more</EmptyTitle>
+        <EmptyDescription className="wrap-anywhere">
+          qcc serves a file of the thread's folder for as long as it runs, and could not start again: {reason}
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={() => serveAnew(id)}>
+          <RotateCwIcon /> Try again
+        </Button>
       </EmptyContent>
     </Empty>
   );

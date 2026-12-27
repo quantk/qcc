@@ -11,6 +11,7 @@ import { browserStep } from "../../state/browserSteps";
 import { startAgents } from "./agent";
 import { BrowserSettings } from "./BrowserSettings";
 import { BrowserChip, BrowserPanel, PageTab } from "./BrowserPanel";
+import { OpenFileButton, PreviewNote, offersFile } from "./OpenFile";
 import { BROWSER_KEYS } from "./keys";
 import { usePageHint, usePageTitle, usePagesGlance } from "./glance";
 import { PageBadge, useBrowserMark, usePageMark } from "./marks";
@@ -72,6 +73,14 @@ export const browserModule: UiModule = {
       placement: { slot: "thread.dock", order: 20 },
       when: ({ thread }) => !thread.archived,
       render: SiteQuestionCard,
+    });
+    ui.fileAction({
+      id: "browser.open-file",
+      // Next to the switch between a page's preview and its source.
+      order: 0,
+      when: offersFile,
+      render: OpenFileButton,
+      previewNote: PreviewNote,
     });
     ui.settingsSection({
       id: BROWSER_SETTINGS,

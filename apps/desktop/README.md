@@ -39,6 +39,7 @@ src/modules/      every feature, each a module that registers contributions
 | `agent.cts` | [agents at work](#agents-on-a-page) on those pages: `qcc browser` commands one after another, who has the page, which sites it may be on |
 | `drive.cts`, `snapshot.cts` | how a command is done on a page, and the page as text with its refs |
 | `permissions.cts` | the sites the user allowed agents, by project and [profile](#browser-profiles), and the file that keeps them |
+| `fileServers.cts` | [the files of a thread's folder](#files-served-to-pages), served to the browser |
 | `profiles.cts` | the browser's profiles, who uses which, what the user has set for the browser, and the file that keeps it |
 | `browser.cts` | the commands of the settings and the profile menu: profiles, imports, permissions |
 | `import/` | [cookies from other browsers](#importing-cookies) |
@@ -282,7 +283,7 @@ works as a screen, a tab or a panel tab.
 | A block: a screen, a sidebar section, a section of the side panel, a tab over the conversation, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
 | A kind of tab in the side panel (a file, the diff of one file, a page), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`), `modules/browser` (`page`), `modules/terminal` (`terminal`) |
 | How the "+" menu offers a section, and what the summary and the panel's first page say of it | `menu` and `useGlance` of `ui.block` | `modules/changes`, `modules/lineage`, `modules/browser`, `modules/plugin-ui` |
-| A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
+| A control beside a file the window shows (the file viewer's header), with a line over an HTML preview if it has `previewNote` | `ui.fileAction` | `modules/open-in-editor`, `modules/browser` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A badge on a thread's row in the sidebar | `ui.threadBadge` | `modules/todos` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
@@ -866,6 +867,24 @@ the page is asked what is at a point in fractions of its viewport, from an isola
 events and no elements of ours. Only `sourceAt` runs in the page's own world, as frameworks leave
 their marks there. A color scheme goes through `webContents.debugger`; open developer tools do not
 disturb it, nor picking.
+
+#### Files served to pages
+
+`fileServers.cts` is a static server on `127.0.0.1` for a folder, started by "Open in browser"
+(`files_serve`, `openFile` in `pages.ts`); what it serves is in
+[the user's documentation](../../docs/desktop.md#a-page-made-of-the-threads-files).
+
+- A server answers only with its token in `x-qcc-files-token`. `Guests.restrict` adds it in
+  `onBeforeSendHeaders` to the requests of the browser's own sessions, so it is in no address,
+  cookie or storage. Cookies would not do: they do not tell the ports of one host apart. As the app
+  adds it to every request, the server refuses by `Sec-Fetch-Site` what another origin's page asks
+  for, except a top-level navigation.
+- What git ignores is asked of the daemon (`thread.list_dir` with `include_ignored`), so the rules
+  are those of the Files tab. A new exception belongs in `FileServer.serves`, with a test.
+- The window says which servers its tabs need (`files_keep`). A server it has never named is not
+  closed, as its tab may be on the way; `seen` names one just given.
+- A tab keeps `served` (the file and the origin) in `qcc.browser-pages`. `load` starts the server
+  again by it, asking for the old port, and `moveServed` rewrites the tabs if the port is another.
 
 #### Browser profiles
 

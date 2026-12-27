@@ -10,14 +10,20 @@ const fake = vi.hoisted(() => {
     return () => {};
   };
   const done = () => Promise.resolve();
-  const control = { load: vi.fn(done), setScheme: vi.fn(done) };
+  const control = { load: vi.fn(done), setScheme: vi.fn(done), go: vi.fn(done) };
+  /** The app's file servers: the origin each gets is `served.origin`. */
+  const served = { origin: "http://127.0.0.1:40001", refuses: "" };
   const browser = {
     dismiss: vi.fn(done), close: vi.fn(done), letGo: vi.fn(done), bind: vi.fn(done), prepare: (jar: string) => Promise.resolve(`persist:${jar}`),
+    serveFile: vi.fn((_thread: string, file: string, _port?: number) =>
+      served.refuses ? Promise.reject(served.refuses) : Promise.resolve({ url: `${served.origin}/${file}`, origin: served.origin }),
+    ),
+    keepServers: vi.fn((_origins: readonly string[], _seen: readonly string[]) => Promise.resolve()),
     onPage: listen("page"), onOpen: listen("open"), onGone: listen("gone"),
   };
   const profiles = { get: () => Promise.resolve(fake.chosen), onChange: listen("profiles"), forgetThreads: done };
   const chosen = { named: [], default: "project", projects: {}, threads: {}, agents: true, links: "local", size: "desktop" };
-  return { heard, control, browser, profiles, chosen };
+  return { heard, control, browser, profiles, chosen, served };
 });
 vi.mock("../../api/browser", () => ({ browser: fake.browser, pageOf: () => fake.control, profiles: fake.profiles }));
 // Reads the state as a component would.
@@ -73,6 +79,8 @@ const open = (thread: string, url: string) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  fake.served.origin = "http://127.0.0.1:40001";
+  fake.served.refuses = "";
   await start();
 });
 
@@ -351,5 +359,112 @@ describe("the line under a page the user has", () => {
     pages.setHandBackNote("t1/2", "second");
     pages.setAgent(agent(user(false, "2")));
     expect([shown(), written(), written("2")]).toEqual([null, "", "second"]);
+  });
+});
+
+describe("a file of the thread's folder", () => {
+  const ORIGIN = "http://127.0.0.1:40001";
+  const MOVED = "http://127.0.0.1:40002";
+  const kept = () => fake.browser.keepServers.mock.lastCall![0];
+  const servedOf = (id: string) => pages.savedPage(pages.getPages(), id).served;
+  /** The page says it is at `url` now. */
+  const goes = (id: string, url: string) => {
+    const [thread, page] = id.split("/");
+    fake.heard.page!({ thread, page, contents: nextContents, url } as never);
+  };
+
+  it("opens in a tab of its own, and its server is wanted while the tab is there", async () => {
+    await pages.openFile("t1", "index.html");
+    expect(tabs()).toEqual(["1"]);
+    expect(active()).toBe("tab:page:1");
+    expect(urlOf("t1/1")).toBe(`${ORIGIN}/index.html`);
+    expect(servedOf("t1/1")).toEqual({ file: "index.html", origin: ORIGIN });
+    expect(kept()).toEqual([ORIGIN]);
+    expect(fake.browser.keepServers.mock.lastCall![1]).toEqual([ORIGIN]);
+    store.closeTabs("t1", ["tab:page:1"]);
+    expect(kept()).toEqual([]);
+  });
+
+  it("is shown again in its tab, loaded anew, and not in one more", async () => {
+    await pages.openFile("t1", "index.html");
+    await draw("t1/1");
+    open("t1", A);
+    await pages.openFile("t1", "index.html");
+    expect(tabs()).toEqual(["1", "2"]);
+    expect(active()).toBe("tab:page:1");
+    expect(fake.control.go).toHaveBeenCalledExactlyOnceWith("reload");
+    expect(fake.browser.serveFile.mock.lastCall).toEqual(["t1", "index.html", 40001]);
+  });
+
+  it("is come back to in the tab that left it", async () => {
+    await pages.openFile("t1", "index.html");
+    await draw("t1/1");
+    goes("t1/1", "https://example.com/");
+    expect(kept()).toEqual([ORIGIN]);
+    await pages.openFile("t1", "index.html");
+    expect(tabs()).toEqual(["1"]);
+    expect(fake.control.load).toHaveBeenLastCalledWith(`${ORIGIN}/index.html`);
+  });
+
+  it("leaves a page an agent is at work on as it is", async () => {
+    await pages.openFile("t1", "index.html");
+    await draw("t1/1");
+    pages.setAgent({ thread: "t1", pages: [{ page: "1", control: "agent", cursor: null, presses: 0, dismissible: false }], question: null });
+    await pages.openFile("t1", "index.html");
+    expect(tabs()).toEqual(["1"]);
+    expect(fake.control.go).not.toHaveBeenCalled();
+  });
+
+  it("is served again after a restart, and its tabs follow to where", async () => {
+    await pages.openFile("t1", "site/index.html");
+    await draw("t1/1");
+    goes("t1/1", `${ORIGIN}/site/about.html#us`);
+    // A tab a link opened is of the same server.
+    pages.openLink("t1", `${ORIGIN}/site/more.html`);
+    await draw("t1/2");
+    goes("t1/2", `${ORIGIN}/site/more.html`);
+    expect(servedOf("t1/2")).toEqual({ file: "site/index.html", origin: ORIGIN });
+
+    const saved = pages.getPages().saved;
+    const panel = { t1: { open: ["1", "2"].map((page) => ({ kind: "page", key: page, params: { page } })), active: null, block: null, closed: [] } };
+    fake.served.origin = MOVED;
+    fake.browser.serveFile.mockClear();
+    await start({ "qcc.browser-pages": saved, "qcc.panel-tabs": panel });
+    expect(fake.browser.serveFile).not.toHaveBeenCalled();
+    await draw("t1/1");
+    expect(fake.browser.serveFile).toHaveBeenCalledExactlyOnceWith("t1", "site/index.html", 40001);
+    expect(urlOf("t1/1")).toBe(`${MOVED}/site/about.html#us`);
+    expect(urlOf("t1/2")).toBe(`${MOVED}/site/more.html`);
+    expect(servedOf("t1/2")!.origin).toBe(MOVED);
+    expect(fake.control.load).toHaveBeenLastCalledWith(`${MOVED}/site/about.html#us`);
+    expect(kept()).toEqual([MOVED]);
+  });
+
+  it("says why it cannot be served again, and tries when asked", async () => {
+    await pages.openFile("t1", "index.html");
+    const saved = pages.getPages().saved;
+    const panel = { t1: { open: [{ kind: "page", key: "1", params: { page: "1" } }], active: null, block: null, closed: [] } };
+    await start({ "qcc.browser-pages": saved, "qcc.panel-tabs": panel });
+    fake.served.refuses = "index.html does not exist";
+    await draw("t1/1");
+    expect(pages.getPages().unserved["t1/1"]).toBe("index.html does not exist");
+    expect(loaded()).toEqual([]);
+    await expect(pages.makePage("t1", "1", `${ORIGIN}/index.html`)).rejects.toBe("index.html does not exist");
+    fake.served.refuses = "";
+    pages.serveAnew("t1/1");
+    await settled();
+    expect(loaded()).toEqual(["t1/1"]);
+    expect(pages.getPages().unserved).toEqual({});
+  });
+
+  it("goes with its thread's archiving", async () => {
+    await pages.openFile("t1", "index.html");
+    const { threads } = store.getState();
+    (store as unknown as { set: (patch: object) => void }).set({
+      threads: { ...threads, t1: { ...threads.t1!, archived: true } },
+      settings: {},
+      daemon: { status: "connected", socket: "" },
+    });
+    expect(kept()).toEqual([]);
   });
 });

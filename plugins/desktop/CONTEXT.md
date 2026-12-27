@@ -7,3 +7,5 @@ The qcc desktop app draws more than text in your replies (elsewhere, such as the
 - A file path in backticks, such as `src/main.rs:12`, becomes a link.
 
 To see a web page as the user does, such as a frontend you changed, use `qcc browser`: read the qcc-browser skill first, or `qcc browser --help` without it.
+
+To run what goes on or asks for input, such as a dev server, where the user sees it too, use `qcc terminal`: read the qcc-terminal skill first, or `qcc terminal --help` without it.

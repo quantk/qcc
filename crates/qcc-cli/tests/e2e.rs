@@ -3020,7 +3020,8 @@ fn skills_are_switched_for_all_threads_and_for_one() {
             "qcc-memory",
             "qcc-orchestration",
             "qcc-plugins",
-            "qcc-secrets"
+            "qcc-secrets",
+            "qcc-terminal"
         ]
     );
     assert_eq!(listed[0]["on_request"], true);
@@ -3466,6 +3467,8 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     assert!(charts.contains("```chart"), "{charts}");
     let browser = skill_file("qcc-browser");
     assert!(browser.contains("qcc browser snapshot"), "{browser}");
+    let terminal = skill_file("qcc-terminal");
+    assert!(terminal.contains("qcc terminal run"), "{terminal}");
     let plugins = skill_file("qcc-plugins");
     assert!(plugins.contains("qcc plugin enable hello"), "{plugins}");
     assert!(plugins.contains(&format!("tag = \"v{}\"", env!("CARGO_PKG_VERSION"))), "{plugins}");

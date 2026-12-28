@@ -1,12 +1,16 @@
 //! Jobs as state machines over finished commands. Nothing here touches the host: a
 //! job says which commands to run and is told how each one ended.
 
+mod fetched;
+
 use std::collections::HashMap;
 
 use qcc_plugin_sdk::types::{
     ChangeKind, ChangeScope, ChangedFile, EnvironmentChanges, Revision, RevisionRange,
 };
 use serde_json::{Value, json};
+
+pub use fetched::{Fetched, matching_remote};
 
 /// A setup or teardown script may install dependencies; give it time.
 pub const SCRIPT_TIMEOUT_MS: u64 = 15 * 60 * 1000;
@@ -168,6 +172,9 @@ pub struct Record {
     pub named: bool,
     /// The branch was there before the worktree and was continued, not made.
     pub reused: bool,
+    /// The commit of someone else's change, got from the remote and checked out on no
+    /// branch (`branch` is empty). Such a worktree is for reading.
+    pub fetched: Option<String>,
 }
 
 impl Record {
@@ -190,6 +197,9 @@ impl Record {
                 value[name] = Value::Bool(true);
             }
         }
+        if let Some(commit) = &self.fetched {
+            value["fetched"] = Value::String(commit.clone());
+        }
         value.to_string().into_bytes()
     }
 
@@ -207,6 +217,7 @@ impl Record {
             placed: flag("placed"),
             named: flag("named"),
             reused: flag("reused"),
+            fetched: field("fetched"),
         })
     }
 }
@@ -242,6 +253,7 @@ pub enum Step {
 
 pub enum Job {
     Prepare(Prepare),
+    Fetched(Fetched),
     Remove(Remove),
     Changes(Changes),
     Diff(Diff),
@@ -255,6 +267,7 @@ impl Job {
     pub fn start(&mut self) -> Step {
         match self {
             Self::Prepare(job) => job.start(),
+            Self::Fetched(job) => job.start(),
             Self::Remove(job) => job.start(),
             Self::Changes(job) => job.start(),
             Self::Diff(job) => job.start(),
@@ -268,6 +281,7 @@ impl Job {
     pub fn on_exit(&mut self, tag: u32, exit: Exit) -> Step {
         match self {
             Self::Prepare(job) => job.on_exit(tag, exit),
+            Self::Fetched(job) => job.on_exit(tag, exit),
             Self::Remove(job) => job.on_exit(tag, exit),
             Self::Changes(job) => job.on_exit(tag, exit),
             Self::Diff(job) => job.on_exit(tag, exit),
@@ -490,6 +504,7 @@ impl Prepare {
             placed: false,
             named: false,
             reused: false,
+            fetched: None,
         };
         Self {
             thread,
@@ -806,6 +821,8 @@ mod remove {
     pub const BRANCH: u32 = 3;
     pub const RMDIR: u32 = 4;
     pub const TIP: u32 = 5;
+    pub const FETCHED_TIP: u32 = 6;
+    pub const REFS: u32 = 7;
 }
 
 /// The teardown script, `git worktree remove`, and the branch if nothing on it would
@@ -813,16 +830,20 @@ mod remove {
 ///
 /// A branch the user named may be pushed or about to be: it goes only when this
 /// plugin made it and nothing was committed on it.
+///
+/// A fetched change has no branch to keep commits made on it: they stop the removal too
+/// unless forced. Its teardown script is its author's and is not run.
 pub struct Remove {
+    thread: String,
     record: Record,
     force: bool,
     tidy_parent: bool,
 }
 
 impl Remove {
-    pub fn new(record: Record, force: bool) -> Self {
+    pub fn new(thread: String, record: Record, force: bool) -> Self {
         let tidy_parent = !record.placed;
-        Self { record, force, tidy_parent }
+        Self { thread, record, force, tidy_parent }
     }
 
     /// For a directory the user chose, its emptied parent goes only if this plugin
@@ -833,12 +854,21 @@ impl Remove {
     }
 
     fn teardown(&self) -> Step {
+        if self.record.fetched.is_some() {
+            return self.remove_worktree();
+        }
         Step::Run(vec![script(
             remove::TEARDOWN,
             &self.record.worktree,
             TEARDOWN_SCRIPT,
             vec![("QCC_SOURCE_DIR".to_owned(), self.record.toplevel.clone())],
         )])
+    }
+
+    fn remove_worktree(&self) -> Step {
+        let Record { toplevel, worktree, .. } = &self.record;
+        let args = ["worktree", "remove", "--force", worktree];
+        Step::Run(vec![git_worktree(remove::WORKTREE, toplevel, &args)])
     }
 
     fn start(&mut self) -> Step {
@@ -887,17 +917,32 @@ impl Remove {
                         if dirty == 1 { "" } else { "s" }
                     )));
                 }
+                if record.fetched.is_some() {
+                    let args = ["rev-parse", "--verify", "HEAD"];
+                    return Step::Run(vec![git(FETCHED_TIP, &record.worktree, &args)]);
+                }
                 self.teardown()
             }
+            FETCHED_TIP if !exit.ok() || Some(exit.text().trim()) != record.fetched.as_deref() => {
+                Step::Finish(Err(format!(
+                    "{} is not at the commit it was opened at; keep what was committed there on a \
+                     branch, or force the removal",
+                    record.worktree
+                )))
+            }
+            FETCHED_TIP => self.teardown(),
             // A failing teardown never keeps the worktree alive.
-            TEARDOWN => Step::Run(vec![git_worktree(
-                WORKTREE,
-                &record.toplevel,
-                &["worktree", "remove", "--force", &record.worktree],
-            )]),
+            TEARDOWN => self.remove_worktree(),
             WORKTREE => {
                 if !exit.ok() && !exit.stderr.contains("is not a working tree") {
                     return Step::Finish(Err(format!("git worktree remove: {}", exit.reason())));
+                }
+                if record.fetched.is_some() {
+                    return Step::Run(vec![fetched::drop_refs(
+                        REFS,
+                        &record.toplevel,
+                        &self.thread,
+                    )]);
                 }
                 if !record.named {
                     return self.delete_branch();
@@ -914,7 +959,7 @@ impl Remove {
             }
             // Still where it started: nothing on it to lose.
             TIP if exit.ok() && exit.text().trim() == record.base => self.delete_branch(),
-            TIP | BRANCH => self.tidy(),
+            TIP | BRANCH | REFS => self.tidy(),
             _ => Step::Finish(Ok(Answer::Removed {
                 parent_gone: exit.ok() || exit.stderr.contains("No such file or directory"),
             })),
@@ -972,6 +1017,7 @@ impl Inspect {
             placed: false,
             named: false,
             reused: false,
+            fetched: None,
         };
         let paths = std::mem::take(&mut self.paths);
         let scope = std::mem::replace(&mut self.scope, ChangeScope::All);
@@ -1700,6 +1746,7 @@ mod tests {
             placed: false,
             named: false,
             reused: false,
+            fetched: None,
         }
     }
 
@@ -2073,7 +2120,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
 
     #[test]
     fn remove_refuses_to_lose_uncommitted_work_unless_forced() {
-        let mut job = Remove::new(record(), false);
+        let mut job = Remove::new("thr_1".into(), record(), false);
         let status = run(job.start());
         assert_eq!(&status[0].args[2..], ["status", "--porcelain"]);
         let Step::Finish(Err(message)) = job.on_exit(remove::STATUS, out(" M a.rs\n?? b.rs\n"))
@@ -2082,14 +2129,14 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         };
         assert!(message.contains("2 uncommitted changes"), "{message}");
 
-        let mut job = Remove::new(record(), true);
+        let mut job = Remove::new("thr_1".into(), record(), true);
         let teardown = run(job.start());
         assert_eq!(teardown[0].args.last().unwrap(), TEARDOWN_SCRIPT);
     }
 
     #[test]
     fn remove_runs_teardown_then_removes_worktree_branch_and_directory() {
-        let mut job = Remove::new(record(), false);
+        let mut job = Remove::new("thr_1".into(), record(), false);
         job.start();
         let teardown = run(job.on_exit(remove::STATUS, out("")));
         assert_eq!(teardown[0].cwd.as_deref(), Some("/data/thr_1/app"));
@@ -2120,7 +2167,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
             fatal("fatal: unable to read index"),
         ];
         for exit in unknown {
-            let mut job = Remove::new(record(), false);
+            let mut job = Remove::new("thr_1".into(), record(), false);
             job.start();
             let step = job.on_exit(remove::STATUS, exit.clone());
             let Step::Finish(Err(message)) = &step else { panic!("{exit:?} let {step:?} through") };
@@ -2130,7 +2177,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
 
     #[test]
     fn remove_cleans_up_after_a_worktree_that_is_already_gone() {
-        let mut job = Remove::new(record(), false);
+        let mut job = Remove::new("thr_1".into(), record(), false);
         job.start();
         let missing = fatal("fatal: cannot change to '/data/thr_1/app': No such file or directory");
         run(job.on_exit(remove::STATUS, missing));
@@ -2139,7 +2186,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         let branch = run(job.on_exit(remove::WORKTREE, gone));
         assert_eq!(&branch[0].args[2..], ["branch", "-d", "qcc/thr_1"]);
 
-        let mut job = Remove::new(record(), true);
+        let mut job = Remove::new("thr_1".into(), record(), true);
         job.start();
         job.on_exit(remove::TEARDOWN, out(""));
         let step = job.on_exit(remove::WORKTREE, failed("fatal: permission denied"));
@@ -2543,7 +2590,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
     }
 
     fn removing(record: Record, tidy: bool) -> Remove {
-        let mut job = Remove::new(record, false).tidying_parent(tidy);
+        let mut job = Remove::new("thr_1".into(), record, false).tidying_parent(tidy);
         job.start();
         job.on_exit(remove::STATUS, out(""));
         job.on_exit(remove::TEARDOWN, out(""));

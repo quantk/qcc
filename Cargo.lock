@@ -1059,6 +1059,7 @@ dependencies = [
 name = "env-git-worktree"
 version = "0.15.0"
 dependencies = [
+ "qcc-domain",
  "qcc-plugin-sdk",
  "serde_json",
 ]

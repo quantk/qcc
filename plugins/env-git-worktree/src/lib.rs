@@ -270,6 +270,7 @@ impl Environment for Worktrees {
             inspects_directories: true,
             custom_placement: true,
             checkpoints: true,
+            fetches: true,
         }
     }
 
@@ -277,6 +278,11 @@ impl Environment for Worktrees {
         // Asked again for a thread that has its worktree: reuse it.
         if let Some(record) = record(&request.thread)? {
             return Ok(Reply::Now(record.cwd));
+        }
+        if let Some(fetch) = request.fetch {
+            let (thread, source) = (request.thread.clone(), request.source_dir);
+            let job = jobs::Fetched::new(thread, source, request.root, fetch);
+            return self.begin(request.thread, Job::Fetched(job));
         }
         let job = jobs::Prepare::new(
             request.thread.clone(),
@@ -294,7 +300,8 @@ impl Environment for Worktrees {
         let Some(record) = record(&request.thread)? else { return Ok(Reply::Now(())) };
         // A folder the user had before the worktree is theirs to keep, even empty.
         let tidy = record.placed && made_parents()?.iter().any(|parent| parent == record.parent());
-        let job = jobs::Remove::new(record, request.force).tidying_parent(tidy);
+        let job =
+            jobs::Remove::new(request.thread.clone(), record, request.force).tidying_parent(tidy);
         self.begin(request.thread, Job::Remove(job))
     }
 
@@ -320,6 +327,13 @@ impl Environment for Worktrees {
 
     fn deliver(&mut self, request: EnvironmentDeliver) -> Result<Reply<String>, String> {
         let record = known(&request.thread)?;
+        if record.fetched.is_some() {
+            return Err(
+                "this is someone else's change, opened to be read; it is not brought back \
+                        into the checkout it was opened from"
+                    .into(),
+            );
+        }
         let merge = request.mode == DeliverMode::Merge;
         let job = jobs::Deliver::new(record, request.thread.clone(), merge);
         self.begin(request.thread, Job::Deliver(job))

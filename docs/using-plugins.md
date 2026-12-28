@@ -16,7 +16,7 @@ and turning plugins on and off. To make one, see [Writing a plugin](plugins.md).
 | `secrets` | the skill for [secrets](secrets.md) |
 | `desktop` | skills about [the app](settings.md#settings-kept-by-the-daemon), its [browser](browser.md), [terminals](terminal.md) and [charts](timeline.md#charts) |
 | `notify` | [notifications](desktop.md#notifications) |
-| `github`, `gitlab` | [pull](github.md) and [merge requests](gitlab.md) of a thread's branch |
+| `github`, `gitlab` | [pull](github.md) and [merge requests](gitlab.md) of a thread's branch; `gitlab` also lists [reviews](reviews.md) |
 | `codex-transcribe` | [voice input](timeline.md#voice-input) through Codex |
 | `plugin-dev` | the skill that teaches agents to write qcc plugins |
 

@@ -168,6 +168,8 @@ qcc thread archive <thread-id>     # release the session, delete the worktree, r
   into it through `git stash` and leave the directory. The agent session restarts in the new
   directory and receives the conversation. If the worktree could not be made (the directory is not
   a repository), the thread stays where it was and the changes are put back.
+- **A change under [review](reviews.md)** gets a worktree of its commits, fetched from the remote and
+  checked out without a branch. Nothing in it is run, the scripts below included.
 - `.qcc-env-setup.sh` runs in a new worktree before the agent starts (`QCC_SOURCE_DIR`,
   `QCC_THREAD_ID`; 15 minute limit). A non-zero exit code cancels the creation: the worktree and the
   branch are deleted.

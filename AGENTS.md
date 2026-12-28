@@ -62,7 +62,7 @@ WASM-плагинами.
 | `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`); skill `qcc-browser`: как смотреть и трогать страницу треда во встроенном браузере (`qcc browser`); skill `qcc-terminal`: когда брать общий терминал треда, а когда свой Bash (`qcc terminal`); skill `qcc-charts`: блоки ```` ```chart ````, ```` ```mermaid ```` и ```` ```html ````, которые рисует лента; короткий список возможностей ленты (`CONTEXT.md`) в начале каждой сессии через `session-context` |
 | `plugins/plugin-dev` | skill `qcc-plugins`: как агентам написать, собрать, установить и перезагрузить сторонний плагин qcc; тело `SKILL.md`, версия релиза и API плагинов подставляются при сборке |
 | `plugins/github` | pull request'ы ветки треда в правой панели (GitHub и GitHub Enterprise); один GraphQL-запрос, токен из секретов |
-| `plugins/gitlab` | merge request'ы ветки треда в правой панели; токен из секретов (`secrets`), API через `http` |
+| `plugins/gitlab` | merge request'ы ветки треда в правой панели и список MR на ревью для экрана Reviews (`reviews`); токен из секретов (`secrets`), API через `http` |
 | `wit/plugin.wit` | контракт плагинов |
 | `apps/desktop` | фронтенд (`src/`), оболочка Electron (`electron/`), сборка пакетов и дымовая проверка (`electron/build/`) |
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |
@@ -229,6 +229,7 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # tsc, vitest, vite build
   | форк и откат; контекст, лимиты подписок и Metrics | `fork-and-rewind.md`; `context-and-limits.md` |
   | MCP-серверы; skills | `mcp.md`; `skills.md` |
   | проекты и worktree; оркестрация; automations | `projects-and-worktrees.md`; `orchestration.md`; `automations.md` |
+  | экран Reviews: список, старт и чтение ревью | `reviews.md` |
   | память; секреты; удалённый доступ | `memory.md`; `secrets.md`; `remote-access.md` |
   | GitHub; GitLab | `github.md`; `gitlab.md` |
   | установка и включение плагинов; как писать плагин; возможности провайдеров | `using-plugins.md`; `plugins.md`; `provider-plugins.md` |

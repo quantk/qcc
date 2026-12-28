@@ -288,7 +288,7 @@ every command is in the [CLI reference](docs/cli.md).
 | 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |
 | 📱 [Remote access](docs/remote-access.md) | the app in a phone's browser, with notifications |
 | 🐙 [GitHub](docs/github.md) | pull requests of a thread's branch beside the thread: checks, mergeability, reviews, unresolved review threads; a watch that wakes the agent on failed checks, reviews and conflicts; github.com and GitHub Enterprise |
-| 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; a watch that wakes the agent on a failed pipeline, comments and conflicts; review of a merge request: diff, discussions, draft comments posted only on confirmation, files and discussions handed to the agent; gitlab.com and self-hosted |
+| 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; a watch that wakes the agent on a failed pipeline, comments and conflicts; review of a merge request: diff, discussions, draft comments posted only on confirmation, files and discussions handed to the agent; the [Reviews](docs/reviews.md) screen with the merge requests that wait for you, each opened in full in a worktree; gitlab.com and self-hosted |
 | 🧩 [Plugins](docs/using-plugins.md) | installing and permissions; [writing a plugin](docs/plugins.md), [provider plugins](docs/provider-plugins.md) |
 | 🛠️ [Development](docs/development.md) | dev commands, architecture, recorded agent traffic |
 

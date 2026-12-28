@@ -337,6 +337,32 @@ plugin keeps [memory](memory.md):
   provider reads the files through `files` with `home-files`, so the user sees which folders it
   may read. The `memory` plugin uses it for `qcc memory import`.
 
+## Listing changes to review
+
+A plugin with the `reviews` permission lists the changes that wait for the user's review on a code
+host (`Plugin::reviews`, the `Reviews` trait), for the app's [Reviews](reviews.md) screen. The daemon
+and the app know nothing of the host: the plugin gives its name and a mark of two letters
+(`Reviews::info`) and everything the screen shows.
+
+- `Reviews::list` answers a `ReviewQuery`: those that involve the user, or every open one of the
+  repositories named by their keys (`gitlab.com/group/project`: host and path in lowercase without
+  `.git`, whatever the scheme, user and port). Each `ReviewSummary` says whose move it is
+  (`standing`). A server that fails is told in its `ReviewServer`, as `setup` when the user has to fix
+  it (a token) and `trouble` otherwise, and the others' reviews are there all the same.
+- `Reviews::get` answers with all about one, by the id of its summary: branches, checks, conflicts,
+  approvals, files, and `fetch`, the way to its commits.
+- `Reviews::find` tells which review a link points to, or none.
+
+They need the network, so they usually answer `Reply::Later` and then `Outcome::ReviewList`,
+`ReviewDetail` or `ReviewFound` through `completions::complete`. No thread is concerned: secrets are
+asked for without one, which gives the global ones.
+
+Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`
+remotes and hands `fetch` to an environment that declares `fetches` (`env-git-worktree`), as
+`EnvironmentPrepare::fetch`. Such an environment gets the commits, makes its directory from them
+without touching the source folder, and runs none of their code. The example is `plugins/gitlab`
+(`src/inbox/`), and `crates/qcc-plugin-testkit/tests/gitlab_reviews.rs` shows how to test one.
+
 ## Turning speech into text
 
 A plugin with the `transcription` permission turns the desktop app's voice input into text

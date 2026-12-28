@@ -53,6 +53,7 @@ export default defineConfig({
           label: 'Workflows',
           items: [
             'projects-and-worktrees',
+            'reviews',
             'orchestration',
             'automations',
             'memory',

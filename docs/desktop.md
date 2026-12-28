@@ -53,6 +53,7 @@ switch.
 | Screen | Page |
 | --- | --- |
 | Metrics | [Metrics](context-and-limits.md#metrics) |
+| Reviews | [Reviews](reviews.md) |
 | Memory and other plugin screens | [The Memory screen](memory.md#the-memory-screen) |
 | Automations | [Automations in the app](automations.md#in-the-app) |
 | MCP servers | [MCP servers in the app](mcp.md#in-the-app) |

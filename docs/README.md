@@ -33,6 +33,7 @@ The same pages, with search, are on the website: <https://qcc.quantick.dev>.
 **Workflows**
 
 - [Projects and worktrees](projects-and-worktrees.md): projects, isolated worktrees, comments.
+- [Reviews](reviews.md): the changes that wait for your review, read in full.
 - [Orchestration](orchestration.md): agents starting agents.
 - [Automations](automations.md): prompts on a schedule.
 - [Memory](memory.md): one memory for every agent.
@@ -42,7 +43,7 @@ The same pages, with search, are on the website: <https://qcc.quantick.dev>.
 **Integrations**
 
 - [GitHub](github.md): pull requests of a thread's branch.
-- [GitLab](gitlab.md): merge requests of a thread's branch.
+- [GitLab](gitlab.md): merge requests of a thread's branch, and those to review.
 
 **Plugins**
 

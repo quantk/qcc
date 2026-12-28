@@ -6,8 +6,9 @@ discussions. It works with gitlab.com and with self-hosted GitLab. It can
 [watch](#watching-a-merge-request) a thread's merge request and tell the agent when the pipeline
 fails, a reviewer writes or a conflict appears, and it can [review](#reviewing-a-merge-request) a
 merge request: read its diff and discussions, draft comments and replies, hand files and
-discussions to the agent. It never merges or creates anything, and writes a comment to GitLab only
-when you confirm it.
+discussions to the agent. It also fills the app's [Reviews](reviews.md) screen with the merge
+requests that [wait for you](#the-list-of-reviews). It never merges or creates anything, and writes
+a comment to GitLab only when you confirm it.
 
 ## Setting it up
 
@@ -197,6 +198,34 @@ kept.
 **Self-hosted GitLab.** The review uses only the REST API v4 under the instance's URL. The files come
 from `/merge_requests/:iid/diffs` (GitLab 15.7 and later) and fall back to `/changes` on older ones.
 
+## The list of reviews
+
+The [Reviews](reviews.md) screen lists open merge requests of every server in the settings, in no
+thread, so the tokens have to be **global** secrets. `read_api` is enough. Where they come from:
+
+| Group | Merge requests |
+| --- | --- |
+| Waiting for your review | you are a reviewer and wrote nothing yet, or were asked again after you did |
+| Changed since you reviewed | you wrote something, and since then the author answered or pushed commits |
+| You reviewed, waiting for the author | you wrote something or approved, and nothing came after |
+| Mine | you are the author |
+
+GitLab has no such groups of its own. The plugin works them out from the discussions, the notes
+GitLab adds by itself ("added 3 commits", "requested review from") and the state of the reviewers, so
+they are close, not exact:
+
+- only merge requests that name you as a **reviewer** are for you; an assignee, a mention or an
+  approval rule does not count;
+- after a rebase the number of new commits includes the old ones GitLab counts again;
+- of a merge request with more than five hundred discussions the rest is not read;
+- the lines added and removed and the state of the pipeline come from GraphQL in one go; a server that
+  refuses it leaves them out of the list (the preview has them).
+
+Each list has the hundred updated last, and **All open** reads at most forty repositories; the screen
+says when something was left out. The lists are kept for a minute, and the discussions of a merge
+request until it is updated. `Retry-After` is honoured as [above](#when-it-asks-gitlab), one pause for
+the panel and the list. A server that does not answer keeps what it said last.
+
 ## Permissions
 
 `gitlab` is an ordinary plugin with no privileges; its manifest asks for:
@@ -204,14 +233,15 @@ from `/merge_requests/:iid/diffs` (GitLab 15.7 and later) and fall back to `/cha
 | permission | why |
 | --- | --- |
 | `threads` | `threads.get`: the folder a thread works in and whether it is busy or archived; `threads.send`: the watch's message to a watched thread and what you send from a review. It never starts a thread. |
+| `reviews` | the merge requests on the Reviews screen |
 | `kv` | the watches and the review's drafts, kept across restarts |
 | `process = ["git"]` | the branch and the remote of that folder |
 | `secrets = ["GITLAB_*"]` | the tokens: `GITLAB_TOKEN` and the other names starting with `GITLAB_` |
 | `http = ["https://*", "http://*"]` | the API of whatever server the user names; plain http only for one named with `http://` |
 | `timers`, `turn-events` | looking again while the panel is open or the thread is watched, and after a turn |
 
-A token never leaves the plugin but in the `PRIVATE-TOKEN` header of a request to the instance it
-belongs to; the plugin does not log or show it, and the daemon logs only which secret a plugin read.
+A token never leaves the plugin but in the `PRIVATE-TOKEN` header (`Authorization` for GraphQL) of a
+request to the instance it belongs to; the plugin does not log or show it, and the daemon logs only which secret a plugin read.
 How plugins get secrets and send requests is in [Writing a plugin](plugins.md#secrets-and-http).
 
 ## Limits

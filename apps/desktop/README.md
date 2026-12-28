@@ -312,6 +312,7 @@ works as a screen, a tab or a panel tab.
 | A control beside a file the window shows (the file viewer's header), with a line over an HTML preview if it has `previewNote` | `ui.fileAction` | `modules/open-in-editor`, `modules/browser` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A badge on a thread's row in the sidebar | `ui.threadBadge` | `modules/todos` |
+| Another look at some threads, in place of the header and the conversation; the side panel comes beside it only while it has tabs | `ui.threadScreen` | `modules/reviews` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu (a long press on a phone) | `ui.threadMenuItem` | `modules/thread-menu`, `modules/thread-list`, `modules/projects`, `modules/plugin-commands` |
 | A button on a project or folder in the sidebar, and an entry of its heading's right-click menu | `ui.groupAction` | `modules/new-thread`, `modules/projects`, `modules/thread-list` |

@@ -256,7 +256,7 @@ async fn a_command_that_goes_on_can_be_waited_for() {
 async fn waiting_for_a_text_does_not_find_the_command_itself() {
     let terminal = bash().await;
     let session = &terminal.session;
-    session.start_command("sleep 0.5; echo rea''dy; sleep 100".to_owned());
+    session.start_command("sleep 0.5; echo rea''dy; sleep 100".to_owned()).await.unwrap();
     let report = session.wait(Some("ready".to_owned()), 10, SOON).await.unwrap();
     assert_eq!((report.end, report.output.text.as_str()), (End::Found, "ready"));
     let report = session.wait(Some("never".to_owned()), 10, Duration::from_millis(300)).await;
@@ -287,7 +287,7 @@ async fn a_command_is_not_typed_before_the_shell_edits_the_line() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, script).unwrap();
         let terminal = Terminal::start_at(&program, home).await;
-        terminal.session.start_command("echo fi''rst".to_owned());
+        terminal.session.start_command("echo fi''rst".to_owned()).await.unwrap();
         let report = terminal.session.wait(Some("first".into()), 50, SOON).await.unwrap();
         assert_eq!(report.end, End::Found, "{shell}: {}", report.output.text);
         let report = terminal.session.wait(None, 50, SOON).await.unwrap();

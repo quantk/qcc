@@ -58,6 +58,10 @@ skill explains to every agent; you can run the same commands with `--thread`.
 A terminal the agent opens gets a tab with its mark, behind yours. While the agent works in a
 terminal, its tab has a dot and a line over it says so. You can type there at any time.
 
+qcc can run a command for an agent in bash, zsh, fish and shells of the `sh` family. In another
+(nushell, say) the agent is told that the command was not started, and types in the terminal
+instead.
+
 An agent sees all terminals of its thread and none of another. It types freely in those it opened.
 In one of yours, which may be a root shell or another machine, a card over the message box shows
 what it wants to type and asks:

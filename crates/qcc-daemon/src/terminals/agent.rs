@@ -43,7 +43,12 @@ impl Terminals {
                 let number = opened.number;
                 let message = match command {
                     Some(command) => {
-                        opened.session.start_command(command);
+                        opened.session.start_command(command).await.map_err(|refusal| {
+                            let why = refused(&refusal).message;
+                            failed(format!(
+                                "opened terminal {number}, but the command was not started: {why}"
+                            ))
+                        })?;
                         format!("Opened terminal {number} and started the command in it.")
                     }
                     None => format!("Opened terminal {number}."),

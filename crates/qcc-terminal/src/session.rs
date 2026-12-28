@@ -145,11 +145,28 @@ enum Op {
     Look(Look),
     Input { bytes: Vec<u8>, reply: Reply<Result<(), Refusal>> },
     Send { typed: Vec<Typed>, reply: Reply<Result<(), Refusal>> },
-    Run { command: String, lines: usize, wait: Option<(Instant, Reply<Result<Report, Refusal>>)> },
+    Run { command: String, lines: usize, asker: Asker },
     Wait { text: Option<String>, lines: usize, until: Instant, reply: Reply<Report> },
     Text { lines: usize, reply: Reply<Text> },
     Status { reply: Reply<Status> },
     Close { reply: Reply<()> },
+}
+
+/// Who is told what became of a command for the shell.
+enum Asker {
+    /// Told once it is typed, or why it was not.
+    Start(Reply<Result<(), Refusal>>),
+    /// Told how it ended, or why it was not typed.
+    End { until: Instant, reply: Reply<Result<Report, Refusal>> },
+}
+
+impl Asker {
+    fn refuse(self, refusal: Refusal) {
+        match self {
+            Self::Start(reply) => drop(reply.send(Err(refusal))),
+            Self::End { reply, .. } => drop(reply.send(Err(refusal))),
+        }
+    }
 }
 
 /// A handle to a running session. The session closes with the last of them.
@@ -241,9 +258,19 @@ impl Session {
         self.ask(|reply| Op::Send { typed, reply }).await.unwrap_or(Err(Refusal::Gone))
     }
 
-    /// Have the shell run a command, as soon as it is ready for one.
-    pub fn start_command(&self, command: String) {
-        self.send(Op::Run { command, lines: 0, wait: None });
+    /// Have the shell run a command, as soon as it is ready for one. It is asked for
+    /// when this returns; what is returned is over once it is typed.
+    ///
+    /// # Errors
+    ///
+    /// When the shell is not free, or not one we can run it in.
+    pub fn start_command(
+        &self,
+        command: String,
+    ) -> impl Future<Output = Result<(), Refusal>> + use<> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Op::Run { command, lines: 0, asker: Asker::Start(reply) });
+        async { answer.await.unwrap_or(Err(Refusal::Gone)) }
     }
 
     /// Have the shell run a command and wait for its end.
@@ -258,7 +285,7 @@ impl Session {
         timeout: Duration,
     ) -> Result<Report, Refusal> {
         let until = Instant::now() + timeout;
-        let run = |reply| Op::Run { command, lines, wait: Some((until, reply)) };
+        let run = |reply| Op::Run { command, lines, asker: Asker::End { until, reply } };
         self.ask(run).await.unwrap_or(Err(Refusal::Gone))
     }
 
@@ -325,7 +352,7 @@ struct Ended {
 struct Queued {
     command: String,
     lines: usize,
-    wait: Option<(Instant, Reply<Result<Report, Refusal>>)>,
+    asker: Asker,
 }
 
 struct Waiter {
@@ -614,7 +641,7 @@ impl Actor {
             Op::Send { typed, reply } => {
                 let _ = reply.send(self.on_typed(typed));
             }
-            Op::Run { command, lines, wait } => self.on_run(command, lines, wait),
+            Op::Run { command, lines, asker } => self.on_run(command, lines, asker),
             Op::Wait { text, lines, until, reply } => self.on_wait(text, lines, until, reply),
             Op::Text { lines, reply } => {
                 let _ = reply.send(last_lines(&self.emulator.text(), lines));
@@ -713,8 +740,8 @@ impl Actor {
         self.status.exited = Some(Exit { code: status.code(), signal: status.signal() });
         self.status.running = None;
         self.status.by_agent = false;
-        if let Some((_, reply)) = self.queued.take().and_then(|queued| queued.wait) {
-            let _ = reply.send(Err(Refusal::Gone));
+        if let Some(queued) = self.queued.take() {
+            queued.asker.refuse(Refusal::Gone);
         }
     }
 
@@ -861,12 +888,7 @@ impl Actor {
         self.status.by_agent = self.status.running.is_some() && self.last_typist == Typist::Agent;
     }
 
-    fn on_run(
-        &mut self,
-        command: String,
-        lines: usize,
-        wait: Option<(Instant, Reply<Result<Report, Refusal>>)>,
-    ) {
+    fn on_run(&mut self, command: String, lines: usize, asker: Asker) {
         let refusal = if self.pty.is_none() {
             Some(Refusal::Gone)
         } else if let Some(queued) = &self.queued {
@@ -876,15 +898,12 @@ impl Actor {
         } else {
             self.half_typed.then_some(Refusal::HalfTyped)
         };
-        match (refusal, wait) {
-            (None, wait) => {
+        match refusal {
+            None => {
                 let command = keys::typed(command.trim());
-                self.queued = Some(Queued { command, lines, wait });
+                self.queued = Some(Queued { command, lines, asker });
             }
-            (Some(refusal), Some((_, reply))) => {
-                let _ = reply.send(Err(refusal));
-            }
-            (Some(_), None) => {}
+            Some(refusal) => asker.refuse(refusal),
         }
     }
 
@@ -894,8 +913,8 @@ impl Actor {
 
     fn type_queued(&mut self, now: Instant) {
         let Some(queued) = &self.queued else { return };
-        if queued.wait.as_ref().is_some_and(|(until, _)| *until <= now) {
-            if let Some((_, reply)) = self.queued.take().and_then(|queued| queued.wait) {
+        if matches!(&queued.asker, Asker::End { until, .. } if *until <= now) {
+            if let Some(Queued { asker: Asker::End { reply, .. }, .. }) = self.queued.take() {
                 let _ =
                     reply.send(Ok(Report { end: End::TimedOut, output: self.output_since(0, 0) }));
             }
@@ -918,7 +937,7 @@ impl Actor {
         if !self.line_editor_is_on() && now < editor_by {
             return;
         }
-        let Some(Queued { command, lines, wait, .. }) = self.queued.take() else { return };
+        let Some(Queued { command, lines, asker }) = self.queued.take() else { return };
         // The mode alone may be of a prompt drawn before there was an editor.
         let bracketed = self.emulator.mode(Mode::BracketedPaste)
             && (!self.integrated || self.line_editor == LineEditor::On);
@@ -935,19 +954,19 @@ impl Actor {
             bytes.push(b'\r');
             self.put(&bytes)
         });
-        match (put, wait) {
-            (Ok(()), wait) => {
+        match put {
+            Ok(()) => {
                 self.by_agent(true);
-                if let Some((until, reply)) = wait {
-                    let want = Want::Command(reply);
-                    self.waiters.push(Waiter { from: self.agent_typed_at, lines, until, want });
-                    self.check_at = Instant::now();
+                match asker {
+                    Asker::Start(reply) => drop(reply.send(Ok(()))),
+                    Asker::End { until, reply } => {
+                        let want = Want::Command(reply);
+                        self.waiters.push(Waiter { from: self.agent_typed_at, lines, until, want });
+                        self.check_at = Instant::now();
+                    }
                 }
             }
-            (Err(refusal), Some((_, reply))) => {
-                let _ = reply.send(Err(refusal));
-            }
-            (Err(_), None) => {}
+            Err(refusal) => asker.refuse(refusal),
         }
     }
 

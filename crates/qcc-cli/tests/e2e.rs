@@ -43,7 +43,8 @@ fn warm_cache() {
         let lock = std::fs::File::create(cache_dir().join("warm.lock")).map_err(failed)?;
         lock.lock().map_err(failed)?;
         let dir = tempfile::tempdir().map_err(failed)?;
-        Daemon::launch(dir.path(), None)?.stop_inner().map_err(|error| format!("{error:#}"))
+        let shell = shell(dir.path());
+        Daemon::launch(dir.path(), shell, None)?.stop_inner().map_err(|error| format!("{error:#}"))
     });
     if let Err(error) = warm {
         panic!("cannot compile the plugins ahead of the tests: {error}");
@@ -63,14 +64,23 @@ struct Daemon {
 
 impl Daemon {
     fn start(data_dir: &Path) -> Self {
+        Self::start_with_shell(data_dir, shell(data_dir))
+    }
+
+    /// With `terminal_shell` as the shell of its terminals.
+    fn start_with_shell(data_dir: &Path, terminal_shell: PathBuf) -> Self {
         warm_cache();
-        Self::launch(data_dir, Some(Duration::from_secs(60)))
+        Self::launch(data_dir, terminal_shell, Some(Duration::from_secs(60)))
             .unwrap_or_else(|error| panic!("daemon did not start: {error}"))
     }
 
     /// Without `ready_within` the daemon may take as long as it needs; one that
     /// gives up is reported at once either way.
-    fn launch(data_dir: &Path, ready_within: Option<Duration>) -> Result<Self, String> {
+    fn launch(
+        data_dir: &Path,
+        terminal_shell: PathBuf,
+        ready_within: Option<Duration>,
+    ) -> Result<Self, String> {
         let config = qcc_daemon::Config {
             data_dir: data_dir.to_path_buf(),
             socket: data_dir.join("qccd.sock"),
@@ -79,7 +89,7 @@ impl Daemon {
             home: Some(data_dir.join("home")),
             secrets_backend: qcc_daemon::SecretsBackend::File,
             web_dir: None,
-            terminal_shell: Some(shell(data_dir)),
+            terminal_shell: Some(terminal_shell),
             isolation: None,
         };
         let socket = config.socket.clone();
@@ -6892,6 +6902,30 @@ fn an_agent_works_in_a_terminal_of_its_own() {
     let empty = daemon.qcc(&["terminal", "list", "--thread", &other]);
     assert_eq!(empty.stdout, "The thread has no terminals.\n");
     daemon.stop();
+}
+
+#[test]
+fn an_agent_is_told_when_its_command_was_not_started() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    // A shell qcc knows nothing of, as nushell is.
+    let shell = dir.path().join("nu");
+    std::fs::write(&shell, "#!/bin/sh\nwhile read -r line; do echo \"$line\"; done\n").unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let daemon = Daemon::start_with_shell(dir.path(), shell);
+    let thread = daemon.spawn("hello");
+    daemon.wait_for(&thread, "turn/completed");
+    let env = [("QCC_THREAD_ID", thread.as_str())];
+
+    let opened = daemon.qcc_env(&["terminal", "open", "echo served"], &env);
+    assert!(!opened.ok, "{}", opened.stdout);
+    let why = "opened terminal 1, but the command was not started: qcc cannot tell when a command \
+               ends in nu";
+    assert!(opened.stderr.contains(why), "{}", opened.stderr);
+    // The terminal is there, to be typed in.
+    let list = daemon.qcc_env(&["terminal", "list"], &env).stdout;
+    assert!(list.contains("\n  1  "), "{list}");
 }
 
 #[test]

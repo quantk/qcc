@@ -52,6 +52,7 @@ WASM-плагинами.
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
 | `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`, `cursor`, `dsh`): мост, зонды моделей и версий, диалект агента, каталог skill'ов и команд |
 | `crates/qcc-scope` | systemd-scope для демона, приложения и каждой сессии агента, чтобы нехватка памяти убивала одну сессию, а не весь qcc; без systemd ничего не делает |
+| `crates/qcc-speech` | движок локального голосового ввода: отдельный процесс (`qcc-speech`) вокруг transcribe.cpp, который запускает плагин `local-voice`: живой текст по фразам, скачивание и удаление моделей. Флаги сборки ggml — в `.cargo/config.toml` (x86-64: нужен AVX2). Устройство и замеры — `researches/voice-input.md` |
 | `crates/qcc-cli` | `qcc`; e2e-тесты в `tests/e2e.rs` |
 | `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `agy` (Antigravity), `cursor` (Cursor), `dsh` (DeepSeek Harness), `echo` (тестовый) |
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |
@@ -63,6 +64,8 @@ WASM-плагинами.
 | `plugins/plugin-dev` | skill `qcc-plugins`: как агентам написать, собрать, установить и перезагрузить сторонний плагин qcc; тело `SKILL.md`, версия релиза и API плагинов подставляются при сборке |
 | `plugins/github` | pull request'ы ветки треда в правой панели (GitHub и GitHub Enterprise); один GraphQL-запрос, токен из секретов |
 | `plugins/gitlab` | merge request'ы ветки треда в правой панели и список MR на ревью для экрана Reviews (`reviews`); токен из секретов (`secrets`), API через `http` |
+| `plugins/codex-transcribe` | голосовой ввод через вход Codex: запись целиком уходит в OpenAI |
+| `plugins/local-voice` | голосовой ввод на этом компьютере: запускает `qcc-speech`, передаёт звук и живой текст, ведёт список моделей (`src/models.rs`) |
 | `wit/plugin.wit` | контракт плагинов |
 | `apps/desktop` | фронтенд (`src/`), оболочка Electron (`electron/`), сборка пакетов и дымовая проверка (`electron/build/`) |
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |

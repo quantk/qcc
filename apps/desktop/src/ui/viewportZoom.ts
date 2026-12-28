@@ -1,4 +1,4 @@
-import { TOUCH_SCREEN } from "./dialogFocus";
+import { onTouchScreen } from "./dialogFocus";
 
 const BASE = "width=device-width, initial-scale=1.0, viewport-fit=cover";
 const PORTRAIT = "(orientation: portrait)";
@@ -21,7 +21,7 @@ export function viewportContent(zoom: number, screenWidth: number): string {
  * centered dialog with it. Desktop browsers ignore the viewport tag, so they keep `zoom`.
  */
 export function zoomsThroughViewport(): boolean {
-  return globalThis.matchMedia?.(TOUCH_SCREEN).matches ?? false;
+  return onTouchScreen();
 }
 
 let applied = 1;

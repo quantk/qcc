@@ -227,7 +227,8 @@ gets a line with the id and the name of each device paired or revoked.
 It is the same app as the desktop window. On a narrow screen it shows one column: the thread list,
 and what you open from it with a **Threads** button back to the list; a thread's side panel opens
 over it. A thread that waits for you shows its question or approval in the timeline, answered as
-in the window; the composer sends messages, and attaches files picked or pasted on the phone.
+in the window; the composer sends messages, and attaches files picked or pasted on the phone. On a
+touch screen opening a thread leaves the keyboard down until you tap the message box or reply.
 
 On a phone a bar of tabs at the bottom stays under the thread list and every screen: **Threads**,
 then the screens at the sidebar's foot (Automations, MCP servers, Skills, Settings, in the layout's

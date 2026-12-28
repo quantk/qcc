@@ -8,6 +8,7 @@ import { type QueuedMessage, type Timeline, queuedMessages } from "../../state/t
 import { BlockChips, BlockStack } from "../../ui/blocks";
 import { CompletionList, useCompletion } from "../../ui/kit/Completion";
 import { type ThreadContext, useUi } from "../../ui/registry";
+import { onTouchScreen } from "../../ui/dialogFocus";
 import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
 import { insertAt, listenComposer, listenComposerFocus, readDraft, saveDraft } from "../../state/composerInput";
@@ -106,8 +107,9 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     }
   }, [thread.id, text]);
 
+  // Opening a thread on a phone is to read it: a focused field would bring the keyboard up over it.
   useEffect(() => {
-    if (keyMode.fieldsMayFocus()) input.current?.focus();
+    if (!onTouchScreen() && keyMode.fieldsMayFocus()) input.current?.focus();
   }, []);
   useEffect(() => {
     if (!thread.archived) return listenComposerFocus(thread.id, () => input.current?.focus());

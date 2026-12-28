@@ -13,6 +13,10 @@ export type InitialFocus =
 /** A finger is the main pointer: a phone or a tablet, where a focused text field brings up the keyboard. */
 export const TOUCH_SCREEN = "(pointer: coarse)";
 
+export function onTouchScreen(): boolean {
+  return globalThis.matchMedia?.(TOUCH_SCREEN).matches ?? false;
+}
+
 /**
  * Picks what a dialog focuses when it opens. On a touch screen that is the dialog itself, never a
  * field: a focused field brings up the keyboard, which hides half of the dialog, and when a tap on

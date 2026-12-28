@@ -16,7 +16,7 @@ mod standing;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use qcc_forge::{Instance, Tracker, instances, tracker};
+use qcc_forge::{Instance, Tracker, tracker};
 use qcc_plugin_sdk::http::{self, Request};
 use qcc_plugin_sdk::prelude::*;
 
@@ -877,7 +877,7 @@ mod tests {
 
     fn instances() -> Vec<Instance> {
         let setting = "https://gitlab.com, https://example.org/gitlab GITLAB_HOME";
-        instances::parse(&FORGE, setting).unwrap()
+        qcc_forge::instances::parse(&FORGE, setting).unwrap()
     }
 
     #[test]

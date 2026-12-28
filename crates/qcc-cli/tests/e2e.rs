@@ -7865,7 +7865,11 @@ mod reviews {
         environment_becomes(&daemon, &thread, "failed");
         std::fs::rename(&away, &repositories.server).unwrap();
         assert_eq!(start(&daemon, &gitlab).unwrap(), thread);
+        // Written before the directory is there: it waits for it and is answered.
+        let sent = daemon.qcc(&["thread", "send", &thread, "hello"]);
+        assert!(sent.ok, "{}", sent.stderr);
         environment_becomes(&daemon, &thread, "ready");
+        daemon.wait_for(&thread, "turn/completed");
         daemon.stop();
     }
 }

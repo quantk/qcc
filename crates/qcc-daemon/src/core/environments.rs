@@ -137,14 +137,15 @@ impl Core {
         match result {
             Ok(Outcome::EnvironmentReady { cwd }) => {
                 self.isolating.remove(&id);
-                if let Ok(engine) = self.supervisor.engine(&id) {
-                    let events = engine.environment_ready(cwd, now_ms());
-                    self.commit(events);
-                }
                 // A thread that moved in waits for its next message: that is what
                 // the new session is handed the conversation with.
                 let moved = self.supervisor.thread(&id).is_some_and(|thread| thread.handover);
-                if prompt.is_some() || !(moved || self.waits_for_first_message(&id)) {
+                let starts = prompt.is_some() || !(moved || self.waits_for_first_message(&id));
+                if let Ok(engine) = self.supervisor.engine(&id) {
+                    let events = engine.environment_ready(cwd, starts, now_ms());
+                    self.commit(events);
+                }
+                if starts {
                     self.start_session(&id, prompt);
                 }
             }

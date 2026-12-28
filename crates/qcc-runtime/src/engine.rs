@@ -384,10 +384,15 @@ impl ThreadEngine {
         self.emit(vec![payload], now)
     }
 
-    /// The working directory is there. For a thread that starts no session with it, the
-    /// failure to make it before is over.
-    pub fn environment_ready(&mut self, cwd: String, now: u64) -> Vec<ThreadEvent> {
-        if !self.session_live {
+    /// The working directory is there. Unless a session starts in it next, which settles
+    /// how the thread is, an earlier failure to make it is over.
+    pub fn environment_ready(
+        &mut self,
+        cwd: String,
+        session_starts: bool,
+        now: u64,
+    ) -> Vec<ThreadEvent> {
+        if !session_starts && !self.session_live {
             self.failed = false;
         }
         self.emit(vec![EventPayload::EnvironmentReady { cwd }], now)

@@ -4,17 +4,6 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
-## [Unreleased]
-
-Protocol version 45: update the daemon, the CLI and the app together.
-
-### Added
-
-- Notifications on a phone: a browser paired for remote access is told when an agent finishes, fails or
-  waits for you, also with the page closed, and a tap opens the thread. Turn them on in Settings →
-  Notifications on the device; it needs HTTPS. See
-  [Notifications on a phone](docs/remote-access.md#notifications-on-a-phone).
-
 ## [0.15.0] - 2026-12-27
 
 Protocol version 43, plugin API 0.22: the daemon, CLI and app of 0.14 cannot talk to those of this

@@ -32,10 +32,10 @@ qcc secret rm GITLAB_TOKEN --global
 
 ## Where the values are kept
 
-- **The system keyring** when there is one: the macOS Keychain, Secret Service on Linux (GNOME
-  Keyring, KeePassXC, KWallet with its Secret Service bridge), the Windows Credential Manager. Each
-  value is one entry of the service `qcc <data directory>`, named `global/NAME` or
-  `project/<project id>/NAME`, so a development daemon with its own data directory keeps its own.
+- **The system keyring** when there is one: the macOS Keychain, or Secret Service on Linux (GNOME
+  Keyring, KeePassXC, KWallet with its Secret Service bridge). Each value is one entry of the
+  service `qcc <data directory>`, named `global/NAME` or `project/<project id>/NAME`, so a
+  development daemon with its own data directory keeps its own.
 - **A file** otherwise: `<data>/secrets/values.json`, mode 0600, in a directory of mode 0700. The
   daemon checks for a keyring when it starts and falls back to the file when none answers; the
   reason is in `qcc secret list`, in the app, and in the daemon's log. `qccd --secrets-backend

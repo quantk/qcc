@@ -114,7 +114,6 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&partial, path)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod keyring_store {
     use super::SecretStore;
 
@@ -159,40 +158,7 @@ mod keyring_store {
     }
 
     pub(crate) fn name() -> &'static str {
-        if cfg!(target_os = "macos") {
-            "the macOS Keychain"
-        } else if cfg!(windows) {
-            "the Windows Credential Manager"
-        } else {
-            "Secret Service"
-        }
-    }
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-mod keyring_store {
-    pub(crate) struct KeyringStore;
-
-    impl KeyringStore {
-        pub(crate) fn probe(_service: String) -> Result<Self, String> {
-            Err("qcc has no keyring support on this system".into())
-        }
-    }
-
-    impl super::SecretStore for KeyringStore {
-        fn get(&self, _key: &str) -> Result<Option<String>, String> {
-            unreachable!("never probed successfully")
-        }
-        fn set(&self, _key: &str, _value: &str) -> Result<(), String> {
-            unreachable!("never probed successfully")
-        }
-        fn delete(&self, _key: &str) -> Result<(), String> {
-            unreachable!("never probed successfully")
-        }
-    }
-
-    pub(crate) fn name() -> &'static str {
-        "keyring"
+        if cfg!(target_os = "macos") { "the macOS Keychain" } else { "Secret Service" }
     }
 }
 

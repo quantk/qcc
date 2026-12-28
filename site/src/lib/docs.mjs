@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { glob } from 'astro/loaders';
+import { movedScript } from './moved.mjs';
 
 export const docsDir = fileURLToPath(new URL('../../../docs/', import.meta.url));
 // `src/content/docs` links to `docs/`: Starlight's tools (the link validator) look for
@@ -65,6 +66,8 @@ export function docsLoader() {
         derived.editUrl = markdown.includes('Do not edit by hand.')
           ? false
           : `${repoUrl}/edit/main/docs/${path.basename(entry.filePath)}`;
+        const script = movedScript(path.basename(entry.filePath, '.md'));
+        if (script) derived.head = [script];
         return context.parseData({ ...entry, data: { ...derived, ...entry.data } });
       };
       return loader.load({ ...context, parseData });

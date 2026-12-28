@@ -2,6 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLinksValidator from 'starlight-links-validator';
 import { remarkDocs, repoUrl } from './src/lib/docs.mjs';
+import { checkMovedSections } from './src/lib/moved.mjs';
 
 export default defineConfig({
   site: 'https://qcc.quantick.dev',
@@ -66,5 +67,6 @@ export default defineConfig({
       ],
       plugins: [starlightLinksValidator({ errorOnLocalLinks: true })],
     }),
+    checkMovedSections(),
   ],
 });

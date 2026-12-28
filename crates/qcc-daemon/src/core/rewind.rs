@@ -340,13 +340,13 @@ impl Core {
         Ok(Some(FilesPlan { plugin, environment, cwd, inspect, checkpoint }))
     }
 
-    fn working(&self, id: &ThreadId) -> bool {
+    pub(super) fn working(&self, id: &ThreadId) -> bool {
         self.supervisor.engine_ref(id).is_some_and(|engine| engine.busy()) || self.in_transition(id)
     }
 
     /// Other open threads working in the same git checkout as `cwd`: they see the same
     /// files. Threads in a parent directory's repository or in another worktree do not.
-    fn sharing(&self, id: &ThreadId, cwd: &str) -> Vec<ThreadId> {
+    pub(super) fn sharing(&self, id: &ThreadId, cwd: &str) -> Vec<ThreadId> {
         let cwd = Path::new(cwd);
         let root = checkout_root(cwd);
         self.supervisor

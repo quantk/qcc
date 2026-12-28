@@ -237,6 +237,10 @@ pub struct ThreadReview {
     pub description: String,
     /// The commit in the thread's directory.
     pub head: String,
+    /// The commit the change is measured from, as the environment said when it took the
+    /// directory on to `head`. Absent in a review still at its first commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
     /// Files the user marked as viewed, by path, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub viewed: Vec<String>,
@@ -257,6 +261,7 @@ impl ThreadReview {
             target_branch: detail.target_branch.clone(),
             description: clipped(&detail.description),
             head: detail.head.clone(),
+            base: None,
             viewed: Vec::new(),
         }
     }

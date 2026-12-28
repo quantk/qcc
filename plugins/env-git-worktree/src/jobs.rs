@@ -10,7 +10,7 @@ use qcc_plugin_sdk::types::{
 };
 use serde_json::{Value, json};
 
-pub use fetched::{Fetched, matching_remote};
+pub use fetched::{Fetched, Update, matching_remote};
 
 /// A setup or teardown script may install dependencies; give it time.
 pub const SCRIPT_TIMEOUT_MS: u64 = 15 * 60 * 1000;
@@ -241,6 +241,11 @@ pub enum Answer {
     Delivered(String),
     Checkpoint(String),
     Restored(Vec<ChangedFile>),
+    Updated {
+        record: Record,
+        /// The files asked about whose changes are as they were.
+        unchanged: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -261,6 +266,7 @@ pub enum Job {
     Inspect(Inspect),
     Checkpoint(Checkpoint),
     Restore(Restore),
+    Update(Update),
 }
 
 impl Job {
@@ -275,6 +281,7 @@ impl Job {
             Self::Inspect(job) => job.start(),
             Self::Checkpoint(job) => job.start(),
             Self::Restore(job) => job.start(),
+            Self::Update(job) => job.start(),
         }
     }
 
@@ -289,6 +296,7 @@ impl Job {
             Self::Inspect(job) => job.on_exit(tag, exit),
             Self::Checkpoint(job) => job.on_exit(tag, exit),
             Self::Restore(job) => job.on_exit(tag, exit),
+            Self::Update(job) => job.on_exit(tag, exit),
         }
     }
 }

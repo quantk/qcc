@@ -106,14 +106,15 @@ use types::{
     AgentCommand, AgentFolder, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo,
     CommandResult, Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint,
     EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery,
-    EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, Event, HttpResponse,
-    InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead,
-    NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest,
-    ReviewDetail, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo, SessionContext,
-    SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
-    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
-    TranscriberStatus, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
-    UiRender, UiRequest, UiViewInfo,
+    EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate,
+    EnvironmentUpdated, Event, HttpResponse, InteractionAnswer, InteractionOption,
+    McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport, OptionKind, Outcome,
+    ProviderInfo, ProviderModels, ProviderRequest, ReviewDetail, ReviewList, ReviewQuery,
+    ReviewRequest, ReviewSourceInfo, SessionContext, SessionOpening, SessionStart, SessionStarted,
+    SettingField, SettledThread, SkillInfo, SkillRef, TaskStop, ThreadChange, ThreadChanges,
+    ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest, TranscriberStatus,
+    TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
+    UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -326,6 +327,14 @@ pub trait Environment {
     fn restore(&mut self, request: EnvironmentRestore) -> Result<Reply<Vec<ChangedFile>>, String> {
         let _ = request;
         Err("this environment cannot restore checkpoints".into())
+    }
+
+    /// Take a directory made with `fetch` on to a newer commit; all or nothing. Refuse
+    /// when work done in it would be lost. Only asked of an environment whose info
+    /// declares `fetches`. Answer a deferred call with [`Outcome::EnvironmentUpdated`].
+    fn update(&mut self, request: EnvironmentUpdate) -> Result<Reply<EnvironmentUpdated>, String> {
+        let _ = request;
+        Err("this environment cannot take a directory on to a newer commit".into())
     }
 }
 
@@ -875,6 +884,9 @@ pub mod __private {
                     }
                     EnvironmentRequest::Restore(request) => {
                         environment.restore(request).map(|r| reply(r, Outcome::FilesRestored))
+                    }
+                    EnvironmentRequest::Update(request) => {
+                        environment.update(request).map(|r| reply(r, Outcome::EnvironmentUpdated))
                     }
                 }
             }

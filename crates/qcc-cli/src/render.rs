@@ -7,7 +7,7 @@ use qcc_domain::{
     AgentWait, Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState,
     EventPayload, InteractionId, InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus,
     McpState, PermissionMode, ProviderLimits, Question, SettingKind, SubAgent, Thread, ThreadEvent,
-    ThreadId, ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
+    ThreadId, ThreadReview, ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
 };
 
 use crate::thread::RunningTask;
@@ -804,7 +804,8 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             None => "(no longer under another thread)".to_owned(),
         },
         EventPayload::ReviewAttached { review } => {
-            format!("(review of {} {}, {})", review.label, review.title, review.url)
+            let ThreadReview { label, title, url, head, .. } = review;
+            format!("(review of {label} {title}, {url}, at commit {})", short_commit(head))
         }
         // The failure follows as a provider error, in full.
         EventPayload::EnvironmentFailed { .. }

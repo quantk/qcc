@@ -7633,6 +7633,7 @@ fn a_projects_skill_is_read_from_the_folder_a_thread_works_in() {
 
 mod reviews {
     use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
@@ -7644,6 +7645,7 @@ mod reviews {
     /// A GitLab on this computer with one merge request, `!128`, from a fork.
     struct GitLab {
         url: String,
+        change: Arc<Mutex<Value>>,
         /// Serves until the test is over.
         _runtime: tokio::runtime::Runtime,
     }
@@ -7669,7 +7671,10 @@ mod reviews {
                 "references": { "full": format!("{PATH}!128") },
                 "web_url": format!("{url}/{PATH}/-/merge_requests/128"),
             });
+            let change = Arc::new(Mutex::new(change));
+            let served = change.clone();
             let answer = move |request: Request| {
+                let change = served.lock().unwrap().clone();
                 let one = "/api/v4/projects/shop%2Fshop-api/merge_requests/128";
                 let asked = request.uri().query().unwrap_or_default();
                 let body = match request.uri().path() {
@@ -7678,7 +7683,7 @@ mod reviews {
                         Some(json!([change]))
                     }
                     "/api/v4/merge_requests" => Some(json!([])),
-                    path if path == one => Some(change.clone()),
+                    path if path == one => Some(change),
                     path => match path.strip_prefix(one) {
                         Some("/diffs" | "/discussions" | "/reviewers") => Some(json!([])),
                         _ => None,
@@ -7691,7 +7696,11 @@ mod reviews {
             };
             let app = axum::Router::new().fallback(answer);
             runtime.spawn(async move { axum::serve(listener, app).await });
-            Self { url, _runtime: runtime }
+            Self { url, change, _runtime: runtime }
+        }
+
+        fn set(&self, field: &str, value: &str) {
+            self.change.lock().unwrap()[field] = value.into();
         }
 
         fn id(&self) -> String {
@@ -7744,6 +7753,24 @@ mod reviews {
             git(&self.checkout, &["remote", "set-url", "origin", &remote]);
             let instead = format!("url.{}.insteadOf", self.server.display());
             git(&self.checkout, &["config", &instead, &remote]);
+        }
+
+        /// The author takes the target in, changes one file and leaves the other as it was.
+        fn push(&self) -> String {
+            let author = self.server.with_file_name("again");
+            let to = author.to_str().unwrap();
+            let server = self.server.to_str().unwrap();
+            git(self.server.parent().unwrap(), &["clone", "--quiet", server, to]);
+            git(&author, &["fetch", "--quiet", "origin", "refs/merge-requests/128/head"]);
+            git(&author, &["checkout", "--quiet", "FETCH_HEAD"]);
+            git(&author, &["rebase", "--quiet", "origin/main"]);
+            write(author.join("src/lib.rs"), "fn deliver() { retry(3) }\n");
+            git(&author, &["commit", "--quiet", "--all", "--message", "three times"]);
+            git(
+                &author,
+                &["push", "--quiet", "--force", "origin", "HEAD:refs/merge-requests/128/head"],
+            );
+            git(&author, &["rev-parse", "HEAD"]).trim().to_owned()
         }
 
         fn state(&self) -> [String; 3] {
@@ -8043,6 +8070,169 @@ mod reviews {
         let nowhere = json!({ "path": "src/lib.rs", "lines": [] });
         let error = refused(json!({ "thread_id": review, "text": "why?", "place": nowhere }));
         assert!(error.contains("needs its lines"), "{error}");
+        daemon.stop();
+    }
+
+    fn update(daemon: &Daemon, review: &str) -> Result<Value, String> {
+        call(daemon, "review.update", json!({ "thread_id": review }))
+            .map(|updated| updated["thread"]["review"].clone())
+    }
+
+    fn view(daemon: &Daemon, review: &str, path: &str) {
+        let viewed = json!({ "thread_id": review, "path": path, "viewed": true });
+        call(daemon, "review.set_viewed", viewed).unwrap();
+    }
+
+    #[test]
+    fn an_update_moves_a_review_on_and_its_agents_hear_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = opened(dir.path());
+        let before = repositories.state();
+        let cwd = daemon.thread(&review)["cwd"].as_str().unwrap().to_owned();
+        view(&daemon, &review, "src/lib.rs");
+        view(&daemon, &review, "src/retry.rs");
+        assert!(daemon.qcc(&["thread", "send", &review, "read the change"]).ok);
+        answered(&daemon, &review);
+        let question = ask(&daemon, &review, "why?", place());
+        answered(&daemon, &question);
+        let unheard = ask(&daemon, &review, "/crash", place());
+        daemon.wait_for(&unheard, "provider/error");
+        daemon.qcc(&["thread", "wait", &unheard]);
+
+        let events = daemon.events(&review).len();
+        let stayed = update(&daemon, &review).unwrap();
+        assert_eq!(stayed["head"], repositories.head.as_str());
+        assert_eq!(daemon.events(&review).len(), events, "there was nothing to update");
+
+        let head = repositories.push();
+        gitlab.set("sha", &head);
+        gitlab.set("title", "Retry webhooks, three times");
+        let moved = update(&daemon, &review).unwrap();
+        assert_eq!(moved["head"], head.as_str());
+        assert_eq!(moved["title"], "Retry webhooks, three times");
+        assert_eq!(moved["viewed"], json!(["src/retry.rs"]), "the other file changed again");
+        let base = git(&repositories.server, &["rev-parse", "main"]);
+        assert_eq!(moved["base"], base.trim());
+        assert_eq!(git(Path::new(&cwd), &["rev-parse", "HEAD"]).trim(), head);
+        let changes = daemon.qcc(&["thread", "changes", &review, "--json"]).json();
+        let files = changes["changes"]["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2, "what came from the target is not the change: {changes:#}");
+        assert_eq!(repositories.state(), before);
+
+        // Each agent is told once, with its next message, also after a restart.
+        daemon.stop();
+        let daemon = Daemon::start(&dir.path().join("data"));
+        assert_eq!(daemon.thread(&review)["review"], moved);
+        let since = format!("git diff {} {head}", repositories.head);
+        let told = |thread: &str| {
+            assert!(daemon.qcc(&["thread", "send", thread, "/notes"]).ok);
+            answered(&daemon, thread).contains(&since)
+        };
+        assert!(told(&question));
+        assert_eq!(daemon.thread(&question)["question"]["head"], head.as_str());
+        assert!(!told(&question));
+        assert!(told(&review));
+        assert!(!told(&review));
+        assert!(daemon.qcc(&["thread", "send", &unheard, "/notes"]).ok);
+        let all = answered(&daemon, &unheard);
+        assert!(all.contains("With backoff") && all.contains(&since), "{all}");
+        let new = ask(&daemon, &review, "/notes", place());
+        let all = answered(&daemon, &new);
+        assert!(all.contains(&format!("git diff {} {head}", base.trim())), "{all}");
+        assert!(!all.contains(&since), "a new question knows no other commit: {all}");
+        assert!(daemon.qcc(&["thread", "archive", &review]).ok);
+        assert!(!Path::new(&cwd).exists());
+        daemon.stop();
+    }
+
+    #[test]
+    fn an_update_waits_for_answers_and_loses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = opened(dir.path());
+        view(&daemon, &review, "src/retry.rs");
+        let before = daemon.thread(&review)["review"].clone();
+        let cwd = PathBuf::from(daemon.thread(&review)["cwd"].as_str().unwrap());
+        let head = repositories.push();
+        gitlab.set("sha", &head);
+        let refused = |why: &str| {
+            let error = update(&daemon, &review).unwrap_err();
+            assert!(error.contains(why), "{why:?} is not in {error}");
+            assert_eq!(daemon.thread(&review)["review"], before);
+            assert_eq!(git(&cwd, &["rev-parse", "HEAD"]).trim(), repositories.head);
+        };
+
+        let slow = ask(&daemon, &review, "/slow a b c d e f g h i j k l m n o p", place());
+        daemon.wait_for(&slow, "turn/started");
+        refused("is being answered");
+        call(&daemon, "review.delete_question", json!({ "thread_id": slow })).unwrap();
+        let asking = ask(&daemon, &review, "/ask", place());
+        daemon.wait_for(&asking, "interaction/requested");
+        refused("waits for your answer");
+        call(&daemon, "review.delete_question", json!({ "thread_id": asking })).unwrap();
+
+        write(cwd.join("src/lib.rs"), "mine\n");
+        refused("an uncommitted change in src/lib.rs");
+        assert_eq!(std::fs::read_to_string(cwd.join("src/lib.rs")).unwrap(), "mine\n");
+        git(&cwd, &["checkout", "--quiet", "src/lib.rs"]);
+
+        let away = dir.path().join("away.git");
+        std::fs::rename(&repositories.server, &away).unwrap();
+        refused("cannot fetch the change");
+        let question = ask(&daemon, &review, "still here?", place());
+        assert!(answered(&daemon, &question).contains("still here?"));
+        std::fs::rename(&away, &repositories.server).unwrap();
+
+        gitlab.set("state", "merged");
+        refused("is merged already");
+        gitlab.set("state", "opened");
+        assert_eq!(update(&daemon, &review).unwrap()["head"], head.as_str());
+        daemon.stop();
+    }
+
+    /// A question asked further while the files are being replaced waits for them.
+    #[test]
+    fn messages_wait_while_a_review_is_being_updated() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = opened(dir.path());
+        let question = ask(&daemon, &review, "why?", place());
+        answered(&daemon, &question);
+        let head = repositories.push();
+        gitlab.set("sha", &head);
+        // Git reaches the server through a program that takes its time.
+        let gate = dir.path().join("gate");
+        let slow = dir.path().join("upload-pack");
+        write(
+            slow.clone(),
+            &format!(
+                "#!/bin/sh\ntouch '{gate}.reached'\nwhile [ ! -e '{gate}' ]; do sleep 0.02; done\n\
+                 exec git-upload-pack \"$@\"\n",
+                gate = gate.display()
+            ),
+        );
+        std::fs::set_permissions(&slow, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let pack = slow.to_str().unwrap();
+        git(&repositories.checkout, &["config", "remote.origin.uploadpack", pack]);
+
+        std::thread::scope(|scope| {
+            let updating = scope.spawn(|| update(&daemon, &review));
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !gate.with_extension("reached").exists() {
+                assert!(Instant::now() < deadline && !updating.is_finished(), "never fetched");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(daemon.qcc(&["thread", "send", &question, "/notes"]).ok);
+            let params = json!({ "thread_id": review, "text": "why?", "place": place() });
+            let error = call(&daemon, "review.ask", params).unwrap_err();
+            assert!(error.contains("is being updated"), "{error}");
+            assert!(update(&daemon, &review).unwrap_err().contains("is being updated"));
+            assert!(!daemon.qcc(&["thread", "archive", &review]).ok);
+            assert_eq!(daemon.thread(&question)["status"], "idle", "its message waits");
+            write(gate.clone(), "");
+            assert_eq!(updating.join().unwrap().unwrap()["head"], head.as_str());
+        });
+        let told = answered(&daemon, &question);
+        assert!(told.contains(&format!("holds its commit {head} now")), "{told}");
         daemon.stop();
     }
 }

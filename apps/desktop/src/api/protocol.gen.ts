@@ -1070,7 +1070,7 @@ files?: RestoredFiles | null } |
 { type: "thread/skills"; enabled?: string[]; disabled?: string[] } | 
 /**
  *  The thread is a review of this change, at this commit. A later one replaces
- *  it: the change was opened again at a newer commit.
+ *  it: its directory was made again, or taken on to a newer commit.
  */
 { type: "review/attached"; review: ThreadReview } | 
 /**  The user marked a file of the review as viewed, or took the mark back. */
@@ -2337,6 +2337,11 @@ export type ReviewSummary = {
 	verdict?: ReviewVerdict | null,
 };
 
+export type ReviewUpdateParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+};
+
 export type ReviewVerdict = "approved" | "changesRequested" | "commented";
 
 /**  A saved state of an environment's work: a commit, for git. */
@@ -3518,6 +3523,11 @@ export type ThreadReview = {
 	description?: string,
 	/**  The commit in the thread's directory. */
 	head: string,
+	/**
+	 *  The commit the change is measured from, as the environment said when it took the
+	 *  directory on to `head`. Absent in a review still at its first commit.
+	 */
+	base?: string | null,
 	/**  Files the user marked as viewed, by path, sorted. */
 	viewed?: string[],
 };
@@ -4193,6 +4203,7 @@ export type Methods = {
 	"review.find": { params: ReviewFindParams; result: ReviewFindResult },
 	"review.start": { params: ReviewStartParams; result: ThreadResult },
 	"review.set_viewed": { params: ReviewSetViewedParams; result: ThreadResult },
+	"review.update": { params: ReviewUpdateParams; result: ThreadResult },
 	"review.ask": { params: ReviewAskParams; result: ThreadResult },
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },

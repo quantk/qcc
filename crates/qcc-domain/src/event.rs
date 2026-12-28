@@ -357,7 +357,7 @@ pub enum EventPayload {
     },
 
     /// The thread is a review of this change, at this commit. A later one replaces
-    /// it: the change was opened again at a newer commit.
+    /// it: its directory was made again, or taken on to a newer commit.
     #[serde(rename = "review/attached")]
     ReviewAttached { review: ThreadReview },
 

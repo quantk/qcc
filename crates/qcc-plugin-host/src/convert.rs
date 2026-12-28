@@ -780,6 +780,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         wit::Outcome::FilesRestored(files) => {
             Outcome::FilesRestored(files.into_iter().map(changed_file).collect())
         }
+        wit::Outcome::EnvironmentUpdated(updated) => {
+            Outcome::EnvironmentUpdated { base: updated.base, unchanged: updated.unchanged }
+        }
         wit::Outcome::EnvironmentDiff(diff) => {
             Outcome::EnvironmentDiff { diff: diff.diff, truncated: diff.truncated }
         }
@@ -1132,6 +1135,14 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                             inspect,
                             checkpoint,
                             dry_run,
+                        })
+                    }
+                    EnvironmentRequest::Update { thread, cwd, fetch, paths } => {
+                        wit::EnvironmentRequest::Update(wit::EnvironmentUpdate {
+                            thread: thread.0,
+                            cwd,
+                            fetch: review::fetch_to_wit(fetch),
+                            paths,
                         })
                     }
                 },

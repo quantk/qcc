@@ -10,16 +10,19 @@ use qcc_domain::{
     EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ReviewDetail, ReviewList,
     ReviewScope, ReviewSourceInfo, ReviewState, Thread, ThreadEnvironment, ThreadId, ThreadReview,
 };
-use qcc_plugin_host::{Outcome, PluginHandle, PluginRequest, ReviewRequest};
+use qcc_plugin_host::{EnvironmentRequest, Outcome, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, ReviewFindParams, ReviewFindResult, ReviewGetResult, ReviewListParams, ReviewListResult,
     ReviewListScope, ReviewRef, ReviewSetViewedParams, ReviewSource, ReviewStartParams,
-    ThreadResult, ThreadSpawnParams,
+    ReviewUpdateParams, ThreadResult, ThreadSpawnParams,
 };
 
 use super::threads::SpawnOrigin;
-use super::{Command, Core, Responder, environment_error, now_ms, thread_not_found};
+use super::{
+    Command, Core, PREPARE_TIMEOUT, Responder, call_environment, environment_error, now_ms,
+    thread_not_found,
+};
 use crate::project_key;
 
 /// A plugin asks its servers for many reviews one by one, and may be told to wait.
@@ -85,6 +88,21 @@ fn no_folder(detail: &ReviewDetail) -> RpcError {
             detail.summary.repository
         ),
     )
+}
+
+/// Only an open change is reviewed: once merged, it is a part of its target and has no
+/// diff against it.
+fn check_open_change(detail: &ReviewDetail) -> Result<(), RpcError> {
+    let what = match detail.state {
+        ReviewState::Open => return Ok(()),
+        ReviewState::Merged => "merged",
+        ReviewState::Closed => "closed",
+    };
+    let label = &detail.summary.label;
+    Err(RpcError::new(
+        codes::INVALID_PARAMS,
+        format!("{label} is {what} already: there is nothing to review"),
+    ))
 }
 
 impl Core {
@@ -233,19 +251,8 @@ impl Core {
                 Ok(detail) => detail,
                 Err(error) => return responder.reply::<Empty>(Err(error)),
             };
-            let what = match detail.state {
-                ReviewState::Open => None,
-                ReviewState::Merged => Some("merged"),
-                ReviewState::Closed => Some("closed"),
-            };
-            if let Some(what) = what {
-                return responder.reply::<Empty>(Err(RpcError::new(
-                    codes::INVALID_PARAMS,
-                    format!(
-                        "{} is {what} already: there is nothing to review",
-                        detail.summary.label
-                    ),
-                )));
+            if let Err(error) = check_open_change(&detail) {
+                return responder.reply::<Empty>(Err(error));
             }
             let Some(folder) = find_folder(folders, detail.fetch.remotes.clone()).await else {
                 return responder.reply::<Empty>(Err(no_folder(&detail)));
@@ -347,6 +354,132 @@ impl Core {
     /// instead of starting its agent: reading a change costs no request to a model.
     pub(super) fn waits_for_first_message(&self, id: &ThreadId) -> bool {
         self.supervisor.thread(id).is_some_and(|thread| thread.review.is_some())
+    }
+
+    /// The review `id`, if no agent works among its files.
+    fn review_to_update(&self, id: &ThreadId) -> Result<(&Thread, &ThreadReview), RpcError> {
+        let (thread, review) = self.review_in_use(id)?;
+        let label = &review.label;
+        let busy = |message| Err(RpcError::new(codes::THREAD_BUSY, message));
+        if self.working(id) {
+            return busy(format!(
+                "the agent of the review works among the files of {label}; update once it is done"
+            ));
+        }
+        let working = self.sharing(id, &thread.cwd).into_iter().find(|other| self.working(other));
+        let asked = working.and_then(|other| self.supervisor.thread(&other));
+        match asked.map(|thread| (thread, thread.question.is_some())) {
+            None => Ok((thread, review)),
+            Some((asked, true)) if !asked.pending_interactions.is_empty() => busy(format!(
+                "a question about {label} waits for your answer; answer or stop it, then update"
+            )),
+            Some((_, true)) => busy(format!(
+                "a question about {label} is being answered; update once the answer is there, or \
+                 stop it"
+            )),
+            Some((other, false)) => busy(format!(
+                "thread {} works among the files of {label}; update once it is done",
+                other.id
+            )),
+        }
+    }
+
+    pub(super) fn review_update(&self, p: ReviewUpdateParams, responder: Responder) {
+        let id = p.thread_id;
+        let asked = self
+            .review_to_update(&id)
+            .map(|(_, review)| review.clone())
+            .and_then(|review| Ok((self.review_source(&review.plugin)?, review.id)));
+        let (plugin, review) = match asked {
+            Ok(asked) => asked,
+            Err(error) => return responder.reply::<Empty>(Err(error)),
+        };
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            let detail = detail(&plugin, review).await.and_then(|detail| {
+                check_open_change(&detail)?;
+                Ok(detail)
+            });
+            let detail = match detail {
+                Ok(detail) => detail,
+                Err(error) => return responder.reply::<Empty>(Err(error)),
+            };
+            let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                core.update_review(id, detail, responder);
+            })));
+        });
+    }
+
+    fn update_review(&mut self, id: ThreadId, detail: ReviewDetail, responder: Responder) {
+        // Looked at again: the server took its time to tell of the change.
+        let paths = match self.review_to_update(&id) {
+            Ok((_, now))
+                if (&now.head, &now.target_branch) == (&detail.head, &detail.target_branch) =>
+            {
+                return responder.reply(self.thread_result(&id));
+            }
+            Ok((_, review)) => review.viewed.clone(),
+            Err(error) => return responder.reply::<Empty>(Err(error)),
+        };
+        let (plugin, environment, cwd) = match self.ready_environment(&id) {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                let error = environment_error("the files of the review are not here");
+                return responder.reply::<Empty>(Err(error));
+            }
+            Err(error) => return responder.reply::<Empty>(Err(error)),
+        };
+        let mut held = self.sharing(&id, &cwd);
+        held.push(id.clone());
+        for thread in &held {
+            self.sessions.entry(thread.clone()).or_default().updating = true;
+        }
+        let fetch = detail.fetch.clone();
+        let request = EnvironmentRequest::Update { thread: id.clone(), cwd, fetch, paths };
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            let result = call_environment(plugin, environment, request, PREPARE_TIMEOUT).await;
+            let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                for thread in held {
+                    if let Some(session) = core.sessions.get_mut(&thread) {
+                        session.updating = false;
+                    }
+                }
+                responder.reply(match result {
+                    Ok(Outcome::EnvironmentUpdated { base, unchanged }) => {
+                        core.review_moved(&id, &detail, base, &unchanged)
+                    }
+                    Ok(other) => {
+                        Err(environment_error(format!("the environment answered {other:?}")))
+                    }
+                    Err(error) => Err(environment_error(error.to_string())),
+                });
+            })));
+        });
+    }
+
+    fn review_moved(
+        &mut self,
+        id: &ThreadId,
+        detail: &ReviewDetail,
+        base: Option<String>,
+        unchanged: &[String],
+    ) -> Result<ThreadResult, RpcError> {
+        let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
+        if let Some(before) = &thread.review {
+            // As marked now: a mark may have been taken back meanwhile.
+            let viewed = before.viewed.iter().filter(|path| unchanged.contains(path));
+            let review = ThreadReview {
+                base,
+                viewed: viewed.cloned().collect(),
+                ..ThreadReview::new(before.plugin.clone(), detail)
+            };
+            if let Ok(engine) = self.supervisor.engine(id) {
+                let events = engine.record(EventPayload::ReviewAttached { review }, now_ms());
+                self.commit(events);
+            }
+        }
+        self.thread_result(id)
     }
 
     pub(super) fn review_set_viewed(

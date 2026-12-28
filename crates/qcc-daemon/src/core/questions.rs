@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use qcc_domain::{
     ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload, ForkOrigin, Thread,
-    ThreadId, ThreadQuestion, ThreadReview, TurnStatus, history,
+    ThreadEvent, ThreadId, ThreadQuestion, ThreadReview, TurnStatus, history,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -43,9 +43,44 @@ fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
 }
 
+/// The commit a review was at when its agent was last sent something.
+fn told_in_review(events: &[ThreadEvent]) -> Option<String> {
+    let (mut head, mut told) = (None, None);
+    for event in events {
+        match &event.payload {
+            EventPayload::ReviewAttached { review } => head = Some(&review.head),
+            EventPayload::InputSubmitted { .. } => told = head,
+            _ => {}
+        }
+    }
+    told.cloned()
+}
+
+/// The commit a question was asked at, and the notes that went with it.
+fn asked_with(events: Vec<ThreadEvent>) -> Option<(String, Vec<String>)> {
+    let mut head = None;
+    for event in events {
+        match event.payload {
+            EventPayload::QuestionChanged { question } => {
+                head.get_or_insert(question.head);
+            }
+            EventPayload::InputSubmitted { notes, .. } => return Some((head?, notes)),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn moved_on(review: &ThreadReview, told: &str) -> Option<String> {
+    (review.head != told).then(|| review_note::moved(review, told))
+}
+
 impl Core {
-    /// The review `id` is, if it can be asked about now.
-    fn review_to_ask(&self, id: &ThreadId) -> Result<(&Thread, &ThreadReview), RpcError> {
+    /// The review `id` is, if its files are there and stay as they are for now.
+    pub(super) fn review_in_use(
+        &self,
+        id: &ThreadId,
+    ) -> Result<(&Thread, &ThreadReview), RpcError> {
         self.check_open(id)?;
         let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
         let review = thread
@@ -59,6 +94,15 @@ impl Core {
         if !ready {
             return Err(environment_error(format!("the files of {} are not here", review.label)));
         }
+        if self.sessions.get(id).is_some_and(|session| session.updating) {
+            return Err(RpcError::new(
+                codes::THREAD_BUSY,
+                format!(
+                    "{} is being updated to its newest commit; try again in a moment",
+                    review.label
+                ),
+            ));
+        }
         Ok((thread, review))
     }
 
@@ -69,7 +113,7 @@ impl Core {
         } else if let Some(problem) = p.place.as_ref().and_then(CodePlace::problem) {
             Err(invalid(problem))
         } else {
-            self.review_to_ask(&p.thread_id).and_then(|_| self.ready_environment(&p.thread_id))
+            self.review_in_use(&p.thread_id).and_then(|_| self.ready_environment(&p.thread_id))
         };
         let (plugin, environment, cwd) = match checked {
             Ok(Some(found)) => found,
@@ -111,7 +155,7 @@ impl Core {
         place: Option<CodePlace>,
         changes: &EnvironmentChanges,
     ) -> Result<ThreadResult, RpcError> {
-        let (thread, review) = self.review_to_ask(id)?;
+        let (thread, review) = self.review_in_use(id)?;
         let permission_mode = self.strictest_mode(&thread.provider)?;
         let note = review_note::question(review, changes, place.as_ref(), permission_mode);
         let question = ThreadQuestion { place, head: review.head.clone(), done: false };
@@ -167,31 +211,51 @@ impl Core {
         }))
     }
 
-    /// What goes to the agent of a question along with the next message, other than what
-    /// any thread's agent is told: the change itself, until a turn got to its end. An
-    /// agent that failed before may have kept nothing of what it was told.
-    pub(super) fn question_notes(&self, id: &ThreadId) -> Vec<String> {
+    /// What goes to an agent in the directory of a review along with the next message,
+    /// other than what any thread's agent is told. For a question, the change itself,
+    /// until a turn got to its end: an agent that failed before may have kept nothing of
+    /// what it was told. And that the review went on to another commit since.
+    pub(super) fn review_notes(&self, id: &ThreadId) -> Vec<String> {
         let Some(engine) = self.supervisor.engine_ref(id) else { return Vec::new() };
-        if engine.thread().question.is_none() || engine.session_live() {
+        let thread = engine.thread();
+        if thread.question.is_none() && thread.review.is_none() {
             return Vec::new();
         }
-        let events = match self.store.events(id, 0) {
+        let events = || match self.store.events(id, 0) {
             Ok(events) => events,
             Err(error) => {
-                tracing::warn!(thread = %id, %error, "cannot read what the question was asked with");
-                return Vec::new();
+                tracing::warn!(thread = %id, %error, "cannot read what the agent was told");
+                Vec::new()
             }
         };
-        if history(&events).turns.iter().any(|turn| turn.status == TurnStatus::Completed) {
-            return Vec::new();
+        let Some(question) = &thread.question else {
+            let moved = thread.review.as_ref().zip(told_in_review(&events()));
+            return moved.and_then(|(review, told)| moved_on(review, &told)).into_iter().collect();
+        };
+        let mut told = question.head.clone();
+        let mut notes = Vec::new();
+        if !engine.session_live() {
+            let events = events();
+            let turns = history(&events).turns;
+            if !turns.iter().any(|turn| turn.status == TurnStatus::Completed) {
+                (told, notes) = asked_with(events).unwrap_or((told, notes));
+            }
         }
-        events
-            .into_iter()
-            .find_map(|event| match event.payload {
-                EventPayload::InputSubmitted { notes, .. } => Some(notes),
-                _ => None,
-            })
-            .unwrap_or_default()
+        let review = thread.parent.as_ref().and_then(|review| self.supervisor.thread(review));
+        notes.extend(review.and_then(|t| t.review.as_ref()).and_then(|r| moved_on(r, &told)));
+        notes
+    }
+
+    /// The notes of [`Self::review_notes`] went out with a message.
+    pub(super) fn review_notes_told(&mut self, id: &ThreadId) {
+        let Some(thread) = self.supervisor.thread(id) else { return };
+        let Some(question) = &thread.question else { return };
+        let review = thread.parent.as_ref().and_then(|review| self.supervisor.thread(review));
+        let Some(review) = review.and_then(|thread| thread.review.as_ref()) else { return };
+        if question.head != review.head {
+            let question = ThreadQuestion { head: review.head.clone(), ..question.clone() };
+            self.record_question(id, question);
+        }
     }
 
     /// Whether the session of a thread whose turn ended is let go: a review may have

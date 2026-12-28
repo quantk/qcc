@@ -12,9 +12,9 @@ use qcc_protocol::methods::{
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewAsk,
     ReviewDeleteQuestion, ReviewFind, ReviewGet, ReviewList, ReviewSetQuestionDone,
-    ReviewSetViewed, ReviewStart, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal,
-    SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead,
-    ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
+    ReviewSetViewed, ReviewStart, ReviewUpdate, SecretAnswer, SecretAsk, SecretDelete, SecretList,
+    SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList,
+    SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
     ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
     ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
     ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
@@ -480,6 +480,10 @@ impl Core {
                 let result = params::<ReviewSetViewed>(raw).and_then(|p| self.review_set_viewed(p));
                 responder.reply(result);
             }
+            ReviewUpdate::NAME => match params::<ReviewUpdate>(raw) {
+                Ok(p) => self.review_update(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
             ReviewAsk::NAME => match params::<ReviewAsk>(raw) {
                 Ok(p) => self.review_ask(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),

@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.23.0;
+package qcc:plugin@0.24.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -630,8 +630,8 @@ interface types {
     /// saves one before each turn of a thread working in such an environment, or,
     /// if it also inspects directories, in a directory of its own.
     checkpoints: bool,
-    /// It gets commits from a remote and makes its directory from them (`fetch` of
-    /// `environment-prepare`). A review of someone else's change is opened in the
+    /// It gets commits from a remote, makes its directory from them (`fetch` of
+    /// `environment-prepare`) and takes the directory on to newer ones (`update`). A review of someone else's change is opened in the
     /// first environment that declared this.
     fetches: bool,
   }
@@ -1277,6 +1277,24 @@ interface types {
     dry-run: bool,
   }
 
+  record environment-update {
+    thread: thread-id,
+    cwd: string,
+    /// What the directory is to hold and be compared with now, got and read as in
+    /// `environment-prepare`.
+    fetch: environment-fetch,
+    /// Files the user has read, by their paths as `changes` reports them.
+    paths: list<string>,
+  }
+
+  record environment-updated {
+    /// What the changes are measured against now.
+    base: option<string>,
+    /// The ones of `paths` whose changes are the same as they were, wherever in the
+    /// file they stand now.
+    unchanged: list<string>,
+  }
+
   record environment-query {
     thread: thread-id,
     cwd: string,
@@ -1334,6 +1352,12 @@ interface types {
     /// Answered with `files-restored`. Only sent to an environment that declared
     /// `checkpoints`, and only while no agent works in `cwd`.
     restore(environment-restore),
+    /// Take a directory made from fetched commits on to a newer one. All or nothing:
+    /// refused, leaving the directory as it was and in use, when the commits cannot be
+    /// got or work done in it would be lost. Answered with `environment-updated`. Only
+    /// sent to an environment that declared `fetches`, for a directory it made with
+    /// `fetch`, and only while no agent works in `cwd`.
+    update(environment-update),
   }
 
   record environment-call {
@@ -1748,6 +1772,8 @@ interface types {
     /// files as they are now: `added` comes back, `modified` is overwritten,
     /// `deleted` is removed.
     files-restored(list<changed-file>),
+    /// What `update` did to the changes.
+    environment-updated(environment-updated),
     /// A tree of UI nodes, as JSON. A node is an object with a `type` out of a
     /// fixed set (`stack`, `row`, `heading`, `text`, `markdown`, `code`, `badge`,
     /// `keyValues`, `table`, `button`, `input`, `select`, `switch`, `tabs`, `form`,

@@ -123,6 +123,7 @@ fn generate() -> String {
         .method::<ReviewFind>()
         .method::<ReviewStart>()
         .method::<ReviewSetViewed>()
+        .method::<ReviewUpdate>()
         .method::<ReviewAsk>()
         .method::<ReviewSetQuestionDone>()
         .method::<ReviewDeleteQuestion>()

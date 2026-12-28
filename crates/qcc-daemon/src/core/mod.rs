@@ -378,6 +378,8 @@ struct Session {
     checkpointing: bool,
     /// The thread is being rewound: its session released, its files put back.
     rewinding: bool,
+    /// The files of the thread's directory are being taken on to another commit.
+    updating: bool,
 }
 
 struct Subscriber {

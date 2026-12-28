@@ -237,6 +237,14 @@ pub enum EnvironmentRequest {
         /// Only tell what would change.
         dry_run: bool,
     },
+    /// Answered with [`Outcome::EnvironmentUpdated`].
+    Update {
+        thread: ThreadId,
+        cwd: String,
+        fetch: EnvironmentFetch,
+        /// Files to tell whether their changes are still the same.
+        paths: Vec<String>,
+    },
 }
 
 /// A request to draw. Each is answered with [`Outcome::UiTree`].
@@ -606,6 +614,12 @@ pub enum Outcome {
     CheckpointSaved(String),
     /// What restoring a checkpoint changed, or would change.
     FilesRestored(Vec<qcc_domain::ChangedFile>),
+    EnvironmentUpdated {
+        /// What the changes are measured against now.
+        base: Option<String>,
+        /// The files asked about whose changes are the same as they were.
+        unchanged: Vec<String>,
+    },
     /// A tree of UI nodes, as the JSON the plugin wrote.
     UiTree(String),
     CommandResult {

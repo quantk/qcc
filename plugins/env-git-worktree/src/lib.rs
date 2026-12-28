@@ -246,6 +246,11 @@ impl Worktrees {
                 Answer::Delivered(summary) => Outcome::EnvironmentDelivered(summary),
                 Answer::Checkpoint(commit) => Outcome::CheckpointSaved(commit),
                 Answer::Restored(files) => Outcome::FilesRestored(files),
+                Answer::Updated { record, unchanged } => {
+                    kv::put(&key(&thread), &record.to_json())?;
+                    let base = Some(record.base);
+                    Outcome::EnvironmentUpdated(EnvironmentUpdated { base, unchanged })
+                }
                 Answer::Diff { diff, truncated } => {
                     Outcome::EnvironmentDiff(EnvironmentDiff { diff, truncated })
                 }
@@ -354,6 +359,12 @@ impl Environment for Worktrees {
         let dir = if request.inspect { request.cwd } else { known(&request.thread)?.worktree };
         let job = jobs::Restore::new(dir, request.checkpoint, !request.dry_run);
         self.begin(request.thread, Job::Restore(job))
+    }
+
+    fn update(&mut self, request: EnvironmentUpdate) -> Result<Reply<EnvironmentUpdated>, String> {
+        let record = known(&request.thread)?;
+        let job = jobs::Update::new(request.thread.clone(), record, request.fetch, request.paths)?;
+        self.begin(request.thread, Job::Update(job))
     }
 }
 

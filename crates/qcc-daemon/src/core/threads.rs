@@ -619,12 +619,16 @@ impl Core {
         Ok(ThreadUnqueueResult { text: input.text, attachments: input.attachments })
     }
 
-    /// The provider session is starting or stopping, or a checkpoint is being saved
-    /// before a turn: input waits, and nothing else may start or stop the session
+    /// The provider session is starting or stopping, a checkpoint is being saved
+    /// before a turn, or the files are being replaced: input waits, and nothing else may start or stop the session
     /// until that is done.
     pub(super) fn in_transition(&self, id: &ThreadId) -> bool {
         self.sessions.get(id).is_some_and(|session| {
-            session.starting || session.stopping || session.checkpointing || session.rewinding
+            session.starting
+                || session.stopping
+                || session.checkpointing
+                || session.rewinding
+                || session.updating
         })
     }
 
@@ -673,7 +677,8 @@ impl Core {
     fn with_pending_notes(&mut self, id: &ThreadId, mut input: UserInput) -> UserInput {
         input.notes.extend(self.take_notes(id));
         input.notes.extend(self.stopped_note(id, input.origin.as_ref()));
-        input.notes.extend(self.question_notes(id));
+        input.notes.extend(self.review_notes(id));
+        self.review_notes_told(id);
         input
     }
 
@@ -764,7 +769,7 @@ impl Core {
             }
             let notes = self.take_notes(&id);
             let stopped = self.stopped_note(&id, None);
-            let about = self.question_notes(&id);
+            let about = self.review_notes(&id);
             let Ok(engine) = self.supervisor.engine(&id) else { continue };
             let mut all = notes.clone();
             all.extend(stopped);
@@ -776,6 +781,7 @@ impl Core {
             match delivery {
                 Some((input, events)) => {
                     self.commit(events);
+                    self.review_notes_told(&id);
                     self.deliver(&id, input);
                 }
                 // Not delivered after all: keep what was to go with it.

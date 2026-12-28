@@ -22,6 +22,7 @@ mod tag {
     pub const ADD: u32 = 3;
     pub const UNDO_WORKTREE: u32 = 4;
     pub const UNDO_REFS: u32 = 5;
+    pub const MOVE: u32 = 6;
 }
 
 /// Gets the two refs under names of the thread's own, checks that the commit asked for
@@ -41,7 +42,7 @@ git -C "$top" -c core.hooksPath=/dev/null fetch --quiet --no-tags --no-prune --n
   --refmap= --no-recurse-submodules --no-auto-maintenance -- "$remote" \
   "+$head:$refs/head" "+$base:$refs/base"
 git -C "$top" cat-file -e "$commit^{commit}" 2>/dev/null ||
-  fail "the change moved on while it was being opened: commit ${commit:0:12} is no longer there; try again"
+  fail "the change moved on meanwhile: commit ${commit:0:12} is no longer there; try again"
 git -C "$top" update-ref "$refs/head" "$commit"
 if ! start=$(git -C "$top" merge-base "$commit" "$refs/base"); then
   if [ "$(git -C "$top" rev-parse --is-shallow-repository)" = true ]; then
@@ -50,6 +51,61 @@ if ! start=$(git -C "$top" merge-base "$commit" "$refs/base"); then
   fail "the change and ${base#refs/heads/} have no commit in common"
 fi
 echo "base=$start"
+"#;
+
+/// Moves the worktree to a commit [`FETCH_SCRIPT`] got under `next`, unless work done in
+/// it would be lost, and prints NUL-separated the files whose changes read the same as
+/// before. The commits it held keep a ref: an agent told of them may ask what changed since.
+/// `$1` checkout, `$2` worktree, `$3` prefix of the thread's refs, `$4` and `$5` the base
+/// and the commit until now, `$6` and `$7` the new ones, then the files. A refusal of
+/// its own exits with 3.
+///
+/// `head` is moved before the files, so that whenever this is cut short, `HEAD` is one of
+/// the commits it takes for its own.
+const MOVE_SCRIPT: &str = r#"
+set -euo pipefail
+top=$1; tree=$2; refs=$3; base=$4; commit=$5; new_base=$6; new_commit=$7; shift 7
+fail() { echo "$1" >&2; exit 3; }
+ref() { git -C "$top" rev-parse --verify --quiet "$1" || true; }
+trap 'git -C "$top" update-ref -d "$refs/next/head" || true
+      git -C "$top" update-ref -d "$refs/next/base" || true' EXIT
+here=$(git -C "$tree" rev-parse --verify HEAD) || fail "$tree is not a git checkout any more"
+known=$(ref "$refs/head")
+case $here in
+  "$commit"|"$known"|"$new_commit") ;;
+  *) fail "$tree has commits made in it, at ${here:0:12}; keep them on a branch and check out ${commit:0:12} again" ;;
+esac
+dirty=$(git -C "$tree" status --porcelain --untracked-files=normal)
+if [ -n "$dirty" ]; then
+  count=$(printf '%s
+' "$dirty" | wc -l)
+  first=$(printf '%s
+' "$dirty" | sed -n '1s/^...//p')
+  if [ "$count" -eq 1 ]; then what="an uncommitted change in $first"
+  else what="$count uncommitted changes, the first in $first"; fi
+  fail "$tree has $what; nothing was updated so that they are not lost: put them away or discard them"
+fi
+# The changes of a file without what moving them along changes: line numbers and the
+# names of its versions. `--binary` has the content of binary files in it.
+changes() {
+  git -C "$top" --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --no-renames --binary     "$1" "$2" -- "$3" | sed -e '/^index /d' -e 's/^@@ .*/@@/' | git -C "$top" hash-object --stdin
+}
+nothing=$(git -C "$top" hash-object --stdin </dev/null)
+same=()
+for path in "$@"; do
+  now=$(changes "$new_base" "$new_commit" "$path")
+  if [ "$now" != "$nothing" ] && [ "$now" = "$(changes "$base" "$commit" "$path")" ]; then
+    same+=("$path")
+  fi
+done
+git -C "$top" update-ref "$refs/head" "$new_commit"
+if ! git -C "$tree" -c core.hooksPath=/dev/null checkout --quiet --detach --no-overwrite-ignore   --no-recurse-submodules "$new_commit"; then
+  git -C "$top" update-ref "$refs/head" "$commit"
+  exit 1
+fi
+git -C "$top" update-ref "$refs/base" "$new_base"
+[ "$commit" = "$new_commit" ] || git -C "$top" update-ref "$refs/seen/$commit" "$commit"
+if [ ${#same[@]} -gt 0 ]; then printf '%s\0' "${same[@]}"; fi
 "#;
 
 const DROP_REFS_SCRIPT: &str = r#"
@@ -104,6 +160,55 @@ fn plain_ref(name: &str) -> bool {
         && !name.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
+fn check_names(fetch: &EnvironmentFetch) -> Result<(), String> {
+    let EnvironmentFetch { head_ref, base_ref, commit, .. } = fetch;
+    if plain_ref(head_ref) && plain_ref(base_ref) && super::commit_id(commit).is_ok() {
+        return Ok(());
+    }
+    Err(format!(
+        "cannot fetch {commit:?} from {head_ref:?} against {base_ref:?}: these are not names of a \
+         commit and of refs"
+    ))
+}
+
+fn list_remotes(toplevel: &str) -> Cmd {
+    git(tag::REMOTES, toplevel, &["config", "-z", "--get-regexp", r"^remote\..*\.url$"])
+}
+
+/// Gets the commits of `fetch` under `refs` from the remote that has them, once
+/// [`list_remotes`] is answered.
+fn get_commits(
+    remotes: &Exit,
+    toplevel: &str,
+    fetch: &EnvironmentFetch,
+    refs: &str,
+) -> Result<Cmd, String> {
+    let Some(remote) = matching_remote(&remotes.stdout, &fetch.remotes) else {
+        return Err(format!("no remote of {toplevel} is {}", fetch.remotes.join(" or ")));
+    };
+    let args = [toplevel, &remote, &fetch.head_ref, &fetch.base_ref, &fetch.commit, refs];
+    Ok(bash(tag::FETCH, FETCH_SCRIPT, &args, FETCH_TIMEOUT_MS))
+}
+
+/// The commit the change parted from its target at, as [`FETCH_SCRIPT`] prints it.
+fn fetched_base(exit: &Exit) -> Result<String, String> {
+    let text = exit.text();
+    match text.lines().find_map(|line| line.strip_prefix("base=")).filter(|_| exit.ok()) {
+        Some(base) => Ok(base.trim().to_owned()),
+        None => Err(refusal(exit, "cannot fetch the change")),
+    }
+}
+
+/// What a script says of its own is for the user as it is; the rest needs to be told
+/// what was being done.
+fn refusal(exit: &Exit, doing: &str) -> String {
+    if exit.code == Some(3) && !exit.timed_out {
+        exit.reason()
+    } else {
+        format!("{doing}: {}", exit.reason())
+    }
+}
+
 /// Fetches a change and checks its commit out in a worktree of its own, on no branch: a
 /// branch would show up among the user's. Neither the setup script nor the files of
 /// `.worktreeinclude` go in, since both would be as the author of the change has them.
@@ -133,12 +238,8 @@ impl Fetched {
     }
 
     pub(super) fn start(&mut self) -> Step {
-        let EnvironmentFetch { head_ref, base_ref, commit, .. } = &self.fetch;
-        if !plain_ref(head_ref) || !plain_ref(base_ref) || super::commit_id(commit).is_err() {
-            return Step::Finish(Err(format!(
-                "cannot fetch {commit:?} from {head_ref:?} against {base_ref:?}: these are not \
-                 names of a commit and of refs"
-            )));
+        if let Err(error) = check_names(&self.fetch) {
+            return Step::Finish(Err(error));
         }
         Step::Run(vec![git(tag::TOPLEVEL, &self.source, &["rev-parse", "--show-toplevel"])])
     }
@@ -158,41 +259,20 @@ impl Fetched {
                 self.record.worktree = join(&join(&self.root, &self.thread), name);
                 self.record.cwd = self.record.worktree.clone();
                 self.record.toplevel = toplevel;
-                Step::Run(vec![git(
-                    tag::REMOTES,
-                    &self.record.toplevel,
-                    &["config", "-z", "--get-regexp", r"^remote\..*\.url$"],
-                )])
+                Step::Run(vec![list_remotes(&self.record.toplevel)])
             }
             tag::REMOTES => {
-                let Some(remote) = matching_remote(&exit.stdout, &self.fetch.remotes) else {
-                    return Step::Finish(Err(format!(
-                        "no remote of {} is {}",
-                        self.record.toplevel,
-                        self.fetch.remotes.join(" or ")
-                    )));
-                };
-                let args = [
-                    self.record.toplevel.as_str(),
-                    &remote,
-                    &self.fetch.head_ref,
-                    &self.fetch.base_ref,
-                    &self.fetch.commit,
-                    &refs_of(&self.thread),
-                ];
-                Step::Run(vec![bash(tag::FETCH, FETCH_SCRIPT, &args, FETCH_TIMEOUT_MS)])
+                let refs = refs_of(&self.thread);
+                match get_commits(&exit, &self.record.toplevel, &self.fetch, &refs) {
+                    Ok(fetch) => Step::Run(vec![fetch]),
+                    Err(error) => Step::Finish(Err(error)),
+                }
             }
             tag::FETCH => {
-                let text = exit.text();
-                let base = text.lines().find_map(|line| line.strip_prefix("base="));
-                let Some(base) = base.filter(|_| exit.ok()) else {
-                    return Step::Finish(Err(if exit.code == Some(3) && !exit.timed_out {
-                        exit.reason()
-                    } else {
-                        format!("cannot fetch the change: {}", exit.reason())
-                    }));
+                self.record.base = match fetched_base(&exit) {
+                    Ok(base) => base,
+                    Err(error) => return Step::Finish(Err(error)),
                 };
-                self.record.base = base.trim().to_owned();
                 let Record { toplevel, worktree, .. } = &self.record;
                 let [flag, no_hooks] = NO_HOOKS;
                 let args =
@@ -212,6 +292,71 @@ impl Fetched {
                 Step::Run(vec![drop_refs(tag::UNDO_REFS, &self.record.toplevel, &self.thread)])
             }
             _ => Step::Finish(Err(self.failure.take().unwrap_or_default())),
+        }
+    }
+}
+
+/// Takes the worktree of a fetched change on to a newer commit of it.
+pub struct Update {
+    thread: String,
+    record: Record,
+    fetch: EnvironmentFetch,
+    paths: Vec<String>,
+    /// The commit and the base the worktree had.
+    before: (String, String),
+}
+
+impl Update {
+    pub fn new(
+        thread: String,
+        record: Record,
+        fetch: EnvironmentFetch,
+        paths: Vec<String>,
+    ) -> Result<Self, String> {
+        let Some(commit) = record.fetched.clone() else {
+            return Err("only a change that was fetched to be read can be updated".into());
+        };
+        let before = (commit, record.base.clone());
+        Ok(Self { thread, record, fetch, paths, before })
+    }
+
+    pub(super) fn start(&mut self) -> Step {
+        if let Err(error) = check_names(&self.fetch) {
+            return Step::Finish(Err(error));
+        }
+        Step::Run(vec![list_remotes(&self.record.toplevel)])
+    }
+
+    pub(super) fn on_exit(&mut self, tag: u32, exit: Exit) -> Step {
+        let refs = refs_of(&self.thread);
+        let step = match tag {
+            tag::REMOTES => {
+                let next = format!("{refs}/next");
+                get_commits(&exit, &self.record.toplevel, &self.fetch, &next)
+            }
+            tag::FETCH => fetched_base(&exit).map(|base| {
+                self.record.base = base;
+                self.record.fetched = Some(self.fetch.commit.clone());
+                let Record { toplevel, worktree, base, .. } = &self.record;
+                let (old_commit, old_base) = &self.before;
+                let mut args =
+                    vec![toplevel, worktree, &refs, old_base, old_commit, base, &self.fetch.commit];
+                args.extend(&self.paths);
+                let args: Vec<&str> = args.into_iter().map(String::as_str).collect();
+                bash(tag::MOVE, MOVE_SCRIPT, &args, GIT_TIMEOUT_MS)
+            }),
+            _ if exit.ok() => {
+                let unchanged = super::nul_separated(&exit.stdout);
+                return Step::Finish(Ok(Answer::Updated {
+                    record: self.record.clone(),
+                    unchanged,
+                }));
+            }
+            _ => Err(refusal(&exit, "cannot check out the new commit")),
+        };
+        match step {
+            Ok(cmd) => Step::Run(vec![cmd]),
+            Err(error) => Step::Finish(Err(error)),
         }
     }
 }
@@ -446,5 +591,140 @@ echo "$head $start"
         assert_eq!(named("git.example.com/shop/api").as_deref(), Some("up.stream"));
         assert_eq!(named("git.example.com/me/api").as_deref(), Some("fork"));
         assert_eq!(named("git.example.com/shop/web"), None);
+    }
+
+    /// The author takes the target in, changes one file again and moves another's change
+    /// down; prints the new head and where it parts from the target.
+    const PUSH: &str = r#"
+set -euo pipefail
+cd author
+git checkout --quiet --detach main
+printf '0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n' >moved.txt; printf 'x\n' >same.txt; printf '\0\1' >logo.png
+git add .; git commit --quiet -m files; git push --quiet origin HEAD:main; start=$(git rev-parse HEAD)
+printf '0\n1\n2\n3\n4\n5\n6\n7\n8\nnine\n' >moved.txt; printf 'y\n' >same.txt; printf '\0\2' >logo.png
+printf 'mine\n' >again.txt; printf 'one\n' >gone.txt; git add .; git commit --quiet -m first
+git push --quiet --force origin HEAD:refs/merge-requests/7/head; first=$(git rev-parse HEAD)
+git checkout --quiet --detach "$start"
+{ printf 'a new line\n'; cat moved.txt; } >m; mv m moved.txt
+git commit --quiet -am target; git push --quiet origin HEAD:main; base=$(git rev-parse HEAD)
+sed -i 's/^9$/nine/' moved.txt; printf 'y\n' >same.txt; printf '\0\3' >logo.png
+printf 'mine, again\n' >again.txt; printf 'build\n' >ignored.txt; git add -f .; git commit --quiet -m second
+echo "$first $base $(git rev-parse HEAD)"
+"#;
+
+    struct Pushed {
+        scratch: Scratch,
+        record: Record,
+        base: String,
+        next: EnvironmentFetch,
+    }
+
+    /// A worktree at the first commit of a change whose second is on the server.
+    fn pushed(name: &str) -> Pushed {
+        let mut scratch = scratch(name);
+        let out = sh(&scratch.dir, PUSH);
+        let [first, base, second] = out.split_whitespace().collect::<Vec<_>>()[..] else {
+            panic!("three commits: {out}")
+        };
+        scratch.head = first.into();
+        let record = scratch.open(&scratch.app(), scratch.fetch()).unwrap();
+        let push = "cd author; git push --quiet --force origin HEAD:refs/merge-requests/7/head";
+        sh(&scratch.dir, push);
+        let next = EnvironmentFetch { commit: second.into(), ..scratch.fetch() };
+        Pushed { base: base.into(), next, record, scratch }
+    }
+
+    impl Pushed {
+        fn update(&self, fetch: EnvironmentFetch) -> Result<Answer, String> {
+            let paths = ["again.txt", "gone.txt", "logo.png", "moved.txt", "same.txt"];
+            let paths = paths.map(str::to_owned).to_vec();
+            drive(Job::Update(Update::new("thr_1".into(), self.record.clone(), fetch, paths)?))
+        }
+
+        /// Refused, with everything as it was.
+        fn refused(&self, fetch: EnvironmentFetch) -> String {
+            let state = "git rev-parse HEAD; git status --porcelain; cat again.txt";
+            let refs = "git for-each-ref refs/qcc";
+            let before = (sh(&self.scratch.worktree(), state), sh(&self.scratch.app(), refs));
+            let error = self.update(fetch).unwrap_err();
+            let after = (sh(&self.scratch.worktree(), state), sh(&self.scratch.app(), refs));
+            assert_eq!(after, before);
+            error
+        }
+    }
+
+    #[test]
+    fn an_update_moves_the_worktree_and_tells_which_changes_stayed_the_same() {
+        let pushed = pushed("update");
+        let scratch = &pushed.scratch;
+        let before = sh(&scratch.app(), STATE);
+        let Answer::Updated { record, unchanged } = pushed.update(pushed.next.clone()).unwrap()
+        else {
+            panic!("not updated")
+        };
+        assert_eq!(unchanged, ["moved.txt", "same.txt"]);
+        assert_eq!(
+            (&record.base, record.fetched.as_ref()),
+            (&pushed.base, Some(&pushed.next.commit))
+        );
+        assert_eq!(
+            sh(&scratch.worktree(), "cat again.txt; git status --porcelain"),
+            "mine, again\n"
+        );
+        assert_eq!(sh(&scratch.worktree(), "git rev-parse HEAD").trim(), pushed.next.commit);
+        assert_eq!(sh(&scratch.app(), STATE), before);
+        // An agent told of the commit it was at can still compare with it.
+        let seen = sh(&scratch.app(), "git for-each-ref --format='%(refname)' refs/qcc");
+        let refs = refs_of("thr_1");
+        assert_eq!(seen, format!("{refs}/base\n{refs}/head\n{refs}/seen/{}\n", scratch.head));
+
+        // The same again, as after an answer that never arrived.
+        assert!(pushed.update(pushed.next.clone()).is_ok());
+        drive(Job::Remove(Remove::new("thr_1".into(), record, false))).unwrap();
+        assert_eq!(sh(&scratch.app(), "git for-each-ref refs/qcc"), "");
+    }
+
+    #[test]
+    fn an_update_that_would_lose_work_is_refused() {
+        let pushed = pushed("dirty");
+        let worktree = pushed.scratch.worktree();
+        sh(&worktree, "echo note >notes.txt");
+        let error = pushed.refused(pushed.next.clone());
+        assert!(error.contains("an uncommitted change in notes.txt"), "{error}");
+        sh(&worktree, "echo edit >>again.txt");
+        let error = pushed.refused(pushed.next.clone());
+        assert!(error.contains("2 uncommitted changes, the first in again.txt"), "{error}");
+
+        // Hidden from `git status`, and in the way of a file of the new commit.
+        sh(
+            &worktree,
+            "git checkout --quiet again.txt; rm notes.txt; echo built >ignored.txt; \
+                       echo ignored.txt >>\"$(git rev-parse --git-path info/exclude)\"",
+        );
+        let error = pushed.refused(pushed.next.clone());
+        assert!(error.starts_with("cannot check out the new commit"), "{error}");
+        assert_eq!(sh(&worktree, "cat ignored.txt"), "built\n");
+
+        sh(
+            &worktree,
+            "rm ignored.txt; echo mine >c.txt; git add c.txt; git commit --quiet -m mine",
+        );
+        let error = pushed.refused(pushed.next.clone());
+        assert!(error.contains("has commits made in it"), "{error}");
+    }
+
+    #[test]
+    fn an_update_that_cannot_be_fetched_leaves_the_review_where_it_was() {
+        let pushed = pushed("offline");
+        let gone = "0123456789012345678901234567890123456789";
+        let error = pushed.refused(EnvironmentFetch { commit: gone.into(), ..pushed.next.clone() });
+        assert!(error.starts_with("the change moved on"), "{error}");
+        std::fs::rename(pushed.scratch.dir.join("server.git"), pushed.scratch.dir.join("away"))
+            .unwrap();
+        let error = pushed.refused(pushed.next.clone());
+        assert!(error.starts_with("cannot fetch the change"), "{error}");
+        std::fs::rename(pushed.scratch.dir.join("away"), pushed.scratch.dir.join("server.git"))
+            .unwrap();
+        assert!(pushed.update(pushed.next.clone()).is_ok());
     }
 }

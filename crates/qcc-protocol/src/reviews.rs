@@ -128,6 +128,21 @@ pub struct ReviewSetViewedParams {
 }
 
 method!(
+    /// Take a review on to the newest commit of its change: the commits are fetched and
+    /// the thread's directory moves to them. Files whose changes stayed the same keep
+    /// their viewed mark. Answered when it is done. Refused, with the review as it was,
+    /// while an agent answers in the directory (`THREAD_BUSY`), when something there is not
+    /// committed, and when the commits cannot be got. A review that is up to date stays.
+    ReviewUpdate, "review.update", ReviewUpdateParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewUpdateParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+}
+
+method!(
     /// Ask the review's agent about some lines of the change, or about all of it. The
     /// question is a hidden thread under the review's (`Thread::question`), in the same
     /// directory and in the strictest permission mode the agent has; the answer comes as

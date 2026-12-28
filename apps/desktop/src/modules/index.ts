@@ -24,6 +24,7 @@ import { pluginCommandsModule } from "./plugin-commands";
 import { pluginUiModule } from "./plugin-ui";
 import { projectsModule } from "./projects";
 import { resumeModule } from "./resume";
+import { reviewsModule } from "./reviews";
 import { rewindModule } from "./rewind";
 import { remoteModule } from "./remote";
 import { secretsModule } from "./secrets";
@@ -69,6 +70,7 @@ export const builtinModules: UiModule[] = [
   pluginCommandsModule,
   mcpModule,
   automationsModule,
+  reviewsModule,
   skillsModule,
   mentionsModule,
   browserModule,

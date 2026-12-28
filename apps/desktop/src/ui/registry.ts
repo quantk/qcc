@@ -166,6 +166,18 @@ export type ThreadBadge = {
   render: ComponentType<{ thread: Thread }>;
 };
 
+/**
+ * Fills the thread's place instead of its header and conversation, for threads that are looked at
+ * another way; the first in `order` that is for the thread. The side panel comes beside it only
+ * while it has a tab to show.
+ */
+export type ThreadScreen = {
+  id: string;
+  order: number;
+  when: (thread: Thread) => boolean;
+  render: ComponentType<ThreadContext>;
+};
+
 export type ThreadAction = {
   id: string;
   order: number;
@@ -552,6 +564,7 @@ type Snapshot = {
   blocks: readonly Block[];
   actions: readonly ThreadAction[];
   badges: readonly ThreadBadge[];
+  screens: readonly ThreadScreen[];
   commands: readonly Command[];
   menu: readonly ThreadMenuItem[];
   itemMenu: readonly ItemMenuItem[];
@@ -588,6 +601,7 @@ export class UiRegistry {
     blocks: [],
     actions: [],
     badges: [],
+    screens: [],
     commands: [],
     menu: [],
     itemMenu: [],
@@ -715,6 +729,13 @@ export class UiRegistry {
       badges: [...this.snapshot.badges.filter((other) => other.id !== badge.id), badge].sort(byOrder),
     });
     return this.track(() => this.update({ badges: this.snapshot.badges.filter((other) => other !== badge) }));
+  }
+
+  threadScreen(screen: ThreadScreen): () => void {
+    this.update({
+      screens: [...this.snapshot.screens.filter((other) => other.id !== screen.id), screen].sort(byOrder),
+    });
+    return this.track(() => this.update({ screens: this.snapshot.screens.filter((other) => other !== screen) }));
   }
 
   fileAction(action: FileAction): () => void {

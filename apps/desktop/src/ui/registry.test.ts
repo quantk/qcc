@@ -38,6 +38,16 @@ describe("UiRegistry", () => {
     expect(ui.getSnapshot().sidebarFoot.map((item) => item.id)).toEqual(["late"]);
   });
 
+  it("gives a thread the first screen that is for it, and none once its module is gone", () => {
+    const ui = new UiRegistry();
+    const when = (thread: Thread) => Boolean(thread.review);
+    ui.activate({ id: "a", activate: (ui) => void ui.threadScreen({ id: "late", order: 50, when, render: Nothing }) });
+    ui.activate({ id: "b", activate: (ui) => void ui.threadScreen({ id: "early", order: 10, when, render: Nothing }) });
+    expect(ui.getSnapshot().screens.map((screen) => screen.id)).toEqual(["early", "late"]);
+    ui.deactivate("b");
+    expect(ui.getSnapshot().screens.map((screen) => screen.id)).toEqual(["late"]);
+  });
+
   it("orders the rail's buttons and takes them out with their module", () => {
     const ui = new UiRegistry();
     ui.activate({ id: "a", activate: (ui) => void ui.railItem({ id: "late", order: 50, render: Nothing }) });

@@ -93,8 +93,8 @@ export function ChangesView({ thread }: { thread: Thread }) {
           <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
         </Button>
         <span className="flex-1" />
-        {/* Only work in an environment has somewhere to go back to. */}
-        {thread.environment && (
+        {/* Only work in an environment has somewhere to go back to; someone else's change is not the user's work. */}
+        {thread.environment && !thread.review && (
           <DeliverButtons thread={thread} disabled={active || !changes?.files.length} done={reload} />
         )}
       </div>

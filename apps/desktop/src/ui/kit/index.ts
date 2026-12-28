@@ -34,6 +34,7 @@ export { useChanges } from "./useChanges";
 export { ChangeKindMark, changeKindColor } from "./ChangeKindMark";
 export { OpenWithAppButton, canOpenWithApp, openWithApp, threadFilePath } from "./OpenWithApp";
 export { RepoChip } from "./RepoChip";
+export { PanelToggle } from "./PanelToggle";
 export { ScreenHeader, screenColumn } from "./ScreenHeader";
 export { SectionHeading, sectionLabel } from "./SectionHeading";
 export { Card, cardClass } from "./Card";

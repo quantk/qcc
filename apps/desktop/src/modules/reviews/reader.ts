@@ -1,0 +1,66 @@
+// One reader for the window: the sidebar's count and the screen show the same answer.
+
+import { useSyncExternalStore } from "react";
+
+import { NEW_THREAD_MEMORY, readNewThreadMemory, startingProvider } from "../../state/newThread";
+import { isMissing } from "../../state/agents";
+import { ReviewsReader, type ReviewsState } from "../../state/reviews";
+import { pickableProviders } from "../../state/selectors";
+import { type AppState, store } from "../../state/store";
+import { readJson } from "../../util/storage";
+
+const EVERY_MS = 5 * 60_000;
+/** Coming back to the window looks again if the answer is older. */
+const STALE_MS = 60_000;
+
+export const reviews = new ReviewsReader({
+  list: (scope, fresh) => store().api.call("review.list", { scope, fresh }),
+  get: (ref) => store().api.call("review.get", ref),
+});
+
+export function useReviews(): ReviewsState {
+  return useSyncExternalStore(reviews.subscribe, reviews.getState);
+}
+
+/** The plugins that list reviews, in a form that changes when they do. */
+export const reviewSources = (state: AppState): string =>
+  state.allPlugins.flatMap((plugin) => (plugin.enabled && plugin.review_source ? [plugin.id] : [])).join(" ");
+
+/** Keeps the list fresh while the window is in sight, and reads it again once a token or a server changed. */
+export function watchReviews(): () => void {
+  const canAsk = () => {
+    const state = store().getState();
+    return state.daemon.status === "connected" && reviewSources(state) !== "" && document.visibilityState === "visible";
+  };
+  const look = (options: { maxAge?: number; fresh?: boolean }) => {
+    if (canAsk()) void reviews.refresh("involvingMe", options);
+  };
+  let known: readonly unknown[] = [];
+  const changed = () => {
+    const state = store().getState();
+    const now = [state.daemon.status, reviewSources(state), state.secrets, state.settings];
+    if (now.every((value, index) => value === known[index])) return;
+    const first = known.length === 0 || known[0] !== now[0] || known[1] !== now[1];
+    known = now;
+    look({ fresh: !first });
+  };
+  const stopStore = store().subscribe(changed);
+  const timer = setInterval(() => look({}), EVERY_MS);
+  const back = () => look({ maxAge: STALE_MS });
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
+  changed();
+  return () => {
+    stopStore();
+    clearInterval(timer);
+    window.removeEventListener("focus", back);
+    document.removeEventListener("visibilitychange", back);
+  };
+}
+
+/** The agent a review's thread is for, which runs only once it is written to. */
+export function reviewAgent({ plugins, agents, settings }: AppState): string | undefined {
+  const installed = pickableProviders(plugins, agents).filter(({ id }) => !isMissing(agents, id));
+  const memory = readNewThreadMemory(readJson(NEW_THREAD_MEMORY));
+  return startingProvider(memory, settings?.settings, installed, null, agents?.default_provider);
+}

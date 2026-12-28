@@ -37,6 +37,18 @@ export type Review = {
   flash: (id: LineComment["id"]) => void;
 };
 
+/** For a diff that is only read. */
+export const NO_REVIEW: Review = {
+  comments: NO_COMMENTS,
+  open: [],
+  elsewhere: [],
+  addon: {},
+  heads: new Set(),
+  below: new Map(),
+  placement: { byFile: new Map(), adrift: new Map(), elsewhere: [] },
+  flash: () => {},
+};
+
 export function useReview(thread: Thread, files: readonly DiffFile[], changed?: ReadonlySet<string>): Review {
   const comments = useApp((state) => state.comments[thread.id]) ?? NO_COMMENTS;
   const [draft, setDraft] = useState<{ path: string; index: number } | null>(null);

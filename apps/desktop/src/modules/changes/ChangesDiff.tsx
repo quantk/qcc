@@ -87,8 +87,8 @@ const UNDER_HEADER = 31 + LINE_HEIGHT;
 
 export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
 
-/** `jump` brings a file into view. */
-export type DiffHandle = { jump: (path: string) => void };
+/** `jump` brings a file into view, `fold` folds or unfolds it. */
+export type DiffHandle = { jump: (path: string) => void; fold: (path: string, folded: boolean) => void };
 
 type Anchor = { key: string; offset: number; header: string; headerOffset: number };
 
@@ -104,6 +104,7 @@ export function ChangesDiff({
   fileActions,
   handle,
   onCurrent,
+  folded,
 }: {
   thread: Thread;
   reader: ThreadChangesReader;
@@ -119,10 +120,16 @@ export function ChangesDiff({
   handle?: Ref<DiffHandle>;
   /** Told of the file at the top of the view as it changes. */
   onCurrent?: (path: string | null) => void;
+  /** Files that stay folded until the user opens them. */
+  folded?: ReadonlySet<string>;
 }) {
   const owner = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [toggled, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const opened = useMemo(
+    () => (folded ? new Map([...[...folded].map((path) => [path, false] as const), ...toggled]) : toggled),
+    [folded, toggled],
+  );
   const files = state.changes?.files ?? NO_FILES;
   const changed = useMemo(() => new Map(files.map((file) => [file.path, file])), [files]);
   const diffs = shownDiffs(state);
@@ -273,10 +280,10 @@ export function ChangesDiff({
     },
     [virtualizer],
   );
-  useImperativeHandle(handle, () => ({ jump }), [jump]);
   const toggle = useCallback((path: string, open: boolean) => {
     setOpened((current) => new Map(current).set(path, open));
   }, []);
+  useImperativeHandle(handle, () => ({ jump, fold: (path, folded) => toggle(path, !folded) }), [jump, toggle]);
 
   // A file opened whole is scrolled to its first change once read; otherwise the
   // lines before it push the change out of sight.

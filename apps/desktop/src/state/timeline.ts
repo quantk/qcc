@@ -338,7 +338,9 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     case "provider/warning":
       notice("warning", event.message);
       break;
-    // Shown from the thread itself while it lasts; a refusal is the answer to who asked.
+    // Shown from the thread itself; a refusal is the answer to who asked.
+    case "review/attached":
+    case "review/viewed":
     case "task/stopping":
     case "task/stop-failed":
     case "thread/created":

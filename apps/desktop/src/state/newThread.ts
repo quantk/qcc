@@ -25,6 +25,9 @@ export type NewThreadMemory = {
   projects?: Record<ProjectId, ProjectChoice>;
 };
 
+/** Where this window's storage keeps it. */
+export const NEW_THREAD_MEMORY = "qcc.new-thread";
+
 export type ProjectChoice = { provider: ProviderId; agents: Record<ProviderId, AgentChoice> };
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);

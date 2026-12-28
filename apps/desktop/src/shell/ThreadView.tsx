@@ -1,4 +1,3 @@
-import { PanelRightIcon } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import type { ThreadId } from "../api/protocol.gen";
@@ -9,7 +8,7 @@ import { tabsOf } from "../state/openTabs";
 import { panelScroll, panelScrollKey } from "../state/panelScroll";
 import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } from "../state/selectors";
 import { store, useApp } from "../state/store";
-import { ResizeHandle, ThreadFiles } from "../ui/kit";
+import { PanelToggle, ResizeHandle, ThreadFiles } from "../ui/kit";
 import { BlockContent, useSlot } from "../ui/blocks";
 import { type Panel, usePanel } from "../ui/panel";
 import { type ThreadContext, blockApplies, useUi } from "../ui/registry";
@@ -18,7 +17,6 @@ import { tailPath } from "../util/format";
 import { PanelStart } from "./PanelStart";
 import { PanelStrip } from "./PanelStrip";
 import { ThreadTabBar } from "./ThreadTabBar";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** What stays in sight of the thread under a panel that covers it. */
@@ -59,7 +57,8 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
   const panel = usePanel(context, threadTabs);
   const centre = useSlot("thread.tabs").filter((block) => blockApplies(block, context));
   const shown = centre.find((block) => block.id === threadTabs.block) ?? centre[0];
-  const panelOpen = expanded || (beside ? open : overlay);
+  const screen = useUi((snapshot) => snapshot.screens.find((candidate) => candidate.when(thread)));
+  const panelOpen = (expanded || (beside ? open : overlay)) && (!screen || panel.tabs.length > 0);
   const covers = panelOpen && !expanded && !beside;
   const width = panelWidth(chosen, room);
   const frame = useRef<HTMLDivElement>(null);
@@ -99,8 +98,14 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
       className="relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
       style={{ gridTemplateColumns: stands ? `minmax(0, 1fr) min(${width}px, calc(100% - ${THREAD_MIN}px))` : "minmax(0, 1fr)" }}
     >
-      <ThreadHeader context={context} panelOpen={panelOpen} expanded={expanded} />
-      {!expanded && (
+      {screen && !(expanded && panelOpen) ? (
+        <div className="flex min-h-0 min-w-0 flex-col" style={{ gridArea: "1 / 1 / -1 / 2" }}>
+          <screen.render {...context} />
+        </div>
+      ) : (
+        <ThreadHeader context={context} panelOpen={panelOpen} expanded={expanded} />
+      )}
+      {!expanded && !screen && (
         <div className="thread min-w-0" style={{ gridArea: "2 / 1 / -1 / 2" }}>
           {centre.length > 1 && shown && <ThreadTabBar threadId={thread.id} blocks={centre} active={shown.id} />}
           {shown ? (
@@ -141,7 +146,7 @@ function ThreadFrame({ context }: { context: ThreadContext }) {
           <PanelContent context={context} panel={panel} />
         </aside>
       )}
-      {expanded && (
+      {expanded && !screen && (
         <div className="min-w-0" style={{ gridArea: "3 / 1 / 4 / -1" }}>
           {covered.map(({ id, Rest }) => (
             <Rest key={id} {...context} />
@@ -178,15 +183,7 @@ function ThreadHeader({ context, panelOpen, expanded }: { context: ThreadContext
         {actions.map((action) => (
           <action.render key={action.id} {...context} />
         ))}
-        <Button
-          variant={panelOpen ? "secondary" : "ghost"}
-          size="icon-sm"
-          aria-pressed={panelOpen}
-          title={expanded ? "Show the chat beside (Ctrl+B)" : panelOpen ? "Hide the side panel (Ctrl+B)" : "Show the side panel (Ctrl+B)"}
-          onClick={store().toggleSidePanel}
-        >
-          <PanelRightIcon />
-        </Button>
+        <PanelToggle open={panelOpen} expanded={expanded} />
       </div>
     </header>
   );

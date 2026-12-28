@@ -35,6 +35,7 @@ import type {
   ProviderId,
   ProviderLimits,
   ProviderLimitsError,
+  ReviewStartParams,
   SendMode,
   Settings,
   SecretInfo,
@@ -1183,6 +1184,23 @@ export class AppStore {
     this.mergeThreads([result.thread]);
     this.select(result.thread.id);
     return result.thread;
+  }
+
+  /** A refusal comes back to where the review was to be started. */
+  async startReview(params: ReviewStartParams): Promise<{ thread: Thread } | { error: string }> {
+    try {
+      const { thread } = await this.api.call("review.start", params);
+      this.mergeThreads([thread]);
+      this.select(thread.id);
+      return { thread };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  async setViewed(threadId: ThreadId, path: string, viewed: boolean): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.set_viewed", { thread_id: threadId, path, viewed }));
+    if (result) this.mergeThreads([result.thread]);
   }
 
   async fork(params: ThreadForkParams): Promise<Thread | null> {

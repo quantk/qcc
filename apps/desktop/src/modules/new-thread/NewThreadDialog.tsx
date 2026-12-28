@@ -11,6 +11,7 @@ import {
   agentChoice,
   memoryFor,
   newThreadStart,
+  NEW_THREAD_MEMORY,
   readNewThreadMemory,
   rememberNewThread,
   startingProvider,
@@ -31,7 +32,6 @@ import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/com
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-const REMEMBERED = "qcc.new-thread";
 /** The attachments of the dialog's first message, apart from every thread's composer. */
 const DRAFT = "\u0000new-thread";
 
@@ -42,7 +42,7 @@ const CHIP =
 const INNER_CHIP = `${CHIP} border-transparent bg-muted/60 hover:bg-muted dark:bg-muted/60 dark:hover:bg-muted`;
 
 function remembered() {
-  return readNewThreadMemory(readJson(REMEMBERED));
+  return readNewThreadMemory(readJson(NEW_THREAD_MEMORY));
 }
 
 export function NewThreadDialog({ close: onClose, project: preset }: { close: () => void; project?: ProjectId }) {
@@ -119,7 +119,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
     setStarting(false);
     if (!thread) return;
     saveJson(
-      REMEMBERED,
+      NEW_THREAD_MEMORY,
       rememberNewThread(remembered(), { provider: provider.id, mode, model, effort, project, cwd: cwd.trim() }),
     );
     close();

@@ -8,12 +8,12 @@ import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
 import { isFenceClosed } from "../../state/chart";
-import { htmlBlockOpensAsPreview, isHtmlBlock } from "../../state/htmlPreview";
+import { htmlBlockOpensAsPreview, isHtmlBlock, isInteractiveBlock } from "../../state/htmlPreview";
 import { ChartBlock } from "./ChartBlock";
 import { CodeFence } from "./CodeFence";
 import { ExternalLink } from "./ExternalLink";
 import { FileLink, useFileRef } from "./FileLinks";
-import { HtmlBlock } from "./HtmlPreview";
+import { HtmlBlock } from "./HtmlBlock";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { MarkdownImage } from "./Pictures";
 import { ThreadRef } from "./ThreadRef";
@@ -32,11 +32,25 @@ const InTable = createContext(false);
 /** The markdown around, of a reply still being written, where a block may be cut off; else null. */
 const Streaming = createContext<string | null>(null);
 
-/** A ```chart block, which waits while its closing fence has not arrived. */
-function ChartFence({ source, start, end }: { source: string; start?: number; end?: number }) {
+/** Whether pages marked ```html interactive run: in an agent's own replies, not in files and notes. */
+const Interactive = createContext(false);
+
+type Fence = { source: string; start?: number; end?: number };
+
+/** Whether the closing fence of a block has not arrived yet. */
+function useFencePending({ start, end }: Fence): boolean {
   const streaming = useContext(Streaming);
-  const pending = streaming !== null && !isFenceClosed(streaming.slice(start, end));
-  return <ChartBlock source={source} pending={pending} />;
+  return streaming !== null && !isFenceClosed(streaming.slice(start, end));
+}
+
+function ChartFence(fence: Fence) {
+  return <ChartBlock source={fence.source} pending={useFencePending(fence)} />;
+}
+
+function HtmlFence({ meta, ...fence }: Fence & { meta: unknown }) {
+  const interactive = useContext(Interactive) && isInteractiveBlock(meta);
+  const preview = htmlBlockOpensAsPreview(fence.source, meta);
+  return <HtmlBlock source={fence.source} preview={preview} interactive={interactive} pending={useFencePending(fence)} />;
 }
 
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
@@ -110,14 +124,10 @@ const components: Components = {
     if (code?.type === "element" && code.tagName === "code") {
       const className = code.properties?.className;
       if (isMermaid(className)) return <>{children}</>;
-      if (isChart(className)) {
-        const { start, end } = node!.position ?? {};
-        return <ChartFence source={textOf(code).replace(/\n$/, "")} start={start?.offset} end={end?.offset} />;
-      }
-      if (isHtmlBlock(className)) {
-        const source = textOf(code).replace(/\n$/, "");
-        return <HtmlBlock source={source} preview={htmlBlockOpensAsPreview(source, code.data?.meta)} />;
-      }
+      const { start, end } = node!.position ?? {};
+      const fence = { source: textOf(code).replace(/\n$/, ""), start: start?.offset, end: end?.offset };
+      if (isChart(className)) return <ChartFence {...fence} />;
+      if (isHtmlBlock(className)) return <HtmlFence {...fence} meta={code.data?.meta} />;
       language = fenceLanguage(className);
     }
     return (
@@ -183,17 +193,20 @@ const urlTransform: UrlTransform = (url, key, node) =>
 const plugins = [remarkGfm];
 const rehypePlugins = [rehypeThreadRefs];
 
-export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+export const Markdown = memo(function Markdown(props: { text: string; streaming?: boolean; interactive?: boolean }) {
+  const { text, streaming } = props;
   const chunks = useMemo(() => markdownChunks(text), [text]);
   return (
-    <div className="markdown">
-      {chunks.map((chunk, index) => (
-        <Fragment key={index}>
-          {index > 0 && "\n"}
-          <Chunk text={chunk} streaming={streaming === true && index === chunks.length - 1} />
-        </Fragment>
-      ))}
-    </div>
+    <Interactive.Provider value={props.interactive === true}>
+      <div className="markdown">
+        {chunks.map((chunk, index) => (
+          <Fragment key={index}>
+            {index > 0 && "\n"}
+            <Chunk text={chunk} streaming={streaming === true && index === chunks.length - 1} />
+          </Fragment>
+        ))}
+      </div>
+    </Interactive.Provider>
   );
 });
 

@@ -13,7 +13,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -37,6 +37,17 @@ const CLOSE_GOING_AWAY: u16 = 1001;
 /// the network says nothing; the pings and their pongs keep the first open and
 /// reveal the second.
 pub(super) const PING_EVERY: Duration = Duration::from_secs(25);
+
+/// What an interactive mockup is run in: a page of the app whose scripts an agent writes.
+const MOCKUP_PAGE: &str = "mockup.html";
+/// Its scripts run in an origin that is nobody's and reach nothing: the same policy as
+/// `MOCKUP_CSP` of the desktop window (`apps/desktop/electron/policy.cts`).
+const MOCKUP_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
+     style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; \
+     form-action 'none'; base-uri 'none'; sandbox allow-scripts; frame-ancestors 'self'";
+/// What the policy above says nothing of: WebRTC, DNS lookups, prerendering. The app runs
+/// mockups only in browsers that know this header (`src/state/mockup.ts`).
+const CONNECTION_ALLOWLIST: HeaderName = HeaderName::from_static("connection-allowlist");
 
 pub(crate) struct Gateway {
     pub(super) keys: Arc<KeyRing>,
@@ -392,14 +403,18 @@ fn respond(path: &str, body: Vec<u8>, host: &str) -> Response {
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    if kind.starts_with("text/html") {
+    if path == MOCKUP_PAGE {
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
+        headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(MOCKUP_CSP));
+        headers.insert(CONNECTION_ALLOWLIST, HeaderValue::from_static("()"));
+    } else if kind.starts_with("text/html") {
         // The app's own files and its WebSocket only, as in the desktop window; the
         // host was checked by the guard, so it is safe to name.
         let csp = format!(
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
              style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
              connect-src 'self' ws://{host} wss://{host}; worker-src 'self' blob:; \
-             frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+             frame-src {host}/{MOCKUP_PAGE}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         );
         if let Ok(csp) = HeaderValue::from_str(&csp) {
             headers.insert(header::CONTENT_SECURITY_POLICY, csp);
@@ -422,6 +437,39 @@ mod tests {
         assert_eq!(relative_path("/a//b"), None);
         assert_eq!(relative_path("/%2e%2e/x"), None);
         assert_eq!(relative_path("/a\\b"), None);
+    }
+
+    fn header<'a>(response: &'a Response, name: &str) -> &'a str {
+        response.headers().get(name).map_or("", |value| value.to_str().unwrap())
+    }
+
+    #[test]
+    fn a_mockup_runs_apart_from_the_app_and_without_the_network() {
+        let mockup = respond("mockup.html", Vec::new(), "10.0.0.2:7470");
+        assert_eq!(header(&mockup, "content-security-policy"), MOCKUP_CSP);
+        assert_eq!(header(&mockup, "connection-allowlist"), "()");
+        assert_eq!(header(&mockup, "x-frame-options"), "SAMEORIGIN");
+        assert!(MOCKUP_CSP.contains("sandbox allow-scripts;"));
+
+        let app = respond("index.html", Vec::new(), "10.0.0.2:7470");
+        let policy = header(&app, "content-security-policy");
+        assert!(policy.contains("frame-src 10.0.0.2:7470/mockup.html;"), "{policy}");
+        assert!(policy.contains("script-src 'self' 'wasm-unsafe-eval';"), "{policy}");
+        assert_eq!(header(&app, "x-frame-options"), "DENY");
+    }
+
+    #[test]
+    fn a_mockup_has_the_policy_it_has_in_the_desktop_window() {
+        let desktop = include_str!("../../../../apps/desktop/electron/policy.cts");
+        let list = desktop.split_once("export const MOCKUP_CSP = [").unwrap().1;
+        let list = list.split_once(']').unwrap().0;
+        let desktop: Vec<&str> = list
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\","))
+            .collect();
+        let gateway: Vec<&str> =
+            MOCKUP_CSP.split("; ").filter(|each| !each.starts_with("frame-ancestors")).collect();
+        assert_eq!(gateway, desktop);
     }
 
     mod keepalive {

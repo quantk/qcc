@@ -54,12 +54,21 @@ export function isHtmlBlock(className: unknown): boolean {
   return languageNames(className).includes("language-html");
 }
 
+function hasMark(meta: unknown, mark: string): boolean {
+  return typeof meta === "string" && meta.split(/\s+/).includes(mark);
+}
+
+/** Whether the agent marked the block ```html interactive: its scripts are to run. */
+export function isInteractiveBlock(meta: unknown): boolean {
+  return hasMark(meta, "interactive");
+}
+
 /**
  * How an ```html block opens. Any can be switched; a whole page (or one marked
- * ```html preview) opens drawn, a snippet as code: a fragment of markup in an
- * explanation is there to be read, and alone it draws as little.
+ * ```html preview or ```html interactive) opens drawn, a snippet as code: a fragment of
+ * markup in an explanation is there to be read, and alone it draws as little.
  */
 export function htmlBlockOpensAsPreview(source: string, meta: unknown): boolean {
-  if (typeof meta === "string" && meta.split(/\s+/).includes("preview")) return true;
+  if (hasMark(meta, "preview") || isInteractiveBlock(meta)) return true;
   return /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype\s+html|html[\s>])/i.test(source);
 }

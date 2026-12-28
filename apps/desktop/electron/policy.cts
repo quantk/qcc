@@ -8,9 +8,38 @@ import type { WebPreferences } from "electron";
 export const APP_SCHEME = "qcc-app";
 export const APP_URL = `${APP_SCHEME}://app/index.html`;
 export const PLUGIN_SCHEME = "qcc-plugin";
+export const MOCKUP_SCHEME = "qcc-mockup";
 
 /** Of a plugin's page: only the plugin's own files, nothing from the network. */
 export const BUNDLE_CSP = "default-src 'self' 'unsafe-inline' data: blob:; frame-src 'none'; form-action 'none'";
+
+/**
+ * Of a mockup's page, whose scripts an agent wrote: they run, in an origin that is nobody's, and
+ * reach nothing. The remote gateway has the same (`MOCKUP_CSP` in `gateway.rs`, where a test
+ * compares the two).
+ */
+export const MOCKUP_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data:",
+  "font-src data:",
+  "media-src data:",
+  "form-action 'none'",
+  "base-uri 'none'",
+  "sandbox allow-scripts",
+  `frame-ancestors ${APP_SCHEME}:`,
+].join("; ");
+
+/**
+ * Of the window's own session, which needs no network. A content security policy says nothing of
+ * WebRTC; behind a proxy that is not there, and with `WEBRTC_POLICY`, it reaches nothing either.
+ */
+export function noNetwork(devUrl?: string): { mode: "fixed_servers"; proxyRules: string; proxyBypassRules: string } {
+  const dev = devUrl ? `;${new URL(devUrl).host}` : "";
+  return { mode: "fixed_servers", proxyRules: "127.0.0.1:0", proxyBypassRules: `<-loopback>${dev}` };
+}
+export const WEBRTC_POLICY = "disable_non_proxied_udp";
 
 /** Of the app's page. WebAssembly is for the tree-sitter grammars. */
 export const APP_CSP = [
@@ -19,7 +48,7 @@ export const APP_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "connect-src 'self'",
-  `frame-src ${PLUGIN_SCHEME}:`,
+  `frame-src ${PLUGIN_SCHEME}: ${MOCKUP_SCHEME}:`,
   "object-src 'none'",
   "base-uri 'none'",
 ].join("; ");
@@ -37,9 +66,13 @@ export function isAppUrl(url: string): boolean {
   return url.startsWith(`${APP_SCHEME}://app/`);
 }
 
-/** What a frame inside the window may go to: plugins' views and previews written in place. */
-export function mayFrameNavigate(url: string): boolean {
-  return url.startsWith(`${PLUGIN_SCHEME}://`) || url.startsWith("about:");
+/**
+ * What a frame inside the window may go to: plugins' views, mockups and previews written in place.
+ * `from` is what it shows; a mockup's page has no business at a plugin's.
+ */
+export function mayFrameNavigate(url: string, from = ""): boolean {
+  if (url.startsWith(`${MOCKUP_SCHEME}://`) || url.startsWith("about:")) return true;
+  return url.startsWith(`${PLUGIN_SCHEME}://`) && !from.startsWith(`${MOCKUP_SCHEME}://`);
 }
 
 export function isExternalUrl(url: string): boolean {

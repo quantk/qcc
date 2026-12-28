@@ -13,12 +13,14 @@ import {
   mayFrameNavigate,
   mayGuestNavigate,
   mayGuestUse,
+  MOCKUP_CSP,
+  noNetwork,
 } from "./policy.cjs";
 
 describe("what the window may do", () => {
   it("lets the page load only its own files", () => {
     expect(APP_CSP).toContain("default-src 'self'; script-src 'self' 'wasm-unsafe-eval';");
-    expect(APP_CSP).toContain("connect-src 'self'; frame-src qcc-plugin:; object-src 'none'; base-uri 'none'");
+    expect(APP_CSP).toContain("connect-src 'self'; frame-src qcc-plugin: qcc-mockup:; object-src 'none'; base-uri 'none'");
     expect(APP_CSP).not.toMatch(/script-src[^;]*unsafe-inline/);
   });
 
@@ -41,9 +43,35 @@ describe("what the window may do", () => {
     expect(mayFrameNavigate("qcc-plugin://echo/index.html")).toBe(true);
     expect(mayFrameNavigate("about:srcdoc")).toBe(true);
     expect(mayFrameNavigate("https://example.com/")).toBe(false);
+    expect(mayFrameNavigate("qcc-mockup://m1/", "")).toBe(true);
     expect(isExternalUrl("https://example.com/")).toBe(true);
     expect(isExternalUrl("file:///etc/passwd")).toBe(false);
     expect(isExternalUrl("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("what a mockup's page may do", () => {
+  it("runs its own scripts and loads nothing", () => {
+    const directives = new Map(MOCKUP_CSP.split("; ").map((each) => [each.split(" ")[0], each.slice(each.indexOf(" ") + 1)]));
+    expect(directives.get("default-src")).toBe("'none'");
+    expect(directives.get("script-src")).toBe("'unsafe-inline'");
+    expect(directives.get("sandbox")).toBe("allow-scripts");
+    for (const [name, value] of directives) {
+      if (name === "frame-ancestors") continue;
+      expect(value).not.toMatch(/https?:|wss?:|\*|'self'|blob:|allow-same-origin/);
+    }
+  });
+
+  it("goes nowhere, not even to a plugin's page", () => {
+    const from = "qcc-mockup://m1/";
+    for (const url of ["https://example.com/?data", "qcc-app://app/index.html", "qcc-plugin://echo/index.html", "mailto:a@b.c"]) {
+      expect(mayFrameNavigate(url, from)).toBe(false);
+    }
+  });
+
+  it("is in a session without a network, but for the dev server", () => {
+    expect(noNetwork()).toEqual({ mode: "fixed_servers", proxyRules: "127.0.0.1:0", proxyBypassRules: "<-loopback>" });
+    expect(noNetwork("http://localhost:1420/").proxyBypassRules).toBe("<-loopback>;localhost:1420");
   });
 });
 

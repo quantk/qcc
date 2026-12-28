@@ -7,7 +7,6 @@ import {
   dialog,
   ipcMain,
   Menu,
-  net,
   Notification,
   protocol,
   session,
@@ -39,7 +38,11 @@ import {
   isAppUrl,
   isExternalUrl,
   mayFrameNavigate,
+  MOCKUP_CSP,
+  MOCKUP_SCHEME,
+  noNetwork,
   PLUGIN_SCHEME,
+  WEBRTC_POLICY,
 } from "./policy.cjs";
 import { Profiles } from "./profiles.cjs";
 import { latestRelease } from "./releases.cjs";
@@ -66,6 +69,9 @@ const CONTENT_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
   ".woff2": "font/woff2",
 };
+
+/** For what this process itself asks of the network: the window's session has none. */
+const outside = () => session.fromPartition("qcc-outside");
 
 let window: BrowserWindow | null = null;
 let quitting = false;
@@ -281,7 +287,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     return options.multiple ? picked.filePaths : (picked.filePaths[0] ?? null);
   },
   version: () => app.getVersion(),
-  latest_release: () => latestRelease(app.getVersion(), (url, options) => net.fetch(String(url), options)),
+  latest_release: () => latestRelease(app.getVersion(), (url, options) => outside().fetch(String(url), options)),
   // For a menu of the page's own: the page itself may not read the clipboard.
   paste: () => window?.webContents.paste(),
   set_zoom: (args) => {
@@ -339,7 +345,7 @@ async function serveDev(request: Request, devUrl: string): Promise<Response> {
   try {
     // Vite answers by this header; Chromium refuses others the page sends, such as its referrer.
     const accept = request.headers.get("accept") ?? "*/*";
-    const served = await net.fetch(new URL(pathname + search, devUrl).href, { headers: { accept } });
+    const served = await outside().fetch(new URL(pathname + search, devUrl).href, { headers: { accept } });
     const headers = new Headers(served.headers);
     headers.set("content-security-policy", devCsp(devUrl));
     return new Response(served.body, { status: served.status, headers });
@@ -367,6 +373,23 @@ async function servePlugin(request: Request): Promise<Response> {
     });
   } catch (error) {
     return plain(404, (error as { message?: string }).message ?? String(error));
+  }
+}
+
+/** `qcc-mockup://<frame>/`: a host for each frame, so that each has a process of its own. */
+async function serveMockup(): Promise<Response> {
+  const headers = {
+    "content-type": CONTENT_TYPES[".html"]!,
+    "content-security-policy": MOCKUP_CSP,
+    "cache-control": "no-store",
+  };
+  try {
+    const shell = DEV_URL
+      ? await (await outside().fetch(new URL("/mockup.html", DEV_URL).href)).text()
+      : await readFile(join(BUNDLE, "mockup.html"), "utf8");
+    return new Response(shell, { headers });
+  } catch {
+    return new Response("not found", { status: 404 });
   }
 }
 
@@ -412,12 +435,13 @@ function openWindow(): void {
     },
   });
   const contents = window.webContents;
+  contents.setWebRTCIPHandlingPolicy(WEBRTC_POLICY);
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event) => event.preventDefault());
   contents.on("will-redirect", (event) => event.preventDefault());
   guests.watch(contents);
   contents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame && !mayFrameNavigate(event.url)) event.preventDefault();
+    if (!event.isMainFrame && !mayFrameNavigate(event.url, event.frame?.url)) event.preventDefault();
   });
   // Chromium remembers a zoom by origin; the app only sets one that differs from 100%.
   contents.on("did-navigate", () => contents.setZoomFactor(1));
@@ -460,7 +484,10 @@ function hideWindow(shown: BrowserWindow): void {
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
   { scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: MOCKUP_SCHEME, privileges: { standard: true, secure: true } },
 ]);
+// `<link rel="dns-prefetch">` asks for any name past every policy and proxy.
+app.commandLine.appendSwitch("blink-settings", "dnsPrefetchingEnabled=false");
 
 // The profile, which is also what a second start is recognized by. The development app has one
 // of its own, so that it opens beside the installed one.
@@ -481,9 +508,11 @@ if (!app.requestSingleInstanceLock()) {
     fileServers.close();
     daemon.stop();
   });
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     protocol.handle(APP_SCHEME, serveBundle);
     protocol.handle(PLUGIN_SCHEME, servePlugin);
+    protocol.handle(MOCKUP_SCHEME, serveMockup);
+    await session.defaultSession.setProxy(noNetwork(DEV_URL));
     restrictPermissions();
     ipcMain.handle("qcc:invoke", invoke);
     ipcMain.on("qcc:tauri-storage", (event) => {

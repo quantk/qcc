@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+  // What an ```html interactive block is run in, under a policy and an origin of its own.
+  // The app gives it the page once; what the page may tell is checked in src/state/mockup.ts.
+  "use strict";
+  (() => {
+    const app = parent;
+    const tell = (message) => app.postMessage(message, "*");
+
+    const isLink = (target) => {
+      const link = target instanceof Element ? target.closest("a[href], area[href]") : null;
+      return link !== null && !link.getAttribute("href").startsWith("#");
+    };
+
+    const watchPage = () => {
+      // Followed, a link would only put an error in the place of the page.
+      addEventListener("click", (event) => isLink(event.target) && event.preventDefault(), true);
+
+      addEventListener("keydown", (event) => event.key === "Escape" && !event.defaultPrevented && tell({ qcc: "escape" }));
+
+      // A page as tall as its frame and a little more would make the frame grow without end.
+      const MAX_CHASED = 3;
+      let told = 0;
+      let resized = false;
+      let chased = 0;
+      addEventListener("resize", () => (resized = true));
+      const measure = () => {
+        const root = document.documentElement;
+        const height = Math.ceil(Math.max(root.getBoundingClientRect().height, document.body?.scrollHeight ?? 0));
+        chased = resized && height > told ? chased + 1 : 0;
+        resized = false;
+        if (height === told || chased > MAX_CHASED) return;
+        told = height;
+        tell({ qcc: "height", height });
+      };
+      const sizes = new ResizeObserver(measure);
+      sizes.observe(document.documentElement);
+      if (document.body) sizes.observe(document.body);
+    };
+
+    addEventListener("message", ({ source, data }) => {
+      if (source !== app || typeof data?.html !== "string") return;
+      window.qcc = { saved: data.saved, values: (values) => tell({ qcc: "values", values }) };
+      // This also takes this listener away: a page is given once.
+      document.open();
+      document.write(data.html);
+      document.close();
+      watchPage();
+    });
+    tell({ qcc: "ready" });
+  })();
+</script>

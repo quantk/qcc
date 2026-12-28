@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
-import { PREVIEW_SANDBOX, htmlBlockOpensAsPreview, isHtmlBlock, leftOutOfPreview, previewScale, throttleWait } from "./htmlPreview";
+import { PREVIEW_SANDBOX, htmlBlockOpensAsPreview, isHtmlBlock, isInteractiveBlock, leftOutOfPreview, previewScale, throttleWait } from "./htmlPreview";
 
 describe("PREVIEW_SANDBOX", () => {
   it("never lets the page run scripts, submit forms, open windows or navigate the app", () => {
@@ -35,6 +35,12 @@ describe("html blocks", () => {
     expect(htmlBlockOpensAsPreview('<div class="card">x</div>', "preview")).toBe(true);
     expect(htmlBlockOpensAsPreview('<div class="card">x</div>', undefined)).toBe(false);
     expect(htmlBlockOpensAsPreview("<header>x</header>", undefined)).toBe(false);
+  });
+
+  it("runs scripts only of a block marked so", () => {
+    expect(isInteractiveBlock("interactive")).toBe(true);
+    expect(htmlBlockOpensAsPreview("<p>x</p>", "interactive")).toBe(true);
+    for (const meta of [undefined, null, "", "preview", "noninteractive", "title=interactive"]) expect(isInteractiveBlock(meta)).toBe(false);
   });
 });
 

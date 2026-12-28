@@ -14,7 +14,8 @@ one when it helps the reader, not to decorate.
   a table, so do not repeat the numbers in one of your own.
 - **A `mermaid`** diagram for structure, not quantities: flows, sequences, states,
   dependencies.
-- **An `html`** page for a mockup of a user interface.
+- **An `html`** page for a mockup of a user interface; an `html interactive` one when the
+  reader has to try values or pick one of several variants.
 
 Plot the data you have: do not invent or interpolate points to fill a chart, and
 say in the reply where the numbers come from.
@@ -83,6 +84,96 @@ A ` ```html ` block can be shown as the page it describes: a whole page
 (starting with `<!doctype html>`) opens drawn, a snippet opens as code unless the
 block is marked ` ```html preview `. Scripts do not run and nothing loads from the
 network, so make the page self-contained: inline styles and `data:` pictures.
+
+### html interactive
+
+In a block marked ` ```html interactive ` the scripts run, and the reader can hand you
+what they chose. Use it when the answer is a matter of taste that is easier to see than
+to say: sizes and colors on sliders, or two to four variants side by side. For a mockup
+that is only looked at, use plain `html`.
+
+The page gets one object:
+
+- `qcc.values({ radius: 12, accent: "#3fb68b" })` tells the current values; call it on
+  every change. They are shown under the page, with a button that puts them into the
+  reader's next message. Nothing reaches you until the reader sends it, so ask them to
+  press **Add to message**, and do not wait for an answer within the turn.
+- `qcc.saved` holds the values last told, or `{}`. The page is loaded anew when the reader
+  scrolls far away and back: start from these values, or their choice is lost.
+
+Values are flat: up to 40 names (60 characters each) with a string (up to 500
+characters), a number or a boolean. Anything else is refused, all of it.
+
+Sliders:
+
+````
+```html interactive
+<!doctype html>
+<title>Card</title>
+<style>
+  body { margin: 0; padding: 20px; font: 14px system-ui, sans-serif; }
+  .card { width: 240px; padding: var(--gap); border-radius: var(--radius); background: #dcece5; }
+  label { display: grid; grid-template-columns: 60px 180px 50px; margin-top: 12px; }
+</style>
+<div class="card"><b>Weekly report</b><br>12 new invoices</div>
+<label>Radius <input type="range" id="radius" min="0" max="32"> <output></output></label>
+<label>Gap <input type="range" id="gap" min="8" max="40"> <output></output></label>
+<script>
+  const values = { radius: 12, gap: 20, ...qcc.saved };
+  function show() {
+    for (const input of document.querySelectorAll("input")) {
+      input.value = values[input.id];
+      input.nextElementSibling.textContent = values[input.id] + "px";
+      document.body.style.setProperty("--" + input.id, values[input.id] + "px");
+    }
+    qcc.values(values);
+  }
+  document.addEventListener("input", (event) => {
+    values[event.target.id] = Number(event.target.value);
+    show();
+  });
+  show();
+</script>
+```
+````
+
+Variants, where a click picks one:
+
+````
+```html interactive
+<!doctype html>
+<title>Save button</title>
+<style>
+  body { margin: 0; padding: 20px; font: 14px system-ui, sans-serif; }
+  .variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .variant { padding: 20px; border: 2px solid #ddd; border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
+  .variant[aria-pressed="true"] { border-color: #2f7d5b; }
+  .save { display: block; margin-bottom: 12px; padding: 8px; }
+</style>
+<div class="variants">
+  <button class="variant" value="solid"><span class="save" style="background: #2f7d5b; color: #fff">Save</span>Solid</button>
+  <button class="variant" value="outline"><span class="save" style="border: 1px solid #2f7d5b">Save</span>Outline</button>
+  <button class="variant" value="link"><span class="save" style="text-decoration: underline">Save</span>Link</button>
+</div>
+<script>
+  const variants = document.querySelectorAll(".variant");
+  function pick(name) {
+    for (const variant of variants) variant.setAttribute("aria-pressed", variant.value === name);
+    qcc.values({ variant: name });
+  }
+  for (const variant of variants) variant.onclick = () => pick(variant.value);
+  if (qcc.saved.variant) pick(qcc.saved.variant);
+</script>
+```
+````
+
+The page is cut off from everything: no network (`fetch`, pictures, fonts, scripts and
+styles by address, frames), no libraries, no `localStorage` or cookies, no `eval`, no
+`alert`, no links or navigation, no form submission (use buttons and `input` events). It
+cannot send a message itself, and you cannot change a page already shown: send a new
+block. The scripts start once the block is written in full; while you write it, and in
+browsers that cannot isolate it, the page shows without them, so its HTML and CSS must
+make sense alone. Do not size it by `100vh`: the frame takes the height of the page.
 
 ## Pictures
 

@@ -115,7 +115,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
           {item.text ? (
             <PictureStamp value={timing?.startedAt ?? 0}>
               <NotedText text={item.text}>
-                <Markdown text={item.text} streaming={item.status === "pending"} />
+                <Markdown text={item.text} streaming={item.status === "pending"} interactive />
               </NotedText>
             </PictureStamp>
           ) : (

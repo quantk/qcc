@@ -1,5 +1,5 @@
-import { CodeIcon, EyeIcon, Maximize2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Maximize2Icon } from "lucide-react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import {
   PREVIEW_SANDBOX,
@@ -12,8 +12,6 @@ import {
 import { FRAME_SHELL, isFrameShell, morphPage } from "../../state/previewFrame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { CopyButton } from "./CopyButton";
-import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cn } from "@/lib/utils";
 
 /** Tall enough for a screen of a mockup; the rest scrolls, and the full view shows it whole. */
@@ -22,7 +20,8 @@ const MAX_HEIGHT = 560;
 /** How near the bottom still counts as reading the end, which a growing page keeps in view. */
 const BOTTOM_SLACK_PX = 24;
 
-function useThrottled<T>(value: T, interval: number): T {
+/** For text that streams in; the last of it is always shown. */
+export function useThrottled<T>(value: T, interval: number): T {
   const [shown, setShown] = useState(value);
   const shownAt = useRef<number | null>(null);
   useEffect(() => {
@@ -112,23 +111,66 @@ function useShell(frame: React.RefObject<HTMLIFrameElement | null>) {
 }
 
 /**
- * `fill`: the frame takes its box's height and scrolls inside; otherwise it is as tall as
- * the page up to a limit, past which the box scrolls. `follow`: while the page grows, a
- * reader at its bottom stays there.
+ * The box a page's frame is drawn in. `fill`: the frame takes the box's height and scrolls
+ * inside; otherwise it is as tall as the page up to a limit, past which the box scrolls.
  */
-function PreviewFrame(props: { html: string; title: string; width: PreviewWidth; fill?: boolean; follow?: boolean }) {
-  const box = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
+export function FrameBox(props: {
+  box: RefObject<HTMLDivElement | null>;
+  width: PreviewWidth;
+  fill?: boolean;
+  contentHeight: number | null;
+  children: (style: CSSProperties) => ReactNode;
+}) {
+  const { box, fill } = props;
   const columnWidth = useWidth(box);
-  const { doc, height: contentHeight } = useShell(frame);
   const [boxHeight, setBoxHeight] = useState(0);
   useEffect(() => {
     const node = box.current;
-    if (!props.fill || !node) return;
+    if (!fill || !node) return;
     const observer = new ResizeObserver(() => setBoxHeight(node.clientHeight));
     observer.observe(node);
     return () => observer.disconnect();
-  }, [props.fill]);
+  }, [box, fill]);
+
+  const pagePx = PREVIEW_WIDTHS.find((preset) => preset.id === props.width)?.px ?? null;
+  const scale = previewScale(pagePx, columnWidth);
+  const frameHeight = fill ? boxHeight / scale : (props.contentHeight ?? 150);
+  return (
+    <div
+      ref={box}
+      className={cn(
+        "overflow-x-hidden bg-muted",
+        // A scrollbar coming and going would change the scale, and with it the height.
+        fill ? "min-h-0 flex-1 overflow-y-hidden" : "overflow-y-auto [scrollbar-gutter:stable]",
+      )}
+      style={fill ? undefined : { maxHeight: MAX_HEIGHT }}
+    >
+      <div
+        className="mx-auto overflow-hidden"
+        style={{
+          width: pagePx === null ? "100%" : pagePx * scale,
+          height: frameHeight * scale,
+        }}
+      >
+        {props.children({
+          width: pagePx ?? "100%",
+          height: frameHeight,
+          transform: scale === 1 ? undefined : `scale(${scale})`,
+          colorScheme: "light",
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** A page's canvas is white, as in a browser, whatever the app's theme. */
+export const PAGE_FRAME = "block origin-top-left border-0 bg-white";
+
+/** `follow`: while the page grows, a reader at its bottom stays there. */
+export function PreviewFrame(props: { html: string; title: string; width: PreviewWidth; fill?: boolean; follow?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const { doc, height: contentHeight } = useShell(frame);
 
   const drawn = useRef<Document | null>(null);
   const followBox = useRef(false);
@@ -153,44 +195,20 @@ function PreviewFrame(props: { html: string; title: string; width: PreviewWidth;
     node.scrollTop = node.scrollHeight;
   }, [contentHeight]);
 
-  const pagePx = PREVIEW_WIDTHS.find((preset) => preset.id === props.width)?.px ?? null;
-  const scale = previewScale(pagePx, columnWidth);
-  const frameHeight = props.fill ? boxHeight / scale : (contentHeight ?? 150);
-
   return (
-    <div
-      ref={box}
-      className={cn(
-        "overflow-x-hidden bg-muted",
-        // A scrollbar coming and going would change the scale, and with it the height.
-        props.fill ? "min-h-0 flex-1 overflow-y-hidden" : "overflow-y-auto [scrollbar-gutter:stable]",
-      )}
-      style={props.fill ? undefined : { maxHeight: MAX_HEIGHT }}
-    >
-      <div
-        className="mx-auto overflow-hidden"
-        style={{
-          width: pagePx === null ? "100%" : pagePx * scale,
-          height: frameHeight * scale,
-        }}
-      >
+    <FrameBox box={box} width={props.width} fill={fill} contentHeight={contentHeight}>
+      {(style) => (
         <iframe
           ref={frame}
           title={props.title}
           sandbox={PREVIEW_SANDBOX}
           referrerPolicy="no-referrer"
           srcDoc={FRAME_SHELL}
-          // A page's canvas is white, as in a browser, whatever the app's theme.
-          className="block origin-top-left border-0 bg-white"
-          style={{
-            width: pagePx ?? "100%",
-            height: frameHeight,
-            transform: scale === 1 ? undefined : `scale(${scale})`,
-            colorScheme: "light",
-          }}
+          className={PAGE_FRAME}
+          style={style}
         />
-      </div>
-    </div>
+      )}
+    </FrameBox>
   );
 }
 
@@ -228,7 +246,7 @@ const WIDTH_OPTIONS = PREVIEW_WIDTHS.map((preset) => ({
   title: preset.px === null ? "As wide as the view" : `${preset.px} px wide`,
 }));
 
-function WidthPicker(props: { value: PreviewWidth; onChange: (value: PreviewWidth) => void }) {
+export function WidthPicker(props: { value: PreviewWidth; onChange: (value: PreviewWidth) => void }) {
   return <Segmented label="Page width" value={props.value} options={WIDTH_OPTIONS} onChange={props.onChange} />;
 }
 
@@ -265,54 +283,5 @@ export function HtmlPreview(props: { html: string; title: string; fill?: boolean
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-type BlockView = "preview" | "code";
-
-const BLOCK_VIEWS = [
-  { id: "preview" as const, label: <><EyeIcon /> Preview</> },
-  { id: "code" as const, label: <><CodeIcon /> Code</> },
-];
-
-function HighlightedHtml({ source }: { source: string }) {
-  const lines = useHighlightedCode(source, "html");
-  return (
-    <pre className="m-0 overflow-x-auto rounded-none border-0 bg-transparent">
-      <code>
-        {lines.map((line, index) => (
-          <span key={index}>
-            {line}
-            {index < lines.length - 1 && "\n"}
-          </span>
-        ))}
-      </code>
-    </pre>
-  );
-}
-
-/** An ```html block of a message: the page it describes, or its code. */
-export function HtmlBlock(props: { source: string; preview: boolean }) {
-  // Until chosen, it follows the text, which may not show it is a page in its first pieces.
-  const [chosen, setView] = useState<BlockView | null>(null);
-  const view = chosen ?? (props.preview ? "preview" : "code");
-  const switcher = (
-    <>
-      <span>HTML</span>
-      <Segmented label="Show" value={view} options={BLOCK_VIEWS} onChange={setView} />
-      <CopyButton text={props.source} label="Copy the code" />
-    </>
-  );
-  return (
-    <figure className="my-2 overflow-hidden rounded-lg border">
-      {view === "preview" ? (
-        <HtmlPreview html={props.source} title="HTML preview" follow start={switcher} />
-      ) : (
-        <>
-          <div className="flex items-center gap-1.5 border-b px-3 py-1 text-xs text-muted-foreground">{switcher}</div>
-          <HighlightedHtml source={props.source} />
-        </>
-      )}
-    </figure>
   );
 }

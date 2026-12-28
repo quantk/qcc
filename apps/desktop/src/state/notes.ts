@@ -84,7 +84,7 @@ export function excerpt(text: string, lines = QUOTE_LINES, chars = QUOTE_CHARS):
 }
 
 /** On one line and without what would end a code span: a page may not write markdown for us. */
-function plain(text: string, chars: number): string {
+export function plain(text: string, chars: number): string {
   const line = text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").replaceAll("`", "'").trim();
   return line.length > chars ? `${line.slice(0, chars)}…` : line;
 }

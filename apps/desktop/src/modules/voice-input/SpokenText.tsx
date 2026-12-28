@@ -30,7 +30,14 @@ export function LiveText({ input, text, live, className }: Field & { live: LiveS
     if (!element || !end.current) return;
     const bottom = end.current.offsetTop + end.current.offsetHeight;
     element.scrollTop = Math.max(0, bottom - element.clientHeight + 8);
-  }, [words.length, text]);
+    // The field scrolls on its own, so there its caret would stand in a wrong line.
+    const field = input.current;
+    if (field) field.style.caretColor = element.scrollHeight > element.clientHeight ? "transparent" : "";
+  }, [input, words.length, text]);
+  useLayoutEffect(() => {
+    const field = input.current;
+    return () => void (field && (field.style.caretColor = ""));
+  }, [input]);
   const element = input.current;
   const { before, after } = aroundSpeech(
     text,

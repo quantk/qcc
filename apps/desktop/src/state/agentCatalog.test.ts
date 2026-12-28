@@ -61,21 +61,50 @@ describe("agent catalogs", () => {
     expect(asked).toEqual([false, true, false, true]);
   });
 
-  it("shows the list it got while the failed one is asked for again", async () => {
-    const answers: CatalogAnswer[] = [{ skills: catalog("tdd").skills, commands: null }, catalog("tdd")];
+  it("waits for the first look only, not for a retry that hangs", async () => {
     let asked = 0;
-    const catalogs = new AgentCatalogs(() => Promise.resolve(answers[asked++]!));
-    let heard = 0;
-    catalogs.subscribe(() => heard++);
-
-    expect((await catalogs.get("claude", "t")).skills).toHaveLength(1);
+    let now = 0;
+    const catalogs = new AgentCatalogs(
+      () => (++asked === 1 ? Promise.resolve({ skills: null, commands: null }) : new Promise<CatalogAnswer>(() => {})),
+      3000,
+      () => now,
+    );
+    const nothing = { skills: [], commands: [] };
+    // Both of the composer's lists wait for the one first look.
+    expect(await Promise.all([catalogs.get("claude", "t"), catalogs.get("claude", "t")])).toEqual([nothing, nothing]);
     expect(asked).toBe(1);
-    expect((await catalogs.get("claude", "t")).skills).toHaveLength(1);
+
+    for (now of [5000, 50_000]) {
+      expect(await catalogs.get("claude", "t")).toEqual(nothing);
+      expect(asked).toBe(2);
+    }
+  });
+
+  it("asks for a failed list once in an interval, however often it is read", async () => {
+    let asked = 0;
+    let now = 0;
+    const catalogs = new AgentCatalogs(
+      () => {
+        asked++;
+        return Promise.reject(new Error("broken"));
+      },
+      3000,
+      () => now,
+    );
+    const read = async () => {
+      for (let times = 0; times < 3; times++) {
+        expect(await catalogs.get("claude", "t")).toEqual({ skills: [], commands: [] });
+        await settle();
+      }
+    };
+    await read();
+    expect(asked).toBe(1);
+    now = 2999;
+    await read();
+    expect(asked).toBe(1);
+    now = 3000;
+    await read();
     expect(asked).toBe(2);
-    await settle();
-    await catalogs.get("claude", "t");
-    expect(asked).toBe(2);
-    expect(heard).toBe(0);
   });
 
   it("keeps a list it knew when looking again fails", async () => {
@@ -106,13 +135,24 @@ describe("agent catalogs", () => {
     expect(await catalogs.get("claude", "t")).toEqual({ skills: catalog("tdd").skills, commands });
   });
 
-  it("asks again after a failure", async () => {
+  it("asks again after a failure, and tells when that brought something", async () => {
     let fail = true;
-    const catalogs = new AgentCatalogs((_p, _t, _r) =>
-      fail ? Promise.reject(new Error("gone")) : Promise.resolve(catalog("x")),
+    let now = 0;
+    const catalogs = new AgentCatalogs(
+      () => (fail ? Promise.reject(new Error("gone")) : Promise.resolve(catalog("x"))),
+      3000,
+      () => now,
     );
+    let heard = 0;
+    catalogs.subscribe(() => heard++);
     expect(await catalogs.get("claude", "t")).toEqual({ skills: [], commands: [] });
+    expect(heard).toBe(0);
+
     fail = false;
+    now = 5000;
+    expect(await catalogs.get("claude", "t")).toEqual({ skills: [], commands: [] });
+    await settle();
+    expect(heard).toBe(1);
     expect((await catalogs.get("claude", "t")).skills).toHaveLength(1);
   });
 });

@@ -20,6 +20,8 @@ type Entry = {
   /** A list is `null` until a request for it succeeds; a later failure does not take it away. */
   known: CatalogAnswer;
   pending: Promise<CatalogAnswer> | null;
+  /** Whether the first look is over, whatever it found. */
+  looked: boolean;
   /** When the agent was last asked, in ms. */
   asked: number;
 };
@@ -35,18 +37,22 @@ export class AgentCatalogs {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** A list whose request failed is asked for again; what the other request got is not held up by that. */
+  /**
+   * Only the first look at a thread is waited for: the list of completions asks on every keystroke. Later
+   * calls answer with what is known, and a list whose request failed is asked for again in the background.
+   */
   get(provider: ProviderId, thread: ThreadId): Promise<AgentCatalog> {
     const key = `${provider}\n${thread}`;
     let entry = this.entries.get(key);
     if (!entry) {
-      entry = { known: NOTHING, pending: null, asked: -Infinity };
+      entry = { known: NOTHING, pending: null, looked: false, asked: -Infinity };
       this.entries.set(key, entry);
+      return this.ask(key, entry, provider, thread, false).then(shown);
     }
-    const { skills, commands } = entry.known;
-    if (skills && commands) return Promise.resolve(shown(entry.known));
-    const asking = this.ask(key, entry, provider, thread, false);
-    return skills || commands ? Promise.resolve(shown(entry.known)) : asking.then(shown);
+    if (!entry.looked && entry.pending) return entry.pending.then(shown);
+    const failed = !entry.known.skills || !entry.known.commands;
+    if (failed && this.now() - entry.asked >= this.interval) void this.ask(key, entry, provider, thread, false);
+    return Promise.resolve(shown(entry.known));
   }
 
   /** Listeners hear only of an answer that differs from what was known. */
@@ -78,8 +84,6 @@ export class AgentCatalogs {
 
   private ask(key: string, entry: Entry, provider: ProviderId, thread: ThreadId, refresh: boolean): Promise<CatalogAnswer> {
     if (entry.pending) return entry.pending;
-    // The caller of the first look waits for it, so there is nobody else to tell.
-    const first = entry.asked === -Infinity && entry.known === NOTHING;
     entry.asked = this.now();
     entry.pending = this.fetch(provider, thread, refresh)
       .catch(() => NOTHING)
@@ -87,9 +91,10 @@ export class AgentCatalogs {
         const before = shown(entry.known);
         entry.known = { skills: got.skills ?? entry.known.skills, commands: got.commands ?? entry.known.commands };
         entry.pending = null;
-        if (!first && this.entries.get(key) === entry && !sameCatalog(before, shown(entry.known))) {
-          this.listeners.forEach((listener) => listener());
-        }
+        // The callers of the first look wait for it, so there is nobody else to tell.
+        const news = entry.looked && !sameCatalog(before, shown(entry.known));
+        entry.looked = true;
+        if (news && this.entries.get(key) === entry) this.listeners.forEach((listener) => listener());
         return entry.known;
       });
     return entry.pending;

@@ -223,7 +223,8 @@ with line numbers and highlighting (files over 5,000 lines stay plain), at the l
   pictures next to it. The globe button, **Open in browser**, shows
   [the page with its files](browser.md#a-page-made-of-the-threads-files); a line over the preview
   offers it when the page has scripts or stylesheets the preview leaves out.
-- A picture is shown as itself; a binary file, or text over 2 MiB, only says its size.
+- A picture is shown as itself, and a [video, a sound or a 3D model](timeline.md#video-sound-and-3d-models)
+  as in the timeline. Any other binary file, or text over 2 MiB, only says its size.
 - The header has the path, a copy button, [Open in editor](#open-in-editor), the
   [default app](#open-in-the-default-app) and reload. The file is also read again as the agent
   edits files and when it ends a turn.

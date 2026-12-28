@@ -40,6 +40,7 @@ src/modules/      every feature, each a module that registers contributions
 | `drive.cts`, `snapshot.cts` | how a command is done on a page, and the page as text with its refs |
 | `permissions.cts` | the sites the user allowed agents, by project and [profile](#browser-profiles), and the file that keeps them |
 | `fileServers.cts` | [the files of a thread's folder](#files-served-to-pages), served to the browser |
+| `media.cts` | [videos and sounds](#videos-sounds-and-3d-models) of a thread's files, served to the window |
 | `profiles.cts` | the browser's profiles, who uses which, what the user has set for the browser, and the file that keeps it |
 | `browser.cts` | the commands of the settings and the profile menu: profiles, imports, permissions |
 | `import/` | [cookies from other browsers](#importing-cookies) |
@@ -561,7 +562,8 @@ in view (`modules/files/position.ts`). Going back to a place opens its tab with 
 
 `modules/files` draws the `file` kind of tab (`FileViewer.tsx`: `thread.read_file`, lines
 virtualized and highlighted with shiki, markdown drawn through `ui/kit/Markdown` or as
-source, pictures from their bytes) and puts the **Files** section in the side panel
+source, pictures from their bytes, [videos, sounds and models](#videos-sounds-and-3d-models)
+as the timeline does) and puts the **Files** section in the side panel
 (`FileTree.tsx`: `thread.list_dir` per folder as it is unfolded, the changed files marked
 from the same reader as Changes, `useChanges` in `ui/kit`). What is unfolded, what each
 folder held and the rows that shows are `state/fileTree.ts`: a row's path is its folder's
@@ -626,6 +628,31 @@ row opens the `file` tab with `{ path, line, column }`: `column` (from 1, in cha
 file is read (`useCaret` in `FileViewer.tsx`) and take the focus, so the word is marked and F3
 works at once — which links with a column (`openFile`) get too. Ctrl/Cmd+click is left for going
 to a definition.
+
+### Videos, sounds and 3D models
+
+`![…](file)` is a picture unless the file's name says otherwise (`state/media.ts`, the frontend's
+copy of `media_mime` in `qcc-domain`); `ui/kit/Pictures.tsx` then draws `FileVideo`, `FileSound` or
+`FileModel`. A block has its height before anything is read (`replyMedia` in `state/images.ts`,
+`state/scroll.ts`), and reads nothing until it is seen. The daemon reads these files under the rules
+of `thread.read_file`, in parts (`thread.read_file_range`, at most 4 MiB a call), and only files of
+these names.
+
+A player needs an address it can seek in (`ui/kit/mediaLink.ts`). In the window it is
+`qcc-media://file/<id>` (`electron/media.cts`), which takes `Range` and asks the daemon for 1 MiB
+at a time as the player takes it. A browser gets `thread.file_link`: a random `/media/<ticket>` of
+the gateway (`remote/links.rs`), since a `<video>` cannot send the device's token. A timeline row
+with something playing stays drawn out of view (`data-playing`, the virtualizer's `rangeExtractor`
+in `modules/timeline`).
+
+Models are three.js in a module worker (`ui/kit/model3d/model.worker.ts`), which only
+`ui/kit/LazyModel.tsx` leads to: nothing of it is in what the app loads at start, so import the
+model components from there. The window reads the file and hands the bytes over; the worker checks
+them (`state/model3d.ts`: the limits, and that a `glb` refers to nothing outside itself), builds the
+model and draws on an `OffscreenCanvas`. There is one such worker, so one WebGL context, at a time
+(`state/oneAtATime.ts`, `turns.ts`): in a reply it draws a still picture and is ended, in the viewer
+(`ModelViewer.tsx`) it draws a frame when the view (`state/orbit.ts`) changes and is ended on close.
+Ending the worker is what gives the model's memory and the context back.
 
 ### Code navigation with tree-sitter
 
@@ -1064,7 +1091,8 @@ the device's token as its first message, keeps the daemon state (`connecting`, `
 `disconnected` with a reason) as the backend does, reconnects with a growing pause and at once when
 the page becomes visible again, and gives up on a token the gateway refused (close code 4401). The
 token comes from `#pair=<token>` in the address, which it removes at once, and lives in local
-storage (`qcc.remote-token`).
+storage (`qcc.remote-token`). Videos and sounds are played through
+[links](#videos-sounds-and-3d-models) of their own.
 
 What needs the backend is the business of the module that uses it, not of the shell: a module
 checks `native` and registers less (`open-in-editor`, `updates`, `notifications`, plugin web views

@@ -364,14 +364,16 @@ a block (**Voice input**) you can move or hide.
 
 ## What the timeline draws
 
-Besides text, a reply can draw diagrams, charts, pictures and page mockups.
+Besides text, a reply can draw diagrams, charts, pictures and page mockups, play video and sound,
+and show 3D models.
 
 ### What agents are told
 
 The bundled `desktop` plugin starts every session of every agent with a short list of what the
 timeline draws and when it is worth it: Markdown tables, [Mermaid](#mermaid) diagrams,
-[charts](#charts), [HTML mockups](#html-mockups), [pictures](#pictures) named by their path, and
-file paths in backticks, which become links. The list asks the agent to use them only when they
+[charts](#charts), [HTML mockups](#html-mockups), [pictures](#pictures) and
+[video, sound and 3D models](#video-sound-and-3d-models) named by their path, and file paths in
+backticks, which become links. The list asks the agent to use them only when they
 are clearer than prose, and says that outside the app a reply reads as its source. It also tells
 the agent about [`qcc browser`](browser.md#agents-in-the-browser) and
 [`qcc terminal`](terminal.md#agents-in-the-terminal).
@@ -414,6 +416,38 @@ run and it loads nothing.
 
 A click on a picture or an attachment opens it large, with the zoom and keys of a
 [diagram](#mermaid). **Open file** there opens the file in a tab.
+
+### Video, sound and 3D models
+
+Markdown that names a file the way a picture is named, `![caption](/path/file)`, shows these too:
+
+| Kind | Files | In a reply |
+| --- | --- | --- |
+| Video | `mp4`, `webm`, `m4v`, `mov`, `ogv` | a player with seeking and full screen |
+| Sound | `mp3`, `wav`, `ogg`, `opus`, `m4a`, `flac` | one line with the file's name and a player |
+| 3D model | `stl` (ASCII or binary), `glb` | a still picture; click to turn the model around |
+
+Nothing plays by itself. Nothing of a file is read before it comes into view, and of a video or a
+sound only what describes it (its length, the size of its frame) before you press play. It is then
+read in parts as it plays and as you seek, so a file of hundreds of megabytes is never held whole
+in memory. A video or a sound that plays keeps playing when you scroll away from it; a paused one
+starts from the beginning after it has left the view.
+
+Which codecs play is up to the engine that draws the app (in the
+[browser app](remote-access.md#the-app-in-a-browser), the browser's): H.264, VP8, VP9 and AV1
+video do; MPEG-4 Part 2 and Theora (most `ogv` files) do not. A file that is gone or cannot be
+played leaves a line saying so.
+
+A 3D model is turned around over almost the whole window: drag to turn, `Shift`-drag or drag with
+the right button to move, scroll or pinch to zoom. The arrow keys turn, `+` and `-` zoom, `0`
+goes back to the first view and `Esc` closes; **Open file** opens the file in a tab. An `stl` is
+taken as Z up and drawn in one plain color (or its own vertex colors), a `glb` as Y up with its
+materials, lit by the app and not by the file's own lights. Animations are not played.
+
+A model of more than 64 MiB or 2 million triangles is not shown. Nor is a `glb` that refers to
+files outside itself (a model loads nothing from the network or the disk) or that needs Draco,
+Meshopt or KTX2 decompression. CAD and Blender files (`step`, `FCStd`, `blend`) are not read: ask
+the agent to export them to `glb` or `stl`.
 
 ### Charts
 

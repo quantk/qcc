@@ -39,10 +39,16 @@ What the gateway does to keep others out:
 - Each device has its own token: 256 random bits. The daemon keeps only a SHA-256 hash of it (in
   `remote.json` in the data directory, readable by you alone), compares in constant time, and
   shows the token once, when the device is paired.
-- Everything except the app's own files needs the token: the WebSocket opens, but its first
+- Everything except the app's own files and the media links below needs the token: the WebSocket opens, but its first
   message must carry the token, or it is closed. Programs can send it as `Authorization: Bearer`
   on the upgrade instead. There are no cookies, so a page of another site cannot borrow the
   browser's access.
+- A video or a sound is played through a link, because the browser's player cannot send the token.
+  The app asks for one per file (`/media/…`), and **whoever has the link can read that file**
+  while the link lasts: it is a long random name, forgotten after 24 hours without use, when the
+  daemon restarts or remote access is turned off, and refused once its device is revoked. A link is
+  given only for a video or sound file that the device can open anyway. A reverse proxy that logs
+  request paths logs these links.
 - After 10 wrong tokens from one address in five minutes (50 from all addresses together),
   further attempts are refused until the five minutes are over, even with a right token. Behind a
   reverse proxy every device comes from the proxy's address unless you trust the proxy (see
@@ -279,4 +285,6 @@ first frame `{"auth": "<token>"}` is answered with `{"auth": "ok", "device": "<i
 closes it with code 4401 for a wrong or revoked token, 4429 while too many wrong tokens were
 tried, and 1001 when remote access is turned off. On a device's connection, `desktop.get` and
 `desktop.set` without a `device` mean that device's settings, and `desktop.updated` about its
-screen settings reaches only its own connections.
+screen settings reaches only its own connections. `thread.file_link` (`thread_id`, `path`) is for
+a device's connection only: it answers with the path of a [media link](#security-read-this-first),
+which is read with `GET` and takes `Range`.

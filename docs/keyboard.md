@@ -92,6 +92,7 @@ shortcuts with `Shift`.
 | Keys | What they do |
 | --- | --- |
 | `+` `-` `0` `Esc` | In a [diagram or picture](timeline.md#mermaid) opened large: zoom, fit, close |
+| `←` `→` `↑` `↓` `+` `-` `0` `Esc` | In a [3D model](timeline.md#video-sound-and-3d-models) opened large: turn, zoom, first view, close |
 | `←` `→` `Home` `End` `Esc` | On a focused [chart](timeline.md#charts): read values |
 
 ### Thread list

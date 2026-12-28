@@ -7195,3 +7195,38 @@ fn watchers_hear_of_settings_another_client_changes() {
     });
     daemon.stop();
 }
+
+#[test]
+fn a_projects_skill_is_read_from_the_folder_a_thread_works_in() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let skill = ".agents/skills/echo-project/SKILL.md";
+    let repo = repo(dir.path(), &[(skill, "Test first.\n"), ("web/index.html", "<p></p>\n")]);
+    let daemon = Daemon::start(&dir.path().join("data"));
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+
+    // Agents keep a repository's skills at its root, wherever in it they are run.
+    for folder in [repo.clone(), repo.join("web")] {
+        let output = spawn_in_worktree(&daemon, &folder, &["--prompt", "hi", "--follow"]);
+        assert!(output.ok, "{}", output.stderr);
+        let thread = output.json_lines()[0]["thread_id"].as_str().unwrap().to_owned();
+        let cwd = daemon.thread(&thread)["cwd"].as_str().unwrap().to_owned();
+        assert_ne!(cwd, folder.to_str().unwrap(), "the thread works in a worktree");
+
+        let listed =
+            daemon.qcc(&["provider", "skills", "echo", "--thread", &thread, "--json"]).json();
+        assert_eq!(listed["skills"][1]["name"], "echo-project");
+        let path = listed["skills"][1]["path"].as_str().unwrap().to_owned();
+        let worktree = cwd.strip_suffix("/web").unwrap_or(&cwd);
+        assert_eq!(path, format!("{worktree}/{skill}"));
+
+        let read = runtime.block_on(async {
+            let (client, _) = Client::connect_raw(&daemon.socket).await.unwrap();
+            client.call_raw("skill.read", json!({ "path": path })).await.unwrap()
+        });
+        assert_eq!(read["file"]["content"]["text"], "Test first.\n", "{read}");
+    }
+    daemon.stop();
+}

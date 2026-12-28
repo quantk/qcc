@@ -59,7 +59,7 @@ export type AgentSkill = {
 	source?: string | null,
 	/**
 	 *  Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
-	 *  the working directory asked about.
+	 *  the working directory asked about (the daemon's, when asked about none).
 	 */
 	path?: string | null,
 	origin?: SkillOrigin,

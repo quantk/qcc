@@ -708,16 +708,33 @@ impl Core {
 
 /// A provider reports a skill's path absolute, from the home (`~/…`) or from the
 /// working directory it was asked about; the app gets it absolute, or not at all
-/// when there is nothing to resolve it against.
+/// when there is nothing to resolve it against. Asked about no directory, a provider
+/// runs its agent in the daemon's own, so that is what such a path starts from.
 fn absolute_skill_path(path: &str, home: Option<&Path>, cwd: Option<&str>) -> Option<String> {
     let resolved = if let Some(rest) = path.strip_prefix("~/") {
         home?.join(rest)
     } else if Path::new(path).is_absolute() {
         PathBuf::from(path)
     } else {
-        Path::new(cwd?).join(path)
+        let folder = match cwd {
+            Some(cwd) => PathBuf::from(cwd),
+            None => std::env::current_dir().ok()?,
+        };
+        project_file(&folder, Path::new(path))
     };
     Some(resolved.display().to_string())
+}
+
+/// Agents also take a project's skills from the folders above the one they run in,
+/// up to the root of its repository: the nearest of those that has the file.
+fn project_file(folder: &Path, relative: &Path) -> PathBuf {
+    let root = folder.ancestors().find(|dir| dir.join(".git").exists()).unwrap_or(folder);
+    folder
+        .ancestors()
+        .take_while(|dir| dir.starts_with(root))
+        .map(|dir| dir.join(relative))
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| folder.join(relative))
 }
 
 fn listed<K: std::hash::Hash + Eq, T: Clone>(
@@ -747,7 +764,38 @@ mod tests {
             resolve(".claude/skills/a/SKILL.md", Some("/w")).unwrap(),
             "/w/.claude/skills/a/SKILL.md"
         );
-        assert_eq!(resolve(".claude/skills/a/SKILL.md", None), None);
+        let daemons = std::env::current_dir().unwrap().join(".claude/skills/a/SKILL.md");
+        assert_eq!(
+            resolve(".claude/skills/a/SKILL.md", None).unwrap(),
+            daemons.display().to_string()
+        );
         assert_eq!(absolute_skill_path("~/a/SKILL.md", None, None), None);
+    }
+
+    #[test]
+    fn a_projects_skill_is_looked_for_up_to_the_root_of_its_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = Path::new(".claude/skills/a/SKILL.md");
+        let put = |folder: &Path| {
+            std::fs::create_dir_all(folder.join(skill).parent().unwrap()).unwrap();
+            std::fs::write(folder.join(skill), "a").unwrap();
+        };
+        let repo = dir.path().join("repo");
+        let deep = repo.join("web/src");
+        std::fs::create_dir_all(&deep).unwrap();
+        // A skill above the repository is not the project's.
+        put(dir.path());
+        std::fs::write(repo.join(".git"), "gitdir: elsewhere").unwrap();
+        assert_eq!(project_file(&deep, skill), deep.join(skill));
+
+        put(&repo);
+        assert_eq!(project_file(&deep, skill), repo.join(skill));
+        put(&repo.join("web"));
+        assert_eq!(project_file(&deep, skill), repo.join("web").join(skill));
+
+        // Outside any repository only the folder itself is looked in.
+        let plain = dir.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(project_file(&plain, skill), plain.join(skill));
     }
 }

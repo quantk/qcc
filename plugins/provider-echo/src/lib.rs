@@ -1287,12 +1287,12 @@ impl Provider for Echo {
             path: Some("/echo/skills/echo-own/SKILL.md".into()),
             origin: SkillOrigin::Installed,
         }];
-        if let Some(cwd) = cwd {
+        if cwd.is_some() {
             skills.push(AgentSkill {
                 name: "echo-project".into(),
                 description: "A skill of the project the thread works in.".into(),
                 source: Some("project".into()),
-                path: Some(format!("{cwd}/.agents/skills/echo-project/SKILL.md")),
+                path: Some(".agents/skills/echo-project/SKILL.md".into()),
                 origin: SkillOrigin::Installed,
             });
         }

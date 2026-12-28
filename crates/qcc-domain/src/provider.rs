@@ -287,7 +287,7 @@ pub struct AgentSkill {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
-    /// the working directory asked about.
+    /// the working directory asked about (the daemon's, when asked about none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(default)]

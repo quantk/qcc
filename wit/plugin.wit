@@ -1512,7 +1512,8 @@ interface types {
     /// Where the agent has it from, in its own words (`user`, a plugin, a folder).
     source: option<string>,
     /// Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
-    /// the working directory asked about.
+    /// the working directory asked about (the daemon's, when asked about none). A
+    /// relative one may also be in a folder above it, within the same repository.
     path: option<string>,
     origin: skill-origin,
   }

@@ -37,7 +37,8 @@ qcc provider skills claude-code [--refresh] [--thread <id>]
 ```
 
 With `--thread`, the agent is asked in that thread's working directory, so the project's own skills
-are among them. The list costs no model request. Skills the agent comes with are marked `built-in`;
+are among them; without it, as on the app's Skills screen, in the daemon's own. A project's skill is
+opened from that directory or from one above it in the same repository. The list costs no model request. Skills the agent comes with are marked `built-in`;
 skills of agent plugins, an administrator's and claude.ai-synced ones count as installed. The user's
 come first.
 

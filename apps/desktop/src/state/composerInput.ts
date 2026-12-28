@@ -3,8 +3,13 @@
 
 import type { NewAttachment } from "../api/protocol.gen";
 
+export type InsertOptions = {
+  /** The user has not typed or chosen it, so the composer shows for a moment what came in. */
+  highlight?: boolean;
+};
+
 /** Puts `text` in at the caret. */
-type Listener = (text: string) => void;
+type Listener = (text: string, options: InsertOptions) => void;
 
 const listeners = new Map<string, Listener>();
 // Unsent text survives switching between threads.
@@ -26,11 +31,11 @@ export function listenComposer(threadId: string, listener: Listener): () => void
 }
 
 /** At the caret, replacing what is selected; at the end of the draft while the composer is not drawn. */
-export function insertIntoComposer(threadId: string, text: string): void {
+export function insertIntoComposer(threadId: string, text: string, options: InsertOptions = {}): void {
   if (text === "") return;
   const listener = listeners.get(threadId);
   if (listener) {
-    listener(text);
+    listener(text, options);
     return;
   }
   const draft = readDraft(threadId);

@@ -17,6 +17,9 @@ import { composeMessage, notePictures } from "../../state/notes";
 import { type CardField, ComposerCards } from "./Cards";
 import { clearNotes, sendsCards, typeInNote, useThreadNotes } from "../../state/threadNotes";
 import { useWholeChips } from "./wholeChips";
+import { KeptRecording, RecordingBar } from "../voice-input/RecordingBar";
+import { JustSpoken, LiveText, underLiveText } from "../voice-input/SpokenText";
+import { useVoice, voiceRecorder } from "../voice-input/recorder";
 import {
   Context,
   ContextCacheUsage,
@@ -46,6 +49,24 @@ const DELIVERIES: { mode: SendMode; title: string; description: string }[] = [
   { mode: "queue", title: "Queue", description: "Send it as its own turn once this one ends" },
   { mode: "steer", title: "Steer", description: "Feed it into the turn that is running now" },
 ];
+
+const SPOKEN_MARKED_MS = 2_000;
+
+/**
+ * Puts in what `placed` adds to `current` the way typing does, so that undo takes it back alone.
+ * False where the browser does not do that; then the text is set as a whole.
+ */
+function typeInto(element: HTMLTextAreaElement, current: string, placed: { text: string; caret: number }): boolean {
+  if (element.value !== current || typeof document.execCommand !== "function") return false;
+  const { selectionStart: start, selectionEnd: end } = element;
+  const added = placed.text.slice(start, placed.text.length - (current.length - end));
+  element.focus();
+  if (document.activeElement !== element) return false;
+  element.setSelectionRange(start, end);
+  if (!document.execCommand("insertText", false, added)) return false;
+  element.setSelectionRange(placed.caret, placed.caret);
+  return element.value === placed.text;
+}
 
 /** `label` is what the bar shows; working shows none, only a pulsing dot. */
 type Status = { text: string; label: string | null };
@@ -97,6 +118,10 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   });
   const completionId = useId();
   const chips = useWholeChips();
+  const voice = useVoice();
+  const speaking = voice.current.phase !== "idle" && voice.current.threadId === thread.id;
+  // What was dictated last, by the field it went to: marked while the text stays as it came.
+  const [spoken, setSpoken] = useState<{ field: string | null; text: string; from: number; to: number } | null>(null);
 
   useEffect(() => {
     saveDraft(thread.id, text);
@@ -122,7 +147,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   writing.current = { card, text };
   useEffect(
     () =>
-      listenComposer(thread.id, (inserted) => {
+      listenComposer(thread.id, (inserted, { highlight }) => {
         const { card, text } = writing.current;
         const element = card ? active.current : input.current;
         const current = card?.text ?? text;
@@ -132,6 +157,11 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
           element?.selectionEnd ?? current.length,
           inserted,
         );
+        if (highlight) {
+          const from = placed.caret - inserted.length;
+          setSpoken({ field: card?.id ?? null, text: placed.text, from, to: placed.caret });
+        }
+        if (element && typeInto(element, current, placed)) return;
         caretTo.current = placed.caret;
         writing.current = card
           ? { card: { ...card, text: placed.text }, text }
@@ -149,6 +179,23 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     element.focus();
     element.setSelectionRange(caret, caret);
   }, [text, card]);
+
+  useEffect(() => {
+    if (!spoken) return;
+    const timer = setTimeout(() => setSpoken(null), SPOKEN_MARKED_MS);
+    return () => clearTimeout(timer);
+  }, [spoken]);
+  // The field live text is shown in: none (undefined), the message's (null) or a card's.
+  const speaksIn = speaking && (voice.live?.committed || voice.live?.draft) ? (card?.id ?? null) : undefined;
+  const speech = (id: string | null, input: React.RefObject<HTMLTextAreaElement | null>, text: string, className: string) => {
+    if (voice.live && id === speaksIn) {
+      return <LiveText input={input} text={text} live={voice.live} className={className} />;
+    }
+    if (spoken?.field === id && spoken.text === text) {
+      return <JustSpoken input={input} text={text} from={spoken.from} to={spoken.to} className={className} />;
+    }
+    return null;
+  };
 
   const send = async (mode: SendMode) => {
     const message = composeMessage(notes, text);
@@ -170,7 +217,9 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     if (completion.onKeyDown(event)) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    void send(event.altKey && canSteer ? other : delivery);
+    // What is being said is not in the message yet: Enter puts it there first.
+    if (speaking) voiceRecorder.stop();
+    else void send(event.altKey && canSteer ? other : delivery);
   };
   const paste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (files.paste(event.clipboardData)) event.preventDefault();
@@ -192,6 +241,8 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     paste,
     leave: () => input.current?.focus(),
     completion: { field, listId: completionId, open: completion.open },
+    speech,
+    speaksIn,
   };
 
   const choose = (mode: SendMode) => {
@@ -230,7 +281,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
         className="mx-auto max-w-[812px]"
         onSubmit={(event) => {
           event.preventDefault();
-          void send(delivery);
+          if (!speaking) void send(delivery);
         }}
       >
         {/* Blocks the layout pins over the message box (`thread.dock`). */}
@@ -248,13 +299,22 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             remove={(message) => void store().unqueue(thread.id, message.queueId)}
           />
         )}
+        <KeptRecording threadId={thread.id} voice={voice} />
         <div className="relative">
           <CompletionList
             completion={completion}
             id={completionId}
             className="absolute inset-x-0 bottom-full z-50 mb-1.5"
           />
-          <InputGroup className={cn("bg-card", files.dragging && "border-primary ring-3 ring-primary/30")}>
+          <InputGroup
+            className={cn(
+              "bg-card",
+              files.dragging && "border-primary ring-3 ring-primary/30",
+              speaking &&
+                voice.current.phase !== "transcribing" &&
+                "border-destructive has-[[data-slot=input-group-control]:focus-visible]:border-destructive has-[[data-slot=input-group-control]:focus-visible]:ring-destructive/20",
+            )}
+          >
             {notes.length > 0 && (
               <InputGroupAddon
                 align="block-start"
@@ -270,34 +330,37 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 <ComposerAttachmentList state={files} />
               </InputGroupAddon>
             )}
-            <InputGroupTextarea
-              ref={input}
-              rows={1}
-              className="timeline-text-input max-h-60 min-h-0 px-3 pt-2.5"
-              value={text}
-              placeholder={
-                !busy
-                  ? notes.length > 0
-                    ? "Add a message, or send the notes as they are…"
-                    : "Message the agent…"
-                  : delivery === "steer"
-                    ? "Add to what the agent is doing now…"
-                    : "Queue a message for when this turn ends…"
-              }
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={!card && completion.open}
-              aria-controls={!card && completion.open ? completionId : undefined}
-              onChange={(event) => {
-                setText(event.target.value);
-                completion.onCaret();
-              }}
-              onSelect={completion.onCaret}
-              onFocus={(event) => focusField(null, event.currentTarget)}
-              onBlur={completion.onBlur}
-              onPaste={paste}
-              onKeyDown={keyDown}
-            />
+            <div className="grid w-full min-w-0">
+              <InputGroupTextarea
+                ref={input}
+                rows={1}
+                className={cn("timeline-text-input max-h-60 min-h-0 px-3 pt-2.5 [grid-area:1/1]", speaksIn === null && underLiveText)}
+                value={text}
+                placeholder={
+                  !busy
+                    ? notes.length > 0
+                      ? "Add a message, or send the notes as they are…"
+                      : "Message the agent…"
+                    : delivery === "steer"
+                      ? "Add to what the agent is doing now…"
+                      : "Queue a message for when this turn ends…"
+                }
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={!card && completion.open}
+                aria-controls={!card && completion.open ? completionId : undefined}
+                onChange={(event) => {
+                  setText(event.target.value);
+                  completion.onCaret();
+                }}
+                onSelect={completion.onCaret}
+                onFocus={(event) => focusField(null, event.currentTarget)}
+                onBlur={completion.onBlur}
+                onPaste={paste}
+                onKeyDown={keyDown}
+              />
+              {speech(null, input, text, "max-h-60 px-3 pt-2.5 pb-2")}
+            </div>
             {/* One line, always: the chips, then the status with the send controls. As the bar (the
                 `composer` container) narrows, the effort and mode chips drop their labels (700px),
                 then the model chip its name (560px, or sooner when too little of it would show:
@@ -307,7 +370,16 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 agents chip who waits (its tint stays) and the context its ring (400px; the Context
                 panel still has it). The queries are in px: under the webview's zoom, rem in them
                 scales. */}
-            <InputGroupAddon align="block-end" className="@container/composer flex-nowrap gap-2">
+            {speaking && (
+              <InputGroupAddon align="block-end">
+                <RecordingBar voice={voice} />
+              </InputGroupAddon>
+            )}
+            {/* Kept while the recording bar stands in for it: its blocks go on working. */}
+            <InputGroupAddon
+              align="block-end"
+              className={cn("@container/composer flex-nowrap gap-2", speaking && "hidden")}
+            >
               <div className="flex min-w-0 flex-1 items-center gap-x-3 @max-[560px]/composer:gap-x-2">
                 <InputGroupButton
                   size="icon-xs"

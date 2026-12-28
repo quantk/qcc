@@ -3,6 +3,8 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
+  type RefObject,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,6 +13,7 @@ import {
 import { dataUrl } from "../../state/attachments";
 import { type CardOrder, type Note, dropIndex, excerpt, hasReplyOrder } from "../../state/notes";
 import { showPicture } from "../../ui/kit";
+import { underLiveText } from "../voice-input/SpokenText";
 import { NumberBadge } from "./NumberBadge";
 import { deleteNote, moveCard, orderOf, revealEntry, setCardOrder, takeFocus, useThreadNotes } from "../../state/threadNotes";
 import { Button } from "@/components/ui/button";
@@ -37,6 +40,10 @@ export type CardField = {
   leave: () => void;
   /** The completion list open over the focused field. */
   completion: { field: string | null; listId: string; open: boolean };
+  /** What is drawn over a field while something is dictated into it. */
+  speech: (id: string, input: RefObject<HTMLTextAreaElement | null>, text: string, className: string) => ReactNode;
+  /** The field whose own text `speech` draws as well. */
+  speaksIn: string | null | undefined;
 };
 
 /** `middles` are those of the other cards, `edges` where the drop mark may be drawn. */
@@ -293,24 +300,30 @@ function CardText(props: { card: Note; inputs: Map<string, HTMLTextAreaElement>;
   }, [card.id, inputs]);
 
   return (
-    <textarea
-      ref={input}
-      data-slot="input-group-control"
-      rows={1}
-      className="timeline-text-input block field-sizing-content max-h-40 w-full resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground md:text-sm"
-      aria-label="Note text"
-      placeholder={card.page ? "Write a note…" : "Write a reply…"}
-      value={card.text}
-      role="combobox"
-      aria-autocomplete="list"
-      aria-expanded={focused}
-      aria-controls={focused ? field.completion.listId : undefined}
-      onChange={(event) => field.change(card.id, event.target.value)}
-      onFocus={(event) => field.focus(card.id, event.currentTarget)}
-      onSelect={field.select}
-      onBlur={field.blur}
-      onKeyDown={field.keyDown}
-      onPaste={field.paste}
-    />
+    <div className="grid min-w-0">
+      <textarea
+        ref={input}
+        data-slot="input-group-control"
+        rows={1}
+        className={cn(
+          "timeline-text-input block field-sizing-content max-h-40 w-full resize-none bg-transparent text-base text-foreground outline-none [grid-area:1/1] placeholder:text-muted-foreground md:text-sm",
+          field.speaksIn === card.id && underLiveText,
+        )}
+        aria-label="Note text"
+        placeholder={card.page ? "Write a note…" : "Write a reply…"}
+        value={card.text}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={focused}
+        aria-controls={focused ? field.completion.listId : undefined}
+        onChange={(event) => field.change(card.id, event.target.value)}
+        onFocus={(event) => field.focus(card.id, event.currentTarget)}
+        onSelect={field.select}
+        onBlur={field.blur}
+        onKeyDown={field.keyDown}
+        onPaste={field.paste}
+      />
+      {field.speech(card.id, input, card.text, "max-h-40")}
+    </div>
   );
 }

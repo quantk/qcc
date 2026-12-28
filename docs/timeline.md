@@ -479,11 +479,12 @@ What such a page cannot do:
 - reach the network, by any of the ways a page has: requests, pictures, fonts, frames, links, WebRTC,
   DNS lookups;
 - reach the app, your threads and files, other mockups, or what the app stores;
-- leave its frame, open windows, submit forms, save files, or use the clipboard, the camera or the
-  microphone;
+- leave its frame, open windows, submit forms, save files, read the clipboard, or use the camera or
+  the microphone;
 - flood the app with messages: it is stopped.
 
-It can still use the processor and memory while it runs; stop it if the computer gets busy.
+It can still use the processor and memory while it runs (stop it if the computer gets busy), and put
+text on the clipboard when you click in it, as any web page can.
 
 Only an agent's own replies run scripts. HTML files and Markdown files in the file viewer never do.
 In a browser ([remote access](remote-access.md#the-app-in-a-browser)) it depends on the browser.

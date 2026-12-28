@@ -16,6 +16,7 @@ Open it with `Ctrl+,` or its button at the foot of the sidebar. Tabs are on the 
 | Plugins | Each plugin, its permissions and settings |
 | Layout | [Block layout](#block-layout) |
 | Keyboard | [Vim mode](keyboard.md#vim-mode) and the list of keys |
+| Voice | [What turns your speech into text](#voice), and the microphone |
 | Browser | [Profiles](browser.md#browser-profiles), links and agents' access (desktop app only; `qcc desktop` neither shows nor changes these) |
 | Secrets | [Global secrets](secrets.md#in-the-app) |
 | Remote access | [Phones and tablets](remote-access.md#turning-it-on); in a remote browser it is called This device |
@@ -69,6 +70,22 @@ whose agents are working asks first and cuts their turns short. See
 Unfolded, the card has what the plugin adds, what it may do, why it cannot start, and its own
 [settings](using-plugins.md#plugin-settings). A plugin's view can open its card: **Open GitLab
 settings** in the GitLab panel goes there, and so does the GitHub panel's.
+
+### Voice
+
+For [voice input](timeline.md#voice-input). Everything here applies at once.
+
+- **Microphone**: which one records, and **Check** to see its level without recording anything. The
+  choice is this device's own: a phone and a computer have different microphones. While the chosen
+  one is not connected, the system's default is used.
+- **On this computer**: the speech models, with their languages, authors, licenses and sizes.
+  **Download** gets one and then uses it; an unfinished download goes on with **Resume**. **Delete**
+  frees the disk. A deleted model stays chosen until you choose another, so that recordings do not
+  start going to the cloud by themselves.
+- **Cloud**: Codex, which sends recordings to OpenAI. **Check again** looks at its sign-in once more.
+
+The round button beside a name chooses it; one that cannot be used now cannot be chosen. The choice
+of a model is the daemon's, shared by all devices.
 
 ### About and updates
 

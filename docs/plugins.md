@@ -370,23 +370,65 @@ the same. The example of a plugin that lists reviews is `plugins/gitlab`
 ## Turning speech into text
 
 A plugin with the `transcription` permission turns the desktop app's voice input into text
-(`Plugin::transcriber`, the `Transcriber` trait). `Transcriber::status` says whether it can now:
-`TranscriberStatus::Ready`, or `Unavailable` with a sentence that tells the user what to do ("Run
-`codex login`"). It is asked whenever the app may offer voice input, so it answers from what is at
-hand (a file, a setting), not over the network. `Transcriber::transcribe` gets a
-`TranscribeRequest` (the recording's bytes, its media type such as `audio/webm;codecs=opus` or
-`audio/mp4`, and an optional hint of words to expect) and answers with the text, usually
-`Reply::Later` and then `Outcome::Transcript` through `completions::complete`; an empty text means
-nothing was said. The recording is the user's voice: keep it only as long as the request takes and
-never log it. The daemon asks every such plugin, in the order of their ids, and uses the first
-ready one (`voice.status`, `voice.transcribe`); a recording over 8 MiB is refused before any plugin
-sees it. The host refuses both requests to a plugin without the permission.
+(`Plugin::transcriber`, the `Transcriber` trait). The host refuses all of this to a plugin without
+the permission. A recording is the user's voice: keep it only as long as the work takes and never
+log it.
 
-The bundled `codex-transcribe` plugin is the example: it reads Codex's sign-in file with
-`files` and `home-files = [".codex/auth.json"]` (the permission names the one file; it holds a
-token, which the plugin never logs, keeps or refreshes) and sends the recording with `http` to
-`https://chatgpt.com` or `https://api.openai.com`. `provider-echo` stands in for a transcriber when
-its `transcribe` setting is on, for tests.
+**What there is to choose from.** `Transcriber::recognizers` lists the plugin's recognizers: models,
+services. A `Recognizer` has an id, a name, a few words about it (languages, or where recordings go;
+for a model, its author and license), its `place` (`ThisComputer` or `Cloud`, which the app shows
+with the choice), whether it is `live`, its size on the disk if it has to be installed, and a
+`RecognizerState`:
+
+- `Ready`;
+- `Unavailable`, with a sentence that tells the user what to do ("Run `codex login`");
+- `NotInstalled`, with the bytes an earlier try left and why it ended;
+- `Installing`, with the bytes that are there.
+
+It is asked whenever the app may offer voice input, so it answers from what is at hand (a file, a
+setting), not over the network. `transcription::changed` tells that some state is another now.
+
+The user chooses one recognizer among all plugins', and the daemon hands recordings to that one
+alone. When it fails, the user is told; the recording goes to no other plugin. Until the user
+chooses, the first ready one is used, in the order of the plugins' ids.
+
+**Whole recordings.** A recognizer that is not `live` gets `Transcriber::transcribe` with a
+`TranscribeRequest`: its id, the recording's bytes, the media type such as `audio/webm;codecs=opus`
+or `audio/mp4`, and an optional hint of words to expect. It answers with the text, usually
+`Reply::Later` and then `Outcome::Transcript` through `completions::complete`; an empty text means
+nothing was said. A recording over 8 MiB is refused before any plugin sees it.
+
+**Sound while the user speaks.** A `live` recognizer gets the recording as it goes on:
+
+1. `open` starts it, with an id the daemon picked.
+2. `audio` brings the next sound: 16 kHz, one channel, 16-bit little-endian samples. Nobody waits for
+   the answer, so do not block here.
+3. Meanwhile `transcription::live(recording, &LiveText)` shows what is recognized: `committed` will
+   not change until the recording is over, `draft` may change with the next words. The `stage` says
+   how the recognizer is doing: `Starting`, `Hearing`, `Restarting` (it broke off and catches up), or
+   `Stopped` with the reason. After `Stopped` the recording still goes on to its end.
+4. `finish` asks for the text of all of it, answered like `transcribe`. On an error the app keeps the
+   recording and offers to try again.
+5. `cancel` drops it, maybe while `finish` is owed an answer: give that an error.
+
+**Installing.** For a recognizer with a size the app shows **Download** and **Delete**. `install`
+is answered with `Outcome::Done` once the recognizer is ready, so usually later; it is then the
+chosen one. `stop_install` ends a download, and what arrived may be kept to go on from.
+`uninstall` deletes it all.
+
+Examples:
+
+- `plugins/codex-transcribe` takes whole recordings. It reads Codex's sign-in file with `files` and
+  `home-files = [".codex/auth.json"]` (the permission names the one file; it holds a token, which
+  the plugin never logs, keeps or refreshes) and sends the recording with `http` to
+  `https://chatgpt.com` or `https://api.openai.com`.
+- `plugins/local-voice` is live and installs its models. The work is done by `qcc-speech`, a program
+  that comes with qcc; the plugin starts it with `process`, and starts it again when it breaks off.
+- `plugins/provider-echo` has one recognizer of each kind when its `transcribe` setting is on, for
+  tests.
+
+In the protocol these are `voice.status`, `voice.choose`, `voice.install`, `voice.transcribe`,
+`voice.open` and the rest of `voice.*`.
 
 ## Settings
 

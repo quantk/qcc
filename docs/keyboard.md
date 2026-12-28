@@ -29,7 +29,7 @@ Vim mode, which take `Ctrl` itself.
 
 | Keys | What they do |
 | --- | --- |
-| `Enter` | Send; while the agent works, queue or steer as the button says |
+| `Enter` | Send; while the agent works, queue or steer as the button says; during a [voice recording](timeline.md#voice-input), end it |
 | `Alt+Enter` | The other of queue and steer |
 | `Shift+Enter` | New line |
 | `Ctrl+V` | Paste text, images or copied files |

@@ -340,27 +340,89 @@ Beside the copy button of a turn's last reply:
 
 ## Voice input
 
-The microphone button beside the paperclip dictates into the composer:
+The microphone button beside the paperclip dictates into the message box:
 
-- Click it, talk, and click again. The button shows how long it has been recording.
+- Click it, talk, and press **Done** or `Enter`.
 - Or hold `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS) while you talk and let go. A short tap
   starts a recording and a second tap ends it.
-- `Esc` drops the recording. A recording stops by itself after three minutes.
+- `Esc` or **✕** drops the recording, also while it is being turned into text. The message stays as
+  it was.
 
-The button spins while the recording is turned into text. The text goes in at the cursor,
-replacing any selection; nothing is sent by itself. What went wrong (no microphone, access
-refused, no speech heard, the sign-in rejected) is said beside the button.
+While you talk, a bar takes the place of the composer's lower row: how long the recording goes on,
+how loud you are, and **Done**. A recording ends by itself after three minutes; for the last thirty
+seconds the clock counts down. Leaving the thread ends the recording too, and the text waits in that
+thread's draft.
 
-The recording is turned into text by a plugin. The bundled **Codex voice input** sends it to
-OpenAI through your Codex sign-in (`~/.codex/auth.json`: a ChatGPT sign-in or an API key), as
-Codex's own voice input does. So it shows only while you are signed in to Codex (`codex login`).
-OpenAI may keep the recording for a while on its side. Turning the plugin off in the settings
-takes voice input away.
+Nothing is sent by itself: `Enter` during a recording only ends it, and the next one sends the
+message.
+
+### Live text
+
+With a model on your computer the words appear at the cursor while you talk. Grey words may still
+change; the others are settled at every pause. When you are done, the whole recording is recognized
+once more in one piece, so a word may still get better.
+
+What you say becomes a part of the text around the cursor: in the middle of a sentence it starts
+with a small letter and loses its period, and spaces are put in where they are missing. A selection
+is replaced. The new words are marked for a moment, and `Ctrl+Z` takes them back alone.
+
+On a slow computer the text comes only at the pauses. Codex takes whole recordings, so with it there
+is no live text.
+
+### What turns speech into text
+
+You choose it in Settings → [Voice](settings.md#voice):
+
+| | Understands | Download | Where the recording goes |
+| --- | --- | --- | --- |
+| **GigaAM v4** | Russian and English | 255 MB | stays on the computer |
+| **Parakeet v3** | 25 European languages, Russian and English among them | 740 MB | stays on the computer |
+| **Codex** | many languages | none | to OpenAI |
+
+- **The models** run on the computer where qcc's daemon runs, offline once they are downloaded from
+  Hugging Face. Recordings are never written to the disk. The model is loaded with the first
+  recording and leaves the memory five minutes after the last one. An Intel or AMD processor has to
+  have AVX2 (Intel's since 2013 and AMD's since 2015, except some Pentium and Celeron models);
+  without it the settings say so, and Codex still works.
+- **Codex** sends the recording to OpenAI through your Codex sign-in (`~/.codex/auth.json`: a
+  ChatGPT sign-in or an API key), as Codex's own voice input does, so it needs `codex login`.
+  OpenAI may keep the recording for a while on its side.
+
+Until you choose, Codex is used if you are signed in to it. A model you download becomes the one in
+use. From then on your choice stands: when a model cannot be used, or you delete it, qcc says so and
+never sends a recording to the cloud instead.
+
+In the browser app the sound goes from the phone or tablet to your computer, and on from there as
+the table says.
+
+### When something goes wrong
+
+- **No sound**: the bar says which microphone it hears nothing from and lets you choose another; the
+  recording goes on with it. A microphone that is not connected is replaced by the system's, and
+  the bar says that too.
+- **The model breaks off**: it is started once more with everything you have said so far. If it
+  breaks off again, the live text stops with the reason, and the recording goes on.
+- **No text in the end**: the recording is kept while the window is open, with **Try again** over the
+  message box. If you have switched to Codex meanwhile, the button says that the recording will be
+  sent there.
 
 The button is not shown where the page cannot record: in the browser app over plain HTTP
 (browsers give the microphone only to HTTPS and `localhost`, see [Remote access](remote-access.md)).
 On macOS the system asks once whether qcc may use the microphone. Like other chips, the button is
-a block (**Voice input**) you can move or hide.
+a block (**Voice input**) you can move or hide. Turning off the plugins `local-voice` and
+`codex-transcribe` takes voice input away.
+
+### Authors of the models
+
+- [GigaAM v4](https://huggingface.co/ai-sage/GigaAM-v4) by Sber, MIT license.
+- [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA,
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [Silero VAD](https://github.com/snakers4/silero-vad) by the Silero Team, MIT license: tells speech
+  from silence, and comes with either model.
+
+qcc downloads them as converted and quantized for
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) by its authors, and runs them with
+it.
 
 ## What the timeline draws
 

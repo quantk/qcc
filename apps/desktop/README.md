@@ -331,7 +331,7 @@ works as a screen, a tab or a panel tab.
 | Keys of the Vim mode's NORMAL, with what they do and where ([below](#vim-mode)) | `ui.modeKey` | `modules/vim`, `modules/timeline`, `modules/thread-list`, `modules/tabs`, `modules/terminal` |
 | A line along the bottom of the window, under every screen; without one it takes no room | `ui.statusLine` | `modules/vim` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
-| A tab of the Settings screen, after Layout (with a negative `order`, after General) | `ui.settingsSection` | `modules/secrets`, `modules/updates`, `modules/notifications` |
+| A tab of the Settings screen, after Layout (with a negative `order`, after General) | `ui.settingsSection` | `modules/secrets`, `modules/voice-input`, `modules/updates`, `modules/notifications` |
 | A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say; its `rail` is the icon-sized face the collapsed sidebar draws, and without one it is left out there | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
 | A button of the collapsed sidebar's rail, above the screens' | `ui.railItem` | `modules/thread-list` |
 | The same on a phone, above every screen | `ui.narrowBarItem` | `modules/thread-list` |
@@ -1068,24 +1068,41 @@ versions do not work together. Update all of them at once.
 ### Voice input
 
 `modules/voice-input` is the **Voice input** block (`voice-input`), a `chip` in `thread.composer`
-before the agent's chips. It shows only when the page can record (`navigator.mediaDevices` and a
-`MediaRecorder` type out of `VOICE_MIME_TYPES`: webm/opus, then mp4) and the daemon has a ready
-transcriber: `plugin.list` says whether some enabled plugin has the `transcription` permission,
-and only then `voice.status` is asked, again when the plugins change and when the window gets the
-focus, at most every 10 s (`status.ts`); readiness is never kept longer, as an agent's sign-in
-changes without qcc knowing. `recorder.ts` holds the one recording (32 kbit/s, at most three
-minutes) and sends it base64 to `voice.transcribe`; the phases and their moves, the shortcut's
-keys, the format choice and the error sentences are `state/voiceInput.ts`, with tests. The text
-goes in through `insertIntoComposer`, so the module never reaches into the timeline's composer.
+before the agent's chips, and the **Voice** tab of the settings (`VoiceSettings.tsx`).
+
+- **What can be used** is `status.ts`: `voice.status`, asked when the plugins change, on
+  `voice.updated` and when the window gets the focus (at most every 10 s, as an agent's sign-in
+  changes without qcc knowing). The button is hidden where the page cannot record or no plugin has a
+  recognizer, and leads to the settings while the chosen one cannot be used (`voiceOffer`).
+- **Sound** is `capture.ts`: an `AudioWorklet` (`capture.worklet.js`, loaded as it is, so plain
+  JavaScript) hands over 16 kHz mono PCM, 50 ms at a time. The same graph feeds a `MediaRecorder`
+  (webm/opus or mp4, 32 kbit/s) for recognizers that take whole recordings. The microphone can change
+  while it records. Which one is `state/microphones.ts`, kept in the window's own storage and not by
+  the daemon, as it is the device's.
+- **The recording** is `recorder.ts`, one for the window: for a `live` recognizer the sound goes out
+  as it comes (`liveSession.ts`: `voice.open`, `voice.audio`, `voice.finish`), for others whole at the
+  end (`voice.transcribe`). It keeps the sound of a recording that gave no text, in memory, to try
+  again. A recording begun with a live recognizer stays with it, whatever is chosen meanwhile. The
+  phases and their moves, the shortcut's keys and the error sentences are `state/voiceInput.ts`.
+- **The bar** (`RecordingBar.tsx`, `Wave.tsx`) stands in for the composer's lower row, which stays
+  mounted behind it. The loudness changes too often for React: the wave reads it while drawing.
+- **The words** are placed by `state/spokenText.ts`: the capital letter, the period and the spaces by
+  what stands around the caret. Live and final text both go through it, so that nothing jumps at the
+  end. Live text is drawn over the field (`SpokenText.tsx`) and is never in it, so dropping a
+  recording leaves the text and its undo history alone. The final text goes in through
+  `insertIntoComposer` with `spoken`.
+
 The shortcut (Ctrl+Shift+Space: held, it records until let go; tapped, it toggles) and Escape are
 caught on the window in the capture phase while the chip is drawn, which is for the shown thread
 only. Leaving the thread mid-recording ends it, and the text lands in that thread's draft.
 
 The shell grants the page the microphone (`electron/main.cts`; nothing else is granted, and
 plugins' iframes, of another origin, stay off it). To try it without one, start the app with
-`--use-fake-device-for-media-stream`, which records Chromium's fake device (beeps); the
-`provider-echo` plugin with its `transcribe` setting on (`qcc plugin set provider-echo transcribe
-true`) turns any recording into `heard <n> bytes of <type>` without a service.
+`--use-fake-device-for-media-stream`, which records Chromium's fake device (beeps), or a WAV file
+with `--use-file-for-fake-audio-capture=<file>` as well. The `provider-echo` plugin with its
+`transcribe` setting on (`qcc plugin set provider-echo transcribe true`) has two recognizers that
+need no service or model: **Echo whole** turns a recording into `heard <n> bytes of <type>`, **Echo
+live** counts the bytes as they come.
 
 ## In a browser
 

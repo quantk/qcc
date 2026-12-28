@@ -299,8 +299,9 @@ Each line: what, how in the SDK, and the permission it needs.
   `on_native_memory_read`; `read-native-memory = true`. A provider offers it with
   the capability `read_native_memory` and `Provider::read_native_memory`.
 - **Speech to text** for the app's voice input: `Plugin::transcriber`, a `Transcriber`
-  that answers `status` (ready, or why not) and `transcribe` (audio bytes, mime, hint →
-  text, usually deferred); `transcription = true`.
+  that answers `recognizers` (what the user can choose from, and its state) and either
+  `transcribe` (a whole recording → text, usually deferred) or, for a `live` one, `open`,
+  `audio` and `finish`, with `transcription::live` meanwhile; `transcription = true`.
 - **Changes to review** for the app's Reviews screen: `Plugin::reviews`, a `Reviews` that
   answers `info`, `list`, `get` and `find` (usually deferred); `reviews = true`.
 - **Threads**: create, read, message and watch threads, their diffs and changes,

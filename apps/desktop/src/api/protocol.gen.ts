@@ -1644,6 +1644,10 @@ export type ProgramStatus = {
 	error?: string | null,
 };
 
+/**
+ *  What the user works on: one or several repositories or folders under a name.
+ *  A thread belongs to at most one project and works in one of its folders.
+ */
 export type Project = {
 	id: ProjectId,
 	name: string,

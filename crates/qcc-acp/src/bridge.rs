@@ -13,7 +13,7 @@
 //! session ACP does not report, so only its call and its result are seen. 2.0 calls the tool
 //! `subagent` (its input names an `agent`) and sends the sub-agent's steps, text and permission
 //! requests in the main session, marked with `_meta["opencode/child-session"]`; they go under the
-//! call, as Claude's ACP agent's do under `_meta.claudeCode.parentToolUseId`.
+//! call.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -1375,14 +1375,10 @@ impl Bridge {
         }));
     }
 
-    /// The sub-agent's call an update belongs to, when a sub-agent sent it: named outright by
-    /// Claude's ACP agent (`_meta.claudeCode.parentToolUseId`); for opencode's child session, the
-    /// open sub-agent call of the session that started it, given the same description, or the
-    /// oldest one with no session yet.
+    /// The sub-agent's call an update belongs to, when a sub-agent sent it: for opencode's child
+    /// session, the open sub-agent call of the session that started it, given the same
+    /// description, or the oldest one with no session yet.
     fn parent_of(&mut self, update: &Value) -> Option<String> {
-        if let Some(call) = update["_meta"]["claudeCode"]["parentToolUseId"].as_str() {
-            return Some(call.to_owned());
-        }
         let child = ChildSession::of(update)?;
         if let Some(call) = self.children.get(&child.id) {
             return Some(call.clone());
@@ -1899,15 +1895,8 @@ mod tests {
             "content": {"type": "text", "text": "hi"}, "_meta": {"opencode/child-session": stray}}));
         assert!(bridge.on_line(&text).deltas.is_empty());
 
-        // Claude's ACP agent names the call outright.
-        let named =
-            update(json!({"sessionUpdate": "tool_call", "toolCallId": "t9", "kind": "read",
-            "title": "read", "status": "pending", "rawInput": {"path": "y"},
-            "_meta": {"claudeCode": {"parentToolUseId": "a1"}}}));
-        assert_eq!(opened_parent(&bridge.on_line(&named)), Some(ItemKey::Provider("a1".into())));
-
         // The calls count their sub-agent's steps.
-        assert_eq!(bridge.tools["a1"].tool_uses, 3);
+        assert_eq!(bridge.tools["a1"].tool_uses, 2);
         assert_eq!(bridge.tools["a2"].tool_uses, 1);
     }
 

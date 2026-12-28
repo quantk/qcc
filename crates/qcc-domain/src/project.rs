@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::ProjectId;
 
-/// What the user works on: one or several repositories or folders under a name.
-/// A thread belongs to at most one project and works in one of its folders.
 /// What a folder belongs to, the same for every copy of one repository: its
 /// worktrees, its main checkout, the paths a link gives it. Not a qcc [`Project`],
 /// which groups folders under a name the user chose.
@@ -22,6 +20,8 @@ pub struct ProjectKey {
     pub root: String,
 }
 
+/// What the user works on: one or several repositories or folders under a name.
+/// A thread belongs to at most one project and works in one of its folders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Project {
     pub id: ProjectId,

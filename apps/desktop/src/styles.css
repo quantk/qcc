@@ -724,8 +724,6 @@ kbd {
   color: var(--text-muted);
 }
 
-/* ----- sidebar screens ----- */
-
 /* ----- plugin UI nodes ----- */
 
 .plugin-view,
@@ -912,23 +910,6 @@ kbd {
   min-width: 0;
 }
 
-.child-card .link {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.child-card .link:hover {
-  text-decoration: underline;
-}
-
 .child-facts,
 .child-time {
   color: var(--text-muted);
@@ -950,27 +931,8 @@ kbd {
   color: var(--text-muted);
 }
 
-.child-card .interaction.pending {
-  border: none;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  background: none;
-  padding: 8px 0 0;
-}
-
-.agent-parent {
-  color: var(--text-muted);
-}
-
 .children > .hint {
   padding: 0;
-}
-
-.agent-parent {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 } /* @layer base */

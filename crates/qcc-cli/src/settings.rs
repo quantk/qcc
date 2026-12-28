@@ -50,9 +50,6 @@ pub(crate) enum SettingsCommand {
         /// offer it exactly when its program is installed (`qcc provider list`).
         #[arg(long, value_name = "on|off|auto")]
         enabled: Option<String>,
-        /// The older name of `--enabled off` (true) and `--enabled auto` (false).
-        #[arg(long, hide = true, conflicts_with = "enabled")]
-        hidden: Option<bool>,
     },
 }
 
@@ -140,7 +137,6 @@ pub(crate) async fn run(
             env,
             unset_env,
             enabled,
-            hidden,
         } => {
             let defaults = settings.providers.entry(ProviderId::new(provider)).or_default();
             if let Some(model) = model {
@@ -170,9 +166,6 @@ pub(crate) async fn run(
                     "auto" => None,
                     other => anyhow::bail!("{other:?} is not `on`, `off` or `auto`"),
                 };
-            }
-            if let Some(hidden) = hidden {
-                defaults.enabled = hidden.then_some(false);
             }
         }
     }

@@ -140,11 +140,6 @@ export function rewindBlocker(turns: Turns, turn: TurnPoint, provider: string, a
   return null;
 }
 
-/** Its place among the thread's ended turns, from 1. */
-export function turnNumber(turns: Turns, turn: TurnPoint): number {
-  return turns.ended.indexOf(turn) + 1;
-}
-
 export function turnOfReply(turns: Turns, itemId: string): TurnPoint | undefined {
   return turns.ended.find((turn) => turn.replyItem === itemId);
 }

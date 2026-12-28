@@ -103,12 +103,12 @@ impl DeltaAssembler {
         std::mem::take(&mut self.violations)
     }
 
-    /// Forget a pending interaction and return the provider-side request id the
-    /// resolution has to be sent back with.
     pub fn pending_request(&self, id: &InteractionId) -> Option<&InteractionRequest> {
         self.interactions.iter().find(|pending| &pending.id == id).map(|pending| &pending.request)
     }
 
+    /// Forget a pending interaction and return the provider-side request id the
+    /// resolution has to be sent back with.
     pub fn take_interaction(&mut self, id: &InteractionId) -> Option<String> {
         let index = self.interactions.iter().position(|pending| &pending.id == id)?;
         Some(self.interactions.remove(index).request_id)

@@ -422,7 +422,7 @@ reached») — прямым JSON-RPC и через отдельный демон
   ведёт для подагента свои текстовые потоки под его вызовом, снимает префикс `<описание>: ` с
   заголовков, считает его вызовы (`tool_uses`) и разворачивает отчёт из `<subagent …>` (и
   `<task …><task_result>` 1.x). Родитель ищется по `parentID` и `description`, вложенные подагенты
-  тоже; `_meta.claudeCode.parentToolUseId` поддержан заодно.
+  тоже.
 - **`todowrite` в 2.x нет** (инструменты 2.0.32: `edit`, `glob`, `grep`, `question`, `read`,
   `shell`, `skill`, `subagent`, `webfetch`, `websearch`, `write`, `execute`). `execute` — «code
   mode»: через него идут и MCP-вызовы (`tools.qtest.secret_word()`), в `rawOutput.metadata.toolCalls`

@@ -2,7 +2,7 @@
 // by it (`qcc comment resolve`).
 
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, RotateCcwIcon, SendIcon, Trash2Icon } from "lucide-react";
-import { type KeyboardEvent, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { latinKey } from "../../../electron/shared.mjs";
 import type { LineComment, Thread } from "../../api/protocol.gen";
@@ -25,28 +25,24 @@ const REQUEST = "Please address my comments on your changes.";
 
 const FLASH_MS = 1600;
 
-export type Review = {
+/** What is said about a diff in the diff itself: the comments of a thread, the questions of a review. */
+export type DiffNotes = {
+  addon: DiffAddon;
+  /** Files with notes adrift in them, shown above their lines. */
+  heads: ReadonlySet<string>;
+  below: ReadonlyMap<string, ReadonlySet<number>>;
+  /** Lines that something is said about, drawn apart from the rest. */
+  marked?: ReadonlyMap<string, ReadonlySet<number>>;
+  /** Where a note is in a file that is read: at a line, above them, not settled yet, or nowhere. */
+  locate: (path: string, id: string) => number | "head" | "settling" | null;
+  flash: (id: string) => void;
+};
+
+export type Review = DiffNotes & {
   comments: readonly LineComment[];
   open: LineComment[];
   elsewhere: LineComment[];
-  addon: DiffAddon;
-  /** Files with comments adrift in them, shown above their lines. */
-  heads: ReadonlySet<string>;
-  below: ReadonlyMap<string, ReadonlySet<number>>;
   placement: Placement;
-  flash: (id: LineComment["id"]) => void;
-};
-
-/** For a diff that is only read. */
-export const NO_REVIEW: Review = {
-  comments: NO_COMMENTS,
-  open: [],
-  elsewhere: [],
-  addon: {},
-  heads: new Set(),
-  below: new Map(),
-  placement: { byFile: new Map(), adrift: new Map(), elsewhere: [] },
-  flash: () => {},
 };
 
 export function useReview(thread: Thread, files: readonly DiffFile[], changed?: ReadonlySet<string>): Review {
@@ -127,8 +123,18 @@ export function useReview(thread: Thread, files: readonly DiffFile[], changed?: 
     [thread, placement, draft, flashed],
   );
 
+  const locate = useCallback(
+    (path: string, id: string) => {
+      const here = (comment: LineComment) => comment.id === id;
+      if (placement.adrift.get(path)?.some(here)) return "head" as const;
+      for (const [index, comments] of placement.byFile.get(path) ?? []) if (comments.some(here)) return index;
+      return null;
+    },
+    [placement],
+  );
+
   const open = useMemo(() => comments.filter((comment) => comment.resolved_at == null), [comments]);
-  return { comments, open, elsewhere: placement.elsewhere, addon, placement, flash, ...marks };
+  return { comments, open, elsewhere: placement.elsewhere, addon, placement, locate, flash, ...marks };
 }
 
 function useSendComments(thread: Thread, review: Review) {
@@ -333,15 +339,28 @@ function CommentList(props: {
   );
 }
 
+/** The card of whatever is said about lines of a diff; `flashed` as it is gone to. */
+export function NoteCard(props: { id: string; settled?: boolean; flashed?: boolean; children: ReactNode }) {
+  return (
+    <div
+      data-comment-id={props.id}
+      className={`flex flex-col gap-1 rounded-md border bg-card px-2.5 py-1.5 text-sm ring-primary transition-shadow duration-300 ${props.settled ? "opacity-70" : ""} ${props.flashed ? "ring-2" : "ring-0"}`}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+export function NoteHead({ children }: { children: ReactNode }) {
+  return <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{children}</div>;
+}
+
 function CommentCard(props: { thread: Thread; comment: LineComment; label?: string; flashed?: boolean }) {
   const { thread, comment, label, flashed = false } = props;
   const resolved = comment.resolved_at != null;
   return (
-    <div
-      data-comment-id={comment.id}
-      className={`flex flex-col gap-1 rounded-md border bg-card px-2.5 py-1.5 text-sm ring-primary transition-shadow duration-300 ${resolved ? "opacity-70" : ""} ${flashed ? "ring-2" : "ring-0"}`}
-    >
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <NoteCard id={comment.id} settled={resolved} flashed={flashed}>
+      <NoteHead>
         {resolved ? <Badge variant="secondary">Resolved</Badge> : <Badge variant="outline">Open</Badge>}
         <CommentAuthorMark comment={comment} />
         {comment.sent_at != null && comment.resolved_at == null && (
@@ -383,7 +402,7 @@ function CommentCard(props: { thread: Thread; comment: LineComment; label?: stri
         >
           <Trash2Icon />
         </Button>
-      </div>
+      </NoteHead>
       <div className={resolved ? "line-through decoration-muted-foreground/50" : undefined}>
         <Markdown text={comment.text} />
       </div>
@@ -392,7 +411,7 @@ function CommentCard(props: { thread: Thread; comment: LineComment; label?: stri
           <Markdown text={comment.resolution} />
         </div>
       )}
-    </div>
+    </NoteCard>
   );
 }
 

@@ -7,7 +7,7 @@ import { store, useApp } from "../../state/store";
 import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
-import { reviewAgent, reviews, useReviews } from "./reader";
+import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -151,7 +151,7 @@ function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startB
     if (!agent) return;
     setStarting(true);
     setError(null);
-    const answer = await store().startReview({ ...at, provider: agent });
+    const answer = await store().startReview({ ...at, ...agentParams(store().getState(), agent) });
     setStarting(false);
     if ("error" in answer) setError(answer.error);
   };

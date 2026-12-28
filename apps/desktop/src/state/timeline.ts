@@ -341,6 +341,7 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     // Shown from the thread itself; a refusal is the answer to who asked.
     case "review/attached":
     case "review/viewed":
+    case "review/question":
     case "task/stopping":
     case "task/stop-failed":
     case "thread/created":

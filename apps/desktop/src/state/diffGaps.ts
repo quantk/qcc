@@ -6,6 +6,9 @@ import { type DiffFile, type DiffLine, HUNK } from "./diff";
 /** Lines one click shows. */
 export const EXPAND_STEP = 20;
 
+/** Lines shown past those asked for by their numbers. */
+const REVEAL_AROUND = 3;
+
 /** How many lines of a gap are shown at its top (under the hunk above) and its bottom (over the hunk below). */
 export type GapReveal = { top: number; bottom: number };
 
@@ -158,6 +161,33 @@ export function expandGap(expansion: Expansion | undefined, id: number, how: Exp
         ? { ...now, top: now.top + EXPAND_STEP }
         : { ...now, bottom: now.bottom + EXPAND_STEP };
   return new Map(expansion).set(id, next);
+}
+
+/**
+ * The expansion that also shows the unchanged lines `from` to `to`, by their numbers in the new
+ * version, each gap opened from its nearer end. The same one when they are shown already.
+ */
+export function revealLines(
+  file: DiffFile,
+  unchanged: Unchanged,
+  expansion: Expansion | undefined,
+  { from, to }: { from: number; to: number },
+): Expansion | undefined {
+  let next = expansion;
+  for (const { id, newFrom, length } of rawGaps(file, unchanged)) {
+    if (length === null) continue;
+    const first = Math.max(from, newFrom) - newFrom;
+    const last = Math.min(to, newFrom + length - 1) - newFrom;
+    if (last < first) continue;
+    const now = expansion?.get(id) ?? { top: 0, bottom: 0 };
+    if (last < now.top || first >= length - now.bottom) continue;
+    const fromTop = last < length - first;
+    const shown = fromTop
+      ? { ...now, top: Math.min(length, last + 1 + REVEAL_AROUND) }
+      : { ...now, bottom: Math.min(length, length - first + REVEAL_AROUND) };
+    next = new Map(next).set(id, shown);
+  }
+  return next;
 }
 
 /** What a gap offers: one button showing it all when it is short, else steps each way and all. */

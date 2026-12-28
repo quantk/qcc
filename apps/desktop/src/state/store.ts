@@ -35,6 +35,7 @@ import type {
   ProviderId,
   ProviderLimits,
   ProviderLimitsError,
+  ReviewAskParams,
   ReviewStartParams,
   SendMode,
   Settings,
@@ -77,6 +78,7 @@ import { sameSettings } from "./settings";
 import { type History, type Place, type TabPlace, amend, settle, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
+import { REVIEW_AGENT, type ReviewAgent } from "./reviewQuestions";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
@@ -1203,6 +1205,27 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
+  /** A refusal comes back to the field the question is in. */
+  async ask(params: ReviewAskParams): Promise<{ thread: Thread } | { error: string }> {
+    try {
+      const { thread } = await this.api.call("review.ask", params);
+      this.mergeThreads([thread]);
+      return { thread };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  async setQuestionDone(threadId: ThreadId, done: boolean): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.set_question_done", { thread_id: threadId, done }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
+  async deleteQuestion(threadId: ThreadId): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.delete_question", { thread_id: threadId }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
   async fork(params: ThreadForkParams): Promise<Thread | null> {
     const result = await this.attempt(() => this.api.call("thread.fork", params));
     if (!result) return null;
@@ -1465,6 +1488,8 @@ export class AppStore {
       this.api.call("thread.set_agent", { thread_id: threadId, provider, model, effort }),
     );
     if (result) this.mergeThreads([result.thread]);
+    // The next review starts with it.
+    if (result?.thread.review) saveJson(REVIEW_AGENT, { provider, model, effort } satisfies ReviewAgent);
     return result !== null;
   }
 

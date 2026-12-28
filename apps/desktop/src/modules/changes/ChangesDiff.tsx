@@ -27,7 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import type { ChangedFile, LineComment, Thread } from "../../api/protocol.gen";
+import type { ChangedFile, Thread } from "../../api/protocol.gen";
 import { type ChangesState, type ThreadChangesReader, isBinary, shownDiffs } from "../../state/changes";
 import type { CommentStop } from "../../state/commentNav";
 import type { DiffFile, DiffLine } from "../../state/diff";
@@ -68,10 +68,12 @@ import {
 } from "../../ui/kit/SourceCode";
 import { useSourceSurface } from "../../ui/kit/sourceSessions";
 import type { LineSpan } from "../../state/sourceText";
+import { type LineSelect, useLineSelect } from "./useLineSelect";
 import { type SourceDecoration, type SourceDocument, type SourceStatus, matchesShortcut } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 import { ChangesSearch } from "./ChangesSearch";
-import type { Review } from "./review";
+import type { DiffNotes } from "./review";
+import { cn } from "@/lib/utils";
 
 const READ_AHEAD = 80;
 
@@ -87,8 +89,13 @@ const UNDER_HEADER = 31 + LINE_HEIGHT;
 
 export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
 
-/** `jump` brings a file into view, `fold` folds or unfolds it. */
-export type DiffHandle = { jump: (path: string) => void; fold: (path: string, folded: boolean) => void };
+/** `jump` brings a file into view, `show` a note on one, `top` what is before them; `fold` folds or unfolds a file. */
+export type DiffHandle = {
+  jump: (path: string) => void;
+  show: (path: string, id: string) => void;
+  top: () => void;
+  fold: (path: string, folded: boolean) => void;
+};
 
 type Anchor = { key: string; offset: number; header: string; headerOffset: number };
 
@@ -97,6 +104,7 @@ export function ChangesDiff({
   reader,
   state,
   review,
+  select,
   lead,
   bar,
   inset,
@@ -109,7 +117,9 @@ export function ChangesDiff({
   thread: Thread;
   reader: ThreadChangesReader;
   state: ChangesState;
-  review: Review;
+  review: DiffNotes;
+  /** Lets lines be picked by their numbers, and by selecting their text. */
+  select?: LineSelect;
   /** Content before the diff. */
   lead: ReactNode;
   /** Stays above the diff as it scrolls; `go` brings a comment into view. */
@@ -283,7 +293,6 @@ export function ChangesDiff({
   const toggle = useCallback((path: string, open: boolean) => {
     setOpened((current) => new Map(current).set(path, open));
   }, []);
-  useImperativeHandle(handle, () => ({ jump, fold: (path, folded) => toggle(path, !folded) }), [jump, toggle]);
 
   // A file opened whole is scrolled to its first change once read; otherwise the
   // lines before it push the change out of sight.
@@ -346,15 +355,26 @@ export function ChangesDiff({
 
   // A comment stepped to from the bar: open and read its file, then scroll the line under
   // the stuck header.
-  const seeking = useRef<{ id: LineComment["id"]; path: string } | null>(null);
+  const seeking = useRef<{ id: string; path: string } | null>(null);
   const [seekSeq, setSeekSeq] = useState(0);
-  const goToComment = useCallback(
-    (stop: CommentStop) => {
-      seeking.current = { id: stop.comment.id, path: stop.path };
-      toggle(stop.path, true);
+  const show = useCallback(
+    (path: string, id: string) => {
+      seeking.current = { id, path };
+      toggle(path, true);
       setSeekSeq((seq) => seq + 1);
     },
     [toggle],
+  );
+  const goToComment = useCallback((stop: CommentStop) => show(stop.path, stop.comment.id), [show]);
+  const toTop = useCallback(() => {
+    seeking.current = null;
+    anchor.current = null;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, []);
+  useImperativeHandle(
+    handle,
+    () => ({ jump, show, top: toTop, fold: (path, folded) => toggle(path, !folded) }),
+    [jump, show, toTop, toggle],
   );
   useLayoutEffect(() => {
     const want = seeking.current;
@@ -365,25 +385,20 @@ export function ChangesDiff({
     const read = fileOf(want.path) !== undefined;
     let key = header;
     let room = 0;
-    if (read) {
-      if (review.placement.adrift.get(want.path)?.some((comment) => comment.id === want.id)) {
-        key = `h:${want.path}`;
-        room = UNDER_HEADER - LINE_HEIGHT;
-      } else {
-        for (const [index, here] of review.placement.byFile.get(want.path) ?? []) {
-          if (!here.some((comment) => comment.id === want.id)) continue;
-          key = `l:${want.path}:${index}`;
-          room = UNDER_HEADER;
-          break;
-        }
-      }
+    const place = read ? review.locate(want.path, want.id) : null;
+    if (place === "head") {
+      key = `h:${want.path}`;
+      room = UNDER_HEADER - LINE_HEIGHT;
+    } else if (typeof place === "number") {
+      key = `l:${want.path}:${place}`;
+      room = UNDER_HEADER;
     }
     const at = rows.findIndex((row) => row.key === key);
     const start = virtualizer.measurementsCache[at + 1]?.start;
     if (at < 0 || start === undefined) return;
     anchor.current = { key, offset: room, header, headerOffset: 0 };
     element.scrollTop = start - room;
-    if (read || failed) {
+    if ((read && place !== "settling") || failed) {
       seeking.current = null;
       if (read) review.flash(want.id);
     }
@@ -472,6 +487,7 @@ export function ChangesDiff({
     });
     return spans;
   }, [rows]);
+  const picking = useLineSelect(scrollRef, select);
   const top = virtualizer.scrollOffset ?? 0;
   const currentPath =
     landed.current && Math.abs(landed.current.top - top) < 1 ? landed.current.path : (rowAt(rows, virtualizer.measurementsCache, top)?.path ?? null);
@@ -515,10 +531,16 @@ export function ChangesDiff({
         // The background makes the scrolled layer opaque, so Chromium scrolls it off the main thread.
         className="min-h-0 flex-1 overflow-auto bg-background outline-none [overflow-anchor:none]"
         onScroll={remember}
-        onClick={(event) => clickSource(event, sessions)}
+        onPointerDown={picking.onPointerDown}
+        onMouseDown={picking.onMouseDown}
+        onClick={(event) => {
+          if (!picking.onClick(event)) clickSource(event, sessions);
+        }}
         onMouseMove={(event) => hoverSource(event, sessions)}
         onMouseLeave={() => leaveSource(sessions)}
-        onKeyDown={(event) => keySource(event, sessions)}
+        onKeyDown={(event) => {
+          if (!select?.onKey?.(event)) keySource(event, sessions);
+        }}
       >
         {stuck && stuckRow?.kind === "file" && (
           // Zero height so the rows under it keep their places.
@@ -576,6 +598,9 @@ export function ChangesDiff({
                   viewWidth={viewWidth}
                   start={item.start}
                   pick={review.addon.pick && (review.addon.canPick?.(file, row.index) ?? true) ? review.addon.pick : undefined}
+                  pickLabel={select?.label}
+                  marked={picking.holds(row.path, row.index) || (review.marked?.get(row.path)?.has(row.index) ?? false)}
+                  numbered={select !== undefined}
                   gap={file.gaps?.get(row.index)}
                   gapReading={state.wholes.get(row.path)?.state === "reading"}
                   gapError={wholeError(state, row.path)}
@@ -744,6 +769,9 @@ const LineRow = memo(function LineRow({
   viewWidth,
   start,
   pick,
+  pickLabel = "Comment on this line",
+  marked,
+  numbered,
   gap,
   gapReading,
   gapError,
@@ -760,13 +788,21 @@ const LineRow = memo(function LineRow({
   viewWidth: number;
   start: number;
   pick?: (file: DiffFile, index: number) => void;
+  pickLabel?: string;
+  marked: boolean;
+  /** Lines are picked by their numbers. */
+  numbered: boolean;
   /** Unchanged lines hidden here, which the gutter offers to show. */
   gap?: Gap;
   gapReading?: boolean;
   gapError?: string;
   expand: (path: string, gap: number, how: ExpandHow) => void;
 }) {
-  const number = "flex-none pr-1.5 text-right text-muted-foreground opacity-70 select-none";
+  const number = cn(
+    "flex-none pr-1.5 text-right text-muted-foreground select-none",
+    marked ? "text-foreground" : "opacity-70",
+    numbered && "cursor-pointer hover:text-foreground hover:opacity-100",
+  );
   return (
     <div
       className="absolute top-0 left-0 flex w-full"
@@ -787,7 +823,11 @@ const LineRow = memo(function LineRow({
         <div className="h-full flex-none bg-background" style={{ width: inset }} />
       </div>
       <div
-        className={`group/line flex h-full min-w-0 flex-1 border-x border-transparent whitespace-pre ${lineTone[line.kind]}`}
+        className={cn(
+          "group/line flex h-full min-w-0 flex-1 border-x border-transparent whitespace-pre",
+          lineTone[line.kind],
+          marked && "bg-(--brand-bg)",
+        )}
         style={{ marginLeft: inset, marginRight: inset }}
       >
         {line.kind === "hunk" || line.kind === "note" ? (
@@ -806,15 +846,15 @@ const LineRow = memo(function LineRow({
           </>
         ) : (
           <>
-            <span className={`relative ${number}`} style={{ width: gutter }}>
+            <span className={cn("relative", number)} style={{ width: gutter }} data-line-number="">
               {pick && (
                 <Button
                   variant="ghost"
                   size="icon-xs"
                   data-touch-hit="off"
                   className="absolute top-0 left-0.5 size-[1.45em] bg-muted opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100"
-                  title="Comment on this line"
-                  aria-label="Comment on this line"
+                  title={pickLabel}
+                  aria-label={pickLabel}
                   onClick={() => pick(file, index)}
                 >
                   <MessageSquarePlusIcon />
@@ -822,7 +862,7 @@ const LineRow = memo(function LineRow({
               )}
               {line.oldNo}
             </span>
-            <span className={number} style={{ width: gutter }}>
+            <span className={number} style={{ width: gutter }} data-line-number="">
               {line.newNo}
             </span>
             <span className="flex-1 px-1.5">
@@ -914,7 +954,7 @@ function PinnedRow({
   changed: ChangedFile | undefined;
   file: DiffFile | undefined;
   state: ChangesState;
-  review: Review;
+  review: DiffNotes;
   toggle: (path: string, open: boolean) => void;
   showWhole: (path: string, on: boolean) => void;
   fileActions?: FileActions;

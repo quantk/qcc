@@ -266,7 +266,8 @@ function SelectorBody(props: { thread: Thread; onChosen?: () => void; onSwitch: 
   const choose = async (item: SelectorItem) => {
     const change = agentChange(thread, item.provider, item.model, lists[item.provider]?.items ?? []);
     if (!change) return onChosen?.();
-    if (change.switches) return props.onSwitch(change);
+    // An agent that never ran has nothing to lose by the switch.
+    if (change.switches && (thread.provider_session || thread.last_turn_status)) return props.onSwitch(change);
     setSaving(true);
     const done = await store().setAgent(thread.id, change.provider, change.model, change.effort);
     setSaving(false);

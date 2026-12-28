@@ -1,9 +1,12 @@
-import { CheckIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MessageCircleQuestionIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { ChangedFile } from "../../api/protocol.gen";
+import type { ChangedFile, Thread, ThreadId } from "../../api/protocol.gen";
 import { type ReviewNode, linesOf, reviewTree, viewedCount } from "../../state/reviews";
-import { ChangeKindMark, DiffStat, EmptyLine } from "../../ui/kit";
+import { placeName } from "../../state/codePlace";
+import { type QuestionState, fileQuestions, questionLabel, questionState, questionTone } from "../../state/reviewQuestions";
+import { threadTitle } from "../../state/selectors";
+import { ChangeKindMark, DiffStat, EmptyLine, SectionHeading, StatusDot } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Progress } from "@/components/ui/progress";
@@ -18,8 +21,12 @@ export function ReviewFiles(props: {
   current: string | null;
   viewed: ReadonlySet<string>;
   open: (path: string) => void;
+  questions: readonly Thread[];
+  outdated: ReadonlySet<ThreadId>;
+  goTo: (question: Thread) => void;
 }) {
-  const { files, current, viewed, open } = props;
+  const { files, current, viewed, open, questions } = props;
+  const asked = useMemo(() => fileQuestions(questions), [questions]);
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const words = query.trim().toLowerCase();
@@ -60,9 +67,10 @@ export function ReviewFiles(props: {
       </div>
       <ul ref={list} className="min-h-0 flex-1 overflow-y-auto pb-2 text-sm">
         {/* A filter shows what it found, folded away or not. */}
-        <Nodes nodes={tree} depth={0} folded={words ? NONE : folded} toggle={toggle} current={current} viewed={viewed} open={open} />
+        <Nodes nodes={tree} depth={0} folded={words ? NONE : folded} toggle={toggle} current={current} viewed={viewed} asked={asked} open={open} />
         {tree.length === 0 && words && <EmptyLine className="px-3 py-1">No file matches.</EmptyLine>}
       </ul>
+      <QuestionList questions={questions} outdated={props.outdated} goTo={props.goTo} />
       <div className="flex flex-none flex-col gap-1.5 border-t px-3 py-2.5 text-meta text-muted-foreground">
         <span className="tabular-nums">
           {done} of {plural(files.length, "file")} viewed
@@ -73,6 +81,47 @@ export function ReviewFiles(props: {
   );
 }
 
+/** Where each question stands and how it is going; a click goes to it. */
+function QuestionList(props: { questions: readonly Thread[]; outdated: ReadonlySet<ThreadId>; goTo: (question: Thread) => void }) {
+  const { questions, outdated, goTo } = props;
+  return (
+    <section className="flex max-h-2/5 flex-none flex-col border-t pt-2.5 pb-1.5">
+      <SectionHeading count={questions.length > 0 ? questions.length : undefined} className="flex-none px-3 pb-1">
+        Your questions
+      </SectionHeading>
+      {questions.length === 0 ? (
+        <EmptyLine className="px-3 pb-1">Select lines or a name in the code and ask: the answer stays there.</EmptyLine>
+      ) : (
+        <ul className="min-h-0 overflow-y-auto text-sm">
+          {questions.map((question) => {
+            const state = questionState(question);
+            return (
+              <li key={question.id}>
+                <button type="button" className={cn(ROW, "items-baseline gap-2 pl-3")} title={threadTitle(question)} onClick={() => goTo(question)}>
+                  <StatusDot tone={questionTone[state]} title={questionLabel[state]} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn("truncate", state === "done" && "text-muted-foreground")}>{threadTitle(question)}</span>
+                    <span className="truncate text-meta text-muted-foreground">
+                      {[placeName(question.question?.place), ...(outdated.has(question.id) ? ["outdated"] : [])].join(" · ")}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const ASKED_TONE: Partial<Record<QuestionState, string>> = {
+  waiting: "text-info",
+  limited: "text-info",
+  failed: "text-destructive",
+  working: "text-primary",
+};
+
 const NONE: ReadonlySet<string> = new Set();
 
 type Shared = {
@@ -80,6 +129,7 @@ type Shared = {
   toggle: (path: string) => void;
   current: string | null;
   viewed: ReadonlySet<string>;
+  asked: ReturnType<typeof fileQuestions>;
   open: (path: string) => void;
 };
 
@@ -87,7 +137,7 @@ const ROW =
   "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-none border-0 bg-transparent py-1 pr-3 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset narrow:min-h-touch";
 
 function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<ChangedFile>[]; depth: number } & Shared) {
-  const { folded, toggle, current, viewed, open } = shared;
+  const { folded, toggle, current, viewed, asked, open } = shared;
   const paddingLeft = 10 + depth * INDENT;
   return nodes.map((node) => {
     if (node.type === "folder") {
@@ -113,6 +163,8 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
     }
     const { file } = node;
     const seen = viewed.has(file.path);
+    const questions = asked.get(file.path);
+    const said = questions && `${plural(questions.count, "question")}: ${questionLabel[questions.state].toLowerCase()}`;
     return (
       <li key={node.path}>
         <button
@@ -129,6 +181,11 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
             <ChangeKindMark kind={file.kind} className="w-3.5 flex-none text-center text-meta" />
           )}
           <span className={cn("min-w-0 flex-1 truncate font-mono text-code", seen && "text-muted-foreground")}>{node.name}</span>
+          {questions && (
+            <span className="flex-none" title={said}>
+              <MessageCircleQuestionIcon aria-label={said} className={cn("size-3.5", ASKED_TONE[questions.state] ?? "text-muted-foreground")} />
+            </span>
+          )}
           {file.additions != null && (
             <span className="flex-none text-xs">
               <DiffStat additions={file.additions} deletions={file.deletions ?? 0} />

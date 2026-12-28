@@ -11,7 +11,7 @@ import type {
 } from "../api/protocol.gen";
 import { ALL, sameScope, scopeHolds } from "./changeScope";
 import { type DiffFile, parseDiff } from "./diff";
-import { type ExpandHow, type Expansion, expandFile, expandGap, unchangedLines } from "./diffGaps";
+import { type ExpandHow, type Expansion, expandFile, expandGap, revealLines, unchangedLines } from "./diffGaps";
 
 /** Files with more changed lines than this start folded; their diff is read when opened. */
 export const FOLD_ABOVE = 400;
@@ -276,6 +276,16 @@ export function withExpanded(state: ChangesState, path: string, gap: number, how
   return { ...state, expansions };
 }
 
+/** Shows unchanged lines hidden between the hunks, by their numbers in the new version. */
+export function withRevealed(state: ChangesState, path: string, lines: { from: number; to: number }): ChangesState {
+  const diff = state.diffs.get(path);
+  const whole = state.wholes.get(path);
+  if (whole?.state !== "read" || (diff?.state !== "read" && diff?.state !== "reading") || !diff.file || diff.full) return state;
+  const before = state.expansions.get(path);
+  const after = revealLines(diff.file, unchangedLines(whole.file), before, lines);
+  return after === before || !after ? state : { ...state, expansions: new Map(state.expansions).set(path, after) };
+}
+
 /** Asked for when a gap is expanded and not read yet, or read and failed. */
 export function needsWhole(state: ChangesState, path: string): boolean {
   const whole = state.wholes.get(path);
@@ -400,6 +410,15 @@ export class ThreadChangesReader {
   expand(path: string, gap: number, how: ExpandHow) {
     this.set(withExpanded(this.state, path, gap, how));
     if (needsWhole(this.state, path)) this.readWhole(path);
+  }
+
+  /** Reads the whole file, once, for the lines its diff leaves out. */
+  wantWhole(path: string) {
+    if (!this.state.wholes.has(path)) this.readWhole(path);
+  }
+
+  reveal(path: string, lines: { from: number; to: number }) {
+    this.set(withRevealed(this.state, path, lines));
   }
 
   private readWhole(path: string) {

@@ -1,9 +1,10 @@
 // A thread opened for a review: the change in full, with no conversation. Its agent does not run.
 
-import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
+import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
 import { tabsOf } from "../../state/openTabs";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { store, useApp } from "../../state/store";
@@ -12,10 +13,11 @@ import { DiffStat, EmptyState, PanelToggle, useChanges } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
-import { NO_REVIEW } from "../changes/review";
+import { ModelChip } from "../thread-controls/ModelSelect";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
 import { ReviewFiles } from "./ReviewFiles";
-import { reviewAgent, reviews, useReviews } from "./reader";
+import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
+import { useQuestions } from "./useQuestions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,12 +25,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 export const REVIEWS_VIEW = "reviews";
 
-export function ReviewScreen({ thread, timeline }: ThreadContext) {
+export function ReviewScreen(context: ThreadContext) {
+  const { thread, timeline } = context;
   const { review, environment } = thread;
   if (!review) return null;
   return (
     <div className="@container/review flex min-h-0 flex-1 flex-col">
-      <Head threadId={thread.id} review={review} />
+      <Head context={context} review={review} />
       {environment?.state === "ready" ? (
         <Change key={review.head} thread={thread} review={review} />
       ) : environment?.state === "removed" ? (
@@ -63,7 +66,9 @@ function useNowOnServer({ plugin, id }: ThreadReview) {
   return (useReviews().details.get(reviewKey({ plugin, id })) ?? NO_DETAIL).result?.review;
 }
 
-function Head({ threadId, review }: { threadId: ThreadId; review: ThreadReview }) {
+function Head({ context, review }: { context: ThreadContext; review: ThreadReview }) {
+  const { thread } = context;
+  const threadId: ThreadId = thread.id;
   const panel = useApp((state) => (tabsOf(state.threadTabs, threadId).open.length > 0 ? store().panelShown() : null));
   const now = useNowOnServer(review);
   const service = useApp((state) => state.allPlugins.find((info) => info.id === review.plugin)?.review_source?.name);
@@ -89,9 +94,20 @@ function Head({ threadId, review }: { threadId: ThreadId; review: ThreadReview }
             {now && now.state !== "open" && <Badge variant="secondary">{now.state}</Badge>}
           </p>
         </div>
-        <span className="min-w-0 max-w-full @max-[759px]/review:hidden @min-[760px]/review:max-w-2/5">
+        <span className="min-w-0 max-w-full @max-[899px]/review:hidden @min-[900px]/review:max-w-2/5">
           <Branches source={review.source_branch} target={review.target_branch} />
         </span>
+        {thread.environment?.state === "ready" && (
+          <>
+            <span className="flex min-w-0 items-center gap-1">
+              <ModelChip {...context} />
+            </span>
+            <Button variant="outline" size="sm" title="Ask about the whole change" onClick={() => moveAskDraft(threadId, null, true)}>
+              <MessageCircleQuestionIcon />
+              <span className="@max-[1099px]/review:sr-only">Ask about the whole change</span>
+            </Button>
+          </>
+        )}
         <OpenOutside url={review.url} name={service} />
         {panel !== null && <PanelToggle open={panel} />}
       </header>
@@ -116,7 +132,11 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
   const retry = async () => {
     setTrying(true);
     setError(null);
-    const answer = await store().startReview({ plugin: review.plugin, id: review.id, provider: agent ?? thread.provider });
+    const answer = await store().startReview({
+      plugin: review.plugin,
+      id: review.id,
+      ...agentParams(store().getState(), agent ?? thread.provider),
+    });
     setTrying(false);
     if ("error" in answer) setError(answer.error);
   };
@@ -140,6 +160,12 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
   const diff = useRef<DiffHandle>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
+  const { notes, select, lead, questions, outdated, go } = useQuestions(thread, reader, state, diff);
+  // The field for the whole change opens over the diff, wherever that was scrolled to.
+  const wide = useAskDraft(thread.id)?.place === null;
+  useEffect(() => {
+    if (wide) diff.current?.top();
+  }, [wide]);
   const files = changes?.files ?? [];
   const mark = useCallback(
     (path: string, on: boolean) => {
@@ -176,12 +202,28 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
       </Middle>
     );
   }
-  const tree = (open: (path: string) => void) => <ReviewFiles files={files} current={current} viewed={viewed} open={open} />;
+  const tree = (leave: () => void) => (
+    <ReviewFiles
+      files={files}
+      current={current}
+      viewed={viewed}
+      open={(path) => {
+        leave();
+        jump(path);
+      }}
+      questions={questions}
+      outdated={outdated}
+      goTo={(question) => {
+        leave();
+        go(question);
+      }}
+    />
+  );
   const jump = (path: string) => diff.current?.jump(path);
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Changed files" className="hidden w-64 flex-none flex-col border-r bg-muted @min-[760px]/review:flex @min-[1100px]/review:w-72">
-        {tree(jump)}
+        {tree(() => {})}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Beside a narrow diff there is no room for the tree: it opens over it. */}
@@ -193,10 +235,7 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
               <ChevronDownIcon />
             </PopoverTrigger>
             <PopoverContent align="start" className="flex h-[min(480px,60vh)] w-80 max-w-[calc(100vw-2rem)] flex-col gap-0 p-0">
-              {tree((path) => {
-                setListed(false);
-                jump(path);
-              })}
+              {tree(() => setListed(false))}
             </PopoverContent>
           </Popover>
           <span className="text-meta">
@@ -207,13 +246,19 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
           thread={thread}
           reader={reader}
           state={state}
-          review={NO_REVIEW}
+          review={notes}
+          select={select}
           folded={viewed}
           fileActions={actions}
           inset={12}
           handle={diff}
           onCurrent={setCurrent}
-          lead={files.length === 0 ? <p className="hint">This change has no files.</p> : null}
+          lead={
+            <div className="flex max-w-2xl flex-col gap-2 empty:hidden">
+              {files.length === 0 && <p className="hint">This change has no files.</p>}
+              {lead}
+            </div>
+          }
         />
       </div>
     </div>

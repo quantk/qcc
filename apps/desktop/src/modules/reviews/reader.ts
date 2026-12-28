@@ -2,7 +2,9 @@
 
 import { useSyncExternalStore } from "react";
 
-import { NEW_THREAD_MEMORY, readNewThreadMemory, startingProvider } from "../../state/newThread";
+import type { ProviderId } from "../../api/protocol.gen";
+import { NEW_THREAD_MEMORY, agentChoice, readNewThreadMemory, startingProvider } from "../../state/newThread";
+import { REVIEW_AGENT, readReviewAgent, reviewMemory, reviewSettings } from "../../state/reviewQuestions";
 import { isMissing } from "../../state/agents";
 import { ReviewsReader, type ReviewsState } from "../../state/reviews";
 import { pickableProviders } from "../../state/selectors";
@@ -58,9 +60,22 @@ export function watchReviews(): () => void {
   };
 }
 
-/** The agent a review's thread is for, which runs only once it is written to. */
-export function reviewAgent({ plugins, agents, settings }: AppState): string | undefined {
+const pickedAgent = () => readReviewAgent(readJson(REVIEW_AGENT));
+
+/**
+ * The agent a review starts with, which runs only once it is asked something: the one last
+ * picked on a review, else the one a new thread would start with.
+ */
+export function reviewAgent({ plugins, agents, settings }: AppState): ProviderId | undefined {
   const installed = pickableProviders(plugins, agents).filter(({ id }) => !isMissing(agents, id));
-  const memory = readNewThreadMemory(readJson(NEW_THREAD_MEMORY));
-  return startingProvider(memory, settings?.settings, installed, null, agents?.default_provider);
+  const picked = pickedAgent();
+  const memory = reviewMemory(readNewThreadMemory(readJson(NEW_THREAD_MEMORY)), picked);
+  return startingProvider(memory, reviewSettings(settings?.settings, picked), installed, null, agents?.default_provider);
+}
+
+/** What a review is started with for that agent. */
+export function agentParams(state: AppState, provider: ProviderId): { provider: ProviderId; model: string | null; effort: string | null } {
+  const memory = reviewMemory(readNewThreadMemory(readJson(NEW_THREAD_MEMORY)), pickedAgent());
+  const { model, effort } = agentChoice(memory, state.settings?.settings, provider, state.models[provider]);
+  return { provider, model, effort };
 }

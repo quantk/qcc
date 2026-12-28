@@ -10,6 +10,7 @@ use qcc_plugin_host::{
 };
 use qcc_protocol::methods::Empty;
 use qcc_protocol::paths;
+use qcc_store::StoreError;
 
 use super::{Action, Command, Core, Responder, now_ms};
 use crate::handover;
@@ -145,7 +146,19 @@ impl Core {
         let resumed = resumed && fork_at.is_none();
         let prompt = match prompt {
             Some(UserInput { text, notes, attachments, origin }) if thread.handover => {
-                Some(UserInput { text: self.handover_prompt(id, text), notes, attachments, origin })
+                match self.handover_prompt(id, text) {
+                    Ok(text) => Some(UserInput { text, notes, attachments, origin }),
+                    // An agent started without the conversation would not know it
+                    // is missing. The message stays journaled for the next one.
+                    Err(error) => {
+                        tracing::error!(thread = %id, %error, "cannot read the conversation");
+                        let message = format!(
+                            "cannot read the conversation to hand over to the agent: {error}"
+                        );
+                        self.session_failed(id, message);
+                        return;
+                    }
+                }
             }
             prompt => prompt,
         };
@@ -280,8 +293,8 @@ impl Core {
             .collect()
     }
 
-    fn handover_prompt(&self, id: &ThreadId, message: String) -> String {
-        let events = self.store.events(id, 0).unwrap_or_default();
+    fn handover_prompt(&self, id: &ThreadId, message: String) -> Result<String, StoreError> {
+        let events = self.store.events(id, 0)?;
         // The agent that had the thread before the latest change.
         let mut providers = events.iter().filter_map(|event| match &event.payload {
             EventPayload::ThreadCreated { thread } => Some(thread.provider.clone()),
@@ -324,12 +337,12 @@ impl Core {
                 },
             ))
         };
-        let mut history = self.store.transcript(id, false).unwrap_or_default();
+        let mut history = self.store.transcript(id, false)?;
         // The message itself was journaled before the session was asked to start.
         if history.last().is_some_and(|last| last.role == Role::User && last.text == message) {
             history.pop();
         }
-        handover::prompt(&reason, &history, &message)
+        Ok(handover::prompt(&reason, &history, &message))
     }
 
     pub(super) fn session_start_finished(

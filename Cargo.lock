@@ -2342,6 +2342,7 @@ dependencies = [
  "qcc-domain",
  "qrcode",
  "rpassword",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

@@ -32,6 +32,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 
 [dev-dependencies]
+rusqlite.workspace = true
 # A fake MCP server that signs in with OAuth.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "form", "query"] }
 base64.workspace = true

@@ -1463,6 +1463,66 @@ fn a_worktree_gives_its_work_back_applied_or_merged() {
 }
 
 #[test]
+fn an_agent_never_takes_over_without_the_conversation_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let repo = repo(dir.path(), &[("README.md", "hello\n")]);
+    let daemon = Daemon::start(&data);
+    let cwd = repo.to_str().unwrap();
+    let args = [
+        "thread",
+        "spawn",
+        "--provider",
+        "echo",
+        "--cwd",
+        cwd,
+        "--prompt",
+        "hi",
+        "--follow",
+        "--json",
+    ];
+    let output = daemon.qcc(&args);
+    assert!(output.ok, "{}", output.stderr);
+    let id = output.json_lines()[0]["thread_id"].as_str().unwrap().to_owned();
+    let moved = daemon.qcc(&["thread", "isolate", &id]);
+    assert!(moved.ok, "{}", moved.stderr);
+    daemon.wait_for(&id, "environment/ready");
+
+    let journal = rusqlite::Connection::open(data.join("qcc.db")).unwrap();
+    journal.busy_timeout(Duration::from_secs(10)).unwrap();
+    let first = "thread_id = ?1 AND seq = 1";
+    let kept: String = journal
+        .query_row(&format!("SELECT payload FROM events WHERE {first}"), [&id], |row| row.get(0))
+        .unwrap();
+    let rewrite = |payload: &str| {
+        let sql = format!("UPDATE events SET payload = ?2 WHERE {first}");
+        journal.execute(&sql, [&id, payload]).unwrap();
+    };
+    rewrite(r#"{"type": "from/the-future"}"#);
+
+    assert!(daemon.qcc(&["thread", "send", &id, "remember the milk"]).ok);
+    // `thread show` reads the journal, which is what fails here.
+    let status =
+        || daemon.qcc(&["thread", "list", "--json"]).json()["threads"][0]["status"].clone();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while status() != "failed" {
+        assert!(Instant::now() < deadline, "{}", status());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    rewrite(&kept);
+    let events = daemon.events(&id);
+    let error = events.iter().find(|event| event["type"] == "provider/error").unwrap();
+    assert!(error["message"].as_str().unwrap().contains("cannot read the conversation"), "{error}");
+    assert_eq!(types(&events).iter().filter(|kind| **kind == "session/started").count(), 1);
+
+    // Neither stuck nor forgetful: the next agent is told what was said.
+    let next = daemon.qcc(&["thread", "send", &id, "go on", "--follow", "--json"]);
+    assert!(next.ok, "{} {}", next.stderr, next.stdout);
+    let reply = daemon.qcc(&["thread", "show", &id]).stdout;
+    assert!(reply.contains("remember the milk"), "{reply}");
+}
+
+#[test]
 fn a_thread_moves_into_a_worktree_with_its_uncommitted_work() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");

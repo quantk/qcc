@@ -63,8 +63,10 @@
 //! weekly 20%.
 //!
 //! With its `transcribe` setting on it also stands in for voice input (permission
-//! `transcription`): a recording becomes `heard <n> bytes of <mime>`, or the hint
-//! when one is given, so voice input can be tried without a service.
+//! `transcription`), so that it can be tried without a service or a model. Its recognizer
+//! `whole` makes `heard <n> bytes of <mime>` of a recording, or the hint when one is given;
+//! `live`, which has to be installed first, counts the bytes while they come. A recording
+//! of an odd number of bytes fails when it ends.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -101,6 +103,10 @@ const SLOW_TICK_MS: u64 = 10;
 struct Echo {
     sessions: HashMap<String, Session>,
     settings: Vec<(String, String)>,
+    /// Whether the `live` recognizer was installed.
+    live_installed: bool,
+    /// Bytes heard so far, by recording.
+    recordings: HashMap<u64, usize>,
 }
 
 fn mcp_line(server: &McpServer) -> String {
@@ -1449,27 +1455,79 @@ impl Ui for Echo {
     }
 }
 
+impl Echo {
+    fn transcribes(&self) -> bool {
+        self.settings.iter().any(|(id, value)| id == "transcribe" && value == "true")
+    }
+}
+
 impl Transcriber for Echo {
-    fn status(&mut self) -> Result<TranscriberStatus, String> {
-        let on = self.settings.iter().any(|(id, value)| id == "transcribe" && value == "true");
-        Ok(if on {
-            TranscriberStatus::Ready
+    fn recognizers(&mut self) -> Result<Reply<Vec<Recognizer>>, String> {
+        if !self.transcribes() {
+            return Ok(Reply::Now(Vec::new()));
+        }
+        let recognizer = |id: &str, live, size, state| Recognizer {
+            id: id.into(),
+            name: format!("Echo {id}"),
+            description: "Counts the bytes".into(),
+            place: RecognizerPlace::ThisComputer,
+            live,
+            size,
+            state,
+        };
+        let live = if self.live_installed {
+            RecognizerState::Ready
         } else {
-            TranscriberStatus::Unavailable(
-                "The echo agent turns speech into text only with its Voice input setting on."
-                    .into(),
-            )
-        })
+            RecognizerState::NotInstalled(UnfinishedInstall { done: 0, error: None })
+        };
+        Ok(Reply::Now(vec![
+            recognizer("whole", false, None, RecognizerState::Ready),
+            recognizer("live", true, Some(1_000_000), live),
+        ]))
     }
 
     fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String> {
-        if let TranscriberStatus::Unavailable(why) = self.status()? {
-            return Err(why);
-        }
         Ok(Reply::Now(match request.hint {
             Some(hint) => hint,
             None => format!("heard {} bytes of {}", request.audio.len(), request.mime),
         }))
+    }
+
+    fn open(&mut self, open: OpenRecording) -> Result<(), String> {
+        self.recordings.insert(open.recording, 0);
+        Ok(())
+    }
+
+    fn audio(&mut self, audio: RecordingAudio) {
+        let Some(heard) = self.recordings.get_mut(&audio.recording) else { return };
+        let committed = if *heard > 0 { format!("heard {heard}") } else { String::new() };
+        *heard += audio.pcm.len();
+        let draft = format!("and {} more", audio.pcm.len());
+        let _ =
+            transcription::live(audio.recording, &LiveText { committed, draft, loading: false });
+    }
+
+    fn finish(&mut self, recording: u64) -> Result<Reply<String>, String> {
+        match self.recordings.remove(&recording) {
+            Some(heard) if heard % 2 == 0 => Ok(Reply::Now(format!("heard {heard} bytes"))),
+            _ => Err("Echo live could not start".into()),
+        }
+    }
+
+    fn cancel(&mut self, recording: u64) {
+        self.recordings.remove(&recording);
+    }
+
+    fn install(&mut self, _recognizer: String) -> Result<Reply<()>, String> {
+        self.live_installed = true;
+        let _ = transcription::changed();
+        Ok(Reply::Now(()))
+    }
+
+    fn uninstall(&mut self, _recognizer: String) -> Result<Reply<()>, String> {
+        self.live_installed = false;
+        let _ = transcription::changed();
+        Ok(Reply::Now(()))
     }
 }
 

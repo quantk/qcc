@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use qcc_plugin_testkit::{
-    Bench, HttpReply, Outcome, PluginRequest, TranscriberStatus, TranscriptionRequest, home_folder,
+    Bench, HttpReply, Outcome, PluginRequest, RecognizerState, TranscriptionRequest, home_folder,
 };
 
 fn now() -> u64 {
@@ -44,15 +44,16 @@ fn bench(home: &Path, status: u16, body: &'static str) -> Bench {
         .build()
 }
 
-fn status(bench: &Bench) -> TranscriberStatus {
-    match bench.call(PluginRequest::Transcription(TranscriptionRequest::Status)).unwrap() {
-        Outcome::TranscriberStatus(status) => status,
+fn status(bench: &Bench) -> RecognizerState {
+    match bench.call(PluginRequest::Transcription(TranscriptionRequest::Recognizers)).unwrap() {
+        Outcome::Recognizers(mut all) if all.len() == 1 && !all[0].local => all.remove(0).state,
         other => panic!("not a status: {other:?}"),
     }
 }
 
 fn transcribe(bench: &Bench) -> Result<String, String> {
     let request = TranscriptionRequest::Transcribe {
+        recognizer: "codex".into(),
         audio: b"\x1a\x45\xdf\xa3 webm".to_vec(),
         mime: "audio/webm;codecs=opus".into(),
         hint: Some("qcc, cargo clippy".into()),
@@ -69,7 +70,7 @@ fn a_chatgpt_sign_in_is_ready_and_transcribes() {
     let exp = now() + 86_400;
     let home = home(Some(chatgpt(exp)));
     let bench = bench(home.path(), 200, r#"{"text":"Rebase the task branch.","asset_ttl":"30d"}"#);
-    assert_eq!(status(&bench), TranscriberStatus::Ready);
+    assert_eq!(status(&bench), RecognizerState::Ready);
     assert_eq!(transcribe(&bench).unwrap(), "Rebase the task branch.");
     let requests = bench.take_requests();
     assert_eq!(requests.len(), 1);
@@ -90,7 +91,7 @@ fn a_chatgpt_sign_in_is_ready_and_transcribes() {
 fn an_api_key_sign_in_goes_to_the_public_api() {
     let home = home(Some(r#"{"auth_mode":"apikey","OPENAI_API_KEY":"sk-test"}"#.into()));
     let bench = bench(home.path(), 200, r#"{"text":"hello"}"#);
-    assert_eq!(status(&bench), TranscriberStatus::Ready);
+    assert_eq!(status(&bench), RecognizerState::Ready);
     assert_eq!(transcribe(&bench).unwrap(), "hello");
     assert_eq!(bench.requests()[0].url, "https://api.openai.com/v1/audio/transcriptions");
 }
@@ -99,7 +100,7 @@ fn an_api_key_sign_in_goes_to_the_public_api() {
 fn without_a_sign_in_it_is_not_ready_and_sends_nothing() {
     let home = home(None);
     let bench = bench(home.path(), 200, r#"{"text":"never"}"#);
-    let TranscriberStatus::Unavailable(why) = status(&bench) else { panic!("ready") };
+    let RecognizerState::Unavailable(why) = status(&bench) else { panic!("ready") };
     assert!(why.contains("codex login"), "{why}");
     assert!(transcribe(&bench).unwrap_err().contains("codex login"));
     assert!(bench.requests().is_empty());
@@ -109,7 +110,7 @@ fn without_a_sign_in_it_is_not_ready_and_sends_nothing() {
 fn an_expired_session_asks_to_renew_it() {
     let home = home(Some(chatgpt(now() - 60)));
     let bench = bench(home.path(), 200, r#"{"text":"never"}"#);
-    let TranscriberStatus::Unavailable(why) = status(&bench) else { panic!("ready") };
+    let RecognizerState::Unavailable(why) = status(&bench) else { panic!("ready") };
     assert!(why.contains("expired"), "{why}");
 }
 

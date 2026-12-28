@@ -14,7 +14,7 @@ use std::time::Duration;
 use qcc_domain::{Delta, ThreadId};
 use qcc_scope::{Scope, Systemd, gate};
 
-use crate::api::{Notification, ThreadsAnswer, ThreadsCall};
+use crate::api::{Notification, ThreadsAnswer, ThreadsCall, TranscriptionNews};
 use crate::output_files::OutputFiles;
 
 /// Receives the deltas a plugin emits: `(plugin id, thread, deltas)`.
@@ -31,6 +31,9 @@ pub type ThreadsBackend =
 /// Shows the user what a plugin asks to: `(plugin id, notification)`.
 pub type NotificationSink = Arc<dyn Fn(&str, Notification) + Send + Sync>;
 
+/// Hears what a plugin tells of its recognizers: `(plugin id, news)`.
+pub type TranscriptionSink = Arc<dyn Fn(&str, TranscriptionNews) + Send + Sync>;
+
 pub struct Services {
     pub deltas: DeltaSink,
     pub kv: Box<dyn KvStore>,
@@ -39,6 +42,7 @@ pub struct Services {
     pub threads: ThreadsBackend,
     pub output_files: OutputFiles,
     pub notifications: NotificationSink,
+    pub transcription: TranscriptionSink,
     pub on_crash: CrashSink,
 }
 
@@ -54,6 +58,7 @@ impl Services {
             output_files: OutputFiles::default(),
             // Nobody to show them to.
             notifications: Arc::new(|_, _| {}),
+            transcription: Arc::new(|_, _| {}),
             on_crash: Arc::new(|_, _| {}),
         }
     }
@@ -615,6 +620,14 @@ fn locate(program: &str, paths: &ProgramPaths) -> Result<Located, String> {
         } else {
             Err(format!("cannot run {program:?}: {} is not an executable file", path.display()))
         };
+    }
+    // What comes with qcc sits beside the daemon, and is of the same build.
+    if program.starts_with("qcc-")
+        && let Some(path) =
+            std::env::current_exe().ok().map(|daemon| daemon.with_file_name(program))
+        && is_executable(&path)
+    {
+        return found(path);
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(PathBuf::from);

@@ -1,0 +1,25 @@
+[package]
+name = "local-voice"
+description = "Voice input of the desktop app, turned into text on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64.workspace = true
+qcc-plugin-sdk.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+qcc-plugin-host.workspace = true
+qcc-plugin-testkit.workspace = true
+tempfile.workspace = true
+
+# Generated component glue needs `unsafe`, which the workspace lints forbid.
+[lints]

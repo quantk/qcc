@@ -12,7 +12,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::api::{
     Contribution, FileRoot, KeyOf, Outcome, PluginRequest, ProviderRequest, SecretValue,
-    ThreadsAnswer, ThreadsCall,
+    ThreadsAnswer, ThreadsCall, TranscriptionNews,
 };
 use crate::bindings::qcc::plugin as imports;
 use crate::bindings::{Plugin, wit};
@@ -157,6 +157,7 @@ impl PluginHandle {
             PluginRequest::TurnEnded { .. } => permissions.turn_events,
             PluginRequest::ThreadChanged(_) => permissions.thread_events,
             PluginRequest::CommentsChanged(_) => permissions.comments,
+            PluginRequest::Transcription(_) => permissions.transcription,
             _ => true,
         };
         if !wanted {
@@ -1000,6 +1001,31 @@ impl imports::notifications::Host for State {
         }
         (self.services.notifications)(&self.plugin_id, convert::notification(notification));
         Ok(())
+    }
+}
+
+impl State {
+    fn transcription_news(&mut self, news: TranscriptionNews) -> Result<(), String> {
+        if !self.permissions.transcription {
+            return Err(self.denied("transcription"));
+        }
+        (self.services.transcription)(&self.plugin_id, news);
+        Ok(())
+    }
+}
+
+impl imports::transcription::Host for State {
+    fn live(
+        &mut self,
+        recording: u64,
+        text: imports::transcription::LiveText,
+    ) -> Result<(), String> {
+        let text = convert::live_text(text);
+        self.transcription_news(TranscriptionNews::Live { recording, text })
+    }
+
+    fn changed(&mut self) -> Result<(), String> {
+        self.transcription_news(TranscriptionNews::Changed)
     }
 }
 

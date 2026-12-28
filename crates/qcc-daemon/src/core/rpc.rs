@@ -24,7 +24,9 @@ use qcc_protocol::methods::{
     ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
     ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
     UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
-    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose,
+    VoiceFinish, VoiceInstall, VoiceOpen, VoiceStatus, VoiceStopInstall, VoiceTranscribe,
+    VoiceUninstall,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -497,6 +499,35 @@ impl Core {
                 Ok(p) => self.review_delete_question(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            VoiceChoose::NAME => match params::<VoiceChoose>(raw) {
+                Ok(p) => self.voice_choose(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            VoiceInstall::NAME => {
+                responder.reply(params::<VoiceInstall>(raw).and_then(|p| self.voice_install(p)));
+            }
+            VoiceStopInstall::NAME => match params::<VoiceStopInstall>(raw) {
+                Ok(p) => self.voice_stop_install(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            VoiceUninstall::NAME => match params::<VoiceUninstall>(raw) {
+                Ok(p) => self.voice_uninstall(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            VoiceOpen::NAME => self.voice_open(connection, responder),
+            VoiceAudio::NAME => {
+                let result =
+                    params::<VoiceAudio>(raw).and_then(|p| self.voice_audio(connection, p));
+                responder.reply(result);
+            }
+            VoiceFinish::NAME => match params::<VoiceFinish>(raw) {
+                Ok(p) => self.voice_finish(connection, p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            VoiceCancel::NAME => {
+                let result = params::<VoiceCancel>(raw).map(|p| self.voice_cancel(connection, p));
+                responder.reply(result);
+            }
             CommandList::NAME => responder.reply(Ok(self.command_list())),
             CommandRun::NAME => match params::<CommandRun>(raw) {
                 Ok(p) => self.command_run(p, responder),

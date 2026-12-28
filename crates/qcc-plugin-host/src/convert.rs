@@ -25,9 +25,9 @@ use qcc_domain::{SubAgent, Todo, TodoStatus, WaitKind, WaitReport};
 use qcc_domain::{is_icon_name, plausible_icon};
 
 use crate::api::{
-    Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
-    ProviderRequest, SessionOpening, SessionStart, SettledThread, SpawnThread, ThreadChange,
-    ThreadSummary, TranscriberStatus, TranscriptionRequest, UiRequest,
+    Contribution, EnvironmentRequest, LiveText, NewComment, Notification, Outcome, PluginRequest,
+    ProviderRequest, Recognizer, RecognizerState, SessionOpening, SessionStart, SettledThread,
+    SpawnThread, ThreadChange, ThreadSummary, TranscriptionRequest, UiRequest,
 };
 use crate::bindings::qcc::plugin::comments as wit_comments;
 use crate::bindings::qcc::plugin::notifications as wit_notifications;
@@ -538,6 +538,29 @@ fn thread_state(state: ThreadState) -> wit::ThreadState {
     }
 }
 
+fn recognizer(recognizer: wit::Recognizer) -> Recognizer {
+    Recognizer {
+        id: recognizer.id,
+        name: recognizer.name,
+        description: recognizer.description,
+        local: matches!(recognizer.place, wit::RecognizerPlace::ThisComputer),
+        live: recognizer.live,
+        size: recognizer.size,
+        state: match recognizer.state {
+            wit::RecognizerState::Ready => RecognizerState::Ready,
+            wit::RecognizerState::Unavailable(why) => RecognizerState::Unavailable(why),
+            wit::RecognizerState::NotInstalled(left) => {
+                RecognizerState::NotInstalled { done: left.done, error: left.error }
+            }
+            wit::RecognizerState::Installing(done) => RecognizerState::Installing { done },
+        },
+    }
+}
+
+pub(crate) fn live_text(text: wit::LiveText) -> LiveText {
+    LiveText { committed: text.committed, draft: text.draft, loading: text.loading }
+}
+
 pub(crate) fn notification(notification: wit_notifications::Notification) -> Notification {
     Notification {
         title: notification.title,
@@ -808,10 +831,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
                 })
                 .collect(),
         ),
-        wit::Outcome::TranscriberStatus(status) => Outcome::TranscriberStatus(match status {
-            wit::TranscriberStatus::Ready => TranscriberStatus::Ready,
-            wit::TranscriberStatus::Unavailable(why) => TranscriberStatus::Unavailable(why),
-        }),
+        wit::Outcome::Recognizers(recognizers) => {
+            Outcome::Recognizers(recognizers.into_iter().map(recognizer).collect())
+        }
         wit::Outcome::Transcript(text) => Outcome::Transcript(text),
         wit::Outcome::ReviewList(list) => Outcome::ReviewList(review::list(list)),
         wit::Outcome::ReviewDetail(detail) => {
@@ -1000,10 +1022,26 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
             })
         }
         PluginRequest::Transcription(request) => wit::Event::Transcription(match request {
-            TranscriptionRequest::Status => wit::TranscriptionRequest::Status,
-            TranscriptionRequest::Transcribe { audio, mime, hint } => {
-                wit::TranscriptionRequest::Transcribe(wit::TranscribeRequest { audio, mime, hint })
+            TranscriptionRequest::Recognizers => wit::TranscriptionRequest::Recognizers,
+            TranscriptionRequest::Transcribe { recognizer, audio, mime, hint } => {
+                wit::TranscriptionRequest::Transcribe(wit::TranscribeRequest {
+                    recognizer,
+                    audio,
+                    mime,
+                    hint,
+                })
             }
+            TranscriptionRequest::Open { recording, recognizer } => {
+                wit::TranscriptionRequest::Open(wit::OpenRecording { recording, recognizer })
+            }
+            TranscriptionRequest::Audio { recording, pcm } => {
+                wit::TranscriptionRequest::Audio(wit::RecordingAudio { recording, pcm })
+            }
+            TranscriptionRequest::Finish(id) => wit::TranscriptionRequest::Finish(id),
+            TranscriptionRequest::Cancel(id) => wit::TranscriptionRequest::Cancel(id),
+            TranscriptionRequest::Install(id) => wit::TranscriptionRequest::Install(id),
+            TranscriptionRequest::StopInstall(id) => wit::TranscriptionRequest::StopInstall(id),
+            TranscriptionRequest::Uninstall(id) => wit::TranscriptionRequest::Uninstall(id),
         }),
         PluginRequest::Review(request) => wit::Event::Review(review::request(request)),
         PluginRequest::Settings(values) => wit::Event::Settings(values),

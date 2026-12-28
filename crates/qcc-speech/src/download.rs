@@ -92,6 +92,16 @@ fn fetch(what: &Download, part: &Path) -> Result<(), Failure> {
     }
     let dir = what.to.parent().ok_or(Reason::Disk)?;
     std::fs::create_dir_all(dir).map_err(|error| disk(&error))?;
+    // Two models share a file, and their downloads may want it at once: the second waits for
+    // the first and finds it done.
+    let lock = OpenOptions::new().create(true).append(true).open(part);
+    let lock = lock.map_err(|error| disk(&error))?;
+    let _ = rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive);
+    if what.to.exists() {
+        // Made just now, unless it is the first one's, renamed.
+        let _ = std::fs::remove_file(part);
+        return Ok(());
+    }
     let (mut digest, mut done) = already_there(part, what.size)?;
     send(&Event::Progress { done });
     if done < what.size {

@@ -15,7 +15,7 @@ use qcc_domain::{
 };
 use qcc_plugin_host::{
     EnvironmentRequest, Notification, Outcome, PluginError, PluginHandle, PluginHost,
-    PluginRequest, ProgramPaths, ThreadsAnswer, ThreadsCall,
+    PluginRequest, ProgramPaths, ThreadsAnswer, ThreadsCall, TranscriptionNews,
 };
 use qcc_protocol::Method;
 use qcc_protocol::jsonrpc::{Request, Response, RpcError, codes};
@@ -309,6 +309,11 @@ pub(crate) enum Command {
         plugin: String,
         notification: Notification,
     },
+    /// What a plugin tells of its recognizers.
+    Voice {
+        plugin: String,
+        news: TranscriptionNews,
+    },
     WaitTimedOut {
         waiter: u64,
     },
@@ -455,6 +460,7 @@ pub(crate) struct Core {
     limits: BTreeMap<ProviderId, ProviderLimits>,
     /// Where the `qcc` CLI lives, put first on agents' `PATH` so they can use it.
     cli_dir: Option<PathBuf>,
+    voice: voice::Recordings,
     vault: crate::secrets::Vault,
     secret_values: secrets::KnownValues,
     /// `secret.ask` calls waiting for the user, by the request they made.
@@ -638,6 +644,7 @@ impl Core {
             desktop_file,
             programs,
             cli_dir,
+            voice: voice::Recordings::default(),
             vault,
             secret_values: secrets::KnownValues::default(),
             secret_asks: HashMap::new(),
@@ -674,7 +681,7 @@ impl Core {
             // Streamed text and output change no thread's state: no need to look at
             // them all.
             let streamed = match &command {
-                Command::FlushOutput { .. } => true,
+                Command::FlushOutput { .. } | Command::Voice { .. } => true,
                 Command::Deltas { deltas, .. } => deltas.iter().all(|delta| {
                     matches!(delta, Delta::ItemTextDelta { .. } | Delta::ItemOutputDelta { .. })
                 }),
@@ -733,6 +740,7 @@ impl Core {
                 self.waiters.retain(|waiter| waiter.connection != connection);
                 self.secret_asks_disconnected(connection);
                 self.browser_disconnected(connection);
+                self.voice_disconnected(connection);
             }
             Command::Deltas { plugin, thread, deltas } => self.deltas(&plugin, thread, deltas),
             Command::PluginCrashed { plugin, reason } => self.plugin_crashed(&plugin, &reason),
@@ -792,6 +800,7 @@ impl Core {
                 self.tree_archived(root, members, report, responder);
             }
             Command::Notify { plugin, notification } => self.notify_user(&plugin, notification),
+            Command::Voice { plugin, news } => self.voice_news(&plugin, news),
             Command::WaitTimedOut { waiter } => {
                 if let Some(index) = self.waiters.iter().position(|w| w.id == waiter) {
                     let waiter = self.waiters.remove(index);

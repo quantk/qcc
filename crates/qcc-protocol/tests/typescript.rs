@@ -127,6 +127,14 @@ fn generate() -> String {
         .method::<ReviewAsk>()
         .method::<ReviewSetQuestionDone>()
         .method::<ReviewDeleteQuestion>()
+        .method::<VoiceChoose>()
+        .method::<VoiceInstall>()
+        .method::<VoiceStopInstall>()
+        .method::<VoiceUninstall>()
+        .method::<VoiceOpen>()
+        .method::<VoiceAudio>()
+        .method::<VoiceFinish>()
+        .method::<VoiceCancel>()
         .method::<SettingsGet>()
         .method::<SettingsSet>()
         .method::<AgentList>()
@@ -175,6 +183,8 @@ fn generate() -> String {
         .register::<ThreadUpdatedNotification>()
         .register::<ProjectsUpdatedNotification>()
         .register::<AgentsUpdatedNotification>()
+        .register::<VoiceUpdatedNotification>()
+        .register::<VoiceLiveNotification>()
         .register::<AutomationsUpdatedNotification>()
         .register::<CommentsUpdatedNotification>()
         .register::<SecretsUpdatedNotification>()
@@ -219,6 +229,8 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{THREAD_UPDATED}\": ThreadUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PROJECTS_UPDATED}\": ProjectsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{AGENTS_UPDATED}\": AgentsUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{VOICE_UPDATED}\": VoiceUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{VOICE_LIVE}\": VoiceLiveNotification,\n"));
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));

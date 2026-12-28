@@ -2621,6 +2621,11 @@ export type Settings = {
 	 */
 	report_children?: boolean | null,
 	reviews?: ReviewSettings,
+	/**
+	 *  What turns the user's speech into text. Changed only by `voice.choose` and
+	 *  `voice.install`: `settings.set` keeps it as it is.
+	 */
+	voice?: VoiceChoice | null,
 };
 
 export type SettingsResult = {
@@ -4077,11 +4082,72 @@ export type UsageToolsResult = {
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
+export type VoiceAudioParams = {
+	recording: number,
+	/**  16 kHz, one channel, 16-bit signed little-endian samples, base64-encoded. */
+	pcm: string,
+};
+
+/**  A recognizer by its plugin and its id there. */
+export type VoiceChoice = {
+	plugin: string,
+	recognizer: string,
+};
+
+export type VoiceLiveNotification = {
+	recording: number,
+	/**  Will not change until the recording is over. */
+	committed: string,
+	/**  What follows it so far: may change with the next words. */
+	draft: string,
+	/**  The recognizer is still starting. */
+	loading: boolean,
+};
+
+export type VoiceOpenResult = {
+	recording: number,
+};
+
+export type VoiceRecognizer = {
+	plugin: string,
+	/**  Unique within the plugin. */
+	id: string,
+	name: string,
+	/**  What it understands or where recordings go, in a few words. */
+	description: string,
+	/**  Recordings stay on this computer. */
+	local: boolean,
+	/**
+	 *  It takes the sound while the user speaks (`voice.open`) and shows text
+	 *  meanwhile; otherwise only whole recordings (`voice.transcribe`).
+	 */
+	live: boolean,
+	/**  What it takes on the disk, in bytes, when it has to be installed to be used. */
+	size?: number | null,
+	state: VoiceRecognizerState,
+};
+
+export type VoiceRecognizerState = { kind: "ready" } | 
+/**  `reason` tells the user what to do about it. */
+{ kind: "unavailable"; reason: string } | { kind: "not_installed"; 
+/**  Bytes an earlier try left. */
+done: number; 
+/**  Why it ended, unless the user stopped it. */
+error?: string | null } | { kind: "installing"; done: number };
+
+export type VoiceRecordingParams = {
+	recording: number,
+};
+
 export type VoiceStatusResult = {
-	ready: boolean,
-	/**  The plugin that would turn speech into text: the first one ready. */
-	transcriber?: VoiceTranscriber | null,
-	/**  Why voice input cannot be used, when not ready, in a sentence for the user. */
+	/**  In the order of the plugins' ids, each plugin's in its own order. */
+	recognizers: VoiceRecognizer[],
+	/**
+	 *  The one recordings go to: the one the user chose, there or not, ready or not;
+	 *  until they choose, the first one ready.
+	 */
+	chosen?: VoiceChoice | null,
+	/**  Why voice input cannot be used now, in a sentence for the user. Absent: it can. */
 	reason?: string | null,
 };
 
@@ -4097,12 +4163,10 @@ export type VoiceTranscribeParams = {
 export type VoiceTranscribeResult = {
 	/**  Empty when nothing was said. */
 	text: string,
-	transcriber: VoiceTranscriber,
 };
 
-export type VoiceTranscriber = {
-	plugin: string,
-	name: string,
+export type VoiceUpdatedNotification = {
+	subscription: number,
 };
 
 export type WaitKind = "command" | 
@@ -4218,6 +4282,14 @@ export type Methods = {
 	"review.ask": { params: ReviewAskParams; result: ThreadResult },
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },
+	"voice.choose": { params: VoiceChoice; result: Empty },
+	"voice.install": { params: VoiceChoice; result: Empty },
+	"voice.stop_install": { params: VoiceChoice; result: Empty },
+	"voice.uninstall": { params: VoiceChoice; result: Empty },
+	"voice.open": { params: Empty; result: VoiceOpenResult },
+	"voice.audio": { params: VoiceAudioParams; result: Empty },
+	"voice.finish": { params: VoiceRecordingParams; result: VoiceTranscribeResult },
+	"voice.cancel": { params: VoiceRecordingParams; result: Empty },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
 	"agent.list": { params: Empty; result: AgentListResult },
@@ -4268,6 +4340,8 @@ export type Notifications = {
 	"thread.updated": ThreadUpdatedNotification,
 	"projects.updated": ProjectsUpdatedNotification,
 	"agents.updated": AgentsUpdatedNotification,
+	"voice.updated": VoiceUpdatedNotification,
+	"voice.live": VoiceLiveNotification,
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
 	"secrets.updated": SecretsUpdatedNotification,

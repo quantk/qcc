@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.24.0;
+package qcc:plugin@0.25.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1487,15 +1487,39 @@ interface types {
   /// What a plugin that turns speech into text is asked (permission
   /// `transcription`): the app's voice input sends the user's recordings through it.
   variant transcription-request {
-    /// Whether it can turn speech into text now. Answered with
-    /// `transcriber-status`. Asked whenever the app is about to offer voice input,
-    /// so answer from what is at hand (a file, a setting), not over the network.
-    status,
-    /// Turn a recording into text. Answered with `transcript`, usually `deferred`.
+    /// The recognizers it has, whether they can be used now or not. Answered with
+    /// `recognizers`. Asked whenever the app is about to offer voice input or lists
+    /// what there is to choose from, so answer from what is at hand (a file, a
+    /// setting), not over the network.
+    recognizers,
+    /// Turn a whole recording into text. Answered with `transcript`, usually
+    /// `deferred`. Only for a recognizer that is not `live`.
     transcribe(transcribe-request),
+    /// A recording starts, and its sound will follow while the user speaks. Only
+    /// for a `live` recognizer. What is recognized meanwhile goes out through
+    /// `transcription.live`.
+    open(open-recording),
+    /// The next sound of a recording. Nobody waits for the answer.
+    audio(recording-audio),
+    /// The recording is over: answer with the text of all of it (`transcript`),
+    /// usually `deferred`.
+    finish(u64),
+    /// The user dropped the recording: forget it. Also after `finish`, which is then
+    /// answered with an error.
+    cancel(u64),
+    /// Get what the recognizer named needs onto this computer. Answered with `done`
+    /// once it is `ready`, so `deferred`; its state says how far it is, and
+    /// `transcription.changed` that the state is another.
+    install(string),
+    /// Stop getting it. What arrived may be kept, to go on from there.
+    stop-install(string),
+    /// Delete it from this computer, a part of it too.
+    uninstall(string),
   }
 
   record transcribe-request {
+    /// The recognizer to use.
+    recognizer: string,
     /// The recording, as the app's recorder made it.
     audio: list<u8>,
     /// Its media type, parameters included: `audio/webm;codecs=opus`, `audio/mp4`.
@@ -1504,11 +1528,64 @@ interface types {
     hint: option<string>,
   }
 
-  variant transcriber-status {
+  record open-recording {
+    /// Picked by the daemon, unique among the plugin's recordings.
+    recording: u64,
+    recognizer: string,
+  }
+
+  record recording-audio {
+    recording: u64,
+    /// 16 kHz, one channel, 16-bit signed little-endian samples.
+    pcm: list<u8>,
+  }
+
+  /// One way to turn speech into text the user can choose: a model, a service.
+  record recognizer {
+    /// Unique within the plugin.
+    id: string,
+    name: string,
+    /// What it understands, or where recordings go: a few words.
+    description: string,
+    place: recognizer-place,
+    /// It takes the sound while the user speaks (`open`), and may show text
+    /// meanwhile; otherwise only a whole recording (`transcribe`).
+    live: bool,
+    /// What it takes on the disk, in bytes, when it has to be installed to be used.
+    size: option<u64>,
+    state: recognizer-state,
+  }
+
+  /// Where recordings are recognized. The app shows it with the choice: it is what
+  /// the user's voice leaves the computer or not by.
+  enum recognizer-place { this-computer, cloud }
+
+  variant recognizer-state {
     ready,
-    /// It cannot now: why, in a sentence that tells the user what to do about it
-    /// ("Run `codex login`").
+    /// It cannot be used now: why, in a sentence that tells the user what to do about
+    /// it ("Run `codex login`").
     unavailable(string),
+    /// It has to be installed first.
+    not-installed(unfinished-install),
+    /// On its way; how many bytes are there.
+    installing(u64),
+  }
+
+  record unfinished-install {
+    /// Bytes an earlier try left, to go on from.
+    done: u64,
+    /// Why that try ended, in a sentence, unless the user stopped it.
+    error: option<string>,
+  }
+
+  /// What is recognized of a recording that goes on.
+  record live-text {
+    /// Will not change until the recording is over.
+    committed: string,
+    /// What follows it, as it sounds so far: may change with the next words.
+    draft: string,
+    /// The recognizer is still starting (a model on its way into the memory).
+    loading: bool,
   }
 
   /// What a plugin that lists reviews is asked (permission `reviews`). All of it needs
@@ -1790,8 +1867,8 @@ interface types {
     native-memory(native-memory-report),
     /// The folders the agent worked in.
     folders(list<agent-folder>),
-    /// Whether the plugin can turn speech into text now.
-    transcriber-status(transcriber-status),
+    /// The plugin's ways to turn speech into text.
+    recognizers(list<recognizer>),
     /// The text of a recording; empty when nothing was said.
     transcript(string),
     review-list(review-list),
@@ -2128,6 +2205,18 @@ interface notifications {
   show: func(notification: notification) -> result<_, string>;
 }
 
+/// Permission `transcription`. What a plugin that turns speech into text tells while
+/// the user speaks.
+interface transcription {
+  use types.{live-text};
+
+  /// What is recognized of a recording so far. Shown to the user who speaks and
+  /// nobody else; ignored once the recording is over.
+  live: func(recording: u64, text: live-text) -> result<_, string>;
+  /// Some recognizer's state changed: whoever shows them asks for them again.
+  changed: func() -> result<_, string>;
+}
+
 /// Permission `secrets`, which lists the names of the secrets the plugin may read:
 /// `GITLAB_TOKEN`, or `GITLAB_*` for every name that starts with `GITLAB_`.
 /// Secrets are what the user keeps with `qcc secret set`; the daemon never logs a
@@ -2175,6 +2264,7 @@ world plugin {
   import output-files;
   import views;
   import notifications;
+  import transcription;
   import secrets;
   import http;
   import project-keys;

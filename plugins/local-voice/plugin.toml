@@ -1,0 +1,15 @@
+id = "local-voice"
+name = "Voice input on this computer"
+description = "Turns what you say into the message box into text with a model that runs here: recordings never leave the computer. The models are downloaded from Hugging Face when you ask for one."
+version = "0.1.0"
+api = "0.25"
+wasm = "plugin.wasm"
+
+[permissions]
+# The app's voice input sends the user's recordings here.
+transcription = true
+# The engine that comes with qcc: recognizes speech, and downloads the models from
+# huggingface.co, which `http` is not for: a reply there holds 4 MiB.
+process = ["qcc-speech"]
+# Its own folder in qcc's data is where the models are kept.
+own-files = true

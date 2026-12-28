@@ -1,0 +1,585 @@
+//! Voice input of the desktop app recognized on this computer. The work is done by
+//! `qcc-speech`, a program that comes with qcc: this plugin starts it, hands it the
+//! sound and passes on what it recognizes, and has it download and delete the models.
+//!
+//! The engine's process loads its model with the first recording and ends by itself some
+//! minutes after the last one, which is how the memory is given back.
+
+mod models;
+
+use std::collections::HashMap;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use qcc_plugin_sdk::prelude::*;
+use serde_json::{Value, json};
+
+use crate::models::{MODELS, Model, model};
+
+const PROGRAM: &str = "qcc-speech";
+const NO_PROGRAM: &str = "The speech engine that comes with qcc (qcc-speech) was not found.";
+
+/// How much of a file is there.
+#[derive(Clone, Copy, Default)]
+struct OnDisk {
+    whole: Option<u64>,
+    partial: u64,
+}
+
+/// A quick run of the engine's program that looks at the files or deletes some.
+struct Look {
+    out: Lines,
+    /// Calls to answer with the recognizers.
+    asking: Vec<u64>,
+    /// Calls to answer once deleting is done, which a look after it is a part of.
+    deleting: Vec<u64>,
+}
+
+struct Download {
+    process: u64,
+    out: Lines,
+    done: u64,
+    /// Which of the model's files is on its way.
+    file: usize,
+    tokens: Vec<u64>,
+}
+
+#[derive(Default)]
+struct Engine {
+    process: u64,
+    out: Lines,
+}
+
+struct Recording {
+    model: &'static Model,
+    loaded: bool,
+    /// The call that waits for the text.
+    finishing: Option<u64>,
+    failed: Option<String>,
+}
+
+/// Text that arrives in pieces, handed on in lines.
+#[derive(Default)]
+struct Lines(Vec<u8>);
+
+impl Lines {
+    fn push(&mut self, data: &[u8]) -> Vec<Value> {
+        self.0.extend_from_slice(data);
+        let Some(end) = self.0.iter().rposition(|byte| *byte == b'\n') else { return Vec::new() };
+        let rest = self.0.split_off(end + 1);
+        let whole = std::mem::replace(&mut self.0, rest);
+        whole.split(|byte| *byte == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect()
+    }
+}
+
+#[derive(Default)]
+struct LocalVoice {
+    /// Where the models are, once asked.
+    dir: Option<String>,
+    /// By file name; none until looked at.
+    files: Option<HashMap<String, OnDisk>>,
+    looks: HashMap<u64, Look>,
+    removals: HashMap<u64, u64>,
+    downloads: HashMap<&'static str, Download>,
+    /// Why the last download of a model ended.
+    errors: HashMap<&'static str, String>,
+    no_program: bool,
+    engine: Option<Engine>,
+    recordings: HashMap<u64, Recording>,
+    next_token: u64,
+}
+
+qcc_plugin_sdk::export_plugin!(LocalVoice);
+
+fn run(args: Vec<String>, workload: Option<String>) -> Result<u64, String> {
+    process::spawn(&process::SpawnOptions {
+        program: PROGRAM.into(),
+        args,
+        env: Vec::new(),
+        cwd: None,
+        workload,
+    })
+}
+
+fn complete(token: u64, answer: Result<Outcome, &str>) {
+    if let Err(error) = completions::complete(token, answer.as_ref().map_err(|error| *error)) {
+        log::warn(format!("an answer could not be handed over: {error}"));
+    }
+}
+
+fn changed() {
+    if let Err(error) = transcription::changed() {
+        log::warn(error);
+    }
+}
+
+fn megabytes(bytes: u64) -> u64 {
+    bytes / 1_000_000
+}
+
+fn why_download_ended(event: &Value, size: u64) -> String {
+    let done = event["done"].as_u64().unwrap_or(0);
+    match event["reason"].as_str() {
+        Some("space") => {
+            let needs = megabytes(size - done.min(size));
+            match event["free"].as_u64() {
+                Some(free) => {
+                    format!("Not enough disk space: needs {needs} MB, {} MB free.", megabytes(free))
+                }
+                None => format!("Not enough disk space: needs {needs} MB."),
+            }
+        }
+        Some("refused") => "Hugging Face does not give the model out.".into(),
+        Some("checksum") => "What arrived was damaged and is thrown away.".into(),
+        Some("disk") => "The model could not be written to the disk.".into(),
+        _ if done == 0 => "Hugging Face could not be reached. Check the connection.".into(),
+        _ => format!("The download broke off at {} MB. Check the connection.", megabytes(done)),
+    }
+}
+
+impl LocalVoice {
+    fn token(&mut self) -> u64 {
+        self.next_token += 1;
+        self.next_token
+    }
+
+    fn path(&mut self, name: &str) -> Result<String, String> {
+        if self.dir.is_none() {
+            // Writing is how a plugin learns where its folder is.
+            let note = own_files::write(
+                "models/README",
+                "Speech models of qcc's voice input. Delete them in Settings, Voice.\n",
+            )?;
+            self.dir = note.strip_suffix("README").map(str::to_owned);
+        }
+        let dir = self.dir.as_ref().ok_or("the folder of the models is not known")?;
+        Ok(format!("{dir}{name}"))
+    }
+
+    // ----- what is on the disk
+
+    fn look(&mut self, asking: Vec<u64>, deleting: Vec<u64>) -> Result<(), String> {
+        let mut args = vec!["files".to_owned()];
+        for model in &MODELS {
+            for file in model.files() {
+                args.push(self.path(file.name)?);
+            }
+        }
+        let process = run(args, None).inspect_err(|error| {
+            log::warn(error);
+            self.no_program = true;
+        })?;
+        self.no_program = false;
+        self.looks.insert(process, Look { out: Lines::default(), asking, deleting });
+        Ok(())
+    }
+
+    fn look_again(&mut self) {
+        if let Err(error) = self.look(Vec::new(), Vec::new()) {
+            log::warn(error);
+        }
+    }
+
+    fn looked(&mut self, look: Look) {
+        for token in look.asking {
+            complete(token, Ok(Outcome::Recognizers(self.list())));
+        }
+        for token in look.deleting {
+            complete(token, Ok(Outcome::Done));
+        }
+        changed();
+    }
+
+    fn on_disk(&self, name: &str) -> OnDisk {
+        self.files.as_ref().and_then(|files| files.get(name)).copied().unwrap_or_default()
+    }
+
+    fn installed(&self, model: &Model) -> bool {
+        model.files().iter().all(|file| self.on_disk(file.name).whole == Some(file.size))
+    }
+
+    fn list(&self) -> Vec<Recognizer> {
+        MODELS
+            .iter()
+            .map(|model| Recognizer {
+                id: model.id.into(),
+                name: model.name.into(),
+                description: model.description.into(),
+                place: RecognizerPlace::ThisComputer,
+                live: true,
+                size: Some(model.speech.size),
+                state: self.state(model),
+            })
+            .collect()
+    }
+
+    fn state(&self, model: &Model) -> RecognizerState {
+        if self.no_program {
+            RecognizerState::Unavailable(NO_PROGRAM.into())
+        } else if let Some(download) = self.downloads.get(model.id) {
+            RecognizerState::Installing(download.done)
+        } else if self.installed(model) {
+            RecognizerState::Ready
+        } else {
+            let there = self.on_disk(model.speech.name);
+            RecognizerState::NotInstalled(UnfinishedInstall {
+                done: there.whole.unwrap_or(there.partial),
+                error: self.errors.get(model.id).cloned(),
+            })
+        }
+    }
+
+    // ----- downloads
+
+    fn download(
+        &mut self,
+        model: &'static Model,
+        file: usize,
+        done: u64,
+        tokens: Vec<u64>,
+    ) -> Result<(), String> {
+        let what = model.files()[file];
+        let to = self.path(what.name)?;
+        let size = what.size.to_string();
+        let args =
+            ["download", "--url", what.url, "--sha256", what.sha256, "--size", &size, "--to"];
+        let args = args.iter().map(|arg| (*arg).to_owned()).chain([to]).collect();
+        let process = run(args, None)?;
+        let out = Lines::default();
+        self.downloads.insert(model.id, Download { process, out, done, file, tokens });
+        changed();
+        Ok(())
+    }
+
+    fn download_said(&mut self, id: &'static str, data: &[u8]) {
+        let Some(download) = self.downloads.get_mut(id) else { return };
+        let Ok(model) = model(id) else { return };
+        for event in download.out.push(data) {
+            match event["event"].as_str() {
+                Some("progress") if download.file == 0 => {
+                    download.done = event["done"].as_u64().unwrap_or(download.done);
+                    changed();
+                }
+                Some("failed") => {
+                    let size = model.files()[download.file].size;
+                    self.errors.insert(id, why_download_ended(&event, size));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn download_ended(&mut self, id: &'static str, code: Option<i32>) {
+        let Some(download) = self.downloads.remove(id) else { return };
+        let Ok(model) = model(id) else { return };
+        let mut error = None;
+        if code == Some(0) {
+            let next = download.file + 1;
+            if next < model.files().len() {
+                match self.download(model, next, download.done, download.tokens.clone()) {
+                    Ok(()) => return,
+                    Err(why) => error = Some(why),
+                }
+            } else {
+                // Known without another look, so that whoever waited finds it ready.
+                let files = self.files.get_or_insert_default();
+                for file in model.files() {
+                    files.insert(file.name.into(), OnDisk { whole: Some(file.size), partial: 0 });
+                }
+                self.errors.remove(id);
+                for token in download.tokens {
+                    complete(token, Ok(Outcome::Done));
+                }
+                changed();
+                return;
+            }
+        }
+        let error = error.unwrap_or_else(|| {
+            let broke_off = json!({ "reason": "connection", "done": download.done });
+            self.errors
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| why_download_ended(&broke_off, model.speech.size))
+        });
+        self.errors.insert(id, error.clone());
+        for token in download.tokens {
+            complete(token, Err(&error));
+        }
+        self.look_again();
+    }
+
+    fn stop_download(&mut self, id: &str) {
+        let Some(download) = self.downloads.remove(id) else { return };
+        let _ = process::kill(download.process);
+        for token in download.tokens {
+            complete(token, Err("The download was stopped."));
+        }
+    }
+
+    // ----- the engine
+
+    fn tell(&mut self, request: &Value) -> Result<(), String> {
+        let process = match &self.engine {
+            Some(engine) => engine.process,
+            None => {
+                let process = run(vec!["serve".into()], Some("voice".into()))?;
+                self.engine = Some(Engine { process, out: Lines::default() });
+                process
+            }
+        };
+        process::write_stdin(process, format!("{request}\n").as_bytes())
+    }
+
+    fn engine_said(&mut self, event: &Value) {
+        let Some(id) = event["session"].as_u64() else { return };
+        let Some(recording) = self.recordings.get_mut(&id) else { return };
+        let text = |name: &str| event[name].as_str().unwrap_or_default().to_owned();
+        let live = |text: LiveText| {
+            if let Err(error) = transcription::live(id, &text) {
+                log::warn(error);
+            }
+        };
+        match event["event"].as_str() {
+            Some("loading") => {
+                live(LiveText { committed: String::new(), draft: String::new(), loading: true });
+            }
+            Some("loaded") => {
+                log::info(format!("{} loaded in {} ms", recording.model.name, event["ms"]));
+                recording.loaded = true;
+                live(LiveText { committed: String::new(), draft: String::new(), loading: false });
+            }
+            Some("live") => {
+                recording.loaded = true;
+                live(LiveText {
+                    committed: text("committed"),
+                    draft: text("draft"),
+                    loading: false,
+                });
+            }
+            Some("text") => {
+                if let Some(token) = recording.finishing {
+                    complete(token, Ok(Outcome::Transcript(text("text"))));
+                    self.recordings.remove(&id);
+                }
+            }
+            Some("failed") => {
+                log::warn(format!("{} failed: {}", recording.model.name, text("message")));
+                let what = if recording.loaded { "failed" } else { "could not start" };
+                let why = format!("{} {what}", recording.model.name);
+                self.fail(id, why);
+            }
+            _ => {}
+        }
+    }
+
+    /// Told when the text is asked for: whoever still speaks is not interrupted.
+    fn fail(&mut self, id: u64, why: String) {
+        let Some(recording) = self.recordings.get_mut(&id) else { return };
+        match recording.finishing {
+            Some(token) => {
+                complete(token, Err(&why));
+                self.recordings.remove(&id);
+            }
+            None => recording.failed = Some(why),
+        }
+    }
+
+    fn engine_ended(&mut self, code: Option<i32>, out_of_memory: bool) {
+        self.engine = None;
+        if !self.recordings.is_empty() {
+            log::warn(format!("the speech engine ended with {code:?} while it was needed"));
+        }
+        for id in self.recordings.keys().copied().collect::<Vec<_>>() {
+            let recording = &self.recordings[&id];
+            if recording.failed.is_some() {
+                continue;
+            }
+            let name = recording.model.name;
+            let why = if out_of_memory {
+                format!("{name} ran out of memory")
+            } else if recording.loaded {
+                format!("{name} stopped working")
+            } else {
+                format!("{name} could not start")
+            };
+            self.fail(id, why);
+        }
+    }
+
+    /// Ends an engine that has the model in its memory, or is about to.
+    fn end_engine(&mut self) {
+        if let Some(engine) = self.engine.take() {
+            let _ = process::kill(engine.process);
+            self.engine_ended(None, false);
+        }
+    }
+}
+
+impl Transcriber for LocalVoice {
+    fn recognizers(&mut self) -> Result<Reply<Vec<Recognizer>>, String> {
+        if self.files.is_some() {
+            return Ok(Reply::Now(self.list()));
+        }
+        let token = self.token();
+        Ok(match self.look(vec![token], Vec::new()) {
+            Ok(()) => Reply::Later(token),
+            Err(_) => Reply::Now(self.list()),
+        })
+    }
+
+    fn open(&mut self, open: OpenRecording) -> Result<(), String> {
+        let model = model(&open.recognizer)?;
+        let request = json!({
+            "op": "open",
+            "session": open.recording,
+            "model": self.path(model.speech.name)?,
+            "vad": self.path(models::VAD.name)?,
+        });
+        self.tell(&request).map_err(|error| {
+            log::warn(error);
+            format!("{} could not start", model.name)
+        })?;
+        let recording = Recording { model, loaded: false, finishing: None, failed: None };
+        self.recordings.insert(open.recording, recording);
+        Ok(())
+    }
+
+    fn audio(&mut self, audio: RecordingAudio) {
+        if self.engine.is_none() || !self.recordings.contains_key(&audio.recording) {
+            return;
+        }
+        let pcm = STANDARD.encode(&audio.pcm);
+        // An engine that is gone is told of by its exit.
+        let _ = self.tell(&json!({ "op": "audio", "session": audio.recording, "pcm": pcm }));
+    }
+
+    fn finish(&mut self, id: u64) -> Result<Reply<String>, String> {
+        let recording = self.recordings.get(&id).ok_or("The recording is not there any more.")?;
+        if let Some(why) = recording.failed.clone() {
+            self.recordings.remove(&id);
+            return Err(why);
+        }
+        let name = recording.model.name;
+        if self.tell(&json!({ "op": "finish", "session": id })).is_err() {
+            self.recordings.remove(&id);
+            return Err(format!("{name} stopped working"));
+        }
+        let token = self.token();
+        if let Some(recording) = self.recordings.get_mut(&id) {
+            recording.finishing = Some(token);
+        }
+        Ok(Reply::Later(token))
+    }
+
+    fn cancel(&mut self, id: u64) {
+        let Some(recording) = self.recordings.remove(&id) else { return };
+        if let Some(token) = recording.finishing {
+            complete(token, Err("The recording was dropped."));
+        }
+        if self.engine.is_some() {
+            let _ = self.tell(&json!({ "op": "cancel", "session": id }));
+        }
+    }
+
+    fn install(&mut self, id: String) -> Result<Reply<()>, String> {
+        let model = model(&id)?;
+        let token = self.token();
+        if let Some(download) = self.downloads.get_mut(model.id) {
+            download.tokens.push(token);
+            return Ok(Reply::Later(token));
+        }
+        if self.installed(model) {
+            return Ok(Reply::Now(()));
+        }
+        self.errors.remove(model.id);
+        let done = self.on_disk(model.speech.name).partial;
+        self.download(model, 0, done, vec![token])?;
+        Ok(Reply::Later(token))
+    }
+
+    fn stop_install(&mut self, id: String) -> Result<(), String> {
+        self.stop_download(&id);
+        self.look_again();
+        Ok(())
+    }
+
+    fn uninstall(&mut self, id: String) -> Result<Reply<()>, String> {
+        let model = model(&id)?;
+        self.stop_download(model.id);
+        self.end_engine();
+        self.errors.remove(model.id);
+        let path = self.path(model.speech.name)?;
+        let process = run(vec!["remove".into(), path], None)?;
+        let token = self.token();
+        self.removals.insert(process, token);
+        Ok(Reply::Later(token))
+    }
+}
+
+impl Plugin for LocalVoice {
+    fn transcriber(&mut self) -> Option<&mut dyn Transcriber> {
+        Some(self)
+    }
+
+    fn on_process(&mut self, event: ProcessEvent) {
+        let process = event.process();
+        if self.engine.as_ref().is_some_and(|engine| engine.process == process) {
+            match event {
+                ProcessEvent::Stdout { data, .. } => {
+                    let engine = self.engine.as_mut();
+                    for event in engine.map(|engine| engine.out.push(&data)).unwrap_or_default() {
+                        self.engine_said(&event);
+                    }
+                }
+                ProcessEvent::Stderr { data, .. } => log::warn(String::from_utf8_lossy(&data)),
+                ProcessEvent::Exit { code, out_of_memory, .. } => {
+                    self.engine_ended(code, out_of_memory);
+                }
+            }
+            return;
+        }
+        let download = self.downloads.iter().find(|(_, d)| d.process == process).map(|(id, _)| *id);
+        if let Some(id) = download {
+            match event {
+                ProcessEvent::Stdout { data, .. } => self.download_said(id, &data),
+                ProcessEvent::Stderr { data, .. } => log::warn(String::from_utf8_lossy(&data)),
+                ProcessEvent::Exit { code, .. } => self.download_ended(id, code),
+            }
+            return;
+        }
+        if let Some(look) = self.looks.get_mut(&process) {
+            match event {
+                ProcessEvent::Stdout { data, .. } => {
+                    for line in look.out.push(&data) {
+                        let name = line["file"].as_str().and_then(|path| path.rsplit('/').next());
+                        let there = OnDisk {
+                            whole: line["size"].as_u64(),
+                            partial: line["partial"].as_u64().unwrap_or(0),
+                        };
+                        if let Some(name) = name {
+                            self.files.get_or_insert_default().insert(name.to_owned(), there);
+                        }
+                    }
+                }
+                ProcessEvent::Stderr { data, .. } => log::warn(String::from_utf8_lossy(&data)),
+                ProcessEvent::Exit { .. } => {
+                    self.files.get_or_insert_default();
+                    if let Some(look) = self.looks.remove(&process) {
+                        self.looked(look);
+                    }
+                }
+            }
+            return;
+        }
+        if let ProcessEvent::Exit { code, .. } = event
+            && let Some(token) = self.removals.remove(&process)
+        {
+            if code != Some(0) {
+                complete(token, Err("The model could not be deleted."));
+                self.look_again();
+            } else if self.look(Vec::new(), vec![token]).is_err() {
+                complete(token, Err(NO_PROGRAM));
+            }
+        }
+    }
+}

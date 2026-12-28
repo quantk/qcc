@@ -59,30 +59,65 @@ pub struct SessionOpening {
     pub native_memory: NativeMemory,
 }
 
-/// What a plugin with the `transcription` permission is asked.
+/// What a plugin with the `transcription` permission is asked. Recordings and
+/// recognizers go by the ids the daemon and the plugin gave them.
 #[derive(Clone, PartialEq, Eq)]
 pub enum TranscriptionRequest {
-    /// Answered with [`Outcome::TranscriberStatus`].
-    Status,
+    /// Answered with [`Outcome::Recognizers`].
+    Recognizers,
     /// Answered with [`Outcome::Transcript`].
     Transcribe {
+        recognizer: String,
         audio: Vec<u8>,
         /// Parameters included: `audio/webm;codecs=opus`.
         mime: String,
         hint: Option<String>,
     },
+    Open {
+        recording: u64,
+        recognizer: String,
+    },
+    /// Posted: nobody waits for the answer.
+    Audio {
+        recording: u64,
+        /// 16 kHz mono, 16-bit little-endian.
+        pcm: Vec<u8>,
+    },
+    /// Answered with [`Outcome::Transcript`].
+    Finish(u64),
+    /// Posted.
+    Cancel(u64),
+    /// Answered with [`Outcome::Done`] once the recognizer can be used.
+    Install(String),
+    StopInstall(String),
+    Uninstall(String),
 }
 
 impl std::fmt::Debug for TranscriptionRequest {
     // The user's voice does not belong in a log.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Status => f.write_str("Status"),
+            Self::Recognizers => f.write_str("Recognizers"),
             Self::Transcribe { audio, mime, .. } => f
                 .debug_struct("Transcribe")
                 .field("bytes", &audio.len())
                 .field("mime", mime)
                 .finish_non_exhaustive(),
+            Self::Open { recording, recognizer } => f
+                .debug_struct("Open")
+                .field("recording", recording)
+                .field("recognizer", recognizer)
+                .finish(),
+            Self::Audio { recording, pcm } => f
+                .debug_struct("Audio")
+                .field("recording", recording)
+                .field("bytes", &pcm.len())
+                .finish(),
+            Self::Finish(recording) => f.debug_tuple("Finish").field(recording).finish(),
+            Self::Cancel(recording) => f.debug_tuple("Cancel").field(recording).finish(),
+            Self::Install(id) => f.debug_tuple("Install").field(id).finish(),
+            Self::StopInstall(id) => f.debug_tuple("StopInstall").field(id).finish(),
+            Self::Uninstall(id) => f.debug_tuple("Uninstall").field(id).finish(),
         }
     }
 }
@@ -102,12 +137,50 @@ pub enum ReviewRequest {
     Find { url: String },
 }
 
-/// Whether a plugin can turn speech into text now.
+/// One way of a plugin to turn speech into text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TranscriberStatus {
+pub struct Recognizer {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// Recordings stay on this computer.
+    pub local: bool,
+    /// It takes the sound while the user speaks.
+    pub live: bool,
+    /// In bytes, when it has to be installed to be used.
+    pub size: Option<u64>,
+    pub state: RecognizerState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecognizerState {
     Ready,
     /// Why not, in a sentence for the user.
     Unavailable(String),
+    NotInstalled {
+        /// Bytes an earlier try left.
+        done: u64,
+        error: Option<String>,
+    },
+    Installing {
+        done: u64,
+    },
+}
+
+/// What a plugin tells about its recognizers by itself (`transcription` import).
+#[derive(Clone, PartialEq, Eq)]
+pub enum TranscriptionNews {
+    Live { recording: u64, text: LiveText },
+    Changed,
+}
+
+/// What is recognized of a recording that goes on.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct LiveText {
+    pub committed: String,
+    /// May still change.
+    pub draft: String,
+    pub loading: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -636,7 +709,7 @@ pub enum Outcome {
     },
     NativeMemory(NativeMemoryReport),
     Folders(Vec<qcc_domain::AgentFolder>),
-    TranscriberStatus(TranscriberStatus),
+    Recognizers(Vec<Recognizer>),
     /// The text of a recording; empty when nothing was said.
     Transcript(String),
     ReviewList(ReviewList),

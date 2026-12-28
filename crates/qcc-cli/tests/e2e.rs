@@ -1067,6 +1067,7 @@ fn plugins_and_daemon_are_listed() {
             "env-git-worktree",
             "github",
             "gitlab",
+            "local-voice",
             "memory",
             "notify",
             "orchestration",
@@ -1088,15 +1089,15 @@ fn plugins_and_daemon_are_listed() {
     let gitlab = &plugins["plugins"][4];
     assert_eq!(gitlab["permissions"]["secrets"], serde_json::json!(["GITLAB_*"]));
     assert_eq!(gitlab["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
-    let notify = &plugins["plugins"][6];
+    let notify = &plugins["plugins"][7];
     assert_eq!(notify["permissions"]["thread_events"], true);
     assert_eq!(notify["permissions"]["notifications"], true);
     assert_eq!(notify["permissions"]["threads"], false);
-    let orchestration = &plugins["plugins"][7];
+    let orchestration = &plugins["plugins"][8];
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][15];
+    let echo = &plugins["plugins"][16];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
     assert!(plugins["plugins"][2].get("example").is_none());
@@ -6459,39 +6460,41 @@ mod mcp_oauth {
     }
 }
 
-/// Voice input goes through the first plugin ready to turn speech into text; here
-/// the echo agent stands in for one.
+/// Recordings go to the recognizer the user chose; here the echo agent has two.
 #[test]
-fn voice_input_goes_through_a_ready_transcriber() {
+fn voice_input_goes_to_the_recognizer_chosen() {
     use qcc_client::Client;
     use serde_json::json;
 
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
     // Codex's sign-in of whoever runs the tests is real, and so would be its requests.
-    let disabled = daemon.qcc(&["plugin", "disable", "codex-transcribe"]);
-    assert!(disabled.ok, "{}", disabled.stderr);
+    for plugin in ["codex-transcribe", "local-voice"] {
+        let disabled = daemon.qcc(&["plugin", "disable", plugin]);
+        assert!(disabled.ok, "{}", disabled.stderr);
+    }
     let shown = daemon.qcc(&["plugin", "list"]).stdout;
     assert!(shown.contains("transcription"), "{shown}");
 
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let recording = json!({ "audio": "T1BVUw==", "mime": "audio/webm;codecs=opus" });
+    let whole = json!({ "plugin": "provider-echo", "recognizer": "whole" });
+    let live = json!({ "plugin": "provider-echo", "recognizer": "live" });
     runtime.block_on(async {
         let client = Client::connect(&daemon.socket).await.unwrap();
         let status = client.call_raw("voice.status", json!({})).await.unwrap();
-        assert_eq!(status["ready"], false, "{status}");
-        assert!(status["reason"].as_str().unwrap().contains("Voice input setting"), "{status}");
+        assert!(status["reason"].as_str().unwrap().contains("not set up"), "{status}");
         let refused = client.call_raw("voice.transcribe", recording.clone()).await.unwrap_err();
-        assert!(refused.to_string().contains("Voice input setting"), "{refused}");
+        assert!(refused.to_string().contains("not set up"), "{refused}");
     });
 
     let set = daemon.qcc(&["plugin", "set", "provider-echo", "transcribe", "true"]);
     assert!(set.ok, "{}", set.stderr);
     runtime.block_on(async {
-        let client = Client::connect(&daemon.socket).await.unwrap();
+        let (client, mut told) = Client::connect_raw(&daemon.socket).await.unwrap();
         let status = client.call_raw("voice.status", json!({})).await.unwrap();
-        assert_eq!(status["ready"], true, "{status}");
-        assert_eq!(status["transcriber"]["plugin"], "provider-echo");
+        assert_eq!(status["chosen"], whole, "the first one ready until the user chooses");
+        assert_eq!(status["reason"], json!(null));
         let heard = client.call_raw("voice.transcribe", recording.clone()).await.unwrap();
         assert_eq!(heard["text"], "heard 4 bytes of audio/webm;codecs=opus");
         let hinted = json!({ "audio": "T1BVUw==", "mime": "audio/mp4", "hint": "cargo clippy" });
@@ -6506,6 +6509,44 @@ fn voice_input_goes_through_a_ready_transcriber() {
         let refused =
             client.call_raw("voice.transcribe", json!({ "audio": long, "mime": "audio/webm" }));
         assert!(refused.await.unwrap_err().to_string().contains("too long"));
+
+        // Not there yet: it cannot be chosen; once installed it is the one in use.
+        let refused = client.call_raw("voice.choose", live.clone()).await.unwrap_err();
+        assert!(refused.to_string().contains("not on this computer"), "{refused}");
+        client.call_raw("voice.install", live.clone()).await.unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while client.call_raw("voice.status", json!({})).await.unwrap()["chosen"] != live {
+            assert!(std::time::Instant::now() < deadline, "not in use once installed");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+
+        let opened = client.call_raw("voice.open", json!({})).await.unwrap();
+        let id = opened["recording"].clone();
+        for _ in 0..2 {
+            let sound = json!({ "recording": id, "pcm": "AAAAAA==" });
+            client.call_raw("voice.audio", sound).await.unwrap();
+        }
+        let mut heard = Vec::new();
+        while heard.len() < 2 {
+            let told = told.recv().await.unwrap();
+            assert_eq!(told.method, "voice.live");
+            heard.push((told.params["committed"].clone(), told.params["draft"].clone()));
+        }
+        assert_eq!(heard[1], (json!("heard 4"), json!("and 4 more")));
+        // Another connection has no part in it.
+        let stranger = Client::connect(&daemon.socket).await.unwrap();
+        let refused = stranger.call_raw("voice.finish", json!({ "recording": id })).await;
+        assert!(refused.is_err());
+        let text = client.call_raw("voice.finish", json!({ "recording": id })).await.unwrap();
+        assert_eq!(text["text"], "heard 8 bytes");
+
+        // Deleted, it stays the choice: recordings do not go to the other one.
+        client.call_raw("voice.uninstall", live.clone()).await.unwrap();
+        let status = client.call_raw("voice.status", json!({})).await.unwrap();
+        assert_eq!(status["chosen"], live);
+        assert!(client.call_raw("voice.transcribe", recording.clone()).await.is_err());
+        client.call_raw("voice.choose", whole.clone()).await.unwrap();
+        assert!(client.call_raw("voice.transcribe", recording.clone()).await.is_ok());
     });
     daemon.stop();
 }

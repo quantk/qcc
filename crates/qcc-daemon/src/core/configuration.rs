@@ -43,6 +43,7 @@ impl Core {
         // Turning plugins on and off starts and stops them; that takes its own methods.
         next.disabled_plugins = self.settings.disabled_plugins.clone();
         next.setup_completed = self.settings.setup_completed;
+        next.voice = self.settings.voice.clone();
         settings::check(&next).map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?;
         self.check_plugin_settings(&mut next)?;
         let before = self.settings.plugins.clone();

@@ -2031,33 +2031,103 @@ pub struct PluginPermissions {
 pub const MAX_VOICE_AUDIO_BYTES: usize = 8 * 1024 * 1024;
 
 method!(
-    /// Whether voice input can be offered now: asks every plugin that turns speech
-    /// into text (permission `transcription`), each time, since what it depends on
-    /// (an agent's sign-in) changes without qcc knowing. Clients that see no such
-    /// plugin in `plugin.list` need not ask.
+    /// The ways to turn speech into text there are, the one in use, and whether it can
+    /// be used now: asks every plugin with the `transcription` permission, each time,
+    /// since what they depend on (an agent's sign-in) changes without qcc knowing.
+    /// `voice.updated` says that asking again is worth it.
     VoiceStatus, "voice.status", Empty => VoiceStatusResult
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct VoiceStatusResult {
-    pub ready: bool,
-    /// The plugin that would turn speech into text: the first one ready.
+    /// In the order of the plugins' ids, each plugin's in its own order.
+    pub recognizers: Vec<VoiceRecognizer>,
+    /// The one recordings go to: the one the user chose, there or not, ready or not;
+    /// until they choose, the first one ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transcriber: Option<VoiceTranscriber>,
-    /// Why voice input cannot be used, when not ready, in a sentence for the user.
+    pub chosen: Option<VoiceChoice>,
+    /// Why voice input cannot be used now, in a sentence for the user. Absent: it can.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
+/// A recognizer by its plugin and its id there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-pub struct VoiceTranscriber {
+pub struct VoiceChoice {
     pub plugin: String,
+    pub recognizer: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceRecognizer {
+    pub plugin: String,
+    /// Unique within the plugin.
+    pub id: String,
     pub name: String,
+    /// What it understands or where recordings go, in a few words.
+    pub description: String,
+    /// Recordings stay on this computer.
+    pub local: bool,
+    /// It takes the sound while the user speaks (`voice.open`) and shows text
+    /// meanwhile; otherwise only whole recordings (`voice.transcribe`).
+    pub live: bool,
+    /// What it takes on the disk, in bytes, when it has to be installed to be used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    pub state: VoiceRecognizerState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VoiceRecognizerState {
+    Ready,
+    /// `reason` tells the user what to do about it.
+    Unavailable {
+        reason: String,
+    },
+    NotInstalled {
+        /// Bytes an earlier try left.
+        done: u64,
+        /// Why it ended, unless the user stopped it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    Installing {
+        done: u64,
+    },
 }
 
 method!(
-    /// Turn a recording into text through the first plugin ready to. The recording
-    /// is not kept; where the plugin sends it is its business (its description says).
+    /// Use a recognizer from now on. Refused unless it is ready.
+    VoiceChoose, "voice.choose", VoiceChoice => Empty
+);
+method!(
+    /// Get what a recognizer needs onto the computer; `voice.status` says how far it
+    /// is. Once it is there it is the one in use.
+    VoiceInstall, "voice.install", VoiceChoice => Empty
+);
+method!(
+    /// Stop getting it. What arrived is kept, and the next `voice.install` goes on.
+    VoiceStopInstall, "voice.stop_install", VoiceChoice => Empty
+);
+method!(
+    /// Delete it from the computer. One in use stays the choice, not ready: recordings
+    /// never go elsewhere by themselves.
+    VoiceUninstall, "voice.uninstall", VoiceChoice => Empty
+);
+
+/// Sent to watchers: some recognizer's state or the choice changed.
+pub const VOICE_UPDATED: &str = "voice.updated";
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct VoiceUpdatedNotification {
+    pub subscription: u64,
+}
+
+method!(
+    /// Turn a recording into text with the recognizer in use, one that is not `live`.
+    /// The recording is not kept; where the plugin sends it is its business (its
+    /// description says).
     VoiceTranscribe, "voice.transcribe", VoiceTranscribeParams => VoiceTranscribeResult
 );
 
@@ -2076,7 +2146,58 @@ pub struct VoiceTranscribeParams {
 pub struct VoiceTranscribeResult {
     /// Empty when nothing was said.
     pub text: String,
-    pub transcriber: VoiceTranscriber,
+}
+
+method!(
+    /// Start a recording with the recognizer in use, a `live` one: its sound follows
+    /// with `voice.audio`, and what is recognized comes back as `voice.live` on the
+    /// same connection and no other. Dropped when the connection ends.
+    VoiceOpen, "voice.open", Empty => VoiceOpenResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceOpenResult {
+    pub recording: u64,
+}
+
+method!(
+    /// The next sound of a recording. Sent for a recording that is over, it is ignored.
+    VoiceAudio, "voice.audio", VoiceAudioParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceAudioParams {
+    pub recording: u64,
+    /// 16 kHz, one channel, 16-bit signed little-endian samples, base64-encoded.
+    pub pcm: String,
+}
+
+method!(
+    /// The recording is over: the text of all of it, recognized once more in one piece.
+    VoiceFinish, "voice.finish", VoiceRecordingParams => VoiceTranscribeResult
+);
+method!(
+    /// Drop a recording, before `voice.finish` or while it is being answered.
+    VoiceCancel, "voice.cancel", VoiceRecordingParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceRecordingParams {
+    pub recording: u64,
+}
+
+/// What is recognized of a recording that goes on, for the connection it came on.
+pub const VOICE_LIVE: &str = "voice.live";
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct VoiceLiveNotification {
+    pub recording: u64,
+    /// Will not change until the recording is over.
+    pub committed: String,
+    /// What follows it so far: may change with the next words.
+    pub draft: String,
+    /// The recognizer is still starting.
+    pub loading: bool,
 }
 
 // ----- skills -----------------------------------------------------------------------
@@ -2470,6 +2591,10 @@ pub struct Settings {
     pub report_children: Option<bool>,
     #[serde(default, skip_serializing_if = "ReviewSettings::is_unset")]
     pub reviews: ReviewSettings,
+    /// What turns the user's speech into text. Changed only by `voice.choose` and
+    /// `voice.install`: `settings.set` keeps it as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<VoiceChoice>,
 }
 
 impl Settings {

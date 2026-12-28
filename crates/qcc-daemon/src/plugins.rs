@@ -14,7 +14,7 @@ use qcc_domain::{Delta, ProviderId, SkillRef, ThreadId};
 use qcc_plugin_host::services::DirKv;
 use qcc_plugin_host::{
     Contribution, Grant, LoadError, MANIFEST_FILE, Manifest, Notification, OutputFiles,
-    Permissions, PluginHandle, PluginHost, ProgramPaths, Services, ThreadsCall,
+    Permissions, PluginHandle, PluginHost, ProgramPaths, Services, ThreadsCall, TranscriptionNews,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -151,6 +151,7 @@ pub(crate) fn load(
         let crashes = commands.clone();
         let threads = commands.clone();
         let notifications = commands.clone();
+        let transcription = commands.clone();
         Services {
             deltas: Arc::new(move |plugin: &str, thread: ThreadId, deltas_: Vec<Delta>| {
                 let _ = deltas.send(Command::Deltas {
@@ -184,6 +185,9 @@ pub(crate) fn load(
             notifications: Arc::new(move |plugin: &str, notification: Notification| {
                 let _ =
                     notifications.send(Command::Notify { plugin: plugin.to_owned(), notification });
+            }),
+            transcription: Arc::new(move |plugin: &str, news: TranscriptionNews| {
+                let _ = transcription.send(Command::Voice { plugin: plugin.to_owned(), news });
             }),
             on_crash: Arc::new(move |plugin: &str, reason: &str| {
                 let _ = crashes.send(Command::PluginCrashed {
@@ -423,7 +427,7 @@ mod tests {
             impostor.join(MANIFEST_FILE),
             r#"id = "github"
 version = "6.6.6"
-api = "0.24"
+api = "0.25"
 wasm = "plugin.wasm"
 
 [permissions]

@@ -99,7 +99,7 @@ pub use bindings::qcc::plugin::types;
 /// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
     agent_memory, comments, completions, deltas, files, http, kv, notifications, output_files,
-    own_files, process, project_keys, secrets, threads, timers, views,
+    own_files, process, project_keys, secrets, threads, timers, transcription, views,
 };
 
 use types::{
@@ -108,11 +108,11 @@ use types::{
     EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery,
     EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate,
     EnvironmentUpdated, Event, HttpResponse, InteractionAnswer, InteractionOption,
-    McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport, OptionKind, Outcome,
-    ProviderInfo, ProviderModels, ProviderRequest, ReviewDetail, ReviewList, ReviewQuery,
-    ReviewRequest, ReviewSourceInfo, SessionContext, SessionOpening, SessionStart, SessionStarted,
-    SettingField, SettledThread, SkillInfo, SkillRef, TaskStop, ThreadChange, ThreadChanges,
-    ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest, TranscriberStatus,
+    McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport, OpenRecording, OptionKind,
+    Outcome, ProviderInfo, ProviderModels, ProviderRequest, Recognizer, RecordingAudio,
+    ReviewDetail, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo, SessionContext,
+    SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
+    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
     TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
     UiRequest, UiViewInfo,
 };
@@ -125,7 +125,7 @@ pub mod prelude {
         add_usage, agent_memory, attachments_note, boundary, boundary_at, comments, completions,
         deltas, files, http, kv, log, message, notifications, option, output_files, own_files,
         process, project_keys, secrets, session_context, skills_prompt, slash_command, threads,
-        timers, views, with_notes,
+        timers, transcription, views, with_notes,
     };
 }
 
@@ -407,16 +407,50 @@ pub trait Commands {
 }
 
 /// Turns speech into text for the app's voice input. Only a plugin with the
-/// `transcription` permission is asked.
+/// `transcription` permission is asked. A recording is the user's voice: keep it only
+/// as long as the work takes, and never log it.
 pub trait Transcriber {
-    /// Whether it can transcribe now. Asked whenever the app is about to offer voice
-    /// input: answer from what is at hand, not over the network.
-    fn status(&mut self) -> Result<TranscriberStatus, String>;
+    /// What the user can choose from. Asked whenever the app is about to offer voice
+    /// input: answer from what is at hand, not over the network. Answer a deferred
+    /// call with [`Outcome::Recognizers`].
+    fn recognizers(&mut self) -> Result<Reply<Vec<Recognizer>>, String>;
 
-    /// The text of a recording; empty when nothing was said. Answer a deferred call
-    /// with [`Outcome::Transcript`]. The recording is the user's voice: keep it only
-    /// as long as the request takes, and never log it.
-    fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String>;
+    /// The text of a whole recording; empty when nothing was said. Answer a deferred
+    /// call with [`Outcome::Transcript`]. Only for recognizers that are not `live`.
+    fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String> {
+        Err(format!("{} takes no whole recordings", request.recognizer))
+    }
+
+    /// A recording starts with a `live` recognizer. Its sound follows with
+    /// [`Transcriber::audio`]; tell what is recognized with [`transcription::live`].
+    fn open(&mut self, recording: OpenRecording) -> Result<(), String> {
+        Err(format!("{} takes only whole recordings", recording.recognizer))
+    }
+
+    fn audio(&mut self, _audio: RecordingAudio) {}
+
+    /// The text of the recording that just ended, like [`Transcriber::transcribe`].
+    fn finish(&mut self, recording: u64) -> Result<Reply<String>, String> {
+        Err(format!("there is no recording {recording}"))
+    }
+
+    /// The user dropped the recording, maybe while [`Transcriber::finish`] is owed an
+    /// answer: give it an error.
+    fn cancel(&mut self, _recording: u64) {}
+
+    /// Get what a recognizer needs onto this computer. Answer a deferred call with
+    /// [`Outcome::Done`] once it is ready.
+    fn install(&mut self, recognizer: String) -> Result<Reply<()>, String> {
+        Err(format!("{recognizer} needs no installing"))
+    }
+
+    fn stop_install(&mut self, _recognizer: String) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn uninstall(&mut self, recognizer: String) -> Result<Reply<()>, String> {
+        Err(format!("{recognizer} is not installed"))
+    }
 }
 
 /// Lists changes that wait for the user's review on a code host. Only a plugin with the
@@ -989,11 +1023,34 @@ pub mod __private {
             Event::Transcription(request) => {
                 let transcriber = plugin.transcriber().ok_or("this plugin transcribes nothing")?;
                 match request {
-                    TranscriptionRequest::Status => {
-                        transcriber.status().map(Outcome::TranscriberStatus)
+                    TranscriptionRequest::Recognizers => {
+                        transcriber.recognizers().map(|r| reply(r, Outcome::Recognizers))
                     }
                     TranscriptionRequest::Transcribe(request) => {
                         transcriber.transcribe(request).map(|r| reply(r, Outcome::Transcript))
+                    }
+                    TranscriptionRequest::Open(open) => {
+                        transcriber.open(open).map(|()| Outcome::Done)
+                    }
+                    TranscriptionRequest::Audio(audio) => {
+                        transcriber.audio(audio);
+                        Ok(Outcome::Done)
+                    }
+                    TranscriptionRequest::Finish(recording) => {
+                        transcriber.finish(recording).map(|r| reply(r, Outcome::Transcript))
+                    }
+                    TranscriptionRequest::Cancel(recording) => {
+                        transcriber.cancel(recording);
+                        Ok(Outcome::Done)
+                    }
+                    TranscriptionRequest::Install(recognizer) => {
+                        transcriber.install(recognizer).map(|r| reply(r, |()| Outcome::Done))
+                    }
+                    TranscriptionRequest::StopInstall(recognizer) => {
+                        transcriber.stop_install(recognizer).map(|()| Outcome::Done)
+                    }
+                    TranscriptionRequest::Uninstall(recognizer) => {
+                        transcriber.uninstall(recognizer).map(|r| reply(r, |()| Outcome::Done))
                     }
                 }
             }

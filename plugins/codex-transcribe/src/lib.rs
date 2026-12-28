@@ -65,11 +65,19 @@ impl Plugin for CodexTranscribe {
 }
 
 impl Transcriber for CodexTranscribe {
-    fn status(&mut self) -> Result<TranscriberStatus, String> {
-        Ok(match self.sign_in() {
-            Ok(_) => TranscriberStatus::Ready,
-            Err(why) => TranscriberStatus::Unavailable(why),
-        })
+    fn recognizers(&mut self) -> Result<Reply<Vec<Recognizer>>, String> {
+        Ok(Reply::Now(vec![Recognizer {
+            id: "codex".into(),
+            name: "Codex".into(),
+            description: "Recordings go to OpenAI through your Codex sign-in".into(),
+            place: RecognizerPlace::Cloud,
+            live: false,
+            size: None,
+            state: match self.sign_in() {
+                Ok(_) => RecognizerState::Ready,
+                Err(why) => RecognizerState::Unavailable(why),
+            },
+        }]))
     }
 
     fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String> {

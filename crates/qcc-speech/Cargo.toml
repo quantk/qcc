@@ -1,0 +1,26 @@
+[package]
+name = "qcc-speech"
+description = "Turns speech into text on this computer: a process of its own around transcribe.cpp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+clap.workspace = true
+hound = "3"
+rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+transcribe-cpp = { version = "=0.6.0", default-features = false }
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

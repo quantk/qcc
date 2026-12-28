@@ -57,7 +57,7 @@ fi
 
 # Build, then make sure a dev daemon left running is the one just built.
 build() {
-  cargo build --quiet -p qcc-daemon -p qcc-cli
+  cargo build --quiet -p qcc-daemon -p qcc-cli -p qcc-speech
   restart_stale_daemon
 }
 qcc() { "$qcc_bin" "$@"; }

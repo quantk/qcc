@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Api, ApiError, type DaemonState, type Notification } from "../api/api";
-import type { AgentListResult, DesktopSettings } from "../api/protocol.gen";
+import type { AgentListResult, DesktopSettings, Settings } from "../api/protocol.gen";
 import { AppStore } from "./store";
 
 function memoryStorage(entries: Record<string, string> = {}) {
@@ -33,6 +33,7 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     "mcp.status": () => ({ servers: {} }),
     "desktop.get": () => ({ settings }),
     "desktop.publish": () => ({}),
+    "provider.models": () => ({ models: [] }),
   };
   const api: Api = {
     call: (async (method: string, params: unknown) => {
@@ -65,6 +66,12 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     disconnect: () => state({ status: "disconnected", error: "gone" }),
     agentsFound: (result: AgentListResult) =>
       notify({ method: "agents.updated", params: { subscription: 1, result } }),
+    /** As the daemon tells watchers after `qcc mcp add` or `qcc settings`. */
+    settingsElsewhere: (next: Settings) => {
+      answers["settings.get"] = () => ({ settings: next, programs: [] });
+      notify({ method: "settings.updated", params: { subscription: 1, result: { settings: next, programs: [] } } });
+    },
+    models: () => calls.filter((call) => call.method === "provider.models").length,
     /** As the daemon tells watchers after another client (the CLI) changed them. */
     changeElsewhere: (next: DesktopSettings) => {
       settings = next;
@@ -237,5 +244,41 @@ describe("agents as the daemon finds them", () => {
 
     daemon.agentsFound({ agents: [], default_provider: "codex" });
     expect(store.getState().agents?.default_provider).toBe("codex");
+  });
+});
+
+describe("the daemon's settings changed by another client", () => {
+  async function connected() {
+    const daemon = fakeDaemon();
+    const store = new AppStore(daemon.api, (run) => run());
+    store.start();
+    daemon.connect();
+    await settle();
+    return { daemon, store };
+  }
+
+  it("shows a server added, turned off and removed from the CLI", async () => {
+    const { daemon, store } = await connected();
+    const docs = { transport: { type: "stdio", command: "docs-mcp" } } as const;
+
+    daemon.settingsElsewhere({ mcp_servers: { docs } });
+    expect(store.getState().settings?.settings.mcp_servers).toEqual({ docs });
+    daemon.settingsElsewhere({ mcp_servers: { docs: { ...docs, disabled: true } } });
+    expect(store.getState().settings?.settings.mcp_servers?.docs?.disabled).toBe(true);
+    daemon.settingsElsewhere({});
+    expect(store.getState().settings?.settings.mcp_servers).toBeUndefined();
+  });
+
+  it("asks for the models again only when the agents' programs or settings changed", async () => {
+    const { daemon, store } = await connected();
+    await store.loadModels("echo");
+    expect(daemon.models()).toBe(1);
+
+    daemon.settingsElsewhere({ default_provider: "echo" });
+    expect(daemon.models()).toBe(1);
+    daemon.settingsElsewhere({ default_provider: "echo", programs: { claude: "/opt/claude" } });
+    await settle();
+    expect(daemon.models()).toBe(2);
+    expect(store.getState().models.echo).toBeDefined();
   });
 });

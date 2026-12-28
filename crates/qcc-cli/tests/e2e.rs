@@ -7154,3 +7154,44 @@ fn folders_of_the_agents_are_imported_as_projects() {
     assert_eq!(setup(), (true, false));
     daemon.stop();
 }
+
+#[test]
+fn watchers_hear_of_settings_another_client_changes() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (client, mut notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        client.call_raw("thread.watch", json!({ "subscription": 4 })).await.unwrap();
+        let mut told = async || loop {
+            let notification = tokio::time::timeout(Duration::from_secs(10), notifications.recv())
+                .await
+                .expect("the settings change is told")
+                .unwrap();
+            if notification.method == "settings.updated" {
+                assert_eq!(notification.params["subscription"], 4);
+                return notification.params["result"]["settings"].clone();
+            }
+        };
+
+        assert!(daemon.qcc(&["mcp", "add", "docs", "--", "docs-mcp"]).ok);
+        let added = told().await;
+        assert_eq!(added["mcp_servers"]["docs"]["transport"]["command"], "docs-mcp");
+        assert!(daemon.qcc(&["mcp", "disable", "docs"]).ok);
+        assert_eq!(told().await["mcp_servers"]["docs"]["disabled"], true);
+        assert!(daemon.qcc(&["mcp", "remove", "docs"]).ok);
+        assert_eq!(told().await.get("mcp_servers"), None);
+
+        assert!(daemon.qcc(&["settings", "default-provider", "echo"]).ok);
+        assert_eq!(told().await["default_provider"], "echo");
+
+        // Turning a plugin off is not `settings.set`, but changes the settings too.
+        assert!(daemon.qcc(&["plugin", "disable", "notify"]).ok);
+        assert_eq!(told().await["disabled_plugins"], json!(["notify"]));
+    });
+    daemon.stop();
+}

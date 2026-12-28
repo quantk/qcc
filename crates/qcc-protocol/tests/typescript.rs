@@ -167,6 +167,7 @@ fn generate() -> String {
         .register::<SecretsUpdatedNotification>()
         .register::<McpAuthUpdatedNotification>()
         .register::<DesktopUpdatedNotification>()
+        .register::<SettingsUpdatedNotification>()
         .register::<BrowserRequestNotification>()
         .register::<BrowserCancelledNotification>()
         .register::<BrowserDoneNotification>()
@@ -206,6 +207,7 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{MCP_AUTH_UPDATED}\": McpAuthUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{SETTINGS_UPDATED}\": SettingsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{BROWSER_REQUEST}\": BrowserRequestNotification,\n"));
     out.push_str(&format!("\t\"{BROWSER_CANCELLED}\": BrowserCancelledNotification,\n"));
     out.push_str(&format!("\t\"{BROWSER_DONE}\": BrowserDoneNotification,\n"));

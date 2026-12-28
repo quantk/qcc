@@ -2614,6 +2614,16 @@ pub struct SettingsSetParams {
     pub settings: Settings,
 }
 
+/// Sent to watchers whenever the daemon saves its settings, whoever changed them, so
+/// open windows follow the CLI and each other.
+pub const SETTINGS_UPDATED: &str = "settings.updated";
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct SettingsUpdatedNotification {
+    pub subscription: u64,
+    pub result: SettingsResult,
+}
+
 // ----- desktop settings -------------------------------------------------------------
 
 method!(

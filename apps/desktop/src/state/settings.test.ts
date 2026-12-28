@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { agentSummary, envOf, envRows, missingPrograms, withProgram, withProvider } from "./settings";
+import type { Settings } from "../api/protocol.gen";
+import {
+  agentSummary,
+  envOf,
+  envRows,
+  missingPrograms,
+  rebaseDraft,
+  sameSettings,
+  withProgram,
+  withProvider,
+} from "./settings";
 
 describe("settings drafts", () => {
   it("drop an agent once nothing is set for it", () => {
@@ -47,4 +57,35 @@ describe("settings drafts", () => {
     ).toEqual(["codex"]);
   });
 
+});
+
+describe("a draft of the settings while another client changes them", () => {
+  const base: Settings = { default_provider: "claude", providers: { claude: { model: "opus" } } };
+
+  it("keeps what was edited and takes the rest as it is now", () => {
+    const draft: Settings = { ...base, resume_after_limit: true, providers: { claude: { model: "haiku" } } };
+    const latest: Settings = {
+      default_provider: "codex",
+      providers: { claude: { model: "opus" }, codex: { effort: "high" } },
+      mcp_servers: { docs: { transport: { type: "stdio", command: "docs-mcp" } } },
+    };
+    expect(rebaseDraft(base, draft, latest)).toEqual({
+      default_provider: "codex",
+      resume_after_limit: true,
+      providers: { claude: { model: "haiku" }, codex: { effort: "high" } },
+      mcp_servers: latest.mcp_servers,
+    });
+  });
+
+  it("keeps a removal, and follows one made elsewhere", () => {
+    const draft = withProvider(base, "claude", { model: null });
+    expect(rebaseDraft(base, draft, { ...base, resume_after_limit: true }).providers?.claude).toBeUndefined();
+    expect(rebaseDraft(base, { ...base, resume_after_limit: true }, {})).toEqual({ resume_after_limit: true });
+  });
+
+  it("has nothing of its own once it says what is saved", () => {
+    expect(sameSettings({ ...base, report_children: null }, base)).toBe(true);
+    expect(sameSettings({ providers: {}, default_provider: "claude" }, { default_provider: "claude" })).toBe(true);
+    expect(sameSettings({ ...base, resume_after_limit: true }, base)).toBe(false);
+  });
 });

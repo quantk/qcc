@@ -3,8 +3,8 @@ use qcc_plugin_host::{Contribution, PluginHandle, PluginRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, PROJECTS_UPDATED, ProgramStatus, ProjectCreateParams, ProjectDeleteParams,
-    ProjectResult, ProjectUpdateParams, ProjectsUpdatedNotification, Settings, SettingsResult,
-    SettingsSetParams,
+    ProjectResult, ProjectUpdateParams, ProjectsUpdatedNotification, SETTINGS_UPDATED, Settings,
+    SettingsResult, SettingsSetParams, SettingsUpdatedNotification,
 };
 
 use super::{Core, notify, now_ms};
@@ -30,11 +30,7 @@ impl Core {
             .filter(|thread| !thread.archived)
             .map(|thread| (thread.id.clone(), self.thread_mcp(&thread.id)))
             .collect();
-        settings::save(&self.config.settings(), &next).map_err(|error| {
-            RpcError::new(codes::INTERNAL_ERROR, format!("cannot save the settings: {error}"))
-        })?;
-        self.programs.set(next.programs.iter().map(|(name, path)| (name.clone(), path.into())));
-        self.settings = next;
+        self.save_settings(next)?;
         self.mcp_sync();
         // Another program may offer other models.
         self.models.clear();
@@ -54,6 +50,30 @@ impl Core {
         self.mcp_statuses_everywhere();
         self.agents_changed();
         Ok(self.settings_result())
+    }
+
+    /// The only way the settings change once the daemon runs: they are written, taken
+    /// into use and told to every watcher, whichever client or method changed them.
+    pub(super) fn save_settings(&mut self, next: Settings) -> Result<(), RpcError> {
+        settings::save(&self.config.settings(), &next).map_err(|error| {
+            RpcError::new(codes::INTERNAL_ERROR, format!("cannot save the settings: {error}"))
+        })?;
+        self.programs.set(next.programs.iter().map(|(name, path)| (name.clone(), path.into())));
+        self.settings = next;
+        self.settings_changed();
+        Ok(())
+    }
+
+    fn settings_changed(&mut self) {
+        if self.watchers.is_empty() {
+            return;
+        }
+        let result = self.settings_result();
+        self.watchers.retain(|watcher| {
+            let subscription = watcher.subscription;
+            let params = SettingsUpdatedNotification { subscription, result: result.clone() };
+            notify(&watcher.out, SETTINGS_UPDATED, params)
+        });
     }
 
     /// The settings of a plugin that is loaded must be its own and fit them, and

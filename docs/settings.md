@@ -25,7 +25,9 @@ you turned on or made the default whose program is not found, or a plugin that c
 screen opens on the tab it was left on while the window is open.
 
 Changes to the daemon's settings (default agent, agents, plugin settings) are kept as a draft
-across tabs until **Save** or **Discard** in the header.
+across tabs until **Save** or **Discard** in the header. A change made meanwhile elsewhere, such as
+with `qcc settings`, shows at once, and saving the draft keeps it unless the draft changed the same
+value.
 
 ### General
 

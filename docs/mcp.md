@@ -106,7 +106,7 @@ line. Run inside a thread, it goes in as that thread. It works for every HTTP se
 ## Changes reach running sessions
 
 A change of the settings (a server added, replaced, turned on or off, removed) reaches every running
-thread, not only later sessions.
+thread, not only later sessions. Open windows of the app show it at once, wherever it was made.
 
 - **Claude Code** takes it at once, even in the middle of a turn (the `mcp_live` capability).
 - **Codex, opencode, Antigravity, Cursor and DeepSeek Harness** cannot change a running session's

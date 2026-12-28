@@ -303,12 +303,16 @@ impl Mcp {
             .map(|(name, _)| name.clone())
             .collect();
         state.loaded.extend(to_load.iter().cloned());
+        // A server given another URL is no longer the one that was signed in to.
+        let moved = state.servers.iter().any(|(name, old)| {
+            old.oauth.is_some() && servers.get(name).is_some_and(|new| new.url != old.url)
+        });
         state.servers = servers;
         drop(state);
         if !to_load.is_empty() {
             self.load(to_load);
         }
-        if !dropped.is_empty() {
+        if !dropped.is_empty() || moved {
             self.notice_changes();
         }
     }

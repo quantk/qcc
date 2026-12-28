@@ -2302,6 +2302,11 @@ export type SettingsSetParams = {
 	settings: Settings,
 };
 
+export type SettingsUpdatedNotification = {
+	subscription: number,
+	result: SettingsResult,
+};
+
 export type SetupStatus = {
 	/**  The first-run setup was finished or skipped. */
 	completed: boolean,
@@ -3867,6 +3872,7 @@ export type Notifications = {
 	"secrets.updated": SecretsUpdatedNotification,
 	"mcp.auth_updated": McpAuthUpdatedNotification,
 	"desktop.updated": DesktopUpdatedNotification,
+	"settings.updated": SettingsUpdatedNotification,
 	"browser.request": BrowserRequestNotification,
 	"browser.cancelled": BrowserCancelledNotification,
 	"browser.done": BrowserDoneNotification,

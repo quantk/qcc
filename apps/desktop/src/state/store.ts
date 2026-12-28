@@ -72,6 +72,7 @@ import {
   saveCache,
   withChanges,
 } from "./desktopSettings";
+import { sameSettings } from "./settings";
 import { type History, type Place, type TabPlace, amend, settle, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
@@ -459,6 +460,8 @@ export class AppStore {
       if (notification.params.subscription === this.watch) this.set({ projects: notification.params.projects });
     } else if (notification.method === "desktop.updated") {
       if (notification.params.subscription === this.watch && this.desktopSynced) this.adoptDesktop(notification.params.settings);
+    } else if (notification.method === "settings.updated") {
+      if (notification.params.subscription === this.watch) this.adoptSettings(notification.params.result);
     } else if (notification.method === "secrets.updated") {
       const { subscription, backend, secrets } = notification.params;
       if (subscription === this.watch) this.set({ secrets: { backend, secrets } });
@@ -1438,10 +1441,25 @@ export class AppStore {
     return result !== null;
   }
 
+  /**
+   * The daemon's settings as they are now. Another program or environment may offer other
+   * models, so then the lists already read are asked for again.
+   */
+  private adoptSettings(result: SettingsResult) {
+    const was = this.state.settings?.settings;
+    this.set({ settings: result });
+    if (!was || sameSettings({ programs: was.programs, providers: was.providers }, { programs: result.settings.programs, providers: result.settings.providers })) {
+      return;
+    }
+    const listed = Object.keys(this.state.models) as ProviderId[];
+    this.set({ models: {} });
+    for (const provider of listed) void this.loadModels(provider);
+  }
+
   /** A program may have been installed meanwhile. */
   async reloadSettings() {
     const settings = await this.attempt(() => this.api.call("settings.get", {}));
-    if (settings) this.set({ settings });
+    if (settings) this.adoptSettings(settings);
   }
 
   /** Has the daemon look for the agents' programs again: where agents are picked, and on demand. */
@@ -1452,7 +1470,7 @@ export class AppStore {
 
   async saveSettings(settings: Settings): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("settings.set", { settings }));
-    if (result) this.set({ settings: result, models: {} });
+    if (result) this.adoptSettings(result);
     return result !== null;
   }
 
@@ -1464,7 +1482,7 @@ export class AppStore {
     const current = await this.attempt(() => this.api.call("settings.get", {}));
     if (!current) return false;
     const result = await this.attempt(() => this.api.call("settings.set", { settings: change(current.settings) }));
-    if (result) this.set({ settings: result });
+    if (result) this.adoptSettings(result);
     return result !== null;
   }
 

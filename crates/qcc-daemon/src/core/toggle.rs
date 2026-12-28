@@ -10,11 +10,11 @@ use qcc_plugin_host::{Contribution, Permissions, PluginHandle};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     PLUGINS_UPDATED, PluginDisableParams, PluginEnableParams, PluginInfo, PluginListResult,
-    PluginPermissions, PluginResult, PluginsUpdatedNotification, Settings,
+    PluginPermissions, PluginResult, PluginsUpdatedNotification,
 };
 
 use super::{Core, notify, now_ms};
-use crate::{plugins, settings};
+use crate::plugins;
 
 /// How many busy threads a refusal names before it only counts the rest.
 const NAMED_THREADS: usize = 5;
@@ -244,14 +244,6 @@ impl Core {
             events.extend(engine.session_released(Some(reason.clone()), now));
             self.commit(events);
         }
-    }
-
-    fn save_settings(&mut self, next: Settings) -> Result<(), RpcError> {
-        settings::save(&self.config.settings(), &next).map_err(|error| {
-            RpcError::new(codes::INTERNAL_ERROR, format!("cannot save the settings: {error}"))
-        })?;
-        self.settings = next;
-        Ok(())
     }
 
     fn plugins_changed(&mut self) {

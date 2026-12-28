@@ -22,6 +22,8 @@ import {
   envRows,
   missingPrograms,
   providerSettings,
+  rebaseDraft,
+  sameSettings,
   withProgram,
   withProvider,
 } from "../../state/settings";
@@ -116,14 +118,13 @@ export function SettingsView() {
   const showExamples = useApp((state) => state.showExamples);
   const sections = useUi((snapshot) => snapshot.settingsSections);
   const selected = useSettingsTab();
-  const [draft, setDraft] = useState<Settings | null>(null);
+  // `base` is what the edit was made from: the CLI may change the settings under it.
+  const [edit, setEdit] = useState<{ base: Settings; draft: Settings } | null>(null);
   const [saving, setSaving] = useState(false);
-  const settings = draft ?? loaded?.settings ?? {};
-  // MCP servers, skills and disabled plugins are saved at once from their own screens, not through the draft.
-  const apart = { mcp_servers: undefined, skills: undefined, disabled_plugins: undefined };
-  const dirty =
-    draft !== null &&
-    JSON.stringify({ ...draft, ...apart }) !== JSON.stringify({ ...(loaded?.settings ?? {}), ...apart });
+  const saved = loaded?.settings ?? {};
+  const settings = edit ? rebaseDraft(edit.base, edit.draft, saved) : saved;
+  const setDraft = (draft: Settings) => setEdit({ base: saved, draft });
+  const dirty = edit !== null && !sameSettings(settings, saved);
   const plugins = useMemo(() => visiblePlugins(allPlugins, showExamples), [allPlugins, showExamples]);
   const providers = useMemo(() => providersOf(plugins), [plugins]);
 
@@ -155,12 +156,10 @@ export function SettingsView() {
   }, [narrow, tab]);
 
   const save = async () => {
-    if (!draft) return;
+    if (!edit) return;
     setSaving(true);
-    const latest = store().getState().settings?.settings;
-    if (await store().saveSettings({ ...draft, mcp_servers: latest?.mcp_servers, skills: latest?.skills })) {
-      setDraft(null);
-    }
+    const latest = store().getState().settings?.settings ?? {};
+    if (await store().saveSettings(rebaseDraft(edit.base, edit.draft, latest))) setEdit(null);
     setSaving(false);
   };
 
@@ -172,7 +171,7 @@ export function SettingsView() {
           dirty && (
             <>
               <span className="text-compact text-muted-foreground narrow:hidden">Unsaved changes</span>
-              <Button variant="outline" size="sm" onClick={() => setDraft(null)}>
+              <Button variant="outline" size="sm" onClick={() => setEdit(null)}>
                 Discard
               </Button>
               <Button size="sm" disabled={saving} onClick={() => void save()}>

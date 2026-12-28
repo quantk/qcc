@@ -52,3 +52,40 @@ export function agentSummary(own: ProviderSettings, modeLabel: (mode: Permission
 export function missingPrograms(programs: readonly ProgramStatus[]): string[] {
   return programs.filter((program) => !program.path).map((program) => program.name);
 }
+
+type Json = unknown;
+
+const isObject = (value: Json): value is Record<string, Json> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The daemon leaves out what is not set, so a null or an empty map says the same as nothing. */
+function isUnset(value: Json): boolean {
+  return value === undefined || value === null || (isObject(value) && Object.values(value).every(isUnset));
+}
+
+function same(a: Json, b: Json): boolean {
+  if (isUnset(a) || isUnset(b)) return isUnset(a) && isUnset(b);
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, index) => same(item, b[index]));
+  if (isObject(a)) return isObject(b) && [...Object.keys(a), ...Object.keys(b)].every((key) => same(a[key], b[key]));
+  return a === b;
+}
+
+function rebase(base: Json, mine: Json, theirs: Json): Json {
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base) || !isObject(mine) || !isObject(theirs)) return mine;
+  const from = isObject(base) ? base : {};
+  const entries = Object.keys({ ...theirs, ...mine }).map((key) => [key, rebase(from[key], mine[key], theirs[key])]);
+  return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+}
+
+export function sameSettings(a: Settings, b: Settings): boolean {
+  return same(a, b);
+}
+
+/**
+ * A draft made from `base`, carried over to `latest`: what it changed stays, the rest is
+ * as it is saved now, so saving it undoes nothing the CLI did meanwhile.
+ */
+export function rebaseDraft(base: Settings, draft: Settings, latest: Settings): Settings {
+  return rebase(base, draft, latest) as Settings;
+}

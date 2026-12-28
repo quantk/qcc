@@ -9,7 +9,7 @@ use qcc_protocol::methods::{
 };
 
 use super::{Core, PROVIDER_QUERY_TIMEOUT, Responder, now_ms};
-use crate::{discover, projects, settings};
+use crate::{discover, projects};
 
 impl Core {
     /// Asks every installed agent that can tell its folders, all at once; one that
@@ -130,10 +130,7 @@ impl Core {
         if !self.settings.setup_completed {
             let mut next = self.settings.clone();
             next.setup_completed = true;
-            settings::save(&self.config.settings(), &next).map_err(|error| {
-                RpcError::new(codes::INTERNAL_ERROR, format!("cannot save the settings: {error}"))
-            })?;
-            self.settings = next;
+            self.save_settings(next)?;
         }
         Ok(self.setup_status())
     }

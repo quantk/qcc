@@ -109,21 +109,22 @@ use types::{
     EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, Event, HttpResponse,
     InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead,
     NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest,
-    SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread,
-    SkillInfo, SkillRef, TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
-    TokenUsage, TranscribeRequest, TranscriberStatus, TranscriptionRequest, TurnBoundary,
-    TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
+    ReviewDetail, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo, SessionContext,
+    SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
+    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
+    TranscriberStatus, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
+    UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
 pub mod prelude {
     pub use crate::types::*;
     pub use crate::{
-        Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Transcriber, Ui, add_usage,
-        agent_memory, attachments_note, boundary, boundary_at, comments, completions, deltas,
-        files, http, kv, log, message, notifications, option, output_files, own_files, process,
-        project_keys, secrets, session_context, skills_prompt, slash_command, threads, timers,
-        views, with_notes,
+        Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Reviews, Transcriber, Ui,
+        add_usage, agent_memory, attachments_note, boundary, boundary_at, comments, completions,
+        deltas, files, http, kv, log, message, notifications, option, output_files, own_files,
+        process, project_keys, secrets, session_context, skills_prompt, slash_command, threads,
+        timers, views, with_notes,
     };
 }
 
@@ -409,6 +410,23 @@ pub trait Transcriber {
     fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String>;
 }
 
+/// Lists changes that wait for the user's review on a code host. Only a plugin with the
+/// `reviews` permission is asked. The answers usually need the network: defer them, and
+/// complete each with the [`Outcome`] its method names.
+pub trait Reviews {
+    fn info(&self) -> ReviewSourceInfo;
+
+    /// Deferred: [`Outcome::ReviewList`]. A server that fails is told in the list, so
+    /// that the others' reviews still show.
+    fn list(&mut self, query: ReviewQuery) -> Result<Reply<ReviewList>, String>;
+
+    /// Deferred: [`Outcome::ReviewDetail`].
+    fn get(&mut self, id: String) -> Result<Reply<ReviewDetail>, String>;
+
+    /// The id of the review a pasted link points to. Deferred: [`Outcome::ReviewFound`].
+    fn find(&mut self, url: String) -> Result<Reply<Option<String>>, String>;
+}
+
 /// Shell commands a read-only session may run: they only look. Every bridge that
 /// enforces the read-only mode through the agent's own rules allows these, so a
 /// read-only thread can do the same whatever agent it runs on. Each is a prefix: its
@@ -628,6 +646,11 @@ pub trait Plugin: Default + 'static {
         None
     }
 
+    /// Changes to review on a code host; needs the `reviews` permission.
+    fn reviews(&mut self) -> Option<&mut dyn Reviews> {
+        None
+    }
+
     /// Instructions for agents. They reach every agent session, so the host takes
     /// them only from a plugin granted the `skills` permission.
     fn skills(&self) -> Vec<SkillInfo> {
@@ -775,6 +798,8 @@ pub mod __private {
             }
             contributions.extend(plugin.skills().into_iter().map(Contribution::Skill));
             contributions.extend(plugin.settings().into_iter().map(Contribution::Setting));
+            contributions
+                .extend(plugin.reviews().map(|reviews| Contribution::ReviewSource(reviews.info())));
             Ok(contributions)
         })
     }
@@ -934,6 +959,20 @@ pub mod __private {
             }
             Event::SessionOpening(opening) => {
                 plugin.on_session_opening(opening).map(Outcome::SessionContext)
+            }
+            Event::Review(request) => {
+                let reviews = plugin.reviews().ok_or("this plugin lists no reviews")?;
+                match request {
+                    ReviewRequest::List(query) => {
+                        reviews.list(query).map(|r| reply(r, Outcome::ReviewList))
+                    }
+                    ReviewRequest::Get(id) => {
+                        reviews.get(id).map(|r| reply(r, Outcome::ReviewDetail))
+                    }
+                    ReviewRequest::Find(url) => {
+                        reviews.find(url).map(|r| reply(r, Outcome::ReviewFound))
+                    }
+                }
             }
             Event::Transcription(request) => {
                 let transcriber = plugin.transcriber().ok_or("this plugin transcribes nothing")?;

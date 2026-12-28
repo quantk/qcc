@@ -244,6 +244,8 @@ impl Timeline {
             | EventPayload::TaskStopFailed { .. }
             | EventPayload::McpDisabledChanged { .. }
             | EventPayload::SkillsChanged { .. }
+            | EventPayload::ReviewAttached { .. }
+            | EventPayload::ReviewFileViewed { .. }
             | EventPayload::ContextCompacted { .. }
             | EventPayload::ContextUsageUpdated { .. }
             | EventPayload::ConversationReset

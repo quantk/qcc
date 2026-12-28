@@ -220,6 +220,9 @@ pub struct EnvironmentInfo {
     /// directory from one.
     #[serde(default)]
     pub checkpoints: bool,
+    /// It can get commits from a remote and make its directory from them.
+    #[serde(default)]
+    pub fetches: bool,
 }
 
 /// Where a plugin's view appears in the app.

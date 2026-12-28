@@ -112,6 +112,7 @@ impl Core {
             branch: environment.branch,
             reuse_branch: environment.reuse_branch,
             checkpoint: environment.checkpoint,
+            fetch: environment.fetch,
         };
         // Until the directory exists the thread is as busy as one whose provider is
         // starting: input queues behind it.
@@ -137,13 +138,13 @@ impl Core {
             Ok(Outcome::EnvironmentReady { cwd }) => {
                 self.isolating.remove(&id);
                 if let Ok(engine) = self.supervisor.engine(&id) {
-                    let events = engine.record(EventPayload::EnvironmentReady { cwd }, now_ms());
+                    let events = engine.environment_ready(cwd, now_ms());
                     self.commit(events);
                 }
                 // A thread that moved in waits for its next message: that is what
                 // the new session is handed the conversation with.
                 let moved = self.supervisor.thread(&id).is_some_and(|thread| thread.handover);
-                if prompt.is_some() || !moved {
+                if prompt.is_some() || !(moved || self.waits_for_first_message(&id)) {
                     self.start_session(&id, prompt);
                 }
             }

@@ -492,6 +492,7 @@ pub fn plugin(plugin: &PluginInfo) -> String {
         ("read-native-memory", permissions.read_native_memory),
         ("agent-folders", permissions.agent_folders),
         ("transcription", permissions.transcription),
+        ("reviews", permissions.reviews),
     ] {
         if on {
             granted.push(name.to_owned());
@@ -802,10 +803,14 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             Some(parent) => format!("(moved under {parent})"),
             None => "(no longer under another thread)".to_owned(),
         },
+        EventPayload::ReviewAttached { review } => {
+            format!("(review of {} {}, {})", review.label, review.title, review.url)
+        }
         // The failure follows as a provider error, in full.
         EventPayload::EnvironmentFailed { .. }
         | EventPayload::EnvironmentPreparing
         | EventPayload::ThreadCreated { .. }
+        | EventPayload::ReviewFileViewed { .. }
         | EventPayload::ThreadStatusChanged { .. }
         | EventPayload::SessionStarted { .. }
         | EventPayload::SessionIdentified { .. }

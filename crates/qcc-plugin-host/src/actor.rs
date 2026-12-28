@@ -136,6 +136,7 @@ impl PluginHandle {
         let needed = match request {
             PluginRequest::SessionOpening(_) if !permissions.session_context => "session-context",
             PluginRequest::Transcription(_) if !permissions.transcription => "transcription",
+            PluginRequest::Review(_) if !permissions.reviews => "reviews",
             PluginRequest::Provider { request: ProviderRequest::ListFolders, .. }
                 if !permissions.agent_folders =>
             {

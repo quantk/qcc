@@ -3,9 +3,10 @@
 
 use qcc_domain::{
     AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, DeliverMode,
-    DiffSide, EnvironmentChanges, EnvironmentInfo, InteractionResolution, LineComment, McpServer,
-    ModelInfo, NativeMemory, NativeMemoryReport, PermissionMode, ProjectKey, ProviderId,
-    ProviderInfo, RateLimits, SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState,
+    DiffSide, EnvironmentChanges, EnvironmentFetch, EnvironmentInfo, InteractionResolution,
+    LineComment, McpServer, ModelInfo, NativeMemory, NativeMemoryReport, PermissionMode,
+    ProjectKey, ProviderId, ProviderInfo, RateLimits, ReviewDetail, ReviewList, ReviewScope,
+    ReviewSourceInfo, SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState,
     TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
 };
 
@@ -19,6 +20,7 @@ pub enum Contribution {
     Command(CommandInfo),
     Skill(SkillInfo),
     Setting(SettingField),
+    ReviewSource(ReviewSourceInfo),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +85,21 @@ impl std::fmt::Debug for TranscriptionRequest {
                 .finish_non_exhaustive(),
         }
     }
+}
+
+/// What a plugin with the `reviews` permission is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewRequest {
+    /// Answered with [`Outcome::ReviewList`].
+    List {
+        scope: ReviewScope,
+        /// The user asked to look again.
+        fresh: bool,
+    },
+    /// Answered with [`Outcome::ReviewDetail`].
+    Get { id: String },
+    /// Answered with [`Outcome::ReviewFound`].
+    Find { url: String },
 }
 
 /// Whether a plugin can turn speech into text now.
@@ -170,6 +187,9 @@ pub enum EnvironmentRequest {
         reuse_branch: bool,
         /// A checkpoint of this environment to start the files from.
         checkpoint: Option<String>,
+        /// Commits to get from a remote and start from; only for an environment that
+        /// declared `fetches`.
+        fetch: Option<EnvironmentFetch>,
     },
     Remove {
         thread: ThreadId,
@@ -265,6 +285,8 @@ pub enum PluginRequest {
     SessionOpening(Box<SessionOpening>),
     /// Only for plugins with the `transcription` permission.
     Transcription(TranscriptionRequest),
+    /// Only for plugins with the `reviews` permission.
+    Review(ReviewRequest),
     /// A watched thread settled. Nobody waits for the answer; see
     /// [`crate::PluginHandle::post`].
     ThreadSettled(Box<SettledThread>),
@@ -603,4 +625,8 @@ pub enum Outcome {
     TranscriberStatus(TranscriberStatus),
     /// The text of a recording; empty when nothing was said.
     Transcript(String),
+    ReviewList(ReviewList),
+    ReviewDetail(Box<ReviewDetail>),
+    /// The id of the review a link points to, if it is a link to one.
+    ReviewFound(Option<String>),
 }

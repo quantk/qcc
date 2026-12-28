@@ -55,6 +55,7 @@ mod output;
 mod push;
 mod remote;
 mod resume;
+mod reviews;
 mod rewind;
 mod rpc;
 mod secrets;

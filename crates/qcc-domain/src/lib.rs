@@ -25,6 +25,7 @@ pub mod native_memory;
 pub mod project;
 pub mod provider;
 pub mod remote;
+pub mod review;
 pub mod secret;
 pub mod stats;
 pub mod thread;
@@ -66,6 +67,11 @@ pub use provider::{
     ProviderCapabilities, ProviderInfo, Record, Revision, SettingColumn, SettingColumnKind,
     SettingField, SettingKind, SkillInfo, SkillOrigin, SkillRef, UiPlacement, UiScope, UiViewInfo,
     plausible_icon, records,
+};
+pub use review::{
+    EnvironmentFetch, ReviewAnswers, ReviewApprovals, ReviewChecks, ReviewDetail, ReviewFile,
+    ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope, ReviewServer, ReviewSourceInfo,
+    ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict, ThreadReview,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use qcc_domain::{
-    AgentCommand, Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution,
-    Item, ItemShape, ItemStatus, LiveOutput, PermissionMode, ProjectId, ProviderId, Redactor,
-    StoppedTask, Thread, ThreadEvent, ThreadStatus, TurnStatus, UserInput, WaitKind,
+    AgentCommand, Delta, EnvironmentState, EventPayload, InteractionId, InteractionRequest,
+    InteractionResolution, Item, ItemShape, ItemStatus, LiveOutput, PermissionMode, ProjectId,
+    ProviderId, Redactor, StoppedTask, Thread, ThreadEvent, ThreadStatus, TurnStatus, UserInput,
+    WaitKind,
 };
 
 use crate::assembler::{DeltaAssembler, GrammarViolation};
@@ -125,6 +126,20 @@ impl ThreadEngine {
         // Whatever the agent waited on went with its session.
         if !engine.thread.waits.is_empty() {
             settlement.push(EventPayload::WaitsChanged { waits: Vec::new() });
+        }
+        // Nobody goes on making the directory of a review, and no message is going to
+        // ask for it: say so, so that the user can try again.
+        let unmade = engine.thread.review.is_some()
+            && engine
+                .thread
+                .environment
+                .as_ref()
+                .is_some_and(|environment| environment.state == EnvironmentState::Pending);
+        if unmade {
+            let message = "qcc was restarted while the change was being fetched".to_owned();
+            settlement.push(EventPayload::EnvironmentFailed { message: message.clone() });
+            settlement.push(EventPayload::ProviderError { message });
+            engine.failed = true;
         }
         let events = engine.emit(settlement, now);
         (engine, events)
@@ -367,6 +382,15 @@ impl ThreadEngine {
     /// timeline grammar.
     pub fn record(&mut self, payload: EventPayload, now: u64) -> Vec<ThreadEvent> {
         self.emit(vec![payload], now)
+    }
+
+    /// The working directory is there. For a thread that starts no session with it, the
+    /// failure to make it before is over.
+    pub fn environment_ready(&mut self, cwd: String, now: u64) -> Vec<ThreadEvent> {
+        if !self.session_live {
+            self.failed = false;
+        }
+        self.emit(vec![EventPayload::EnvironmentReady { cwd }], now)
     }
 
     pub fn session_started(

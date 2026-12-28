@@ -6,6 +6,7 @@ use crate::ids::{AutomationId, InteractionId, ProjectId, ProviderId, ThreadId, T
 use crate::interaction::InteractionRequest;
 use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
 use crate::provider::{McpServerStatus, PermissionMode};
+use crate::review::{EnvironmentFetch, ThreadReview};
 use crate::usage::ThreadUsage;
 use crate::wait::{AgentWait, StoppedTask};
 
@@ -76,6 +77,10 @@ pub struct ThreadEnvironment {
     /// A checkpoint of this environment the directory starts with the files of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint: Option<String>,
+    /// Commits to get from a remote and start from, instead of anything there is in
+    /// `source_dir`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch: Option<EnvironmentFetch>,
 }
 
 /// Where a forked thread's conversation comes from: a turn of another thread. The
@@ -373,6 +378,10 @@ pub struct Thread {
     /// provider's terms. Cleared once the provider names the new session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_at: Option<String>,
+    /// The thread was opened to review a change on a code host. Until its first
+    /// message it has a directory with the change and no agent running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<ThreadReview>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -397,6 +406,7 @@ impl Thread {
                 | EventPayload::TaskStopping { .. }
                 | EventPayload::TaskStopped { .. }
                 | EventPayload::TaskStopFailed { .. }
+                | EventPayload::ReviewFileViewed { .. }
         ) {
             self.updated_at = event.ts;
         }
@@ -602,6 +612,12 @@ impl Thread {
                 self.fork_at.clone_from(fork_at);
                 self.after_rewind();
             }
+            EventPayload::ReviewAttached { review } => self.review = Some(review.clone()),
+            EventPayload::ReviewFileViewed { path, viewed } => {
+                if let Some(review) = &mut self.review {
+                    review.set_viewed(path, *viewed);
+                }
+            }
             EventPayload::ThreadArchived => self.archived = true,
             _ => {}
         }
@@ -701,6 +717,7 @@ mod tests {
             handover: false,
             forked_from: None,
             fork_at: None,
+            review: None,
         }
     }
 

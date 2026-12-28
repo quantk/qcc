@@ -1,5 +1,7 @@
 //! Translation between the WIT types and the domain. The only place that knows both.
 
+mod review;
+
 use qcc_domain::{
     AgentCommand, AgentFolder, AgentProgram, AgentSkill, Attachment, Compaction, ForkSupport,
     NativeMemory, ProjectKey, SettingColumn, SettingColumnKind, SettingField, SettingKind,
@@ -10,8 +12,9 @@ use qcc_domain::{
     EnvironmentChanges, EnvironmentInfo, InteractionOption, InteractionRequest,
     InteractionResolution, ItemKey, ItemShape, ItemStatus, ItemTask, McpServer, McpServerStatus,
     McpState, McpTransport, ModelInfo, OptionKind, PermissionMode, ProviderCapabilities,
-    ProviderInfo, Revision, Role, SkillInfo, TextChannel, ThreadId, ThreadState, TokenUsage,
-    TranscriptEntry, TurnStatus, UiPlacement, UiScope, UiViewInfo, UsageSnapshot, UserInput,
+    ProviderInfo, ReviewSourceInfo, Revision, Role, SkillInfo, TextChannel, ThreadId, ThreadState,
+    TokenUsage, TranscriptEntry, TurnStatus, UiPlacement, UiScope, UiViewInfo, UsageSnapshot,
+    UserInput,
 };
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
@@ -382,6 +385,12 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
             inspects_directories: e.inspects_directories,
             custom_placement: e.custom_placement,
             checkpoints: e.checkpoints,
+            fetches: e.fetches,
+        }),
+        wit::Contribution::ReviewSource(source) => Contribution::ReviewSource(ReviewSourceInfo {
+            name: source.name,
+            mark: source.mark,
+            noun: source.noun,
         }),
         wit::Contribution::UiView(view) => Contribution::UiView(UiViewInfo {
             id: view.id,
@@ -801,6 +810,11 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
             wit::TranscriberStatus::Unavailable(why) => TranscriberStatus::Unavailable(why),
         }),
         wit::Outcome::Transcript(text) => Outcome::Transcript(text),
+        wit::Outcome::ReviewList(list) => Outcome::ReviewList(review::list(list)),
+        wit::Outcome::ReviewDetail(detail) => {
+            Outcome::ReviewDetail(Box::new(review::detail(detail)))
+        }
+        wit::Outcome::ReviewFound(id) => Outcome::ReviewFound(id),
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,
     }
@@ -988,6 +1002,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                 wit::TranscriptionRequest::Transcribe(wit::TranscribeRequest { audio, mime, hint })
             }
         }),
+        PluginRequest::Review(request) => wit::Event::Review(review::request(request)),
         PluginRequest::Settings(values) => wit::Event::Settings(values),
         PluginRequest::TurnEnded { summary, status } => wit::Event::TurnEnded(wit::TurnEnded {
             thread: thread_info(*summary),
@@ -1053,6 +1068,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                         branch,
                         reuse_branch,
                         checkpoint,
+                        fetch,
                     } => wit::EnvironmentRequest::Prepare(wit::EnvironmentPrepare {
                         thread: thread.0,
                         source_dir,
@@ -1063,6 +1079,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                         branch,
                         reuse_branch,
                         checkpoint,
+                        fetch: fetch.map(review::fetch_to_wit),
                     }),
                     EnvironmentRequest::Remove { thread, cwd, force } => {
                         wit::EnvironmentRequest::Remove(wit::EnvironmentRemove {
@@ -1126,14 +1143,18 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
 fn changed_file(file: wit::ChangedFile) -> ChangedFile {
     ChangedFile {
         path: file.path,
-        kind: match file.kind {
-            wit::ChangeKind::Added => ChangeKind::Added,
-            wit::ChangeKind::Modified => ChangeKind::Modified,
-            wit::ChangeKind::Deleted => ChangeKind::Deleted,
-            wit::ChangeKind::Untracked => ChangeKind::Untracked,
-        },
+        kind: change_kind(file.kind),
         additions: file.additions,
         deletions: file.deletions,
+    }
+}
+
+fn change_kind(kind: wit::ChangeKind) -> ChangeKind {
+    match kind {
+        wit::ChangeKind::Added => ChangeKind::Added,
+        wit::ChangeKind::Modified => ChangeKind::Modified,
+        wit::ChangeKind::Deleted => ChangeKind::Deleted,
+        wit::ChangeKind::Untracked => ChangeKind::Untracked,
     }
 }
 

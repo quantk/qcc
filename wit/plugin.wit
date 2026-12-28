@@ -11,9 +11,9 @@
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
-/// `transcription`: `transcription`), and the requests to a provider for the user's
-/// folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.22.0;
+/// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
+/// provider for the user's folders (`list-folders`: `agent-folders`).
+package qcc:plugin@0.23.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -630,6 +630,23 @@ interface types {
     /// saves one before each turn of a thread working in such an environment, or,
     /// if it also inspects directories, in a directory of its own.
     checkpoints: bool,
+    /// It gets commits from a remote and makes its directory from them (`fetch` of
+    /// `environment-prepare`). A review of someone else's change is opened in the
+    /// first environment that declared this.
+    fetches: bool,
+  }
+
+  /// The plugin lists changes that wait for the user's review on a code host and
+  /// tells about one (permission `reviews`): merge requests, pull requests. The app
+  /// shows those of all such plugins on one screen and never learns which service it
+  /// is beyond these words.
+  record review-source-info {
+    /// The service: `GitLab`.
+    name: string,
+    /// One or two letters its entries are marked with: `GL`.
+    mark: string,
+    /// What the service calls a change under review, in lowercase: `merge request`.
+    noun: string,
   }
 
   /// Where a view appears in the app.
@@ -778,6 +795,8 @@ interface types {
     command(command-info),
     skill(skill-info),
     setting(setting-field),
+    /// At most one of a plugin counts.
+    review-source(review-source-info),
   }
 
   // ----- threads ----------------------------------------------------------------
@@ -1194,6 +1213,28 @@ interface types {
     /// as it is. Only sent to an environment that declared `checkpoints`, and never
     /// with `base` or `carry-changes`.
     checkpoint: option<string>,
+    /// Commits to get from a remote of `source-dir` first. The new directory holds
+    /// `commit` whatever `source-dir` has checked out, and its changes are told since
+    /// that commit parted from `base-ref`. It is someone else's work to read, so
+    /// nothing in `source-dir` moves (its files, branches and remote-tracking refs)
+    /// and no code of the commit is run. Only sent to an environment that declared
+    /// `fetches`, and never with `base`, `carry-changes`, `branch` or `checkpoint`.
+    fetch: option<environment-fetch>,
+  }
+
+  record environment-fetch {
+    /// The repository to get them from, by every key a remote of it may have: host
+    /// and path in lowercase without `.git`, whatever the scheme, user and port
+    /// (`gitlab.com/group/project`).
+    remotes: list<string>,
+    /// The ref on the server that holds `commit`, also when it comes from a fork:
+    /// `refs/merge-requests/128/head`.
+    head-ref: string,
+    /// The ref on the server the change is to be merged into: `refs/heads/main`.
+    base-ref: string,
+    /// The commit expected at `head-ref`. When the ref moved on, an older commit
+    /// still there is used; one that is gone fails the request.
+    commit: string,
   }
 
   /// How the work of an environment goes back to the directory it was made from.
@@ -1446,6 +1487,157 @@ interface types {
     unavailable(string),
   }
 
+  /// What a plugin that lists reviews is asked (permission `reviews`). All of it needs
+  /// the network, so the answers are usually `deferred`.
+  variant review-request {
+    /// Answered with `review-list`.
+    %list(review-query),
+    /// Everything about one, by the `id` of its summary, as it is now. Answered with
+    /// `review-detail`.
+    get(string),
+    /// The review a link pasted by the user points to. Answered with `review-found`,
+    /// whether the server has such a review or not: `get` tells that.
+    find(string),
+  }
+
+  record review-query {
+    scope: review-scope,
+    /// The user asked to look again: do not answer from what is at hand, unless a
+    /// server asked to wait. Without it, an answer some minutes old will do.
+    fresh: bool,
+  }
+
+  variant review-scope {
+    /// Those the user is asked to review and those they opened, open ones only.
+    involving-me,
+    /// Every open one of these repositories, by their keys (as `remotes` of
+    /// `environment-fetch`). Leave out the ones no server of yours has.
+    in-repositories(list<string>),
+  }
+
+  /// One server failing is told in its entry and does not fail the answer.
+  record review-list {
+    servers: list<review-server>,
+    reviews: list<review-summary>,
+  }
+
+  record review-server {
+    /// Its address, unique among the plugin's; `server` of its reviews.
+    url: string,
+    name: string,
+    /// Why its reviews are missing or old.
+    problem: option<review-problem>,
+    /// What is missing although nothing went wrong, in a sentence ("Only the 100
+    /// updated last are listed").
+    note: option<string>,
+  }
+
+  record review-problem {
+    kind: review-problem-kind,
+    /// A sentence for the user that says what to do about it.
+    message: string,
+  }
+
+  enum review-problem-kind {
+    /// Only the user can fix it, in the plugin's settings: no token, a refused one.
+    setup,
+    /// The server did not answer as it should; asking again later may help.
+    trouble,
+  }
+
+  /// Whose move it is.
+  enum review-standing {
+    waiting-for-me,
+    /// The user reviewed it, and the author pushed or answered since.
+    changed-since-review,
+    /// The user reviewed it last.
+    waiting-for-author,
+    /// The user opened it.
+    mine,
+    /// Nobody asked the user.
+    other,
+  }
+
+  enum review-state { open, merged, closed }
+
+  /// The checks of the latest commit, taken together. `stopped`: neither passed nor
+  /// failed and nothing runs (cancelled, skipped, waiting for a person).
+  enum review-checks { running, passed, failed, stopped }
+
+  enum review-verdict { approved, changes-requested, commented }
+
+  record review-answers {
+    answered: u32,
+    total: u32,
+  }
+
+  /// Leave out what the server does not tell for sure rather than guess.
+  record review-summary {
+    /// Whatever the plugin finds it by later, also after a restart. It never changes
+    /// for one review and is unique within the plugin.
+    id: string,
+    /// `url` of a `review-server`.
+    server: string,
+    /// The short name people use: `!128`, `#57`.
+    label: string,
+    title: string,
+    url: string,
+    /// `group/project`.
+    repository: string,
+    author: string,
+    draft: bool,
+    standing: review-standing,
+    /// When the user was asked, in milliseconds since the Unix epoch.
+    asked-at: option<u64>,
+    /// Milliseconds since the Unix epoch.
+    updated-at: u64,
+    checks: option<review-checks>,
+    additions: option<u32>,
+    deletions: option<u32>,
+    /// Commits pushed since the user's review.
+    new-commits: option<u32>,
+    /// Of the discussions the user started, how many others answered or resolved.
+    answers: option<review-answers>,
+    /// What the user said last.
+    verdict: option<review-verdict>,
+  }
+
+  record review-approvals {
+    given: u32,
+    /// Absent when the server sets no number.
+    required: option<u32>,
+  }
+
+  record review-file {
+    path: string,
+    /// Where a renamed file was.
+    old-path: option<string>,
+    kind: change-kind,
+    /// Absent when the server does not count them.
+    additions: option<u32>,
+    deletions: option<u32>,
+  }
+
+  record review-detail {
+    summary: review-summary,
+    /// Markdown.
+    description: string,
+    source-branch: string,
+    target-branch: string,
+    /// The latest commit under review.
+    head: string,
+    state: review-state,
+    /// Absent while the server has not worked it out.
+    conflicts: option<bool>,
+    approvals: option<review-approvals>,
+    open-discussions: option<u32>,
+    files: list<review-file>,
+    /// `files` are only some of them.
+    files-cut: bool,
+    /// How an environment gets the commits.
+    fetch: environment-fetch,
+  }
+
   variant event {
     provider(provider-call),
     environment(environment-call),
@@ -1489,6 +1681,8 @@ interface types {
     native-memory-read(native-memory-read),
     /// Speech to turn into text (permission `transcription`).
     transcription(transcription-request),
+    /// Asked about changes to review (permission `reviews`).
+    review(review-request),
   }
 
   record model-info {
@@ -1574,6 +1768,11 @@ interface types {
     transcriber-status(transcriber-status),
     /// The text of a recording; empty when nothing was said.
     transcript(string),
+    review-list(review-list),
+    review-detail(review-detail),
+    /// The `id` of the review the link points to; absent when it is not a link to a
+    /// review on one of the plugin's servers.
+    review-found(option<string>),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

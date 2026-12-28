@@ -1,6 +1,6 @@
 use qcc_domain::{
-    AutomationId, EnvironmentState, EventPayload, PermissionMode, ProviderId, Thread,
-    ThreadEnvironment, ThreadEvent, ThreadId, ThreadState, UserInput,
+    AutomationId, EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ProviderId,
+    Thread, ThreadEnvironment, ThreadEvent, ThreadId, ThreadReview, ThreadState, UserInput,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome, ProviderRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -22,6 +22,8 @@ pub(super) enum SpawnOrigin {
     /// A fork of another thread's turn, with the title it gets and the checkpoint
     /// its environment starts the files from.
     Fork(ForkStart, Option<String>, Option<String>),
+    /// A review of this change, whose commits its environment gets first.
+    Review(Box<ThreadReview>, EnvironmentFetch),
 }
 
 use super::{
@@ -45,11 +47,20 @@ impl Core {
         mut p: ThreadSpawnParams,
         origin: SpawnOrigin,
     ) -> Result<ThreadResult, RpcError> {
-        let (automation, fork, title, checkpoint) = match origin {
-            SpawnOrigin::Client => (None, None, None, None),
-            SpawnOrigin::Automation(id, name) => (Some(id), None, Some(name), None),
-            SpawnOrigin::Fork(fork, title, checkpoint) => (None, Some(fork), title, checkpoint),
-        };
+        let (mut automation, mut fork, mut title, mut checkpoint, mut review) =
+            (None, None, None, None, None);
+        let mut fetch = None;
+        match origin {
+            SpawnOrigin::Client => {}
+            SpawnOrigin::Automation(id, name) => (automation, title) = (Some(id), Some(name)),
+            SpawnOrigin::Fork(start, name, saved) => {
+                (fork, title, checkpoint) = (Some(start), name, saved);
+            }
+            SpawnOrigin::Review(change, commits) => {
+                title = Some(format!("{} {}", change.label, change.title));
+                (review, fetch) = (Some(*change), Some(commits));
+            }
+        }
         if checkpoint.is_some() && p.environment.is_none() {
             return Err(RpcError::new(
                 codes::INVALID_PARAMS,
@@ -112,7 +123,10 @@ impl Core {
             }
         };
         self.check_mode(&p.provider, p.permission_mode)?;
-        self.check_installed(&p.provider)?;
+        // A review is read without its agent.
+        if review.is_none() {
+            self.check_installed(&p.provider)?;
+        }
         if let Some(parent) = &parent {
             check_ceiling(parent, p.permission_mode)?;
         }
@@ -151,6 +165,7 @@ impl Core {
                     branch: p.branch,
                     reuse_branch: p.reuse_branch,
                     checkpoint,
+                    fetch,
                 })
             }
             None if p.base.is_some() => {
@@ -218,6 +233,11 @@ impl Core {
             && let Ok(engine) = self.supervisor.engine(&id)
         {
             events.extend(engine.set_title(name, now));
+        }
+        if let Some(review) = review
+            && let Ok(engine) = self.supervisor.engine(&id)
+        {
+            events.extend(engine.record(EventPayload::ReviewAttached { review }, now));
         }
         if let Some(enabled) = p.report_to_parent
             && let Ok(engine) = self.supervisor.engine(&id)
@@ -444,6 +464,7 @@ impl Core {
             branch,
             reuse_branch,
             checkpoint: None,
+            fetch: None,
         };
         let payload = EventPayload::EnvironmentAttached { environment: attached.clone() };
         let result = self.reconfigure(&thread_id, "where the thread works", |engine, now| {

@@ -5,9 +5,9 @@ use qcc_domain::{
     ChangeScope, ChangedFile, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
     EnvironmentInfo, IconColor, InteractionId, InteractionResolution, ItemId, LineComment,
     LiveOutput, McpTransport, ModelInfo, PermissionMode, Project, ProjectIcon, ProjectId,
-    ProviderId, ProviderInfo, ProviderLimits, SecretBackend, SecretInfo, SecretScope, SettingField,
-    Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo,
-    UsageBucket,
+    ProviderId, ProviderInfo, ProviderLimits, ReviewSourceInfo, SecretBackend, SecretInfo,
+    SecretScope, SettingField, Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId,
+    TurnStatus, UiViewInfo, UsageBucket,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::Method;
 pub use crate::browser::*;
 pub use crate::desktop::{DesktopCatalog, DesktopSettings};
+pub use crate::reviews::*;
 pub use crate::terminal::*;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1913,6 +1914,9 @@ pub struct PluginInfo {
     /// Settings of its own; their values are in `Settings::plugins`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<SettingField>,
+    /// It lists changes to review (`review.list`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_source: Option<ReviewSourceInfo>,
 }
 
 method!(
@@ -1997,6 +2001,9 @@ pub struct PluginPermissions {
     /// Turns speech into text for voice input: hears the user's recordings.
     #[serde(default)]
     pub transcription: bool,
+    /// Lists changes to review on code hosts.
+    #[serde(default)]
+    pub reviews: bool,
     /// Tells qcc which folders the user worked in with its agents.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_folders: bool,

@@ -2,7 +2,7 @@ id = "provider-cursor"
 name = "Cursor"
 description = "Runs local Cursor Agent sessions through agent acp."
 version = "0.1.0"
-api = "0.22"
+api = "0.23"
 wasm = "plugin.wasm"
 
 [permissions]

@@ -38,6 +38,7 @@ fn permissions_info(permissions: &Permissions) -> PluginPermissions {
         read_native_memory: permissions.read_native_memory,
         agent_folders: permissions.agent_folders,
         transcription: permissions.transcription,
+        reviews: permissions.reviews,
         process: permissions.process.clone(),
         home_files: permissions.home_files.clone(),
         output_files: permissions.output_files.clone(),
@@ -80,6 +81,7 @@ impl Core {
             commands: Vec::new(),
             skills: Vec::new(),
             settings: Vec::new(),
+            review_source: None,
         }
     }
 
@@ -332,6 +334,7 @@ fn running_info(plugin: &PluginHandle, bundled: bool) -> PluginInfo {
         commands: Vec::new(),
         skills: Vec::new(),
         settings: Vec::new(),
+        review_source: None,
     };
     for contribution in plugin.contributions() {
         match contribution {
@@ -345,6 +348,10 @@ fn running_info(plugin: &PluginHandle, bundled: bool) -> PluginInfo {
                 info.skills.push(skill.name.clone());
             }
             Contribution::Setting(field) => info.settings.push(field.clone()),
+            Contribution::ReviewSource(source) if permissions.reviews => {
+                info.review_source.get_or_insert_with(|| source.clone());
+            }
+            Contribution::ReviewSource(_) => {}
             Contribution::Skill(_) | Contribution::UiView(_) | Contribution::UiItem(_) => {}
         }
     }

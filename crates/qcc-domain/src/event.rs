@@ -8,6 +8,7 @@ use crate::ids::{InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId}
 use crate::interaction::{InteractionRequest, InteractionResolution};
 use crate::item::{Item, ItemTask};
 use crate::provider::{McpServerStatus, PermissionMode};
+use crate::review::ThreadReview;
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
 use crate::wait::{AgentWait, StoppedTask};
@@ -354,6 +355,15 @@ pub enum EventPayload {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         disabled: Vec<String>,
     },
+
+    /// The thread is a review of this change, at this commit. A later one replaces
+    /// it: the change was opened again at a newer commit.
+    #[serde(rename = "review/attached")]
+    ReviewAttached { review: ThreadReview },
+
+    /// The user marked a file of the review as viewed, or took the mark back.
+    #[serde(rename = "review/viewed")]
+    ReviewFileViewed { path: String, viewed: bool },
 
     #[serde(rename = "interaction/requested")]
     InteractionRequested {

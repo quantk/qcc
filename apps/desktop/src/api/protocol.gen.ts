@@ -856,6 +856,27 @@ export type EnvironmentChanges = {
 	revisions?: Revision[],
 };
 
+/**
+ *  Commits an environment gets from a remote before it makes its directory, which
+ *  holds `commit` and tells what changed since it parted from `base_ref`.
+ */
+export type EnvironmentFetch = {
+	/**
+	 *  The repository, by every key a remote of it may have
+	 *  ([`crate::remote::Remote::key`]).
+	 */
+	remotes: string[],
+	/**
+	 *  The ref on the server that holds the commit, also for one from a fork:
+	 *  `refs/merge-requests/128/head`.
+	 */
+	head_ref: string,
+	/**  The ref on the server it is to be merged into: `refs/heads/main`. */
+	base_ref: string,
+	/**  The commit expected at `head_ref`. */
+	commit: string,
+};
+
 export type EnvironmentInfo = {
 	id: string,
 	name: string,
@@ -871,6 +892,8 @@ export type EnvironmentInfo = {
 	 *  directory from one.
 	 */
 	checkpoints?: boolean,
+	/**  It can get commits from a remote and make its directory from them. */
+	fetches?: boolean,
 };
 
 export type EnvironmentState = 
@@ -1025,7 +1048,14 @@ files?: RestoredFiles | null } |
  *  The skills the thread takes beyond and leaves out of what every session
  *  gets: both whole lists, sorted.
  */
-{ type: "thread/skills"; enabled?: string[]; disabled?: string[] } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
+{ type: "thread/skills"; enabled?: string[]; disabled?: string[] } | 
+/**
+ *  The thread is a review of this change, at this commit. A later one replaces
+ *  it: the change was opened again at a newer commit.
+ */
+{ type: "review/attached"; review: ThreadReview } | 
+/**  The user marked a file of the review as viewed, or took the mark back. */
+{ type: "review/viewed"; path: string; viewed: boolean } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
 
 /**  What a read file holds, as far as it is shown. */
 export type FileContent = 
@@ -1578,6 +1608,8 @@ export type PluginInfo = {
 	skills: string[],
 	/**  Settings of its own; their values are in `Settings::plugins`. */
 	settings?: SettingField[],
+	/**  It lists changes to review (`review.list`). */
+	review_source?: ReviewSourceInfo | null,
 };
 
 export type PluginListResult = {
@@ -1612,6 +1644,8 @@ export type PluginPermissions = {
 	read_native_memory?: boolean,
 	/**  Turns speech into text for voice input: hears the user's recordings. */
 	transcription?: boolean,
+	/**  Lists changes to review on code hosts. */
+	reviews?: boolean,
 	/**  Tells qcc which folders the user worked in with its agents. */
 	agent_folders?: boolean,
 	/**  Executables the plugin may run. */
@@ -2055,6 +2089,197 @@ export type RevealedSecret = {
 	scope: SecretScope,
 	value: string,
 };
+
+/**  How many of the discussions the user started the others answered or resolved. */
+export type ReviewAnswers = {
+	answered: number,
+	total: number,
+};
+
+export type ReviewApprovals = {
+	given: number,
+	/**  Absent when the server sets no number. */
+	required?: number | null,
+};
+
+/**  The automatic checks of its latest commit, taken together. */
+export type ReviewChecks = "running" | "passed" | "failed" | 
+/**  Neither: cancelled, skipped or waiting for a person to start them. */
+"stopped";
+
+export type ReviewDetail = {
+	summary: ReviewSummary,
+	/**  Markdown. */
+	description: string,
+	source_branch: string,
+	target_branch: string,
+	/**  The latest commit under review. */
+	head: string,
+	state: ReviewState,
+	/**  Absent while the server has not worked it out. */
+	conflicts?: boolean | null,
+	approvals?: ReviewApprovals | null,
+	open_discussions?: number | null,
+	files: ReviewFile[],
+	/**  The server listed only some of the files. */
+	files_cut?: boolean,
+	/**  How to get the commits. */
+	fetch: EnvironmentFetch,
+};
+
+export type ReviewFile = {
+	path: string,
+	/**  Where a renamed file was. */
+	old_path?: string | null,
+	kind: ChangeKind,
+	/**  Absent when the server does not count them (binary or very large files). */
+	additions?: number | null,
+	deletions?: number | null,
+};
+
+export type ReviewFindParams = {
+	url: string,
+};
+
+export type ReviewFindResult = {
+	/**  Absent: no plugin knows the link. */
+	found?: ReviewRef | null,
+};
+
+export type ReviewGetResult = {
+	review: ReviewDetail,
+	/**
+	 *  The folder of a qcc project with its repository. Absent: there is none, and the
+	 *  review cannot be started.
+	 */
+	folder?: string | null,
+};
+
+export type ReviewListParams = {
+	scope?: ReviewListScope,
+	/**  Look again now instead of taking an answer some minutes old. */
+	fresh?: boolean,
+};
+
+export type ReviewListResult = {
+	/**  In the order of the plugins' ids. */
+	sources: ReviewSource[],
+};
+
+export type ReviewListScope = 
+/**  Those the user is asked to review and those they opened. */
+"involvingMe" | 
+/**  Every open one of the repositories in the user's qcc projects. */
+"inProjects";
+
+export type ReviewProblem = {
+	kind: ReviewProblemKind,
+	/**  A sentence for the user. */
+	message: string,
+};
+
+export type ReviewProblemKind = 
+/**  Something only the user can set up is missing or wrong: a token. */
+"setup" | 
+/**  The server did not answer as it should; asking again later may help. */
+"trouble";
+
+/**  A review as its plugin knows it. */
+export type ReviewRef = {
+	plugin: string,
+	/**  `ReviewSummary::id`. */
+	id: string,
+};
+
+/**
+ *  One server a plugin asked. Its trouble is its own: the others' reviews are listed
+ *  all the same.
+ */
+export type ReviewServer = {
+	/**  Its address, which its reviews name as their `server`. */
+	url: string,
+	name: string,
+	problem?: ReviewProblem | null,
+	/**  What is missing from its reviews although nothing went wrong, in a sentence. */
+	note?: string | null,
+};
+
+export type ReviewSetViewedParams = {
+	thread_id: ThreadId,
+	/**  As `thread.changes` names it. */
+	path: string,
+	viewed: boolean,
+};
+
+export type ReviewSource = {
+	plugin: string,
+	info: ReviewSourceInfo,
+	/**  The plugin did not answer: why. What it knew before is not here. */
+	error?: string | null,
+	servers: ReviewServer[],
+	reviews: ReviewSummary[],
+};
+
+/**  What a plugin that lists reviews says of itself. */
+export type ReviewSourceInfo = {
+	/**  The service: `GitLab`. */
+	name: string,
+	/**  One or two letters its entries are marked with: `GL`. */
+	mark: string,
+	/**  What the service calls a change under review: `merge request`. */
+	noun: string,
+};
+
+/**  Whose move it is. */
+export type ReviewStanding = "waitingForMe" | 
+/**  The user reviewed it, and the author pushed or answered since. */
+"changedSinceReview" | 
+/**  The user reviewed it last. */
+"waitingForAuthor" | 
+/**  The user opened it. */
+"mine" | 
+/**  Nobody asked the user. */
+"other";
+
+export type ReviewStartParams = {
+	plugin: string,
+	id: string,
+	/**  The agent of the thread, once it is written to. */
+	provider: ProviderId,
+};
+
+export type ReviewState = "open" | "merged" | "closed";
+
+export type ReviewSummary = {
+	/**  Opaque; the plugin finds the review by it. */
+	id: string,
+	/**  The [`ReviewServer::url`] it is on. */
+	server: string,
+	/**  The short name people use: `!128`, `#57`. */
+	label: string,
+	title: string,
+	url: string,
+	/**  `group/project`. */
+	repository: string,
+	author: string,
+	draft?: boolean,
+	standing: ReviewStanding,
+	/**  When the user was asked, in milliseconds since the Unix epoch. */
+	asked_at?: number | null,
+	/**  Milliseconds since the Unix epoch. */
+	updated_at: number,
+	checks?: ReviewChecks | null,
+	/**  Lines, when the server says without being asked for the whole diff. */
+	additions?: number | null,
+	deletions?: number | null,
+	/**  Pushed since the user's review. */
+	new_commits?: number | null,
+	answers?: ReviewAnswers | null,
+	/**  What the user said last. */
+	verdict?: ReviewVerdict | null,
+};
+
+export type ReviewVerdict = "approved" | "changesRequested" | "commented";
 
 /**  A saved state of an environment's work: a commit, for git. */
 export type Revision = {
@@ -2829,6 +3054,11 @@ export type Thread = {
 	 *  provider's terms. Cleared once the provider names the new session.
 	 */
 	fork_at?: string | null,
+	/**
+	 *  The thread was opened to review a change on a code host. Until its first
+	 *  message it has a directory with the change and no agent running.
+	 */
+	review?: ThreadReview | null,
 };
 
 /**
@@ -2990,6 +3220,11 @@ export type ThreadEnvironment = {
 	reuse_branch?: boolean,
 	/**  A checkpoint of this environment the directory starts with the files of. */
 	checkpoint?: string | null,
+	/**
+	 *  Commits to get from a remote and start from, instead of anything there is in
+	 *  `source_dir`.
+	 */
+	fetch?: EnvironmentFetch | null,
 };
 
 export type ThreadEvent = {
@@ -3188,6 +3423,25 @@ export type ThreadResetParams = {
 
 export type ThreadResult = {
 	thread: Thread,
+};
+
+/**  The review a thread was opened for, as it was then. */
+export type ThreadReview = {
+	/**  The plugin that lists it. */
+	plugin: string,
+	/**  [`ReviewSummary::id`]. */
+	id: string,
+	label: string,
+	title: string,
+	url: string,
+	repository: string,
+	author: string,
+	source_branch: string,
+	target_branch: string,
+	/**  The commit in the thread's directory. */
+	head: string,
+	/**  Files the user marked as viewed, by path, sorted. */
+	viewed?: string[],
 };
 
 export type ThreadRewindParams = {
@@ -3856,6 +4110,11 @@ export type Methods = {
 	"provider.limits": { params: ProviderLimitsParams; result: ProviderLimitsResult },
 	"voice.status": { params: Empty; result: VoiceStatusResult },
 	"voice.transcribe": { params: VoiceTranscribeParams; result: VoiceTranscribeResult },
+	"review.list": { params: ReviewListParams; result: ReviewListResult },
+	"review.get": { params: ReviewRef; result: ReviewGetResult },
+	"review.find": { params: ReviewFindParams; result: ReviewFindResult },
+	"review.start": { params: ReviewStartParams; result: ThreadResult },
+	"review.set_viewed": { params: ReviewSetViewedParams; result: ThreadResult },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
 	"agent.list": { params: Empty; result: AgentListResult },

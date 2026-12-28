@@ -47,6 +47,9 @@ pub struct Permissions {
     /// Turn speech into text for the app's voice input (`transcription` events):
     /// the plugin hears the user's recordings.
     pub transcription: bool,
+    /// List changes to review (`review` events): the plugin is told which
+    /// repositories the user works in and names what is fetched into them.
+    pub reviews: bool,
     /// Tell qcc which folders the user worked in with the plugin's agents
     /// (`list-folders`).
     pub agent_folders: bool,
@@ -91,6 +94,7 @@ impl Permissions {
             project_keys: self.project_keys && other.project_keys,
             read_native_memory: self.read_native_memory && other.read_native_memory,
             transcription: self.transcription && other.transcription,
+            reviews: self.reviews && other.reviews,
             agent_folders: self.agent_folders && other.agent_folders,
             process: self.process.iter().filter(|p| other.process.contains(p)).cloned().collect(),
             secrets: self.secrets.iter().filter(|s| other.secrets.contains(s)).cloned().collect(),

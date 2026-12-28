@@ -36,6 +36,16 @@ pub(crate) fn of_dir<'a>(
     Ok(ProjectKey { key: format!("path:{root}"), root })
 }
 
+/// The normalised URL of every remote of the repository around `dir`: a clone of one's
+/// fork may have the repository itself as another remote. Empty outside git.
+pub(crate) fn remote_keys(dir: &Path) -> Vec<String> {
+    let Some(repository) = dir.canonicalize().ok().and_then(|dir| Repository::around(&dir)) else {
+        return Vec::new();
+    };
+    let config = std::fs::read_to_string(repository.common.join("config")).unwrap_or_default();
+    remotes(&config).iter().filter_map(|(_, url)| Some(remote::parse(url)?.key())).collect()
+}
+
 /// The main checkout of the repository whose linked worktree `dir`, a canonical path,
 /// lies in. None outside one, and for the worktrees of a bare repository and for
 /// submodules, which stand for no checkout but themselves.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use qcc_domain::{EnvironmentInfo, ProviderId, ProviderInfo};
+use qcc_domain::{EnvironmentInfo, ProviderId, ProviderInfo, ReviewSourceInfo};
 use wasmtime::component::Component;
 use wasmtime::{Cache, CacheConfig, Config, Engine};
 
@@ -178,6 +178,26 @@ impl PluginHost {
                 Contribution::Environment(info) if info.inspects_directories => {
                     Some((plugin, info))
                 }
+                _ => None,
+            })
+        })
+    }
+
+    /// The first environment that can start from commits of a remote.
+    pub fn fetching_environment(&self) -> Option<(&PluginHandle, &EnvironmentInfo)> {
+        self.plugins.iter().find_map(|plugin| {
+            plugin.contributions().iter().find_map(|contribution| match contribution {
+                Contribution::Environment(info) if info.fetches => Some((plugin, info)),
+                _ => None,
+            })
+        })
+    }
+
+    /// The plugins that list changes to review, one entry each.
+    pub fn review_sources(&self) -> impl Iterator<Item = (&PluginHandle, &ReviewSourceInfo)> {
+        self.plugins.iter().filter(|plugin| plugin.permissions().reviews).filter_map(|plugin| {
+            plugin.contributions().iter().find_map(|contribution| match contribution {
+                Contribution::ReviewSource(info) => Some((plugin, info)),
                 _ => None,
             })
         })

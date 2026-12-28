@@ -10,20 +10,20 @@ use qcc_protocol::methods::{
     McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
-    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, SecretAnswer,
-    SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet,
-    SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
-    ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
-    ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
-    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
-    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
-    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewFind,
+    ReviewGet, ReviewList, ReviewSetViewed, ReviewStart, SecretAnswer, SecretAsk, SecretDelete,
+    SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet,
+    SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges,
+    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
+    ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
+    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
+    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns,
+    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
+    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
+    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
+    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -459,6 +459,26 @@ impl Core {
                 Ok(p) => self.voice_transcribe(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            ReviewList::NAME => match params::<ReviewList>(raw) {
+                Ok(p) => self.review_list(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewGet::NAME => match params::<ReviewGet>(raw) {
+                Ok(p) => self.review_get(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewFind::NAME => match params::<ReviewFind>(raw) {
+                Ok(p) => self.review_find(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewStart::NAME => match params::<ReviewStart>(raw) {
+                Ok(p) => self.review_start(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewSetViewed::NAME => {
+                let result = params::<ReviewSetViewed>(raw).and_then(|p| self.review_set_viewed(p));
+                responder.reply(result);
+            }
             CommandList::NAME => responder.reply(Ok(self.command_list())),
             CommandRun::NAME => match params::<CommandRun>(raw) {
                 Ok(p) => self.command_run(p, responder),

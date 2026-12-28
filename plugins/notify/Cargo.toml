@@ -1,6 +1,6 @@
 [package]
 name = "notify"
-description = "Desktop notifications when an agent finishes its turn, fails or waits for an answer"
+description = "Notifications when an agent finishes its turn, fails or waits for an answer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

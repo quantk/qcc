@@ -40,7 +40,7 @@ fn compare(before: Option<&Seen>, now: &Seen) -> Option<(Option<ThreadState>, bo
     Some((before.map(|b| b.state), turn_ended))
 }
 
-pub(super) fn clip(text: String, max: usize) -> String {
+pub(crate) fn clip(text: String, max: usize) -> String {
     if text.chars().count() <= max {
         return text;
     }
@@ -113,21 +113,18 @@ impl Core {
         }
     }
 
-    /// Pass a plugin's notification on to every connection that watches threads: the
-    /// desktop app shows it. With none connected it is dropped.
+    /// Pass a plugin's notification on to every connection that watches threads (the
+    /// desktop app shows it) and to the paired devices that subscribed to them.
     pub(super) fn notify_user(&mut self, plugin: &str, notification: Notification) {
         // It may have been turned off since it asked.
         if self.host.plugin(plugin).is_none() {
-            return;
-        }
-        if self.watchers.is_empty() {
-            tracing::debug!(plugin, "no client to show a notification to");
             return;
         }
         let Notification { title, body, thread, quiet_when_shown } = notification;
         let title = clip(title, TITLE_MAX_CHARS);
         let body = clip(body, BODY_MAX_CHARS);
         let thread_id = thread.filter(|id| self.supervisor.thread(id).is_some());
+        self.push_notification(&title, &body, thread_id.as_ref(), quiet_when_shown);
         self.watchers.retain(|watcher| {
             let params = NotificationShowNotification {
                 subscription: watcher.subscription,

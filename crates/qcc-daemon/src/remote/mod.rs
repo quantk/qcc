@@ -449,6 +449,14 @@ impl Remote {
         Ok(self.status())
     }
 
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.stored.enabled
+    }
+
+    pub(crate) fn is_paired(&self, device: &str) -> bool {
+        self.stored.devices.iter().any(|stored| stored.device.id == device)
+    }
+
     /// A paired device by its id, or by a name only one device has.
     pub(crate) fn device(&self, name: &str) -> Result<&RemoteDevice, RpcError> {
         let devices = || self.stored.devices.iter().map(|stored| &stored.device);

@@ -13,6 +13,7 @@ mod paths;
 mod plugins;
 mod project_key;
 mod projects;
+mod push;
 mod remote;
 mod schedule;
 mod secrets;
@@ -25,6 +26,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use anyhow::Context;
+pub use push::PushEndpoints;
 pub use qcc_plugin_host::services::Isolation;
 pub use secrets::SecretsBackend;
 
@@ -47,6 +49,8 @@ pub struct Config {
     /// Keeps the agents' sessions apart from the daemon and from each other. None: they
     /// run as its plain children.
     pub isolation: Option<Isolation>,
+    /// Which push services notifications to paired devices may be sent through.
+    pub push_endpoints: PushEndpoints,
 }
 
 impl Config {
@@ -110,6 +114,11 @@ impl Config {
     /// Remote access: whether it is on, where it listens, the paired devices.
     pub fn remote(&self) -> PathBuf {
         self.data_dir.join("remote.json")
+    }
+
+    /// Web Push: the daemon's private key and the subscriptions of paired devices.
+    pub fn push(&self) -> PathBuf {
+        self.data_dir.join("push.json")
     }
 
     pub fn database(&self) -> PathBuf {

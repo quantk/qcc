@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use qcc_daemon::{Config, Isolation, SecretsBackend};
+use qcc_daemon::{Config, Isolation, PushEndpoints, SecretsBackend};
 use qcc_protocol::paths;
 use qcc_scope::Systemd;
 use tokio::signal::unix::{SignalKind, signal};
@@ -66,6 +66,7 @@ fn main() -> anyhow::Result<()> {
         web_dir: args.web_dir,
         terminal_shell: args.terminal_shell,
         isolation,
+        push_endpoints: PushEndpoints::Public,
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;

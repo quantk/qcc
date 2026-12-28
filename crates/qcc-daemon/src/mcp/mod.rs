@@ -190,7 +190,7 @@ fn bind(saved_at: &PathBuf) -> std::io::Result<std::net::TcpListener> {
 
 /// rustls with ring for every client the daemon makes: the provider ureq already
 /// brings, where aws-lc-rs would add a C build.
-fn install_crypto() {
+pub(crate) fn install_crypto() {
     static INSTALL: std::sync::Once = std::sync::Once::new();
     INSTALL.call_once(|| {
         #[expect(deprecated, reason = "ring has no post-quantum key exchange; see above")]

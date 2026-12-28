@@ -91,6 +91,7 @@ impl Daemon {
             web_dir: None,
             terminal_shell: Some(terminal_shell),
             isolation: None,
+            push_endpoints: qcc_daemon::PushEndpoints::Anywhere,
         };
         let socket = config.socket.clone();
         let work = data_dir.join("work");
@@ -1123,6 +1124,7 @@ fn plugins_and_daemon_are_listed() {
         web_dir: None,
         terminal_shell: None,
         isolation: None,
+        push_endpoints: qcc_daemon::PushEndpoints::Anywhere,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let second = runtime.block_on(qcc_daemon::serve(config, || {}, std::future::pending()));
@@ -5564,6 +5566,186 @@ mod remote {
         let status = output.json();
         assert_eq!(status["enabled"], false);
         assert_eq!(status["devices"].as_array().unwrap().len(), 1);
+        daemon.stop();
+    }
+
+    /// A browser's side of a push subscription, which reads what the daemon encrypted
+    /// for it (RFC 8291), and a push service that takes everything.
+    struct Browser {
+        secret: p256::SecretKey,
+        auth: [u8; 16],
+        service: tokio::net::TcpListener,
+    }
+
+    impl Browser {
+        async fn new() -> Self {
+            Self {
+                secret: p256::SecretKey::from_slice(&[7; 32]).unwrap(),
+                auth: [9; 16],
+                service: tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            }
+        }
+
+        fn public(&self) -> Vec<u8> {
+            use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+            self.secret.public_key().to_encoded_point(false).as_bytes().to_vec()
+        }
+
+        fn subscription(&self) -> Value {
+            use base64::Engine as _;
+            let encode =
+                |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+            json!({
+                "endpoint": format!("http://{}/phone", self.service.local_addr().unwrap()),
+                "p256dh": encode(&self.public()),
+                "auth": encode(&self.auth),
+            })
+        }
+
+        /// The next push, decrypted.
+        async fn next(&self) -> Value {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let accepted =
+                tokio::time::timeout(std::time::Duration::from_secs(30), self.service.accept());
+            let (mut stream, _) = accepted.await.expect("a push comes in time").unwrap();
+            let mut request = Vec::new();
+            let body = loop {
+                stream.read_buf(&mut request).await.unwrap();
+                let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    continue;
+                };
+                let head = String::from_utf8(request[..end].to_vec()).unwrap().to_lowercase();
+                let length = head.split("content-length: ").nth(1).unwrap();
+                let length: usize = length.lines().next().unwrap().parse().unwrap();
+                if request.len() >= end + 4 + length {
+                    break request[end + 4..].to_vec();
+                }
+            };
+            let answer = b"HTTP/1.1 201 Created\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            stream.write_all(answer).await.unwrap();
+            self.decrypt(&body)
+        }
+
+        fn decrypt(&self, body: &[u8]) -> Value {
+            use aes_gcm::aead::{Aead as _, KeyInit as _};
+            use hkdf::Hkdf;
+            use sha2::Sha256;
+
+            let (salt, sender, sealed) = (&body[..16], &body[21..86], &body[86..]);
+            let sender_key = p256::PublicKey::from_sec1_bytes(sender).unwrap();
+            let shared =
+                p256::ecdh::diffie_hellman(self.secret.to_nonzero_scalar(), sender_key.as_affine());
+            let (mut input, mut key, mut nonce) = ([0u8; 32], [0u8; 16], [0u8; 12]);
+            let info = [b"WebPush: info\0".as_slice(), &self.public(), sender].concat();
+            Hkdf::<Sha256>::new(Some(&self.auth), shared.raw_secret_bytes())
+                .expand(&info, &mut input)
+                .unwrap();
+            let hkdf = Hkdf::<Sha256>::new(Some(salt), &input);
+            hkdf.expand(b"Content-Encoding: aes128gcm\0", &mut key).unwrap();
+            hkdf.expand(b"Content-Encoding: nonce\0", &mut nonce).unwrap();
+            let opened = aes_gcm::Aes128Gcm::new(&key.into()).decrypt(&nonce.into(), sealed);
+            let opened = opened.expect("only this browser can read it");
+            let (text, delimiter) = opened.split_at(opened.len() - 1);
+            assert_eq!(delimiter, [2]);
+            serde_json::from_slice(text).unwrap()
+        }
+
+        async fn quiet(&self) {
+            let quiet = std::time::Duration::from_millis(500);
+            let next = tokio::time::timeout(quiet, self.service.accept()).await;
+            assert!(next.is_err(), "something was pushed");
+        }
+    }
+
+    #[test]
+    fn a_device_that_subscribed_is_pushed_what_the_user_should_hear() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        let listen = ["remote", "enable", "--listen", "127.0.0.1:0", "--json"];
+        let address = daemon.qcc(&listen).json()["address"].as_str().unwrap().to_owned();
+        let paired = daemon.qcc(&["remote", "pair", "--name", "phone", "--json"]).json();
+        let token = paired["token"].as_str().unwrap().to_owned();
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (browser, key) = runtime.block_on(async {
+            let browser = Browser::new().await;
+            let (desktop, _notifications) =
+                qcc_client::Client::connect_raw(&daemon.socket).await.unwrap();
+            let refused = desktop.call_raw("push.status", json!({})).await.unwrap_err();
+            assert!(refused.to_string().contains("for paired devices"), "{refused}");
+
+            let mut phone = authenticated(&address, &token).await;
+            let status = call(&mut phone, 1, "push.status").await["result"].clone();
+            assert!(status.get("endpoint").is_none(), "{status}");
+            let subscription = browser.subscription();
+            let told = call_with(&mut phone, 2, "push.subscribe", subscription.clone()).await;
+            assert_eq!(told["result"]["endpoint"], subscription["endpoint"], "{told}");
+            assert_eq!(told["result"]["public_key"], status["public_key"]);
+
+            // The page is closed: that is what push is for.
+            phone.close(None).await.unwrap();
+            let done = daemon.spawn("hello there");
+            assert_eq!(
+                browser.next().await,
+                json!({ "title": "hello there", "body": "Finished: hello there", "thread": done })
+            );
+            let asks = daemon.spawn("/ask which one?");
+            let asked = browser.next().await;
+            assert_eq!(asked["body"], "Waiting for you: which one?");
+            assert_eq!(asked["thread"], asks.as_str());
+
+            // Not about the thread the user has before them, on whichever screen.
+            let again = async |prompt: &str| {
+                let params = json!({ "thread_id": done, "text": prompt });
+                desktop.call_raw("thread.send", params).await.unwrap();
+                desktop.call_raw("thread.wait", json!({ "thread_ids": [done] })).await.unwrap();
+            };
+            let looks = json!({ "thread_id": done });
+            desktop.call_raw("attention.set", looks.clone()).await.unwrap();
+            again("seen").await;
+            browser.quiet().await;
+            desktop.call_raw("attention.set", json!({})).await.unwrap();
+            again("not seen").await;
+            assert_eq!(browser.next().await["body"], "Finished: not seen");
+
+            // A window that is gone looks at nothing.
+            let mut tablet = authenticated(&address, &token).await;
+            call_with(&mut tablet, 1, "attention.set", looks).await;
+            again("seen on the tablet").await;
+            browser.quiet().await;
+            tablet.close(None).await.unwrap();
+            while tablet.next().await.is_some() {}
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            again("nobody looks").await;
+            assert_eq!(browser.next().await["body"], "Finished: nobody looks");
+            (browser, status["public_key"].clone())
+        });
+        daemon.stop();
+
+        // A restart keeps the key and the subscription.
+        let daemon = Daemon::start(dir.path());
+        let device = paired["device"]["id"].as_str().unwrap();
+        runtime.block_on(async {
+            daemon.spawn("after a restart");
+            assert_eq!(browser.next().await["title"], "after a restart");
+            let address = daemon.qcc(&["remote", "status", "--json"]).json()["address"].clone();
+            let mut phone = authenticated(address.as_str().unwrap(), &token).await;
+            let status = call(&mut phone, 1, "push.status").await;
+            assert_eq!(status["result"]["public_key"], key);
+
+            // Turned off, remote access sends nothing out; revoking ends it for good.
+            assert!(daemon.qcc(&["remote", "disable"]).ok);
+            daemon.spawn("while it is off");
+            browser.quiet().await;
+            assert!(daemon.qcc(&listen).ok);
+            daemon.spawn("on again");
+            assert_eq!(browser.next().await["title"], "on again");
+            assert!(daemon.qcc(&["remote", "revoke", device]).ok);
+            let stored = std::fs::read_to_string(dir.path().join("push.json")).unwrap();
+            assert!(!stored.contains("/phone"), "{stored}");
+            daemon.spawn("after it was revoked");
+            browser.quiet().await;
+        });
         daemon.stop();
     }
 

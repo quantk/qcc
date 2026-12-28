@@ -164,6 +164,11 @@ export type Attachment = {
 	size: number,
 };
 
+export type AttentionSetParams = {
+	/**  Absent: none, or the user is not at the window. */
+	thread_id?: ThreadId | null,
+};
+
 export type Automation = {
 	id: AutomationId,
 	/**  Milliseconds since the Unix epoch. */
@@ -1886,6 +1891,29 @@ export type ProviderSkillsResult = {
 	 *  cannot tell.
 	 */
 	skills: AgentSkill[],
+};
+
+export type PushStatusResult = {
+	/**
+	 *  The daemon's VAPID public key, what a browser subscribes with: an uncompressed
+	 *  P-256 point in unpadded base64url. A subscription made with another key is of no use.
+	 */
+	public_key: string,
+	/**
+	 *  Where the device's notifications go. Absent: it has no subscription, or its push
+	 *  service said that the one it had is gone.
+	 */
+	endpoint?: string | null,
+};
+
+/**  A browser's `PushSubscription`. */
+export type PushSubscribeParams = {
+	/**  An `https` address of the browser's push service. Whoever knows it may try to push. */
+	endpoint: string,
+	/**  The browser's public key, unpadded base64url. */
+	p256dh: string,
+	/**  The secret it shares with the sender, unpadded base64url. */
+	auth: string,
 };
 
 export type Question = {
@@ -3865,6 +3893,10 @@ export type Methods = {
 	"remote.disable": { params: Empty; result: RemoteStatusResult },
 	"remote.pair": { params: RemotePairParams; result: RemotePairResult },
 	"remote.revoke": { params: RemoteRevokeParams; result: RemoteStatusResult },
+	"push.status": { params: Empty; result: PushStatusResult },
+	"push.subscribe": { params: PushSubscribeParams; result: PushStatusResult },
+	"push.unsubscribe": { params: Empty; result: PushStatusResult },
+	"attention.set": { params: AttentionSetParams; result: Empty },
 };
 
 /** Notifications the daemon pushes, by method name. */

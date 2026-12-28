@@ -54,6 +54,9 @@ impl Core {
         let id = self.remote.device(&p.device)?.id.clone();
         let status = self.remote.revoke(RemoteRevokeParams { device: id.clone() })?;
         self.desktop_forget(&id);
+        if let Err(error) = self.push.forget(&id) {
+            tracing::warn!(device = %id, error = error.message, "cannot save that a revoked device gets no notifications");
+        }
         Ok(status)
     }
 

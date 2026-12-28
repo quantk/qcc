@@ -3,26 +3,27 @@ use qcc_domain::{Thread, ThreadState};
 use qcc_plugin_host::UiRequest;
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
-    AgentList, AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow,
+    AgentList, AttentionSet, AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow,
     AutomationRuns, AutomationSetEnabled, AutomationUpdate, BrowserAnswer, BrowserHost, BrowserRun,
     CommandList, CommandRun, CommentAdd, CommentDelete, CommentList, CommentResolve, DaemonStatus,
     DaemonStatusResult, DesktopGet, DesktopPublish, DesktopSet, Empty, InteractionResolve,
     McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
-    ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
-    SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList,
-    SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
-    ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
-    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
-    ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
-    ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
-    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
-    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns,
-    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
-    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
-    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
-    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, SecretAnswer,
+    SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet,
+    SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
+    ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
+    ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
+    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
+    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
+    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
+    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
+    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
+    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
+    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
+    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -513,6 +514,24 @@ impl Core {
                 if let Some(responder) = self.remote_rpc(remote, raw, responder) {
                     unknown_method(remote, responder);
                 }
+            }
+            PushStatus::NAME => {
+                let result = params::<PushStatus>(raw).and_then(|_| self.push_status(connection));
+                responder.reply(result);
+            }
+            PushSubscribe::NAME => {
+                let result =
+                    params::<PushSubscribe>(raw).and_then(|p| self.push_subscribe(connection, p));
+                responder.reply(result);
+            }
+            PushUnsubscribe::NAME => {
+                let result =
+                    params::<PushUnsubscribe>(raw).and_then(|_| self.push_unsubscribe(connection));
+                responder.reply(result);
+            }
+            AttentionSet::NAME => {
+                let result = params::<AttentionSet>(raw).map(|p| self.attention_set(connection, p));
+                responder.reply(result);
             }
             unknown => unknown_method(unknown, responder),
         }

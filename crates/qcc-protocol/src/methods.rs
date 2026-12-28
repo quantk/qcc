@@ -2261,7 +2261,8 @@ pub struct LimitsUpdatedNotification {
 
 /// Notification to connections that watch threads: a plugin asks to tell the user
 /// something. A desktop app shows it the way its system shows notifications; it is
-/// not kept for clients that connect later.
+/// not kept for clients that connect later. Paired devices that subscribed
+/// ([`PushSubscribe`]) are sent the same by Web Push, connected or not.
 pub const NOTIFICATION_SHOW: &str = "notification.show";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -3003,6 +3004,69 @@ pub struct RemoteDevice {
     /// The address it last connected from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_address: Option<String>,
+}
+
+// ----- push notifications ------------------------------------------------------------
+
+method!(
+    /// What a paired device's browser needs to receive notifications by Web Push while the
+    /// app is closed, and what the daemon has of it. Only on a paired device's connection,
+    /// as are the other `push` methods: a subscription belongs to the device.
+    PushStatus, "push.status", Empty => PushStatusResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct PushStatusResult {
+    /// The daemon's VAPID public key, what a browser subscribes with: an uncompressed
+    /// P-256 point in unpadded base64url. A subscription made with another key is of no use.
+    pub public_key: String,
+    /// Where the device's notifications go. Absent: it has no subscription, or its push
+    /// service said that the one it had is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+}
+
+method!(
+    /// Send the device's notifications to this subscription, in place of any it had. It
+    /// ends with `push.unsubscribe`, when the device is revoked, or when the push service
+    /// says that it is gone.
+    PushSubscribe, "push.subscribe", PushSubscribeParams => PushStatusResult
+);
+
+/// A browser's `PushSubscription`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct PushSubscribeParams {
+    /// An `https` address of the browser's push service. Whoever knows it may try to push.
+    pub endpoint: String,
+    /// The browser's public key, unpadded base64url.
+    pub p256dh: String,
+    /// The secret it shares with the sender, unpadded base64url.
+    pub auth: String,
+}
+
+impl std::fmt::Debug for PushSubscribeParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PushSubscribeParams").finish_non_exhaustive()
+    }
+}
+
+method!(
+    /// Send the device no more notifications.
+    PushUnsubscribe, "push.unsubscribe", Empty => PushStatusResult
+);
+
+method!(
+    /// Which thread the user has before them in this connection's window, told whenever it
+    /// changes. No push goes out about it when the notification is `quiet_when_shown`. It
+    /// is forgotten with the connection.
+    AttentionSet, "attention.set", AttentionSetParams => Empty
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AttentionSetParams {
+    /// Absent: none, or the user is not at the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
 }
 
 #[cfg(test)]

@@ -154,7 +154,11 @@ fn generate() -> String {
         .method::<RemoteEnable>()
         .method::<RemoteDisable>()
         .method::<RemotePair>()
-        .method::<RemoteRevoke>();
+        .method::<RemoteRevoke>()
+        .method::<PushStatus>()
+        .method::<PushSubscribe>()
+        .method::<PushUnsubscribe>()
+        .method::<AttentionSet>();
     let types = api
         .types
         .register::<ThreadEventNotification>()

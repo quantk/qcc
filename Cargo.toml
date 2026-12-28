@@ -53,6 +53,10 @@ tempfile = "3"
 rustix = { version = "1", features = ["fs", "process"] }
 uuid = { version = "1", features = ["v7"] }
 base64 = "0.22"
+# Of the generation that works with sha2 0.10.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+hkdf = "0.12"
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "ecdsa", "std"] }
 ignore = "0.4"
 grep-matcher = "0.1"
 grep-regex = "0.1"

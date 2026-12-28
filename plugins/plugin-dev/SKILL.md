@@ -308,7 +308,8 @@ Each line: what, how in the SDK, and the permission it needs.
   `turn-events = true`.
 - **Thread events**: every state change of every thread with the start of what the
   agent said, to `on_thread_changed`; `thread-events = true`.
-- **Desktop notifications**: `notifications::show`; `notifications = true`.
+- **Notifications** on the desktop and on paired phones: `notifications::show`;
+  `notifications = true`.
 - **Comments** on lines of a thread's changes: `comments::add/list/resolve/send`,
   `on_comments_changed`; `comments = true`.
 - **Agents (providers)**: `Provider`, a bridge that runs an agent CLI and reports its

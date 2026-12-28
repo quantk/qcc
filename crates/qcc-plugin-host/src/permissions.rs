@@ -32,7 +32,7 @@ pub struct Permissions {
     /// Hear of every thread's changes (`thread-changed` events): what each agent
     /// does, and the start of what it says, across all threads.
     pub thread_events: bool,
-    /// Show the user notifications on their desktop.
+    /// Show the user notifications on their desktop and paired devices.
     pub notifications: bool,
     /// Add text to the start of every agent session (`session-opening`).
     pub session_context: bool,

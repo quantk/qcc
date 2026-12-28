@@ -1881,7 +1881,7 @@ interface agent-memory {
   read: func(provider: string) -> result<u64, string>;
 }
 
-/// Permission `notifications`. Tell the user something on their desktop.
+/// Permission `notifications`. Tell the user something, on their desktop and their phone.
 interface notifications {
   use types.{thread-id};
 
@@ -1898,8 +1898,8 @@ interface notifications {
   }
 
   /// Hand a notification to every desktop app connected to the daemon, which shows
-  /// it the way its system shows notifications. With no app connected it is
-  /// dropped: notifications are not kept for later.
+  /// it the way its system shows notifications, and push it to the paired devices
+  /// where the user turned notifications on. With neither it is dropped.
   show: func(notification: notification) -> result<_, string>;
 }
 

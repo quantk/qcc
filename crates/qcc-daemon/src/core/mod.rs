@@ -1,6 +1,7 @@
 //! The core task: the single owner of all daemon state.
 
 pub(crate) use files::{open_media, read_part};
+pub(crate) use thread_events::clip;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -51,6 +52,7 @@ mod fork;
 mod limits;
 mod mcp;
 mod output;
+mod push;
 mod remote;
 mod resume;
 mod rewind;
@@ -454,6 +456,9 @@ pub(crate) struct Core {
     /// `secret.ask` calls waiting for the user, by the request they made.
     secret_asks: HashMap<qcc_domain::InteractionId, secrets::SecretAsk>,
     remote: crate::remote::Remote,
+    push: crate::push::Push,
+    /// The thread the user looks at on each connection that says so.
+    attention: HashMap<u64, ThreadId>,
     /// The MCP proxy and its sign-ins.
     mcp: crate::mcp::Mcp,
     /// The OAuth MCP servers signed in, as sessions were last given them: what a
@@ -563,6 +568,19 @@ impl Core {
         );
         let remote =
             crate::remote::Remote::open(config.remote(), config.web_dir.clone(), commands.clone());
+        let push = {
+            let commands = commands.clone();
+            let gone = move |device: String, endpoint| {
+                let gone = move |core: &mut Core| core.push.gone(&device, &endpoint);
+                let _ = commands.send(Command::Continue(Box::new(gone)));
+            };
+            crate::push::Push::open(
+                config.push(),
+                config.push_endpoints,
+                |device| remote.is_paired(device),
+                std::sync::Arc::new(gone),
+            )
+        };
         let mcp = {
             let commands = commands.clone();
             crate::mcp::Mcp::start(config.mcp_proxy(), vault.submitter(), move || {
@@ -620,6 +638,8 @@ impl Core {
             secret_values: secrets::KnownValues::default(),
             secret_asks: HashMap::new(),
             remote,
+            push,
+            attention: HashMap::new(),
             mcp,
             mcp_signed_in: Default::default(),
             fatal: None,
@@ -705,6 +725,7 @@ impl Core {
                 }
                 self.watchers.retain(|watcher| watcher.connection != connection);
                 self.connection_devices.remove(&connection);
+                self.attention.remove(&connection);
                 self.waiters.retain(|waiter| waiter.connection != connection);
                 self.secret_asks_disconnected(connection);
                 self.browser_disconnected(connection);

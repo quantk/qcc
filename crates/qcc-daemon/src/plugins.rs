@@ -409,6 +409,7 @@ mod tests {
             web_dir: None,
             terminal_shell: None,
             isolation: None,
+            push_endpoints: Default::default(),
         }
     }
 

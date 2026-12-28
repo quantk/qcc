@@ -41,3 +41,8 @@ export function Absent(props: { what: "Picture" | "Video" | "Sound" | "Model"; r
 }
 
 export const AS_IT_IS_NOW = "The file as it is now, which may differ from what the agent saw.";
+
+/** The box of a model, the same before and after it is drawn. */
+export function modelBox(fill: boolean | undefined): string {
+  return fill ? "block aspect-4/3 max-h-full w-full max-w-3xl" : "block h-60 w-80 max-w-full";
+}

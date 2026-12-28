@@ -39,7 +39,7 @@ stdenv.mkDerivation (finalAttrs: {
     };
     fetcherVersion = 4;
     # Changes with apps/desktop/pnpm-lock.yaml; see "Nix packages" in docs/development.md.
-    hash = "sha256-g9TVPPTWyETkFBud+GwytN+0WpYU63Y5r26sRK/TQFY=";
+    hash = "sha256-OT7wsmTbUQBf53oV6ZZIH4e02A+S5wDtiwUejVWN/cU=";
   };
 
   nativeBuildInputs = [

@@ -8,7 +8,7 @@ import { fileLines, splitLines } from "../../state/sourceLines";
 import { utf16Offset, wordAt, wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
-import { CopyButton, FileBase, FileSound, FileVideo, HtmlPreview, Markdown, pictures } from "../../ui/kit";
+import { CopyButton, FileBase, FileModel, FileSound, FileVideo, HtmlPreview, Markdown, pictures } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useTabPosition, useUi } from "../../ui/registry";
 import { errorMessage, formatSize } from "../../util/format";
 import { Button } from "@/components/ui/button";
@@ -236,6 +236,7 @@ function MediaContent({
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto p-4">
       {kind === "video" && <FileVideo {...file} fill />}
       {kind === "audio" && <FileSound {...file} />}
+      {kind === "model" && <FileModel {...file} fill />}
     </div>
   );
 }

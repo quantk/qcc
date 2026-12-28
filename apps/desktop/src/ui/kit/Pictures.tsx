@@ -10,6 +10,7 @@ import { toThreadPath } from "../../state/filePaths";
 import { type ImageSource, imageSource, isImagePath, stripPictures } from "../../state/images";
 import { mediaKind } from "../../state/media";
 import { useFileScope } from "./FileLinks";
+import { FileModel } from "./LazyModel";
 import { FileSound, FileVideo } from "./Media";
 import { AS_IT_IS_NOW, Absent, useSeen } from "./mediaParts";
 import { openExternal } from "./openExternal";
@@ -199,6 +200,7 @@ export function MarkdownImage({ src, alt, inLink }: { src: string; alt: string; 
       const file = { threadId: scope.threadId, path, alt };
       if (kind === "video") return <FileVideo key={path} {...file} revision={stamp} />;
       if (kind === "audio") return <FileSound key={path} {...file} revision={stamp} />;
+      if (kind === "model") return <FileModel key={path} {...file} revision={stamp} />;
       return <FilePicture key={path} {...file} stamp={stamp} size="reply" inert={inLink} />;
     }
   }

@@ -243,6 +243,12 @@ What needs the desktop app's backend is left out in a browser:
 - dropping files from the computer's file manager onto the composer;
 - plugin views drawn from a plugin's own web page (views made of qcc's UI nodes work).
 
+[Interactive mockups](timeline.md#interactive-mockups) run only in Chrome 152 or later and browsers
+built on it, such as Edge: others, Firefox and Safari among them, cannot keep a page's scripts off
+the network, so there the page is drawn without them. On a phone the scripts wait for **Run**, as a
+page that hangs may hang the app's tab with it. In a computer's browser it hangs only the other
+mockups of the tab; stop it and reload the tab.
+
 The zoom, the timeline text size, the panel widths and the Vim mode are the device's own, kept by the daemon
 apart from the computer's and from other devices' (`qcc desktop set zoom 90% --device phone`); the
 layout, the editor and the rest are shared. See

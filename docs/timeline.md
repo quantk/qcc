@@ -456,3 +456,34 @@ still writing the block, the page grows in place.
 The page is drawn in a sandboxed frame: its scripts never run, it loads nothing from the network
 or the app (only inline styles and `data:` pictures and fonts), forms do not submit and links go
 nowhere. Ask the agent for a self-contained page.
+
+#### Interactive mockups
+
+In a block marked ` ```html interactive ` the page's scripts run, so an agent can give you sliders,
+switches and color pickers, or a few variants side by side to click on. Ask for one when a choice is
+easier to see than to describe.
+
+The values the page reports stand under it. **Add to message** puts them into your draft, as they are
+shown; you add what you like and send it yourself. The page cannot send anything, and the button is
+off until the page reports a value.
+
+The scripts start by themselves once the agent has written the block, and the square button in the
+bar stops them, also when a page hangs: the rest of the window goes on working. The values stay when
+you open the page full screen, scroll away, switch to another thread or change the theme. What the
+page keeps besides them (a tab opened in it, text not reported) is lost when it is drawn anew: after
+you switch threads or look at its code, and sometimes after you scroll far away. All of it is lost
+when the app restarts.
+
+What such a page cannot do:
+
+- reach the network, by any of the ways a page has: requests, pictures, fonts, frames, links, WebRTC,
+  DNS lookups;
+- reach the app, your threads and files, other mockups, or what the app stores;
+- leave its frame, open windows, submit forms, save files, or use the clipboard, the camera or the
+  microphone;
+- flood the app with messages: it is stopped.
+
+It can still use the processor and memory while it runs; stop it if the computer gets busy.
+
+Only an agent's own replies run scripts. HTML files and Markdown files in the file viewer never do.
+In a browser ([remote access](remote-access.md#the-app-in-a-browser)) it depends on the browser.

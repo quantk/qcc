@@ -29,7 +29,7 @@ src/modules/      every feature, each a module that registers contributions
 
 | File | |
 | --- | --- |
-| `main.cts` | the window, the commands the page may call, the schemes `qcc-app` and `qcc-plugin` |
+| `main.cts` | the window, the commands the page may call, the schemes `qcc-app`, `qcc-plugin` and `qcc-mockup` |
 | `preload.cts`, `bridge.cts` | `window.qccDesktop`, all the page gets: `invoke`, `on`, `pathForFile` |
 | `daemon.cts`, `launch.cts` | the connection, and starting `qccd`: `QCC_DAEMON_BIN`, else the one beside the app, else from `PATH` |
 | `env.cts` | takes what Electron, an AppImage and our launchers put in the environment out of the daemon's and the editors' |
@@ -68,6 +68,31 @@ starts a built app with temporary directories and looks whether it connects to i
 [Releases](../../docs/releasing.md#making-a-release). In the Nix shell and packages Electron comes from
 nixpkgs. Keep the `electron` package in `package.json` equal to its version: releases download
 that one, and the types come from it.
+
+## Interactive mockups
+
+The page of an ```` ```html interactive ```` block is an agent's text, so its scripts are strangers. The
+usual preview (`PreviewFrame`) is a `srcdoc` frame of the app's origin without scripts, which the app
+reaches into. A page with scripts gets none of that:
+
+- The frame (`ui/kit/InteractivePreview.tsx`) has `sandbox="allow-scripts"` and never
+  `allow-same-origin`. A `srcdoc` would inherit the app's policy, which forbids inline scripts, so it
+  loads a shell, `public/mockup.html`, with a policy of its own: `MOCKUP_CSP` in
+  `electron/policy.cts` and in `crates/qcc-daemon/src/remote/gateway.rs`; a test compares them.
+- The app posts the page to the shell once, and the shell writes it into its document. Back come only
+  messages, taken from that frame's window alone and read by `state/mockup.ts`: `ready`, `height`,
+  `values` and `escape`, checked, limited in size and counted. A second `ready` means that the page
+  went elsewhere, and it is stopped.
+- The app's `frame-src` decides where the frame may go, whatever the page does with `location`.
+- The policy does not cover WebRTC, DNS lookups and prerendering. In the window its session has no
+  network (`noNetwork`: a proxy that is not there) and Blink does not look names up ahead. So what
+  the main process asks of the network goes through a session of its own, `outside()` in `main.cts`.
+  In a browser the gateway sends `Connection-Allowlist: ()`; one that does not know it shows the page
+  without scripts (`mockupScripts`).
+- In the window every frame has a host of its own, `qcc-mockup://m1/`, and so a process of its own: an
+  endless loop hangs that page alone, and removing the frame ends the process.
+- Full screen is the same frame, its `<dialog>` made modal: a frame moved in the document or made
+  again would lose its state.
 
 ## Smooth scrolling
 

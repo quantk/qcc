@@ -360,7 +360,11 @@ asked for without one, which gives the global ones.
 Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`
 remotes and hands `fetch` to an environment that declares `fetches` (`env-git-worktree`), as
 `EnvironmentPrepare::fetch`. Such an environment gets the commits, makes its directory from them
-without touching the source folder, and runs none of their code. The example is `plugins/gitlab`
+without touching the source folder, and runs none of their code. When the user updates the review, it
+gets `EnvironmentUpdate` (`Environment::update`) with the new `fetch` and the files the user has read:
+it moves the directory to the new commit, all or nothing, refuses if work done there would be lost,
+and answers with `EnvironmentUpdated`, the new base and the ones of those files whose changes stayed
+the same. The example of a plugin that lists reviews is `plugins/gitlab`
 (`src/inbox/`), and `crates/qcc-plugin-testkit/tests/gitlab_reviews.rs` shows how to test one.
 
 ## Turning speech into text

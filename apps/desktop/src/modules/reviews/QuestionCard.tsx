@@ -39,6 +39,9 @@ export function QuestionCard({ question, standing, flashed, opened, open, memory
   const folded = done && !opened && state === "done";
   const place = question.question?.place;
   const outdated = isOutdated(standing);
+  // Under its file, or its lines, the numbers are enough.
+  const lines = place && linesLabel(standing.at === "lines" ? standing.lines : place.lines);
+  const where = place && standing.at === "lead" ? `${place.path}:${lines}` : lines;
   const asked = question.question?.head;
   const shown = useApp((app) => (question.parent ? app.threads[question.parent]?.review?.head : undefined));
   return (
@@ -55,7 +58,11 @@ export function QuestionCard({ question, standing, flashed, opened, open, memory
             Outdated
           </Badge>
         )}
-        {place && <span className="flex-none font-mono">{outdated || standing.at === "lead" ? `${place.path}:${linesLabel(place.lines)}` : linesLabel(standing.at === "lines" ? standing.lines : place.lines)}</span>}
+        {where && (
+          <span className="min-w-0 truncate font-mono" title={where}>
+            {where}
+          </span>
+        )}
         {place?.selected && <code className="min-w-0 truncate">{place.selected}</code>}
         {asked && shown && asked !== shown && (
           <span className="flex-none" title="The answer is about this commit; the change has newer ones since">

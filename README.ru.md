@@ -288,7 +288,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
 | 📱 [Remote access](docs/remote-access.md) | приложение в браузере телефона, с уведомлениями |
 | 🐙 [GitHub](docs/github.md) | pull request'ы ветки треда рядом с тредом: checks, возможность слить, ревью, неразрешённые review threads; сторож, который будит агента при упавших checks, ревью и конфликтах; github.com и GitHub Enterprise |
-| 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; сторож, который будит агента при упавшем pipeline, комментариях и конфликтах; экран [Reviews](docs/reviews.md) с merge request'ами, которые ждут вашего ревью: каждый открывается целиком в своём worktree; gitlab.com и self-hosted |
+| 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; сторож, который будит агента при упавшем pipeline, комментариях и конфликтах; экран [Reviews](docs/reviews.md) с merge request'ами, которые ждут вашего ревью: каждый открывается целиком в своём worktree, и о его строках можно спросить агента; gitlab.com и self-hosted |
 | 🧩 [Plugins](docs/using-plugins.md) | установка и права; [как написать плагин](docs/plugins.md), [плагины-провайдеры](docs/provider-plugins.md) |
 | 🛠️ [Development](docs/development.md) | команды разработки, устройство, записанный трафик агентов |
 

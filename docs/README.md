@@ -33,7 +33,7 @@ The same pages, with search, are on the website: <https://qcc.quantick.dev>.
 **Workflows**
 
 - [Projects and worktrees](projects-and-worktrees.md): projects, isolated worktrees, comments.
-- [Reviews](reviews.md): the changes that wait for your review, read in full.
+- [Reviews](reviews.md): the changes that wait for your review, read in full, with an agent to ask about them.
 - [Orchestration](orchestration.md): agents starting agents.
 - [Automations](automations.md): prompts on a schedule.
 - [Memory](memory.md): one memory for every agent.

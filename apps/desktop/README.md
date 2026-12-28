@@ -730,7 +730,12 @@ from the daemon's `usage.tools` buckets (`modules/metrics/ToolsSection.tsx`).
 the uncommitted work in its own git checkout,
 read again whenever the agent settles an edit or a command, so it keeps up with the agent. Diffs (`ui/kit/DiffView`) are highlighted with shiki by the language the file
 name suggests (`state/languages.ts`); a view adds its own rows to a diff through a
-`DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines. In a panel too narrow
+`DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines. `ChangesDiff` takes
+them all as `DiffNotes`, and with `select` lets lines be picked by their numbers or text
+(`modules/changes/useLineSelect.ts`): the Reviews screen draws its questions so
+(`modules/reviews/useQuestions.tsx`), in the same `NoteCard` as a comment. A question is a hidden thread
+whose `question.place` is found in the diff as it is now by its text (`state/codePlace.ts`,
+`state/questionPlaces.ts`). In a panel too narrow
 for both, the list folds into a button that opens it over the diff; the section goes by its own width,
 not the window's.
 

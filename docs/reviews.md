@@ -5,7 +5,7 @@ in full, in a working copy of its own. The list comes from plugins that serve a 
 bundled one is [`gitlab`](gitlab.md#the-list-of-reviews). The icon is above the threads, and its
 number counts the reviews where the next move is yours.
 
-Reading costs nothing: no agent runs until you write to one.
+Reading costs nothing: no agent runs until you [ask something](#asking-about-the-change).
 
 ## The list
 
@@ -58,9 +58,66 @@ from its target, so what the target got since is not in it. It is the diff of th
 **Viewed** in a file's header folds the file and ticks it in the tree; the bar under the tree counts
 them. The marks are kept with the thread and outlive a restart.
 
-A review stays at the commit it was started at. When the author pushes more, a line under the header
-says so; to read the new commits, archive the review and start it again. In a narrow window the
-preview and the tree take turns with what they stand beside.
+In a narrow window the preview and the tree take turns with what they stand beside.
+
+## Asking about the change
+
+Ask an agent about the code where you read it:
+
+- **Lines**: drag over their numbers, or click one and Shift-click another. Removed lines work too.
+- **A name or a piece of a line**: select its text.
+- **The whole change**: the button in the header.
+
+A field opens under the lines. Type a question, or take a ready one (**Explain**, **Who calls
+this?**, **What breaks?**, **How was it before?**). Enter asks, Shift+Enter makes a new line, Esc
+closes. The answer comes under the same lines: first what the agent is reading, then the text as it
+is written. A `file:line` in it opens the file beside the review. The answer about the whole change
+stands above the diff.
+
+Ask on while others are being answered; none waits for another. In an answer you can:
+
+- **ask further**, in the same conversation; what you send while the agent is busy waits its turn;
+- **stop** it, or **try again** after an error;
+- answer the agent if it asks you something. A question that waits for you, failed or ran into a
+  usage limit says so in its place;
+- **Got it**: it folds to a line and stays; the arrow unfolds it;
+- **delete** it.
+
+**Your questions** under the tree lists them all with how each is going; a click goes to the place.
+Files with questions have a mark in the tree.
+
+### Which agent answers
+
+The agent, model and effort are chosen in the review's header and remembered for the next review;
+until you choose, they are what a new thread would start with. Questions asked already stay with the
+agent they were asked.
+
+Every question is a thread of its own, hidden from the list, in the directory of the review. It
+starts from the end of the review's own conversation if there is one and the agent can
+[fork](fork-and-rewind.md); otherwise it is told what the change is, which files it touches and which
+lines you picked. The author's title, description and code are passed as quoted text, not as
+instructions. It is the usual agent with the repository's own instructions (`AGENTS.md`), in the strictest
+[permission mode](permissions.md) it has. For Claude Code and Codex that is `read-only`, which limits
+its tools too: Claude Code reads and searches files and runs commands that only look, and cannot call
+its own skills or [MCP](mcp.md) tools. An agent without such a mode, such as opencode, asks you before
+it changes anything.
+
+Questions and answers are kept with the review: they outlive a restart and are archived with it.
+
+## New commits
+
+A review stays at its commit until you say otherwise. When the author pushes more, a line under the
+header says so, with **Update**: the commits are fetched, the directory moves to the newest one and
+the diff is counted from where the branch parts from its target now.
+
+- **Viewed** stays on the files whose changes are the same, even if they moved to other lines, and
+  goes from the rest.
+- Questions follow their lines by their text. If the lines are gone, the question is marked
+  **Outdated** and stands at the head of its file, with the code it was about. An answer given before
+  the update names its commit; when you ask further, the agent is told of the new one.
+- While a question is being answered or waits for you, the update is refused: wait, or stop it.
+- If something in the directory is not committed, or commits were made there, it is refused too, and
+  nothing is touched. The same if the commits cannot be fetched: the review goes on at the old one.
 
 ## Limits
 

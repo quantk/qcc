@@ -1,7 +1,7 @@
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import { type EnvRow, envProblem, sameVariables } from "../../state/settings";
+import { type EnvRow, envProblem, isHiddenValue, sameVariables } from "../../state/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -34,6 +34,12 @@ export function EnvEditor(props: {
     props.change(next);
   };
   const set = (index: number, row: EnvRow) => change(rows.map((current, at) => (at === index ? row : current)));
+  const keptOf = (row: EnvRow) => row.kept ?? (isHiddenValue(row.value) ? row.value : undefined);
+  // Typing replaces a hidden value; taking the typed text back keeps it, rather than emptying it.
+  const setValue = (index: number, row: EnvRow, typed: string) => {
+    const kept = keptOf(row);
+    set(index, kept === undefined ? { ...row, value: typed } : { ...row, value: typed || kept, kept });
+  };
   return (
     <div className="flex flex-col gap-1.5">
       {rows.map((row, index) => (
@@ -51,11 +57,11 @@ export function EnvEditor(props: {
           <Input
             aria-label="Value"
             type="password"
-            value={row.value}
-            placeholder="value"
+            value={isHiddenValue(row.value) ? "" : row.value}
+            placeholder={isHiddenValue(row.value) ? "Kept on the computer. Type to replace it" : "value"}
             spellCheck={false}
             className="font-mono text-xs"
-            onChange={(event) => set(index, { ...row, value: event.target.value })}
+            onChange={(event) => setValue(index, row, event.target.value)}
           />
           <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${row.name || "the row"}`} onClick={() => change(rows.filter((_, at) => at !== index))}>
             <XIcon />

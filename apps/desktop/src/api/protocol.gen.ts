@@ -3737,6 +3737,9 @@ export type WaitedThread = {
 	last_message?: string | null,
 };
 
+/** What a paired device is given in place of a value kept on the computer. */
+export const HIDDEN_VALUE_PREFIX = "qcc:hidden:";
+
 /** Every request method: its parameters and its result. */
 export type Methods = {
 	"daemon.status": { params: Empty; result: DaemonStatusResult },

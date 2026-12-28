@@ -7,6 +7,7 @@
 mod auth;
 mod gateway;
 mod links;
+pub(crate) mod values;
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};

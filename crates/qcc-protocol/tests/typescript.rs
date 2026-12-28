@@ -190,6 +190,10 @@ fn generate() -> String {
         .header("// Generated from crates/qcc-protocol by its `typescript` test. Do not edit.")
         .export(&types, specta_serde::Format)
         .expect("the protocol types export to TypeScript");
+    out.push_str(
+        "\n/** What a paired device is given in place of a value kept on the computer. */\n",
+    );
+    out.push_str(&format!("export const HIDDEN_VALUE_PREFIX = \"{HIDDEN_VALUE_PREFIX}\";\n"));
     out.push_str("\n/** Every request method: its parameters and its result. */\n");
     out.push_str("export type Methods = {\n");
     for (name, params, result) in &api.methods {

@@ -1,4 +1,4 @@
-import type { PermissionMode, ProgramStatus, ProviderId, ProviderSettings, Settings } from "../api/protocol.gen";
+import { HIDDEN_VALUE_PREFIX, type PermissionMode, type ProgramStatus, type ProviderId, type ProviderSettings, type Settings } from "../api/protocol.gen";
 
 export function providerSettings(settings: Settings, provider: ProviderId): ProviderSettings {
   return settings.providers?.[provider] ?? {};
@@ -27,8 +27,16 @@ export function withProgram(settings: Settings, name: string, path: string | nul
   return { ...settings, programs };
 }
 
-/** Rows without a name are dropped. */
-export type EnvRow = { name: string; value: string };
+/**
+ * Rows without a name are dropped. `kept` is what the daemon gave in place of a value it
+ * hides from this device, to go back to when a value typed over it is taken back.
+ */
+export type EnvRow = { name: string; value: string; kept?: string };
+
+/** Whether a value stands for one kept on the computer, which a paired device is not shown. */
+export function isHiddenValue(value: string): boolean {
+  return value.startsWith(HIDDEN_VALUE_PREFIX);
+}
 
 export function envRows(env: { [name: string]: string } | undefined): EnvRow[] {
   return Object.entries(env ?? {}).map(([name, value]) => ({ name, value }));

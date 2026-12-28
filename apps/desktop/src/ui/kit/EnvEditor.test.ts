@@ -3,6 +3,7 @@ import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { HIDDEN_VALUE_PREFIX } from "../../api/protocol.gen";
 import { type EnvRow, envOf, envRows } from "../../state/settings";
 import { EnvEditor } from "./EnvEditor";
 
@@ -53,7 +54,7 @@ const values = (page: { container: HTMLElement }) => inputs(page, "Value").map((
 function type(input: HTMLInputElement | undefined, text: string) {
   if (!input) throw new Error("no such input");
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  for (let length = 1; length <= text.length; length++) {
+  for (let length = Math.min(1, text.length); length <= text.length; length++) {
     act(() => {
       setter?.call(input, text.slice(0, length));
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -111,6 +112,18 @@ describe("the variables editor", () => {
       { name: "A", value: "1" },
       { name: "A", value: "" },
     ]);
+  });
+
+  it("shows nothing of a value kept on the computer, and keeps it unless one is typed", () => {
+    const hidden = `${HIDDEN_VALUE_PREFIX}providers/codex/env/A`;
+    const page = mapped({ A: hidden });
+    expect(values(page)).toEqual([""]);
+    expect(inputs(page, "Value")[0]?.placeholder).toContain("Kept on the computer");
+    type(inputs(page, "Value")[0], "new");
+    expect(page.value).toEqual({ A: "new" });
+    type(inputs(page, "Value")[0], "");
+    expect(values(page)).toEqual([""]);
+    expect(page.value).toEqual({ A: hidden });
   });
 
   it("follows a change from outside, keeping a row not named yet", () => {

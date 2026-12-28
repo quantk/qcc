@@ -62,6 +62,10 @@ What the gateway does to keep others out:
 - A device may not manage remote access (pair others, revoke, turn it off) and may not read
   secret values (`secret.reveal`), which would cross the network in the clear. For the same reason it
   has no [terminals](terminal.md): the gateway refuses all of `terminal.*`.
+- For the same reason a device is shown the names, but not the values, of agents' environment
+  variables and of MCP servers' variables and headers. A value left alone stays as it is on the
+  computer, also when its variable or server is renamed; typing replaces it. A server's URL and
+  command-line arguments are shown as they are, so keep keys out of them.
 
 ## Turning it on
 

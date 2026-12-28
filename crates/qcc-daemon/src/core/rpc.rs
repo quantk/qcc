@@ -86,7 +86,7 @@ impl Core {
                 let result = params::<ThreadSetMode>(raw).and_then(|p| self.thread_set_mode(p));
                 responder.reply(result);
             }
-            SettingsGet::NAME => responder.reply(Ok(self.settings_result())),
+            SettingsGet::NAME => responder.reply(Ok(self.settings_result_for(connection))),
             AgentList::NAME => responder.reply(Ok(self.agent_list())),
             ProjectDiscover::NAME => self.project_discover(responder),
             ProjectImport::NAME => {
@@ -128,7 +128,8 @@ impl Core {
                 responder.reply(result);
             }
             SettingsSet::NAME => {
-                let result = params::<SettingsSet>(raw).and_then(|p| self.settings_set(p));
+                let result =
+                    params::<SettingsSet>(raw).and_then(|p| self.settings_set_from(connection, p));
                 responder.reply(result);
             }
             ThreadDeliver::NAME => match params::<ThreadDeliver>(raw) {

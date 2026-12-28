@@ -2601,7 +2601,16 @@ pub struct SettingsResult {
     pub programs: Vec<ProgramStatus>,
 }
 
-method!(SettingsGet, "settings.get", Empty => SettingsResult);
+/// What a paired device is given in place of each value of `Settings::providers`'
+/// `env` and of an MCP server's `env` and `headers`: this prefix and where the value
+/// is kept. Sent back by `settings.set`, it stands for the stored value.
+pub const HIDDEN_VALUE_PREFIX: &str = "qcc:hidden:";
+
+method!(
+    /// The settings. A paired device gets no values of variables and headers, see
+    /// [`HIDDEN_VALUE_PREFIX`].
+    SettingsGet, "settings.get", Empty => SettingsResult
+);
 
 method!(
     /// Replace the settings. They apply at once: to programs started from now on and

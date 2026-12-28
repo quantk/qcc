@@ -8,9 +8,33 @@ use qcc_protocol::methods::{
 };
 
 use super::{Core, notify, now_ms};
+use crate::remote::values;
 use crate::{projects, settings};
 
 impl Core {
+    /// A connection of a paired device is given no values of variables and headers,
+    /// and what it sends back in their place is exchanged for them.
+    pub(super) fn settings_result_for(&self, connection: u64) -> SettingsResult {
+        let mut result = self.settings_result();
+        if self.connection_devices.contains_key(&connection) {
+            values::conceal(&mut result.settings);
+        }
+        result
+    }
+
+    pub(super) fn settings_set_from(
+        &mut self,
+        connection: u64,
+        mut p: SettingsSetParams,
+    ) -> Result<SettingsResult, RpcError> {
+        if self.connection_devices.contains_key(&connection) {
+            values::reveal(&mut p.settings, &self.settings)
+                .map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?;
+        }
+        self.settings_set(p)?;
+        Ok(self.settings_result_for(connection))
+    }
+
     pub(super) fn settings_set(
         &mut self,
         p: SettingsSetParams,
@@ -69,9 +93,14 @@ impl Core {
             return;
         }
         let result = self.settings_result();
+        let mut concealed = result.clone();
+        values::conceal(&mut concealed.settings);
+        let devices = &self.connection_devices;
         self.watchers.retain(|watcher| {
             let subscription = watcher.subscription;
-            let params = SettingsUpdatedNotification { subscription, result: result.clone() };
+            let shown =
+                if devices.contains_key(&watcher.connection) { &concealed } else { &result };
+            let params = SettingsUpdatedNotification { subscription, result: shown.clone() };
             notify(&watcher.out, SETTINGS_UPDATED, params)
         });
     }

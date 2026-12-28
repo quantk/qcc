@@ -5400,6 +5400,81 @@ mod remote {
     }
 
     #[test]
+    fn a_paired_device_is_told_the_names_of_variables_and_never_their_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        assert!(daemon.qcc(&["settings", "provider", "echo", "--env", "API_KEY=sk-secret"]).ok);
+        let enabled = daemon.qcc(&["remote", "enable", "--listen", "127.0.0.1:0", "--json"]).json();
+        let address = enabled["address"].as_str().unwrap().to_owned();
+        let paired = daemon.qcc(&["remote", "pair", "--name", "phone", "--json"]).json();
+        let token = paired["token"].as_str().unwrap().to_owned();
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mut phone = authenticated(&address, &token).await;
+            let (local, _notifications) =
+                qcc_client::Client::connect_raw(&daemon.socket).await.unwrap();
+            let got = call(&mut phone, 1, "settings.get").await;
+            let mut settings = got["result"]["settings"].clone();
+            settings["mcp_servers"] = json!({
+                "docs": { "transport": { "type": "http", "url": "https://x/mcp",
+                    "headers": { "Authorization": "Bearer typed-on-the-phone" } } },
+                "tool": { "transport": { "type": "stdio", "command": "tool",
+                    "env": { "TOKEN": "tool-secret" } } },
+            });
+
+            // What the phone did not change it sends back as it got it.
+            let params = json!({ "settings": settings });
+            let set = call_with(&mut phone, 2, "settings.set", params).await;
+            let again = call(&mut phone, 3, "settings.get").await;
+            let watched =
+                call_with(&mut phone, 4, "thread.watch", json!({ "subscription": 1 })).await;
+            assert!(watched["result"].is_object(), "{watched}");
+            let shown = again["result"]["settings"].clone();
+            let mut renamed = shown.clone();
+            let server = renamed["mcp_servers"].as_object_mut().unwrap().remove("tool").unwrap();
+            renamed["mcp_servers"]["renamed"] = server;
+            let params = json!({ "settings": renamed });
+            let request =
+                json!({ "jsonrpc": "2.0", "id": 5, "method": "settings.set", "params": params });
+            phone.send(Message::text(request.to_string())).await.unwrap();
+            let (mut updated, mut answered) = (Value::Null, Value::Null);
+            while updated.is_null() || answered.is_null() {
+                let message = json(&mut phone).await;
+                if message["method"] == "settings.updated" {
+                    updated = message;
+                } else if message["id"] == 5 {
+                    answered = message;
+                }
+            }
+
+            for told in [&got, &set, &again, &updated, &answered] {
+                let text = told.to_string();
+                assert!(text.contains("API_KEY"), "{text}");
+                for value in ["sk-secret", "typed-on-the-phone", "tool-secret"] {
+                    assert!(!text.contains(value), "{value} went to the device: {text}");
+                }
+            }
+
+            let kept = local.call_raw("settings.get", json!({})).await.unwrap();
+            let kept = &kept["settings"];
+            assert_eq!(kept["providers"]["echo"]["env"]["API_KEY"], "sk-secret");
+            let servers = &kept["mcp_servers"];
+            assert_eq!(
+                servers["docs"]["transport"]["headers"]["Authorization"],
+                "Bearer typed-on-the-phone"
+            );
+            assert_eq!(servers["renamed"]["transport"]["env"]["TOKEN"], "tool-secret");
+
+            let mut spoiled = shown;
+            spoiled["providers"]["echo"]["env"]["API_KEY"] = "qcc:hidden:nowhere".into();
+            let params = json!({ "settings": spoiled });
+            let refused = call_with(&mut phone, 6, "settings.set", params).await;
+            assert!(refused["error"].is_object(), "{refused}");
+        });
+    }
+
+    #[test]
     fn the_gateway_lets_in_paired_devices_only() {
         let dir = tempfile::tempdir().unwrap();
         let daemon = Daemon::start(dir.path());

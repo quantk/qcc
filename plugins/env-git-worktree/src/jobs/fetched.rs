@@ -83,7 +83,7 @@ if [ -n "$dirty" ]; then
 ' "$dirty" | sed -n '1s/^...//p')
   if [ "$count" -eq 1 ]; then what="an uncommitted change in $first"
   else what="$count uncommitted changes, the first in $first"; fi
-  fail "$tree has $what; nothing was updated so that they are not lost: put them away or discard them"
+  fail "$tree has $what; nothing was updated, to keep that work: save it elsewhere or discard it, then update"
 fi
 # The changes of a file without what moving them along changes: line numbers and the
 # names of its versions. `--binary` has the content of binary files in it.

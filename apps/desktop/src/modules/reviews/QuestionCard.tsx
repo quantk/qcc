@@ -7,7 +7,7 @@ import { useEffect, useMemo } from "react";
 import type { CodePlace, Thread } from "../../api/protocol.gen";
 import { setFurther, useFurther } from "../../state/askDrafts";
 import { linesLabel } from "../../state/codePlace";
-import type { Standing } from "../../state/questionPlaces";
+import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { type Exchange, type QuestionState, exchangesOf, questionLabel, questionState, workLine } from "../../state/reviewQuestions";
 import { failureText, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
@@ -39,6 +39,8 @@ export function QuestionCard({ question, standing, flashed, opened, open, memory
   const folded = done && !opened && state === "done";
   const place = question.question?.place;
   const outdated = isOutdated(standing);
+  const asked = question.question?.head;
+  const shown = useApp((app) => (question.parent ? app.threads[question.parent]?.review?.head : undefined));
   return (
     <NoteCard id={question.id} settled={folded} flashed={flashed}>
       <NoteHead>
@@ -53,8 +55,13 @@ export function QuestionCard({ question, standing, flashed, opened, open, memory
             Outdated
           </Badge>
         )}
-        {place && <span className="flex-none font-mono">{outdated || standing.at === "lead" ? `${place.path}:${linesLabel(place.lines)}` : linesLabel(place.lines)}</span>}
+        {place && <span className="flex-none font-mono">{outdated || standing.at === "lead" ? `${place.path}:${linesLabel(place.lines)}` : linesLabel(standing.at === "lines" ? standing.lines : place.lines)}</span>}
         {place?.selected && <code className="min-w-0 truncate">{place.selected}</code>}
+        {asked && shown && asked !== shown && (
+          <span className="flex-none" title="The answer is about this commit; the change has newer ones since">
+            at <code>{asked.slice(0, 8)}</code>
+          </span>
+        )}
         {folded && <span className="min-w-0 truncate text-foreground">{threadTitle(question)}</span>}
         <span className="flex-1" />
         {(state === "working" || state === "waiting") && <StopButton quiet what="answering" onStop={() => void store().stop(question.id)} />}
@@ -90,10 +97,6 @@ export function QuestionCard({ question, standing, flashed, opened, open, memory
       )}
     </NoteCard>
   );
-}
-
-export function isOutdated(standing: Standing): boolean {
-  return standing.at === "head" ? standing.why === "outdated" : standing.at === "lead" && standing.outdated;
 }
 
 function StateBadge({ state }: { state: QuestionState }) {

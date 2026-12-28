@@ -28,8 +28,12 @@ const place = (text: string, at: { old?: number; new?: number } = { new: 31 }, p
 });
 
 describe("standingOf", () => {
-  it("puts a question under its lines", () => {
-    expect(standingOf(state(), place("    new();"))).toEqual({ at: "lines", range: { from: 2, to: 2 } });
+  it("puts a question under its lines, with the numbers they have now", () => {
+    expect(standingOf(state(), place("    new();", { new: 12 }))).toMatchObject({
+      at: "lines",
+      range: { from: 2, to: 2 },
+      lines: [{ new: 31, text: "    new();" }],
+    });
   });
 
   it("keeps one about the whole change, or a file no longer in it, over the diff", () => {

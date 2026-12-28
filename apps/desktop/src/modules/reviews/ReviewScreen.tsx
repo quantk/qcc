@@ -1,6 +1,6 @@
 // A thread opened for a review: the change in full, with no conversation. Its agent does not run.
 
-import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
@@ -57,12 +57,17 @@ function Middle({ children }: { children: ReactNode }) {
   return <div className="mx-auto w-full max-w-2xl px-6 py-10 narrow:px-gutter">{children}</div>;
 }
 
-/** What the server says of it now; the change itself stays at the commit it was opened at. */
-function useNowOnServer({ plugin, id }: ThreadReview) {
+/** What the server says of it now; the change itself stays at its commit until it is updated. */
+function useNowOnServer({ plugin, id, head }: ThreadReview) {
   const connected = useApp((state) => state.daemon.status === "connected");
+  const asked = useRef<string | null>(null);
   useEffect(() => {
-    if (connected) void reviews.open({ plugin, id }, null);
-  }, [connected, plugin, id]);
+    if (!connected) return;
+    // An update looked at the server itself, so what was read before it is out of date.
+    const again = asked.current !== null && asked.current !== head;
+    asked.current = head;
+    void reviews.open({ plugin, id }, null, again);
+  }, [connected, plugin, id, head]);
   return (useReviews().details.get(reviewKey({ plugin, id })) ?? NO_DETAIL).result?.review;
 }
 
@@ -72,7 +77,7 @@ function Head({ context, review }: { context: ThreadContext; review: ThreadRevie
   const panel = useApp((state) => (tabsOf(state.threadTabs, threadId).open.length > 0 ? store().panelShown() : null));
   const now = useNowOnServer(review);
   const service = useApp((state) => state.allPlugins.find((info) => info.id === review.plugin)?.review_source?.name);
-  const moved = now && now.state === "open" && now.head !== review.head;
+  const moved = now && now.state === "open" && now.head !== review.head && thread.environment?.state === "ready";
   return (
     <>
       <header className="flex min-h-header flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2">
@@ -111,16 +116,45 @@ function Head({ context, review }: { context: ThreadContext; review: ThreadRevie
         <OpenOutside url={review.url} name={service} />
         {panel !== null && <PanelToggle open={panel} />}
       </header>
-      {moved && (
-        <p className="flex flex-none items-center gap-2 border-b bg-muted px-4 py-1.5 text-compact text-muted-foreground" role="status">
-          <InfoIcon aria-hidden className="size-3.5 flex-none" />
-          <span className="min-w-0">
-            {review.label} has newer commits than the one shown, <code>{review.head.slice(0, 8)}</code>. To read them, archive this
-            review and start it again.
-          </span>
+      {moved && <NewCommits key={review.head} threadId={threadId} review={review} />}
+    </>
+  );
+}
+
+function NewCommits({ threadId, review }: { threadId: ThreadId; review: ThreadReview }) {
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const update = async () => {
+    setUpdating(true);
+    setError(null);
+    setError(await store().updateReview(threadId));
+    setUpdating(false);
+  };
+  return (
+    <div className="flex flex-none flex-col gap-1 border-b bg-muted px-4 py-1.5 text-compact text-muted-foreground" role="status">
+      <div className="flex items-center gap-2">
+        <InfoIcon aria-hidden className="size-3.5 flex-none" />
+        <span className="min-w-0">
+          {review.label} has newer commits than the one shown, <code>{review.head.slice(0, 8)}</code>.
+        </span>
+        <Button
+          variant="outline"
+          size="xs"
+          className="text-foreground"
+          title="Fetch them and show the change as it is now. Files that did not change stay viewed"
+          disabled={updating}
+          onClick={() => void update()}
+        >
+          {updating ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
+          {updating ? "Updating…" : "Update"}
+        </Button>
+      </div>
+      {error && (
+        <p className="pl-5.5 whitespace-pre-line text-destructive wrap-anywhere" role="alert">
+          Not updated: {error}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -160,7 +194,7 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
   const diff = useRef<DiffHandle>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
-  const { notes, select, lead, questions, outdated, go } = useQuestions(thread, reader, state, diff);
+  const { notes, select, lead, questions, standings, go } = useQuestions(thread, reader, state, diff);
   // The field for the whole change opens over the diff, wherever that was scrolled to.
   const wide = useAskDraft(thread.id)?.place === null;
   useEffect(() => {
@@ -212,7 +246,7 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
         jump(path);
       }}
       questions={questions}
-      outdated={outdated}
+      standings={standings}
       goTo={(question) => {
         leave();
         go(question);

@@ -1,13 +1,13 @@
 // Where the questions of a review stand in its diff as it is now.
 
-import type { CodePlace } from "../api/protocol.gen";
+import type { CodePlace, QuotedLine } from "../api/protocol.gen";
 import { type ChangesState, isBinary, shownDiffs } from "./changes";
 import { type LineRange, findPlace, quotedAt } from "./codePlace";
 import { shownFile } from "./diffRows";
 
 export type Standing =
-  /** Under these lines of its file. */
-  | { at: "lines"; range: LineRange }
+  /** Under these lines of its file, with the numbers they have now. */
+  | { at: "lines"; range: LineRange; lines: QuotedLine[] }
   /** The file is changed, but the lines are not in its diff, or past where the diff is cut short. */
   | { at: "head"; why: "outdated" | "cut" }
   /** The file is no longer part of the change, or the question is about the whole of it. */
@@ -26,7 +26,7 @@ export function standingOf(state: ChangesState, place: CodePlace | null | undefi
   const file = shownFile(diff);
   if (!file) return diff?.state === "failed" ? { at: "lead", outdated: false } : { at: "unread" };
   const range = findPlace(file, place);
-  if (range) return { at: "lines", range };
+  if (range) return { at: "lines", range, lines: quotedAt(file, range) };
   if (diff?.state === "read" && diff.truncated) return { at: "head", why: "cut" };
   if (!file.gaps?.size) return { at: "head", why: "outdated" };
   const whole = state.wholes.get(place.path);
@@ -36,4 +36,8 @@ export function standingOf(state: ChangesState, place: CodePlace | null | undefi
   const numbers = quotedAt(whole.file, inWhole).flatMap((line) => (line.new == null ? [] : [line.new]));
   if (numbers.length === 0) return { at: "head", why: "outdated" };
   return { at: "folded", hidden: { from: numbers[0]!, to: numbers.at(-1)! } };
+}
+
+export function isOutdated(standing: Standing | undefined): boolean {
+  return standing?.at === "head" ? standing.why === "outdated" : standing?.at === "lead" && standing.outdated;
 }

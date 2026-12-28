@@ -35,7 +35,7 @@ export type Questions = {
   /** What is said about the whole change, or about files no longer in it. */
   lead: ReactNode;
   questions: readonly Thread[];
-  outdated: ReadonlySet<ThreadId>;
+  standings: ReadonlyMap<ThreadId, Standing>;
   go: (question: Thread) => void;
 };
 
@@ -219,10 +219,7 @@ export function useQuestions(thread: Thread, reader: ThreadChangesReader, state:
     select,
     lead: drawn(notes.filter(({ standing }) => standing.at === "lead")),
     questions,
-    outdated: new Set(notes.flatMap(({ id, standing }) => (outdatedNote(standing) ? [id] : []))),
+    standings: new Map(standings.map(({ id, standing }) => [id, standing])),
     go,
   };
 }
-
-const outdatedNote = (standing: Standing) =>
-  (standing.at === "head" && standing.why === "outdated") || (standing.at === "lead" && standing.outdated);

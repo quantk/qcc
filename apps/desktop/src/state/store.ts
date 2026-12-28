@@ -1205,6 +1205,17 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
+  /** Takes the review on to the newest commit; why it stays where it is, if it does. */
+  async updateReview(threadId: ThreadId): Promise<string | null> {
+    try {
+      const { thread } = await this.api.call("review.update", { thread_id: threadId });
+      this.mergeThreads([thread]);
+      return null;
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+
   /** A refusal comes back to the field the question is in. */
   async ask(params: ReviewAskParams): Promise<{ thread: Thread } | { error: string }> {
     try {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangedFile, Thread, ThreadId } from "../../api/protocol.gen";
 import { type ReviewNode, linesOf, reviewTree, viewedCount } from "../../state/reviews";
 import { placeName } from "../../state/codePlace";
+import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { type QuestionState, fileQuestions, questionLabel, questionState, questionTone } from "../../state/reviewQuestions";
 import { threadTitle } from "../../state/selectors";
 import { ChangeKindMark, DiffStat, EmptyLine, SectionHeading, StatusDot } from "../../ui/kit";
@@ -22,7 +23,7 @@ export function ReviewFiles(props: {
   viewed: ReadonlySet<string>;
   open: (path: string) => void;
   questions: readonly Thread[];
-  outdated: ReadonlySet<ThreadId>;
+  standings: ReadonlyMap<ThreadId, Standing>;
   goTo: (question: Thread) => void;
 }) {
   const { files, current, viewed, open, questions } = props;
@@ -70,7 +71,7 @@ export function ReviewFiles(props: {
         <Nodes nodes={tree} depth={0} folded={words ? NONE : folded} toggle={toggle} current={current} viewed={viewed} asked={asked} open={open} />
         {tree.length === 0 && words && <EmptyLine className="px-3 py-1">No file matches.</EmptyLine>}
       </ul>
-      <QuestionList questions={questions} outdated={props.outdated} goTo={props.goTo} />
+      <QuestionList questions={questions} standings={props.standings} goTo={props.goTo} />
       <div className="flex flex-none flex-col gap-1.5 border-t px-3 py-2.5 text-meta text-muted-foreground">
         <span className="tabular-nums">
           {done} of {plural(files.length, "file")} viewed
@@ -82,8 +83,8 @@ export function ReviewFiles(props: {
 }
 
 /** Where each question stands and how it is going; a click goes to it. */
-function QuestionList(props: { questions: readonly Thread[]; outdated: ReadonlySet<ThreadId>; goTo: (question: Thread) => void }) {
-  const { questions, outdated, goTo } = props;
+function QuestionList(props: { questions: readonly Thread[]; standings: ReadonlyMap<ThreadId, Standing>; goTo: (question: Thread) => void }) {
+  const { questions, standings, goTo } = props;
   return (
     <section className="flex max-h-2/5 flex-none flex-col border-t pt-2.5 pb-1.5">
       <SectionHeading count={questions.length > 0 ? questions.length : undefined} className="flex-none px-3 pb-1">
@@ -95,6 +96,8 @@ function QuestionList(props: { questions: readonly Thread[]; outdated: ReadonlyS
         <ul className="min-h-0 overflow-y-auto text-sm">
           {questions.map((question) => {
             const state = questionState(question);
+            const standing = standings.get(question.id);
+            const lines = standing?.at === "lines" ? standing.lines : undefined;
             return (
               <li key={question.id}>
                 <button type="button" className={cn(ROW, "items-baseline gap-2 pl-3")} title={threadTitle(question)} onClick={() => goTo(question)}>
@@ -102,7 +105,7 @@ function QuestionList(props: { questions: readonly Thread[]; outdated: ReadonlyS
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={cn("truncate", state === "done" && "text-muted-foreground")}>{threadTitle(question)}</span>
                     <span className="truncate text-meta text-muted-foreground">
-                      {[placeName(question.question?.place), ...(outdated.has(question.id) ? ["outdated"] : [])].join(" · ")}
+                      {[placeName(question.question?.place, lines), ...(isOutdated(standing) ? ["outdated"] : [])].join(" · ")}
                     </span>
                   </span>
                 </button>

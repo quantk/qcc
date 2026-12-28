@@ -497,10 +497,8 @@ impl<S: Source> Tracker<S> {
             project: project.path.clone(),
             instance: instance.url.clone(),
         };
-        if let Some(until) = self.cooldown.get(&instance.url)
-            && Instant::now() < *until
-        {
-            let wait = until.duration_since(Instant::now()).as_secs().max(1);
+        if let Some(wait) = self.asked_to_wait(&instance.url) {
+            let wait = wait.as_secs().max(1);
             return Err(Box::new(Ended::Failed {
                 context: Some(context),
                 notice: Notice::problem(format!(
@@ -968,6 +966,16 @@ impl<S: Source> Tracker<S> {
         self.timer = None;
         self.tick();
         true
+    }
+
+    /// How much longer the server at `instance` asked to be left alone, if it did.
+    pub fn asked_to_wait(&self, instance: &str) -> Option<Duration> {
+        self.cooldown.get(instance)?.checked_duration_since(Instant::now())
+    }
+
+    /// Another feature of the plugin was asked to slow down.
+    pub fn leave_alone(&mut self, instance: &str, wait: Duration) {
+        self.cooldown.insert(instance.to_owned(), Instant::now() + wait);
     }
 
     /// Where the last look at `thread`'s branch went: its branch, project and

@@ -263,8 +263,9 @@ impl Core {
         folder: String,
     ) -> Result<ThreadResult, RpcError> {
         let review = ThreadReview::new(p.plugin.clone(), detail);
-        // Looked up again: another window may have started it meanwhile.
-        if let Some(thread) = self.open_review(&p.plugin, &p.id).cloned() {
+        // Looked up again, by the id the plugin itself gives: another window may have started
+        // it meanwhile.
+        if let Some(thread) = self.open_review(&p.plugin, &review.id).cloned() {
             if self.review_stands(&thread) {
                 return Ok(ThreadResult { thread });
             }

@@ -1,0 +1,930 @@
+//! The merge requests that wait for the user, for the app's list of reviews, and all
+//! there is to know of one before it is opened.
+//!
+//! Nothing here belongs to a thread, so each server is asked with the global secret of
+//! its instance. One question of the app is a [`Job`]: many requests, sent a few at a
+//! time, and answered when the last of them is in or the time is up. What a server did
+//! not say is left out or taken from the last answer, never made up, and a server that
+//! fails says so beside the others' merge requests.
+//!
+//! - [`api`]: the requests and their answers;
+//! - [`standing`]: whose move a merge request is.
+
+mod api;
+mod standing;
+
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
+use qcc_forge::{Instance, Tracker, instances, tracker};
+use qcc_plugin_sdk::http::{self, Request};
+use qcc_plugin_sdk::prelude::*;
+
+use crate::client::{self, FORGE};
+use crate::merge_requests::{MergeRequests, api as requests};
+use crate::review::{self, api as review_api};
+use api::{Extras, MergeRequest};
+use standing::{Discussion, Reading};
+
+/// The panels beside the threads need some of the 16 a plugin may have.
+const MAX_IN_FLIGHT: usize = 10;
+const REQUEST_TIMEOUT_MS: u64 = 20_000;
+/// The app waits a little longer than this.
+const DEADLINE_MS: u64 = 45_000;
+/// An answer this fresh is given again without asking the servers.
+const FRESH: Duration = Duration::from_secs(60);
+/// Repositories whose open merge requests are listed at once.
+const MAX_REPOSITORIES: usize = 40;
+
+#[derive(Default)]
+pub struct Inbox {
+    jobs: HashMap<u64, Job>,
+    last_job: u64,
+    queue: VecDeque<(Call, Request)>,
+    calls: HashMap<u64, Call>,
+    /// Timer to job.
+    deadlines: HashMap<u64, u64>,
+    /// The last answers, by what was asked.
+    lists: HashMap<Scope, (Instant, ReviewList)>,
+    /// What the discussions of a merge request said, by its id: good until it changes.
+    readings: HashMap<String, Known>,
+}
+
+/// The repositories asked about, or `None` for what involves the user.
+type Scope = Option<Vec<String>>;
+
+struct Known {
+    me: String,
+    updated_at: u64,
+    reading: Reading,
+}
+
+/// Which request of which job.
+struct Call {
+    job: u64,
+    server: usize,
+    step: Step,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    User,
+    List(Listing),
+    /// By the place in [`Server::items`].
+    Reviewers(usize),
+    Discussions(usize, u32),
+    /// The items from the first place up to the second.
+    Extras(usize, usize),
+    One,
+    Approvals,
+    Files(u32),
+    /// The files of a server that has no pages of them.
+    AllFiles,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Listing {
+    ToReview,
+    Authored,
+    Repository(String),
+}
+
+impl Listing {
+    /// Whether `review` would be in it.
+    fn has(&self, review: &ReviewSummary) -> bool {
+        match self {
+            Self::ToReview => review.standing != ReviewStanding::Mine,
+            Self::Authored => review.standing == ReviewStanding::Mine,
+            Self::Repository(path) => review.repository.eq_ignore_ascii_case(path),
+        }
+    }
+}
+
+struct Job {
+    pending: usize,
+    deadline: Option<u64>,
+    servers: Vec<Server>,
+    asked: Asked,
+}
+
+enum Asked {
+    List(Scope),
+    One(Box<One>),
+}
+
+/// What only the request for one merge request brings.
+#[derive(Default)]
+struct One {
+    approvals: Option<requests::Approvals>,
+    files: Vec<review_api::File>,
+    files_cut: bool,
+    failure: Option<String>,
+}
+
+struct Server {
+    instance: Instance,
+    /// Kept only while the job runs, never shown or logged.
+    token: String,
+    me: Option<String>,
+    listings: Vec<Listing>,
+    items: Vec<Item>,
+    problem: Option<ReviewProblem>,
+    /// Lists that did not come.
+    lost: Vec<Listing>,
+    /// Repositories the token does not see.
+    unseen: Vec<String>,
+    cut: bool,
+}
+
+#[derive(Default)]
+struct Item {
+    request: Option<MergeRequest>,
+    reviewers: Option<Vec<u8>>,
+    discussions: Vec<Discussion>,
+    /// Its reviewers or discussions did not come.
+    unread: bool,
+    reading: Option<Reading>,
+    extras: Extras,
+}
+
+fn empty() -> ReviewList {
+    ReviewList { servers: Vec::new(), reviews: Vec::new() }
+}
+
+fn problem(kind: ReviewProblemKind, message: impl Into<String>) -> ReviewProblem {
+    ReviewProblem { kind, message: message.into() }
+}
+
+/// The user has to do something about these; anything else may pass by itself.
+fn kind_of(status: u16) -> ReviewProblemKind {
+    if matches!(status, 401 | 403) { ReviewProblemKind::Setup } else { ReviewProblemKind::Trouble }
+}
+
+fn token_of(instance: &Instance) -> Result<String, ReviewProblem> {
+    match secrets::get(&instance.secret, None) {
+        Ok(Some(token)) => Ok(token),
+        Ok(None) => Err(problem(
+            ReviewProblemKind::Setup,
+            format!(
+                "No token for {}. Store one {} as the global secret {}.",
+                instance.host, FORGE.token_kind, instance.secret
+            ),
+        )),
+        Err(error) => Err(problem(
+            ReviewProblemKind::Trouble,
+            format!("Cannot read the secret {}: {error}", instance.secret),
+        )),
+    }
+}
+
+/// `https://gitlab.example.com/group/project!128`.
+fn id_of(instance: &Instance, project: &str, iid: u64) -> String {
+    format!("{}/{project}!{iid}", instance.url)
+}
+
+fn by_id<'a>(instances: &'a [Instance], id: &'a str) -> Option<(&'a Instance, &'a str, u64)> {
+    let (project_url, iid) = id.rsplit_once('!')?;
+    let iid = iid.parse().ok()?;
+    instances.iter().find_map(|instance| {
+        let project = project_url.strip_prefix(&instance.url)?.strip_prefix('/')?;
+        (!project.is_empty()).then_some((instance, project, iid))
+    })
+}
+
+/// The projects of `instance` among repositories named by the keys of their remotes.
+fn projects_on(instance: &Instance, keys: &[String]) -> Vec<String> {
+    let prefix = format!("{}/", instance.prefix.to_lowercase());
+    let mut projects: Vec<String> = keys
+        .iter()
+        .filter_map(|key| key.strip_prefix(&instance.host)?.strip_prefix('/'))
+        .map(|path| match path.strip_prefix(&prefix) {
+            Some(rest) if !instance.prefix.is_empty() => rest.to_owned(),
+            _ => path.to_owned(),
+        })
+        .collect();
+    projects.sort();
+    projects.dedup();
+    projects
+}
+
+/// Every key a remote of `project` may have: over https a server under a path has that
+/// path in its remotes, over ssh it does not.
+fn remote_keys(instance: &Instance, project: &str) -> Vec<String> {
+    let mut keys = vec![format!("{}/{project}", instance.host).to_lowercase()];
+    if !instance.prefix.is_empty() {
+        keys.push(format!("{}/{}/{project}", instance.host, instance.prefix).to_lowercase());
+    }
+    keys
+}
+
+impl Server {
+    fn new(instance: Instance, listings: Vec<Listing>) -> Self {
+        Self {
+            instance,
+            token: String::new(),
+            me: None,
+            listings,
+            items: Vec::new(),
+            problem: None,
+            lost: Vec::new(),
+            unseen: Vec::new(),
+            cut: false,
+        }
+    }
+
+    /// The server as a whole cannot be asked, or a list of it did not come.
+    fn fail(&mut self, step: &Step, problem: ReviewProblem) {
+        match step {
+            Step::User => self.lost.clone_from(&self.listings),
+            Step::List(listing) => self.lost.push(listing.clone()),
+            Step::Reviewers(at) | Step::Discussions(at, _) => self.items[*at].unread = true,
+            Step::Extras(..) => return,
+            Step::One | Step::Approvals | Step::Files(_) | Step::AllFiles => {}
+        }
+        self.problem.get_or_insert(problem);
+    }
+
+    fn url(&self, step: &Step) -> Option<String> {
+        let base = &self.instance.url;
+        let me = self.me.as_deref();
+        let place = |at: &usize| {
+            let request = self.items.get(*at)?.request.as_ref()?;
+            Some((request.project.as_str(), request.iid))
+        };
+        Some(match step {
+            Step::User => requests::user_url(base),
+            Step::List(Listing::ToReview) => api::to_review_url(base, me?),
+            Step::List(Listing::Authored) => api::authored_url(base, me?),
+            Step::List(Listing::Repository(project)) => api::in_project_url(base, project),
+            Step::Reviewers(at) => {
+                let (project, iid) = place(at)?;
+                api::reviewers_url(base, project, iid)
+            }
+            Step::Discussions(at, page) => {
+                let (project, iid) = place(at)?;
+                review_api::discussions_url(base, project, iid, *page)
+            }
+            Step::Extras(..) => api::graphql_url(base),
+            Step::One => {
+                let (project, iid) = place(&0)?;
+                review_api::detail_url(base, project, iid)
+            }
+            Step::Approvals => {
+                let (project, iid) = place(&0)?;
+                requests::approvals_url(base, project, iid)
+            }
+            Step::Files(page) => {
+                let (project, iid) = place(&0)?;
+                review_api::files_url(base, project, iid, *page)
+            }
+            Step::AllFiles => {
+                let (project, iid) = place(&0)?;
+                review_api::changes_url(base, project, iid)
+            }
+        })
+    }
+
+    fn request(&self, step: &Step) -> Option<Request> {
+        let url = self.url(step)?;
+        let mut headers = vec![("Accept".to_owned(), "application/json".to_owned())];
+        let mut request = Request {
+            method: "GET".into(),
+            url,
+            headers: Vec::new(),
+            body: None,
+            timeout_ms: Some(REQUEST_TIMEOUT_MS),
+        };
+        if let Step::Extras(from, to) = step {
+            let of = self.items[*from..*to].iter().filter_map(|item| item.request.as_ref());
+            let query =
+                api::extras_query(of.map(|request| (request.project.as_str(), request.iid)));
+            request.method = "POST".into();
+            request.body = Some(query.to_string().into_bytes());
+            headers.push(("Content-Type".into(), "application/json".into()));
+            // The way GraphQL documents, unlike REST.
+            headers.push(("Authorization".into(), format!("Bearer {}", self.token)));
+        } else {
+            headers.extend(client::auth(&self.token));
+        }
+        request.headers = headers;
+        Some(request)
+    }
+
+    fn standing_of(&self, item: &Item, known: Option<&Known>) -> Option<Reading> {
+        let request = item.request.as_ref()?;
+        let me = self.me.as_deref()?;
+        if request.author == me || !request.reviewers.iter().any(|name| name == me) {
+            return None;
+        }
+        if item.unread {
+            return known.map(|known| known.reading);
+        }
+        item.reading.or_else(|| {
+            let attention = item
+                .reviewers
+                .as_deref()
+                .and_then(|body| api::parse_reviewer(body, me).ok().flatten())
+                .unwrap_or_default();
+            Some(standing::read(me, &attention, &item.discussions))
+        })
+    }
+
+    fn summary(&self, item: &Item, reading: Option<Reading>) -> Option<ReviewSummary> {
+        let request = item.request.as_ref()?;
+        let me = self.me.as_deref();
+        let standing = if me == Some(request.author.as_str()) {
+            ReviewStanding::Mine
+        } else if let Some(reading) = reading {
+            reading.standing
+        } else if request.reviewers.iter().any(|name| Some(name.as_str()) == me) {
+            // Asked for, and no word on what became of it: better seen than missed.
+            ReviewStanding::WaitingForMe
+        } else {
+            ReviewStanding::Other
+        };
+        Some(ReviewSummary {
+            id: id_of(&self.instance, &request.project, request.iid),
+            server: self.instance.url.clone(),
+            label: format!("!{}", request.iid),
+            title: request.title.clone(),
+            url: request.url.clone(),
+            repository: request.project.clone(),
+            author: request.author.clone(),
+            draft: request.draft,
+            standing,
+            asked_at: reading.and_then(|reading| reading.asked_at),
+            updated_at: request.updated_at,
+            checks: request.checks.or(item.extras.checks),
+            additions: item.extras.additions,
+            deletions: item.extras.deletions,
+            new_commits: reading.and_then(|reading| reading.new_commits).filter(|count| *count > 0),
+            answers: reading.and_then(|reading| reading.answers),
+            verdict: reading.and_then(|reading| reading.verdict),
+        })
+    }
+
+    fn note(&self) -> Option<String> {
+        let mut notes = Vec::new();
+        if self.cut {
+            notes.push(format!(
+                "Only the {} latest changed merge requests of a list are shown.",
+                api::PER_PAGE
+            ));
+        }
+        if !self.unseen.is_empty() {
+            notes.push(format!("The token does not see {}.", self.unseen.join(", ")));
+        }
+        (!notes.is_empty()).then(|| notes.join(" "))
+    }
+}
+
+impl Inbox {
+    pub fn info() -> ReviewSourceInfo {
+        ReviewSourceInfo { name: "GitLab".into(), mark: "GL".into(), noun: "merge request".into() }
+    }
+
+    pub fn list(
+        &mut self,
+        panel: &mut Tracker<MergeRequests>,
+        query: ReviewQuery,
+    ) -> Result<Reply<ReviewList>, String> {
+        let instances = panel
+            .instances()
+            .map_err(|error| format!("The instances setting is wrong: {error}"))?;
+        let scope: Scope = match query.scope {
+            ReviewScope::InvolvingMe => None,
+            ReviewScope::InRepositories(keys) => Some(keys),
+        };
+        if !query.fresh
+            && let Some((at, list)) = self.lists.get(&scope)
+            && at.elapsed() < FRESH
+            && list.servers.iter().all(|server| server.problem.is_none())
+        {
+            return Ok(Reply::Now(list.clone()));
+        }
+        let mut servers = Vec::new();
+        for instance in instances {
+            let listings = match &scope {
+                None => vec![Listing::ToReview, Listing::Authored],
+                Some(keys) => projects_on(&instance, keys)
+                    .into_iter()
+                    .take(MAX_REPOSITORIES)
+                    .map(Listing::Repository)
+                    .collect(),
+            };
+            if !listings.is_empty() {
+                servers.push(Server::new(instance, listings));
+            }
+        }
+        if servers.is_empty() {
+            return Ok(Reply::Now(empty()));
+        }
+        let first = vec![Step::User; servers.len()].into_iter().enumerate().collect();
+        Ok(Reply::Later(self.begin(panel, servers, Asked::List(scope), first)))
+    }
+
+    pub fn get(
+        &mut self,
+        panel: &mut Tracker<MergeRequests>,
+        id: &str,
+    ) -> Result<Reply<ReviewDetail>, String> {
+        let instances = panel
+            .instances()
+            .map_err(|error| format!("The instances setting is wrong: {error}"))?;
+        let (instance, project, iid) = by_id(&instances, id)
+            .ok_or_else(|| format!("{id} is on no GitLab named in the plugin's settings"))?;
+        let mut server = Server::new(instance.clone(), Vec::new());
+        // Only where to look, until the merge request itself comes.
+        let place = api::parse_one(format!("{{\"iid\": {iid}}}").as_bytes(), project)?;
+        server.items.push(Item { request: Some(place), ..Item::default() });
+        let first = [
+            Step::One,
+            Step::User,
+            Step::Approvals,
+            Step::Reviewers(0),
+            Step::Discussions(0, 1),
+            Step::Files(1),
+        ];
+        let first = first.into_iter().map(|step| (0, step)).collect();
+        Ok(Reply::Later(self.begin(panel, vec![server], Asked::One(Box::default()), first)))
+    }
+
+    /// The merge request a link points to, on whichever server it is; anything else is
+    /// not GitLab's.
+    pub fn find(instances: &[Instance], url: &str) -> Option<String> {
+        let found = review::locate(url, None, instances).ok()?;
+        let instance = instances.iter().find(|instance| instance.url == found.base)?;
+        Some(id_of(instance, &found.project, found.iid))
+    }
+
+    pub fn forget(&mut self) {
+        self.lists.clear();
+        self.readings.clear();
+    }
+
+    fn begin(
+        &mut self,
+        panel: &mut Tracker<MergeRequests>,
+        servers: Vec<Server>,
+        asked: Asked,
+        first: Vec<(usize, Step)>,
+    ) -> u64 {
+        self.last_job += 1;
+        let id = self.last_job;
+        let mut job = Job { pending: 0, deadline: None, servers, asked };
+        let mut unasked = vec![false; job.servers.len()];
+        for (at, server) in job.servers.iter_mut().enumerate() {
+            match token_of(&server.instance) {
+                Ok(token) => server.token = token,
+                Err(problem) => {
+                    server.fail(&Step::User, problem.clone());
+                    if let Asked::One(one) = &mut job.asked {
+                        one.failure = Some(problem.message);
+                    }
+                    unasked[at] = true;
+                }
+            }
+        }
+        job.deadline = timers::start(DEADLINE_MS).ok();
+        if let Some(timer) = job.deadline {
+            self.deadlines.insert(timer, id);
+        }
+        self.jobs.insert(id, job);
+        for (server, step) in first {
+            if !unasked[server] {
+                self.ask(id, server, step);
+            }
+        }
+        self.pump(panel);
+        self.finish_if_done(id);
+        id
+    }
+
+    fn ask(&mut self, id: u64, server: usize, step: Step) {
+        let Some(job) = self.jobs.get_mut(&id) else { return };
+        let Some(request) = job.servers[server].request(&step) else { return };
+        job.pending += 1;
+        self.queue.push_back((Call { job: id, server, step }, request));
+    }
+
+    /// Send what is queued, as far as allowed.
+    fn pump(&mut self, panel: &mut Tracker<MergeRequests>) {
+        while self.calls.len() < MAX_IN_FLIGHT {
+            let Some((call, request)) = self.queue.pop_front() else { return };
+            let Some(job) = self.jobs.get_mut(&call.job) else { continue };
+            let server = &job.servers[call.server];
+            let refused = match panel.asked_to_wait(&server.instance.url) {
+                Some(wait) => Some(format!(
+                    "{} asked to slow down; ask again in {} s.",
+                    server.instance.host,
+                    wait.as_secs().max(1)
+                )),
+                None => match http::send(&request) {
+                    Ok(sent) => {
+                        self.calls.insert(sent, call);
+                        continue;
+                    }
+                    Err(error) => Some(format!("Cannot ask {}: {error}", server.instance.host)),
+                },
+            };
+            if let Some(message) = refused {
+                self.failed(&call, problem(ReviewProblemKind::Trouble, message));
+            }
+        }
+    }
+
+    fn failed(&mut self, call: &Call, problem: ReviewProblem) {
+        let Some(job) = self.jobs.get_mut(&call.job) else { return };
+        job.pending -= 1;
+        if let Asked::One(one) = &mut job.asked {
+            match call.step {
+                Step::One => one.failure = Some(problem.message.clone()),
+                Step::Files(_) | Step::AllFiles => one.files_cut = true,
+                _ => {}
+            }
+        }
+        job.servers[call.server].fail(&call.step, problem);
+    }
+
+    /// Gives back what was not asked here.
+    pub fn on_http_response(
+        &mut self,
+        panel: &mut Tracker<MergeRequests>,
+        response: HttpResponse,
+    ) -> Option<HttpResponse> {
+        let Some(call) = self.calls.remove(&response.request) else {
+            return Some(response);
+        };
+        if let Some(job) = self.jobs.get(&call.job) {
+            let instance = job.servers[call.server].instance.clone();
+            match response.answer {
+                Err(error) => {
+                    let message = format!("{} did not answer: {error}", instance.host);
+                    self.failed(&call, problem(ReviewProblemKind::Trouble, message));
+                }
+                Ok(reply) => {
+                    if reply.status == 429 {
+                        let wait = tracker::retry_after(&reply.headers);
+                        let wait = wait.unwrap_or(tracker::DEFAULT_RETRY_AFTER);
+                        panel.leave_alone(&instance.url, wait);
+                    }
+                    self.answered(&call, &reply, &instance);
+                }
+            }
+        }
+        self.pump(panel);
+        // A refusal while sending may have ended other jobs than this one.
+        let ids: Vec<u64> = self.jobs.keys().copied().collect();
+        for id in ids {
+            self.finish_if_done(id);
+        }
+        None
+    }
+
+    fn answered(&mut self, call: &Call, reply: &HttpReply, instance: &Instance) {
+        if !(200..300).contains(&reply.status) {
+            return self.refused(call, reply, instance);
+        }
+        match self.took(call, reply) {
+            Ok(more) => {
+                if let Some(job) = self.jobs.get_mut(&call.job) {
+                    job.pending -= 1;
+                }
+                for step in more {
+                    self.ask(call.job, call.server, step);
+                }
+            }
+            Err(message) => {
+                let message = format!("{}: {message}", instance.host);
+                self.failed(call, problem(ReviewProblemKind::Trouble, message));
+            }
+        }
+    }
+
+    /// A status that says no. Some of them are answers.
+    fn refused(&mut self, call: &Call, reply: &HttpReply, instance: &Instance) {
+        let Some(job) = self.jobs.get_mut(&call.job) else { return };
+        let server = &mut job.servers[call.server];
+        match (&call.step, reply.status) {
+            // GitLab before 13.8 has no reviewers to speak of.
+            (Step::Reviewers(_), 404) => job.pending -= 1,
+            (Step::List(Listing::Repository(path)), 403 | 404) => {
+                server.unseen.push(path.clone());
+                job.pending -= 1;
+            }
+            // GitLab before 15.7 gives the files only all at once.
+            (Step::Files(1), 404) => {
+                job.pending -= 1;
+                self.ask(call.job, call.server, Step::AllFiles);
+            }
+            _ => {
+                let message = client::error_message(reply.status, &reply.body);
+                let message = format!("{}: {message}", instance.host);
+                self.failed(call, problem(kind_of(reply.status), message));
+            }
+        }
+    }
+
+    /// What an answer says goes into the job; gives back what to ask next.
+    fn took(&mut self, call: &Call, reply: &HttpReply) -> Result<Vec<Step>, String> {
+        let Self { jobs, readings, .. } = self;
+        let Some(job) = jobs.get_mut(&call.job) else { return Ok(Vec::new()) };
+        let server = &mut job.servers[call.server];
+        let more = tracker::header(&reply.headers, "x-next-page")
+            .is_some_and(|page| !page.trim().is_empty());
+        match &call.step {
+            Step::User => {
+                server.me = Some(requests::parse_user(&reply.body)?);
+                Ok(server.listings.iter().cloned().map(Step::List).collect())
+            }
+            Step::List(listing) => {
+                let project = match listing {
+                    Listing::Repository(path) => Some(path.as_str()),
+                    _ => None,
+                };
+                let listed = api::parse_list(&reply.body, project)?;
+                server.cut |= more;
+                Ok(take_listed(server, listed, readings))
+            }
+            Step::Reviewers(at) => {
+                server.items[*at].reviewers = Some(reply.body.clone());
+                Ok(Vec::new())
+            }
+            Step::Discussions(at, page) => {
+                let item = &mut server.items[*at];
+                item.discussions.extend(api::parse_discussions(&reply.body)?);
+                let next = more && *page < review_api::MAX_PAGES;
+                Ok(next.then(|| Step::Discussions(*at, page + 1)).into_iter().collect())
+            }
+            Step::Extras(from, to) => {
+                let extras = api::parse_extras(&reply.body, to - from)?;
+                for (item, extras) in server.items[*from..*to].iter_mut().zip(extras) {
+                    item.extras = extras;
+                }
+                Ok(Vec::new())
+            }
+            Step::One => {
+                let item = &mut server.items[0];
+                let project = item.request.as_ref().map(|place| place.project.clone());
+                item.request =
+                    Some(api::parse_one(&reply.body, project.as_deref().unwrap_or_default())?);
+                Ok(Vec::new())
+            }
+            Step::Approvals | Step::Files(_) | Step::AllFiles => {
+                let Asked::One(one) = &mut job.asked else { return Ok(Vec::new()) };
+                let page = match call.step {
+                    Step::Approvals => {
+                        one.approvals = Some(requests::parse_approvals(&reply.body)?);
+                        return Ok(Vec::new());
+                    }
+                    Step::Files(page) => page,
+                    _ => review_api::MAX_PAGES,
+                };
+                one.files.extend(review_api::parse_files(&reply.body)?);
+                let next = more && page < review_api::MAX_PAGES;
+                one.files_cut |= more && !next;
+                Ok(next.then(|| Step::Files(page + 1)).into_iter().collect())
+            }
+        }
+    }
+
+    /// Whether the timer was one of these; a job that ran out of time is answered with
+    /// what came.
+    pub fn on_timer(&mut self, timer: u64) -> bool {
+        let Some(id) = self.deadlines.remove(&timer) else { return false };
+        self.queue.retain(|(call, _)| call.job != id);
+        let Some(job) = self.jobs.get_mut(&id) else { return true };
+        job.deadline = None;
+        let late: Vec<&Call> = self.calls.values().filter(|call| call.job == id).collect();
+        for call in late {
+            let server = &mut job.servers[call.server];
+            let message = format!("{} did not answer in time", server.instance.host);
+            if let (Asked::One(one), Step::One) = (&mut job.asked, &call.step) {
+                one.failure = Some(message.clone());
+            }
+            if let (Asked::One(one), Step::Files(_) | Step::AllFiles) = (&mut job.asked, &call.step)
+            {
+                one.files_cut = true;
+            }
+            server.fail(&call.step, problem(ReviewProblemKind::Trouble, message));
+        }
+        self.finish(id);
+        true
+    }
+
+    fn finish_if_done(&mut self, id: u64) {
+        if self.jobs.get(&id).is_some_and(|job| job.pending == 0) {
+            self.finish(id);
+        }
+    }
+
+    fn finish(&mut self, id: u64) {
+        let Some(job) = self.jobs.remove(&id) else { return };
+        if let Some(timer) = job.deadline {
+            self.deadlines.remove(&timer);
+            timers::cancel(timer);
+        }
+        let answer = match job.asked {
+            Asked::List(scope) => Ok(Outcome::ReviewList(self.listed(scope, job.servers))),
+            Asked::One(one) => match job.servers.into_iter().next() {
+                Some(server) => detail(&server, *one).map(Outcome::ReviewDetail),
+                None => Err("nothing was asked".to_owned()),
+            },
+        };
+        if let Err(error) = completions::complete(id, answer.as_ref().map_err(String::as_str)) {
+            log::warn(format!("cannot answer about reviews: {error}"));
+        }
+    }
+
+    fn listed(&mut self, scope: Scope, servers: Vec<Server>) -> ReviewList {
+        let before = self.lists.remove(&scope).map(|(_, list)| list.reviews).unwrap_or_default();
+        let mut list = empty();
+        for server in servers {
+            let first = list.reviews.len();
+            for item in &server.items {
+                let Some(request) = &item.request else { continue };
+                let id = id_of(&server.instance, &request.project, request.iid);
+                let reading = server.standing_of(item, self.readings.get(&id));
+                if let (Some(reading), Some(me), false) = (reading, &server.me, item.unread) {
+                    let known = Known { me: me.clone(), updated_at: request.updated_at, reading };
+                    self.readings.insert(id, known);
+                }
+                list.reviews.extend(server.summary(item, reading));
+            }
+            let kept: Vec<ReviewSummary> = before
+                .iter()
+                .filter(|review| review.server == server.instance.url)
+                .filter(|review| server.lost.iter().any(|listing| listing.has(review)))
+                .filter(|review| !list.reviews[first..].iter().any(|new| new.id == review.id))
+                .cloned()
+                .collect();
+            list.reviews.extend(kept);
+            list.servers.push(ReviewServer {
+                url: server.instance.url.clone(),
+                name: server.instance.host.clone(),
+                note: server.note(),
+                problem: server.problem,
+            });
+        }
+        // Scopes of projects long gone would pile up.
+        self.lists.retain(|other, _| other.is_none());
+        self.lists.insert(scope, (Instant::now(), list.clone()));
+        list
+    }
+}
+
+/// Adds the merge requests of one list; gives back what else to ask about them.
+fn take_listed(
+    server: &mut Server,
+    listed: Vec<MergeRequest>,
+    readings: &HashMap<String, Known>,
+) -> Vec<Step> {
+    let Some(me) = server.me.clone() else { return Vec::new() };
+    let first = server.items.len();
+    let mut steps = Vec::new();
+    for request in listed {
+        let same = |item: &Item| {
+            item.request
+                .as_ref()
+                .is_some_and(|known| known.iid == request.iid && known.project == request.project)
+        };
+        if server.items.iter().any(same) {
+            continue;
+        }
+        let at = server.items.len();
+        let mut item = Item::default();
+        if request.author != me && request.reviewers.contains(&me) {
+            let id = id_of(&server.instance, &request.project, request.iid);
+            match readings.get(&id) {
+                Some(known) if known.me == me && known.updated_at == request.updated_at => {
+                    item.reading = Some(known.reading);
+                }
+                _ => steps.extend([Step::Reviewers(at), Step::Discussions(at, 1)]),
+            }
+        }
+        item.request = Some(request);
+        server.items.push(item);
+    }
+    let last = server.items.len();
+    steps.extend(
+        (first..last)
+            .step_by(api::EXTRAS_AT_ONCE)
+            .map(|from| Step::Extras(from, last.min(from + api::EXTRAS_AT_ONCE))),
+    );
+    steps
+}
+
+fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
+    if let Some(failure) = one.failure {
+        return Err(failure);
+    }
+    let missing = || "GitLab did not say what the merge request is".to_owned();
+    let item = server.items.first().ok_or_else(missing)?;
+    let request = item.request.as_ref().ok_or_else(missing)?;
+    let head = request.head.clone().ok_or_else(|| {
+        format!("!{} has no commits to read: its source branch may be empty", request.iid)
+    })?;
+    let mut summary = server.summary(item, server.standing_of(item, None)).ok_or_else(missing)?;
+    let count = |lines: usize| u32::try_from(lines).ok();
+    let files: Vec<ReviewFile> = one
+        .files
+        .iter()
+        .map(|file| ReviewFile {
+            path: file.path().to_owned(),
+            old_path: file.renamed.then(|| file.old_path.clone()),
+            kind: match file {
+                file if file.new_file => ChangeKind::Added,
+                file if file.deleted => ChangeKind::Deleted,
+                _ => ChangeKind::Modified,
+            },
+            additions: count(file.added).filter(|_| !file.withheld),
+            deletions: count(file.removed).filter(|_| !file.withheld),
+        })
+        .collect();
+    if !one.files_cut {
+        // `None` when any file has no count: a sum would be too small.
+        summary.additions = files.iter().map(|file| file.additions).sum();
+        summary.deletions = files.iter().map(|file| file.deletions).sum();
+    }
+    let open = item.discussions.iter().filter(|discussion| discussion.is_open()).count();
+    Ok(ReviewDetail {
+        summary,
+        description: request.description.clone(),
+        source_branch: request.source_branch.clone(),
+        target_branch: request.target_branch.clone(),
+        head: head.clone(),
+        state: request.state,
+        conflicts: request.conflicts,
+        approvals: one.approvals.map(|approvals| ReviewApprovals {
+            given: u32::try_from(approvals.approved_by.len()).unwrap_or(u32::MAX),
+            required: approvals.required.filter(|required| *required > 0),
+        }),
+        open_discussions: count(open).filter(|_| !item.unread),
+        files,
+        files_cut: one.files_cut,
+        fetch: EnvironmentFetch {
+            remotes: remote_keys(&server.instance, &request.project),
+            head_ref: format!("refs/merge-requests/{}/head", request.iid),
+            base_ref: format!("refs/heads/{}", request.target_branch),
+            commit: head,
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn instances() -> Vec<Instance> {
+        let setting = "https://gitlab.com, https://example.org/gitlab GITLAB_HOME";
+        instances::parse(&FORGE, setting).unwrap()
+    }
+
+    #[test]
+    fn an_id_leads_back_to_its_server_and_project() {
+        let instances = instances();
+        for (at, project) in [(0, "shop/shop-api"), (1, "a/b/c")] {
+            let id = id_of(&instances[at], project, 128);
+            assert_eq!(by_id(&instances, &id), Some((&instances[at], project, 128)));
+        }
+        assert_eq!(by_id(&instances, "https://gitlab.com.evil.example/a/b!1"), None);
+        assert_eq!(by_id(&instances, "https://gitlab.com/a/b"), None);
+    }
+
+    #[test]
+    fn a_link_is_found_on_the_servers_of_the_settings() {
+        let found = |url: &str| Inbox::find(&instances(), url);
+        assert_eq!(
+            found("https://gitlab.com/shop/shop-api/-/merge_requests/128/diffs?x=1#note_2"),
+            Some("https://gitlab.com/shop/shop-api!128".into())
+        );
+        assert_eq!(
+            found("https://example.org/gitlab/a/b/-/merge_requests/7"),
+            Some("https://example.org/gitlab/a/b!7".into())
+        );
+        assert_eq!(found("https://github.com/a/b/pull/7"), None);
+        assert_eq!(found("https://gitlab.com/shop/shop-api"), None);
+        assert_eq!(found("128"), None);
+    }
+
+    #[test]
+    fn repositories_are_told_apart_by_server() {
+        let keys: Vec<String> = [
+            "example.org/gitlab/a/b",
+            "example.org/a/b",
+            "github.com/x/y",
+            "gitlab.com/shop/shop-api",
+            "gitlab.com.evil.example/z",
+        ]
+        .map(String::from)
+        .into();
+        let instances = instances();
+        assert_eq!(projects_on(&instances[0], &keys), ["shop/shop-api"]);
+        assert_eq!(projects_on(&instances[1], &keys), ["a/b"]);
+        assert_eq!(remote_keys(&instances[0], "Shop/Shop-API"), ["gitlab.com/shop/shop-api"]);
+        assert_eq!(
+            remote_keys(&instances[1], "a/b"),
+            ["example.org/a/b", "example.org/gitlab/a/b"]
+        );
+    }
+}

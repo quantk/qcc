@@ -1,4 +1,4 @@
-//! GitLab beside a thread: for now, the merge requests of the branch it works on.
+//! GitLab beside a thread, and the merge requests that wait for the user's review.
 //!
 //! The panel's machinery (the thread's branch and remote, the instances and their
 //! tokens, when to ask again) is `qcc-forge`'s; this plugin says what to ask
@@ -7,12 +7,15 @@
 //! granted.
 //!
 //! - [`client`]: the GitLab API every feature uses: the token, URLs, errors;
-//! - [`merge_requests`]: the "Merge requests" panel.
+//! - [`merge_requests`]: the "Merge requests" panel;
+//! - [`review`]: a merge request reviewed in that panel;
+//! - [`inbox`]: the merge requests for the app's list of reviews.
 //!
 //! Another feature is a module of its own with a [`qcc_forge::Source`] and a
 //! tracker here, which the hooks below pass events on to.
 
 mod client;
+mod inbox;
 mod merge_requests;
 mod review;
 
@@ -20,17 +23,23 @@ use qcc_forge::{Tracker, instances, tracker};
 use qcc_plugin_sdk::prelude::*;
 
 use client::FORGE;
+use inbox::Inbox;
 use merge_requests::MergeRequests;
 use review::{Env, Review};
 
 struct Gitlab {
     merge_requests: Tracker<MergeRequests>,
     review: Review,
+    inbox: Inbox,
 }
 
 impl Default for Gitlab {
     fn default() -> Self {
-        Self { merge_requests: Tracker::new(MergeRequests), review: Review::default() }
+        Self {
+            merge_requests: Tracker::new(MergeRequests),
+            review: Review::default(),
+            inbox: Inbox::default(),
+        }
     }
 }
 
@@ -94,6 +103,10 @@ impl Plugin for Gitlab {
         Some(self)
     }
 
+    fn reviews(&mut self) -> Option<&mut dyn Reviews> {
+        Some(self)
+    }
+
     fn settings(&self) -> Vec<SettingField> {
         vec![instances::setting_field(
             &FORGE,
@@ -105,6 +118,7 @@ impl Plugin for Gitlab {
 
     fn on_settings(&mut self, values: Vec<(String, String)>) {
         self.merge_requests.on_settings(&values);
+        self.inbox.forget();
     }
 
     fn on_turn_ended(&mut self, ended: TurnEnded) {
@@ -116,13 +130,36 @@ impl Plugin for Gitlab {
     }
 
     fn on_http_response(&mut self, response: HttpResponse) {
+        let Some(response) = self.inbox.on_http_response(&mut self.merge_requests, response) else {
+            return;
+        };
         if let Some(response) = self.merge_requests.on_http_response(response) {
             let _ = self.review.on_http_response(&mut Daemon, response);
         }
     }
 
     fn on_timer(&mut self, timer: u64) {
-        self.merge_requests.on_timer(timer);
+        if !self.inbox.on_timer(timer) {
+            self.merge_requests.on_timer(timer);
+        }
+    }
+}
+
+impl Reviews for Gitlab {
+    fn info(&self) -> ReviewSourceInfo {
+        Inbox::info()
+    }
+
+    fn list(&mut self, query: ReviewQuery) -> Result<Reply<ReviewList>, String> {
+        self.inbox.list(&mut self.merge_requests, query)
+    }
+
+    fn get(&mut self, id: String) -> Result<Reply<ReviewDetail>, String> {
+        self.inbox.get(&mut self.merge_requests, &id)
+    }
+
+    fn find(&mut self, url: String) -> Result<Reply<Option<String>>, String> {
+        Ok(Reply::Now(Inbox::find(&self.merge_requests.instances()?, &url)))
     }
 }
 

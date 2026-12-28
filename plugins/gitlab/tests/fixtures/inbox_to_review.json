@@ -1,0 +1,23 @@
+[
+  {
+    "iid": 128, "project_id": 7, "title": "Retry failed payment webhooks", "description": "Retries with backoff.",
+    "state": "opened", "draft": false, "author": { "username": "alice" },
+    "reviewers": [{ "username": "me" }, { "username": "carol" }],
+    "created_at": "2026-12-03T09:00:00.000Z", "updated_at": "2026-12-03T10:05:00.000Z",
+    "source_branch": "webhook-retries", "target_branch": "main",
+    "merge_status": "can_be_merged", "has_conflicts": false,
+    "sha": "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+    "references": { "short": "!128", "relative": "!128", "full": "shop/shop-api!128" },
+    "web_url": "https://gitlab.example.com/shop/shop-api/-/merge_requests/128"
+  },
+  {
+    "iid": 90, "project_id": 8, "title": "Draft: New cart", "description": null,
+    "state": "opened", "draft": true, "author": { "username": "bob" },
+    "reviewers": [{ "username": "me" }],
+    "created_at": "2026-12-01T09:00:00.000Z", "updated_at": "2026-12-02T10:05:00.000Z",
+    "source_branch": "cart", "target_branch": "main",
+    "merge_status": "checking", "has_conflicts": false, "sha": "1111111111111111111111111111111111111111",
+    "references": { "short": "!90", "relative": "!90", "full": "shop/web/storefront!90" },
+    "web_url": "https://gitlab.example.com/shop/web/storefront/-/merge_requests/90"
+  }
+]

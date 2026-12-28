@@ -6,7 +6,7 @@
 //! pipeline), its approvals and its discussions. For a watched thread a look also
 //! asks for the token's user and, when the head pipeline failed, its failed jobs.
 
-mod api;
+pub mod api;
 mod panel;
 
 use qcc_forge::tracker::header;

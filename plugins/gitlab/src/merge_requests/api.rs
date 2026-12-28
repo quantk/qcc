@@ -262,13 +262,17 @@ struct RawUser {
 }
 
 /// The answer to [`approvals_url`].
-pub fn apply_approvals(request: &mut MergeRequest, body: &[u8]) -> Result<(), String> {
+pub fn parse_approvals(body: &[u8]) -> Result<Approvals, String> {
     let raw: RawApprovals = serde_json::from_slice(body).map_err(|error| error.to_string())?;
-    request.approvals = Some(Approvals {
+    Ok(Approvals {
         approved_by: raw.approved_by.into_iter().map(|approver| approver.user.username).collect(),
         required: raw.approvals_required,
         left: raw.approvals_left,
-    });
+    })
+}
+
+pub fn apply_approvals(request: &mut MergeRequest, body: &[u8]) -> Result<(), String> {
+    request.approvals = Some(parse_approvals(body)?);
     Ok(())
 }
 

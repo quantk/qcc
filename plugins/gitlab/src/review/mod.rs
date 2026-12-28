@@ -19,7 +19,7 @@
 //! The host's imports are behind [`Host`], so the whole flow runs in tests against
 //! recorded answers.
 
-mod api;
+pub mod api;
 mod diff;
 mod draft;
 mod message;

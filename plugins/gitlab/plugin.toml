@@ -1,6 +1,6 @@
 id = "gitlab"
 name = "GitLab"
-description = "Merge requests of the branch a thread works on, with their pipeline, approvals and open discussions, in the panel beside the thread; review of a merge request, with comments posted to GitLab only when confirmed."
+description = "Merge requests of the branch a thread works on, with their pipeline, approvals and open discussions, in the panel beside the thread; review of a merge request, with comments posted to GitLab only when confirmed; the merge requests that wait for your review."
 version = "0.1.0"
 api = "0.23"
 wasm = "plugin.wasm"
@@ -20,6 +20,8 @@ kv = true
 turn-events = true
 # The branch and the origin remote of a thread's folder.
 process = ["git"]
+# The merge requests that wait for the user's review, for the app's Reviews screen.
+reviews = true
 # The token of each GitLab: GITLAB_TOKEN unless the user names another, which
 # must start with GITLAB_ too.
 secrets = ["GITLAB_*"]

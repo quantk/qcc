@@ -9,7 +9,7 @@ import type {
   Thread,
   ToolBucket,
 } from "../api/protocol.gen";
-import { type EnvRow, envOf, envRows } from "./settings";
+import { type EnvRow, envOf, envProblem, envRows } from "./settings";
 
 export const mcpStateLabel: Record<McpState, string> = {
   starting: "Connecting",
@@ -83,6 +83,8 @@ export function serverOf(draft: McpDraft): McpServerSettings | { problem: string
   if (draft.kind === "http") {
     const url = draft.url.trim();
     if (!/^https?:\/\/./.test(url)) return { problem: "The URL must start with http:// or https://" };
+    const repeated = envProblem(draft.headers);
+    if (repeated) return { problem: `Headers: ${repeated}` };
     const headers = envOf(draft.headers);
     const oauth = draft.oauth && oauthOf(draft.oauth);
     if (oauth && "problem" in oauth) return oauth;
@@ -96,6 +98,8 @@ export function serverOf(draft: McpDraft): McpServerSettings | { problem: string
   if (words === null) return { problem: "A quote is not closed" };
   const [command, ...args] = words;
   if (!command) return { problem: "Give the program that runs the server" };
+  const repeated = envProblem(draft.env);
+  if (repeated) return { problem: `Variables: ${repeated}` };
   const env = envOf(draft.env);
   return {
     transport: {

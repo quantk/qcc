@@ -5,6 +5,7 @@ import type {
   PermissionMode,
   PluginInfo,
   ProgramStatus,
+  ProviderId,
   ProviderInfo,
   SettingField,
   Settings,
@@ -18,8 +19,11 @@ import { agentOf, brokenAgents } from "../../state/agents";
 import { modeLabel, pickableProviders, providersOf, visiblePlugins } from "../../state/selectors";
 import {
   agentSummary,
+  type EnvRow,
   envOf,
+  envProblem,
   envRows,
+  sameVariables,
   missingPrograms,
   providerSettings,
   rebaseDraft,
@@ -111,6 +115,9 @@ function FoldCard(props: {
 
 type Tab = { id: string; title: string; problem?: string };
 
+/** An agent's variables as typed, and the ones the draft held meanwhile. */
+type Clash = { rows: EnvRow[]; over: EnvRow[] };
+
 /** Daemon settings are edited as a draft and saved together; window preferences apply at once. */
 export function SettingsView() {
   const loaded = useApp((state) => state.settings);
@@ -121,12 +128,33 @@ export function SettingsView() {
   // `base` is what the edit was made from: the CLI may change the settings under it.
   const [edit, setEdit] = useState<{ base: Settings; draft: Settings } | null>(null);
   const [saving, setSaving] = useState(false);
+  // Variables that repeat a name cannot be part of a draft, so their rows are held here until mended.
+  const [clashes, setClashes] = useState<Partial<Record<ProviderId, Clash>>>({});
   const saved = loaded?.settings ?? {};
   const settings = edit ? rebaseDraft(edit.base, edit.draft, saved) : saved;
   const setDraft = (draft: Settings) => setEdit({ base: saved, draft });
-  const dirty = edit !== null && !sameSettings(settings, saved);
+  // A change from outside to the same agent's variables replaces what was held.
+  const clashOf = (provider: ProviderId): Clash | undefined => {
+    const clash = clashes[provider];
+    const env = envRows(providerSettings(settings, provider).env);
+    return clash && sameVariables(clash.over, env) ? clash : undefined;
+  };
+  const changeEnv = (provider: ProviderId, rows: EnvRow[]) => {
+    const env = providerSettings(settings, provider).env;
+    const clash = envProblem(rows) !== null;
+    setClashes({ ...clashes, [provider]: clash ? { rows, over: envRows(env) } : undefined });
+    if (!clash) setDraft(withProvider(settings, provider, { env: envOf(rows) }));
+  };
   const plugins = useMemo(() => visiblePlugins(allPlugins, showExamples), [allPlugins, showExamples]);
   const providers = useMemo(() => providersOf(plugins), [plugins]);
+  const clashing = providers.filter((provider) => clashOf(provider.id));
+  const clash = clashing[0];
+  const unsavable = clash && `${clash.name}: ${envProblem(clashOf(clash.id)?.rows ?? [])}`;
+  const dirty = (edit !== null && !sameSettings(settings, saved)) || clashing.length > 0;
+  const discard = () => {
+    setEdit(null);
+    setClashes({});
+  };
 
   const agents = useApp((state) => state.agents);
   const missing = brokenAgents(agents, loaded?.settings.default_provider)
@@ -138,7 +166,11 @@ export function SettingsView() {
   const broken = allPlugins.filter((plugin) => plugin.error).map((plugin) => plugin.name ?? plugin.id);
   const tabs: Tab[] = [
     { id: GENERAL_TAB, title: "General" },
-    { id: AGENTS_TAB, title: "Agents", problem: missing.length > 0 ? `${missing.join(", ")} not installed` : undefined },
+    {
+      id: AGENTS_TAB,
+      title: "Agents",
+      problem: unsavable ?? (missing.length > 0 ? `${missing.join(", ")} not installed` : undefined),
+    },
     { id: PLUGINS_TAB, title: "Plugins", problem: broken.length > 0 ? `${broken.join(", ")} cannot start` : undefined },
     { id: LAYOUT_TAB, title: "Layout" },
     ...sections.map((section) => ({ id: section.id, title: section.title })),
@@ -170,11 +202,13 @@ export function SettingsView() {
         actions={
           dirty && (
             <>
-              <span className="text-compact text-muted-foreground narrow:hidden">Unsaved changes</span>
-              <Button variant="outline" size="sm" onClick={() => setEdit(null)}>
+              <span className={cn("text-compact narrow:hidden", unsavable ? "text-destructive" : "text-muted-foreground")}>
+                {unsavable ?? "Unsaved changes"}
+              </span>
+              <Button variant="outline" size="sm" onClick={discard}>
                 Discard
               </Button>
-              <Button size="sm" disabled={saving} onClick={() => void save()}>
+              <Button size="sm" disabled={saving || unsavable !== undefined} title={unsavable} onClick={() => void save()}>
                 {saving ? "Saving…" : "Save"}
               </Button>
             </>
@@ -284,6 +318,8 @@ export function SettingsView() {
                   programs={loaded?.programs ?? []}
                   settings={settings}
                   change={setDraft}
+                  env={clashOf(provider.id)?.rows ?? envRows(providerSettings(settings, provider.id).env)}
+                  changeEnv={(rows) => changeEnv(provider.id, rows)}
                 />
               ))}
             </div>
@@ -392,6 +428,8 @@ function AgentSettings(props: {
   programs: readonly ProgramStatus[];
   settings: Settings;
   change: (settings: Settings) => void;
+  env: EnvRow[];
+  changeEnv: (rows: EnvRow[]) => void;
 }) {
   const { provider, settings, change } = props;
   const own = providerSettings(settings, provider.id);
@@ -495,8 +533,8 @@ function AgentSettings(props: {
         <Field>
           <FieldLabel>Environment of its sessions</FieldLabel>
           <EnvEditor
-            rows={envRows(own.env)}
-            change={(rows) => update({ env: envOf(rows) })}
+            rows={props.env}
+            change={props.changeEnv}
             title="A variable every session of this agent sees: an API key, a config directory"
           />
         </Field>

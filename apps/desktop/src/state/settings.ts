@@ -38,6 +38,19 @@ export function envOf(rows: readonly EnvRow[]): { [name: string]: string } {
   return Object.fromEntries(rows.filter((row) => row.name.trim()).map((row) => [row.name.trim(), row.value]));
 }
 
+/** `envOf` keeps one value of a name, so rows that repeat one must not be saved. */
+export function envProblem(rows: readonly EnvRow[]): string | null {
+  const names = rows.map((row) => row.name.trim()).filter(Boolean);
+  const twice = names.find((name, index) => names.indexOf(name) !== index);
+  return twice === undefined ? null : `${twice} is named twice`;
+}
+
+/** Whether two lists save the same variables, in any order. */
+export function sameVariables(a: readonly EnvRow[], b: readonly EnvRow[]): boolean {
+  const saved = (rows: readonly EnvRow[]) => JSON.stringify(Object.entries(envOf(rows)).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return saved(a) === saved(b);
+}
+
 export function agentSummary(own: ProviderSettings, modeLabel: (mode: PermissionMode) => string): string {
   const env = Object.keys(own.env ?? {}).length;
   const parts = [

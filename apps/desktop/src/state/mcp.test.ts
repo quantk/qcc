@@ -81,6 +81,17 @@ describe("server drafts", () => {
     expect(post).toHaveProperty("oauth", { client_id: "c-1", token_auth_method: "client_secret_post" });
   });
 
+  it("refuse a variable or a header named twice rather than drop one", () => {
+    const rows = [
+      { name: "A", value: "1" },
+      { name: " A ", value: "2" },
+    ];
+    const stdio = { ...draftOf("docs", undefined), commandLine: "x", env: rows };
+    expect(serverOf(stdio)).toEqual({ problem: "Variables: A is named twice" });
+    const http = { ...draftOf("web", undefined), kind: "http" as const, url: "https://x/mcp", headers: rows };
+    expect(serverOf(http)).toEqual({ problem: "Headers: A is named twice" });
+  });
+
   it("say what is missing", () => {
     expect(serverOf(draftOf("docs", undefined))).toEqual({ problem: "Give the program that runs the server" });
     expect(serverOf({ ...draftOf("docs", undefined), commandLine: "npx 'x" })).toEqual({ problem: "A quote is not closed" });

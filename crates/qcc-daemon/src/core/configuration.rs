@@ -55,7 +55,7 @@ impl Core {
     /// The only way the settings change once the daemon runs: they are written, taken
     /// into use and told to every watcher, whichever client or method changed them.
     pub(super) fn save_settings(&mut self, next: Settings) -> Result<(), RpcError> {
-        settings::save(&self.config.settings(), &next).map_err(|error| {
+        self.settings_file.save(&next).map_err(|error| {
             RpcError::new(codes::INTERNAL_ERROR, format!("cannot save the settings: {error}"))
         })?;
         self.programs.set(next.programs.iter().map(|(name, path)| (name.clone(), path.into())));

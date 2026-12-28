@@ -89,6 +89,11 @@ qcc settings provider opencode --enabled off        # do not offer it for new th
 - **Environment variables** are given to every session of this agent (an API key, a configuration
   directory). `LD_*`, `DYLD_*` and `QCC_*` cannot be set.
 
+A file the daemon cannot read or parse (a trailing comma after an edit by hand, say) is not lost:
+the daemon starts with the defaults, logs a warning, and before it first writes the file it renames
+yours to `settings.json.broken` (then `.broken-2`, …). To use it again, stop the daemon, mend the
+copy and put it back. The same holds for `desktop.json`, `remote.json` and `secrets/index.json`.
+
 In the app they are on the [Settings screen](settings.md#agents). Plugins have
 [settings of their own](using-plugins.md#plugin-settings).
 

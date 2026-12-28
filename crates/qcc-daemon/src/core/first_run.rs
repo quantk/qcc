@@ -136,9 +136,11 @@ impl Core {
     }
 
     /// Someone who used qcc before there was a setup is past it, whatever they delete
-    /// later.
+    /// later. Nothing is written over settings that could not be read: the user did
+    /// not ask for a change, and may only need to mend the file.
     pub(super) fn settle_setup(&mut self) {
         if !self.settings.setup_completed
+            && !self.settings_file.is_unread()
             && self.has_work()
             && let Err(error) = self.setup_complete()
         {

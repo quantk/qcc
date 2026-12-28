@@ -404,6 +404,48 @@ fn questions_asked_together_are_answered_together() {
 }
 
 #[test]
+fn a_file_the_daemon_cannot_read_is_never_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let daemon = Daemon::start(&data);
+    let folder = dir.path().to_str().unwrap();
+    assert!(daemon.qcc(&["project", "create", "Games", "--folder", folder]).ok);
+    daemon.stop();
+
+    let broken =
+        ["settings.json", "desktop.json", "remote.json", "secrets/index.json"].map(|name| {
+            let path = data.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = format!(r#"{{"mine": "{name}",}}"#);
+            std::fs::write(&path, &text).unwrap();
+            (name, text)
+        });
+    let read = |name: &str| std::fs::read_to_string(data.join(name)).ok();
+
+    // There is a project, so the daemon would mark the setup as done on its own.
+    Daemon::start(&data).stop();
+    for (name, text) in &broken {
+        assert_eq!(read(name).as_ref(), Some(text), "{name}");
+    }
+
+    let daemon = Daemon::start(&data);
+    let changes: [&[&str]; 3] = [
+        &["settings", "default-provider", "echo"],
+        &["desktop", "set", "zoom", "125%"],
+        &["remote", "pair", "--name", "phone"],
+    ];
+    for change in changes {
+        let changed = daemon.qcc(change);
+        assert!(changed.ok, "{}", changed.stderr);
+    }
+    let set = run_qcc(&daemon, &["secret", "set", "TOKEN"], &[], "a-value");
+    assert_eq!(set.code, 0, "{}", set.stderr);
+    for (name, text) in &broken {
+        assert_eq!(read(&format!("{name}.broken")).as_ref(), Some(text), "{name}");
+    }
+}
+
+#[test]
 fn a_project_icon_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");

@@ -30,6 +30,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
 use crate::terminals::Terminals;
+use crate::user_file::UserFile;
 use crate::{Config, plugins, settings};
 
 mod agents;
@@ -430,9 +431,11 @@ pub(crate) struct Core {
     /// Counts the timers set for automations; a tick of an earlier one is ignored.
     automation_timer: u64,
     settings: Settings,
+    settings_file: UserFile<Settings>,
     /// What watchers last heard of the agents.
     agents_told: Option<AgentListResult>,
     desktop: desktop::Stored,
+    desktop_file: UserFile<desktop::Stored>,
     programs: ProgramPaths,
     /// What each provider said it offers, until asked to look again.
     models: HashMap<ProviderId, Vec<ModelInfo>>,
@@ -505,8 +508,8 @@ impl Core {
     ) -> anyhow::Result<Self> {
         let store = Store::open(config.database())
             .with_context(|| format!("cannot open {}", config.database().display()))?;
-        let settings: Settings = settings::load_settings(&config.settings());
-        let desktop = desktop::Stored::load(&config.desktop());
+        let (settings_file, settings) = settings::open(config.settings());
+        let (desktop_file, desktop) = desktop::Stored::open(config.desktop());
         let programs = ProgramPaths::default();
         programs.set(settings.programs.iter().map(|(name, path)| (name.clone(), path.into())));
         let installed = plugins::install(config).context("cannot install plugins")?;
@@ -607,8 +610,10 @@ impl Core {
             automations,
             automation_timer: 0,
             settings,
+            settings_file,
             agents_told: None,
             desktop,
+            desktop_file,
             programs,
             cli_dir,
             vault,

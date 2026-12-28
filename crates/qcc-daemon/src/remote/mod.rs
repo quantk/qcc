@@ -23,6 +23,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 use crate::core::Command;
+use crate::user_file::UserFile;
 pub(crate) use links::{Link, Links};
 
 pub(crate) const DEFAULT_PORT: u16 = 7470;
@@ -167,7 +168,7 @@ impl From<String> for ListenError {
 }
 
 pub(crate) struct Remote {
-    file: PathBuf,
+    file: UserFile<Stored>,
     stored: Stored,
     keys: Arc<KeyRing>,
     links: Arc<Links>,
@@ -185,7 +186,7 @@ impl Remote {
         web_dir: Option<PathBuf>,
         commands: UnboundedSender<Command>,
     ) -> Self {
-        let stored: Stored = crate::settings::load(&file);
+        let (file, stored) = UserFile::open(file, |text| serde_json::from_str::<Stored>(text));
         let keys = Arc::new(KeyRing::new(&stored.devices));
         let web_dir = web_dir.or_else(find_web_dir);
         let links = Arc::default();
@@ -545,11 +546,11 @@ impl Remote {
         }
     }
 
-    fn save(&self) -> Result<(), RpcError> {
-        crate::settings::save(&self.file, &self.stored).map_err(|error| {
+    fn save(&mut self) -> Result<(), RpcError> {
+        self.file.save(&self.stored).map_err(|error| {
             RpcError::new(
                 codes::INTERNAL_ERROR,
-                format!("cannot write {}: {error}", self.file.display()),
+                format!("cannot write {}: {error}", self.file.path().display()),
             )
         })
     }

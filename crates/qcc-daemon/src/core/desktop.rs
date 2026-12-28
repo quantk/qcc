@@ -7,7 +7,7 @@
 //! set none has the app's defaults, not another device's.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::PathBuf;
 
 use qcc_protocol::desktop::ScreenSettings;
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -19,7 +19,7 @@ use qcc_protocol::methods::{
 use serde::{Deserialize, Serialize};
 
 use super::{Core, notify};
-use crate::settings;
+use crate::user_file::UserFile;
 
 /// The contents of `desktop.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,14 +37,14 @@ pub(super) struct Stored {
 impl Stored {
     /// Before screen settings were kept by device, there was one device: the screen
     /// settings of an earlier version's file are the desktop app's.
-    pub(super) fn load(path: &Path) -> Self {
-        let mut stored: Stored = settings::load(path);
+    pub(super) fn open(path: PathBuf) -> (UserFile<Self>, Self) {
+        let (file, mut stored) = UserFile::open(path, |text| serde_json::from_str::<Self>(text));
         let screen = stored.settings.screen();
         if !screen.is_empty() {
             stored.settings = stored.settings.shared();
             stored.devices.entry(DESKTOP_DEVICE.to_owned()).or_insert(screen);
         }
-        stored
+        (file, stored)
     }
 
     fn view(&self, device: &str) -> DesktopSettings {
@@ -115,7 +115,7 @@ impl Core {
             } else {
                 stored.devices.insert(device.id.clone(), screen);
             }
-            settings::save(&self.config.desktop(), &stored).map_err(save_error)?;
+            self.desktop_file.save(&stored).map_err(save_error)?;
             self.desktop = stored;
             let (desktop, devices) = (&self.desktop, &self.connection_devices);
             self.watchers.retain(|watcher| {
@@ -139,7 +139,7 @@ impl Core {
             return Ok(Empty {});
         }
         let stored = Stored { catalog: Some(p.catalog), ..self.desktop.clone() };
-        settings::save(&self.config.desktop(), &stored).map_err(save_error)?;
+        self.desktop_file.save(&stored).map_err(save_error)?;
         self.desktop = stored;
         Ok(Empty {})
     }
@@ -151,7 +151,7 @@ impl Core {
         }
         let mut stored = self.desktop.clone();
         stored.devices.remove(device);
-        match settings::save(&self.config.desktop(), &stored) {
+        match self.desktop_file.save(&stored) {
             Ok(()) => self.desktop = stored,
             Err(error) => {
                 tracing::warn!(%error, device, "cannot forget a device's screen settings")
@@ -170,7 +170,7 @@ mod tests {
         let path = dir.path().join("desktop.json");
         std::fs::write(&path, r#"{"settings":{"zoom":125,"sidebar_width":300,"editor":"code"}}"#)
             .unwrap();
-        let stored = Stored::load(&path);
+        let (_, stored) = Stored::open(path);
         assert_eq!(
             stored.settings,
             DesktopSettings { editor: Some("code".into()), ..Default::default() }

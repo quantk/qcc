@@ -1,30 +1,19 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use qcc_domain::McpTransport;
 use qcc_protocol::methods::Settings;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 
-/// Missing or unreadable settings are the defaults; a broken file is reported and
-/// left for the user to look at, not overwritten until they save again.
-pub(crate) fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
-            tracing::warn!(path = %path.display(), %error, "settings are not valid; using the defaults");
-            T::default()
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => T::default(),
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "cannot read the settings");
-            T::default()
-        }
-    }
+use crate::user_file::UserFile;
+
+/// The daemon's settings and the file they are kept in.
+pub(crate) fn open(path: PathBuf) -> (UserFile<Settings>, Settings) {
+    UserFile::open(path, parse)
 }
 
-/// The daemon's settings, with what an older qcc wrote brought up to date: an agent
-/// the user hid is one they turned off.
-pub(crate) fn load_settings(path: &Path) -> Settings {
-    let mut value: serde_json::Value = load(path);
+/// What an older qcc wrote is brought up to date: an agent the user hid is one they
+/// turned off.
+fn parse(text: &str) -> serde_json::Result<Settings> {
+    let mut value: serde_json::Value = serde_json::from_str(text)?;
     if let Some(providers) = value.get_mut("providers").and_then(|p| p.as_object_mut()) {
         for provider in providers.values_mut().filter_map(|p| p.as_object_mut()) {
             if provider.remove("hidden") == Some(true.into()) && !provider.contains_key("enabled") {
@@ -33,31 +22,9 @@ pub(crate) fn load_settings(path: &Path) -> Settings {
         }
     }
     if value.is_null() {
-        return Settings::default();
+        return Ok(Settings::default());
     }
-    serde_json::from_value(value).unwrap_or_else(|error| {
-        tracing::warn!(path = %path.display(), %error, "settings are not valid; using the defaults");
-        Settings::default()
-    })
-}
-
-/// Written next to the old file and renamed over it, so a crash never leaves half
-/// a file. Only the user may read it: agents' variables are often API keys.
-pub(crate) fn save(path: &Path, settings: &impl Serialize) -> std::io::Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-
-    let text = serde_json::to_string_pretty(settings).expect("settings serialize");
-    let partial = path.with_extension("json.partial");
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&partial)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&partial, path)
+    serde_json::from_value(value)
 }
 
 pub(crate) fn check(settings: &Settings) -> Result<(), String> {
@@ -143,11 +110,7 @@ mod tests {
 
     #[test]
     fn an_agent_hidden_by_an_older_qcc_stays_turned_off() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        assert_eq!(load_settings(&path), Settings::default());
-        std::fs::write(
-            &path,
+        let settings = parse(
             r#"{"default_provider": "codex", "providers": {
                 "claude-code": {"hidden": true, "model": "opus"},
                 "codex": {"hidden": false},
@@ -155,7 +118,6 @@ mod tests {
             }}"#,
         )
         .unwrap();
-        let settings = load_settings(&path);
         let enabled = |id: &str| settings.providers[&ProviderId::new(id)].enabled;
         assert_eq!(enabled("claude-code"), Some(false));
         assert_eq!(enabled("codex"), None);
@@ -165,26 +127,18 @@ mod tests {
             Some("opus")
         );
         assert_eq!(settings.default_provider, Some(ProviderId::new("codex")));
-        std::fs::write(&path, "{ not json").unwrap();
-        assert_eq!(load_settings(&path), Settings::default());
+        assert!(parse("{ not json").is_err());
     }
 
     #[test]
-    fn settings_round_trip_and_survive_a_broken_file() {
+    fn settings_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        assert_eq!(load::<Settings>(&path), Settings::default());
-
-        let mut settings = Settings::default();
+        let (mut file, mut settings) = open(path.clone());
+        assert_eq!(settings, Settings::default());
         settings.programs.insert("claude".into(), "/opt/claude".into());
-        save(&path, &settings).unwrap();
-        assert_eq!(load::<Settings>(&path), settings);
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-
-        std::fs::write(&path, "{ not json").unwrap();
-        assert_eq!(load::<Settings>(&path), Settings::default());
+        file.save(&settings).unwrap();
+        assert_eq!(open(path).1, settings);
     }
 
     #[test]

@@ -19,6 +19,7 @@ mod secrets;
 mod server;
 mod settings;
 mod terminals;
+mod user_file;
 
 use std::future::Future;
 use std::path::PathBuf;

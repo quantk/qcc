@@ -16,6 +16,8 @@ use qcc_domain::{SecretBackend, SecretBackendKind, SecretInfo};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use crate::user_file::UserFile;
+
 /// Which store the daemon keeps values in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SecretsBackend {
@@ -202,7 +204,7 @@ struct Index {
 /// The names and times of the secrets, and the worker that holds their values.
 pub(crate) struct Vault {
     pub(crate) backend: SecretBackend,
-    index_path: PathBuf,
+    index: UserFile<Index>,
     /// By scope, then name.
     pub(crate) secrets: Vec<SecretInfo>,
     worker: mpsc::Sender<Job>,
@@ -292,9 +294,9 @@ impl Vault {
                 }
             })
             .expect("a thread starts");
-        let index_path = dir.join("index.json");
-        let secrets = read_index(&index_path);
-        (Self { backend, index_path, secrets, worker }, migration)
+        let (index, stored) =
+            UserFile::open(dir.join("index.json"), |text| serde_json::from_str::<Index>(text));
+        (Self { backend, index, secrets: stored.secrets, worker }, migration)
     }
 
     /// Run `job` on the worker, after every job submitted before it.
@@ -339,28 +341,13 @@ impl Vault {
         self.save();
     }
 
-    fn save(&self) {
+    fn save(&mut self) {
         let index = Index { secrets: self.secrets.clone() };
         let bytes = serde_json::to_vec_pretty(&index).expect("the index serializes");
-        if let Err(error) = write_private(&self.index_path, &bytes) {
-            tracing::error!(path = %self.index_path.display(), %error, "cannot write the secrets index");
-        }
-    }
-}
-
-fn read_index(path: &Path) -> Vec<SecretInfo> {
-    match std::fs::read(path) {
-        Ok(bytes) => match serde_json::from_slice::<Index>(&bytes) {
-            Ok(index) => index.secrets,
-            Err(error) => {
-                tracing::error!(path = %path.display(), %error, "the secrets index is not valid");
-                Vec::new()
-            }
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => {
-            tracing::error!(path = %path.display(), %error, "cannot read the secrets index");
-            Vec::new()
+        if let Err(error) =
+            self.index.keep().and_then(|()| write_private(self.index.path(), &bytes))
+        {
+            tracing::error!(path = %self.index.path().display(), %error, "cannot write the secrets index");
         }
     }
 }

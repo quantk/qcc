@@ -6,16 +6,22 @@ import type { AgentCommand, AgentSkill, ProviderId, ThreadId } from "../api/prot
 
 export type AgentCatalog = { skills: readonly AgentSkill[]; commands: readonly AgentCommand[] };
 
-/** `refresh` makes the daemon ask the agent instead of using what it kept. */
-export type CatalogFetch = (provider: ProviderId, thread: ThreadId, refresh: boolean) => Promise<AgentCatalog>;
+/** What one look found: `null` for a list whose request failed. */
+export type CatalogAnswer = { [list in keyof AgentCatalog]: AgentCatalog[list] | null };
 
-const EMPTY: AgentCatalog = { skills: [], commands: [] };
+/** `refresh` makes the daemon ask the agent instead of using what it kept. */
+export type CatalogFetch = (provider: ProviderId, thread: ThreadId, refresh: boolean) => Promise<CatalogAnswer>;
+
+const NOTHING: CatalogAnswer = { skills: null, commands: null };
+
+const shown = (known: CatalogAnswer): AgentCatalog => ({ skills: known.skills ?? [], commands: known.commands ?? [] });
 
 type Entry = {
-  current: Promise<AgentCatalog>;
+  /** A list is `null` until a request for it succeeds; a later failure does not take it away. */
+  known: CatalogAnswer;
+  pending: Promise<CatalogAnswer> | null;
   /** When the agent was last asked, in ms. */
   asked: number;
-  refreshing: boolean;
 };
 
 export class AgentCatalogs {
@@ -29,17 +35,18 @@ export class AgentCatalogs {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** A list whose request failed is asked for again; what the other request got is not held up by that. */
   get(provider: ProviderId, thread: ThreadId): Promise<AgentCatalog> {
     const key = `${provider}\n${thread}`;
-    const known = this.entries.get(key);
-    if (known) return known.current;
-    const current = this.fetch(provider, thread, false).catch(() => {
-      // Asked again next time instead of keeping the failure.
-      this.entries.delete(key);
-      return EMPTY;
-    });
-    this.entries.set(key, { current, asked: this.now(), refreshing: false });
-    return current;
+    let entry = this.entries.get(key);
+    if (!entry) {
+      entry = { known: NOTHING, pending: null, asked: -Infinity };
+      this.entries.set(key, entry);
+    }
+    const { skills, commands } = entry.known;
+    if (skills && commands) return Promise.resolve(shown(entry.known));
+    const asking = this.ask(key, entry, provider, thread, false);
+    return skills || commands ? Promise.resolve(shown(entry.known)) : asking.then(shown);
   }
 
   /** Listeners hear only of an answer that differs from what was known. */
@@ -55,19 +62,8 @@ export class AgentCatalogs {
       });
       return;
     }
-    if (entry.refreshing || this.now() - entry.asked < this.interval) return;
-    entry.refreshing = true;
-    entry.asked = this.now();
-    void Promise.all([entry.current, this.fetch(provider, thread, true)])
-      .then(([before, after]) => {
-        if (this.entries.get(key) !== entry) return;
-        entry.current = Promise.resolve(after);
-        if (!sameCatalog(before, after)) this.listeners.forEach((listener) => listener());
-      })
-      .catch(() => {})
-      .finally(() => {
-        entry.refreshing = false;
-      });
+    if (entry.pending || this.now() - entry.asked < this.interval) return;
+    void this.ask(key, entry, provider, thread, true);
   }
 
   subscribe(listener: () => void): () => void {
@@ -78,6 +74,25 @@ export class AgentCatalogs {
   /** The daemon went away and may come back with other agents. */
   clear(): void {
     this.entries.clear();
+  }
+
+  private ask(key: string, entry: Entry, provider: ProviderId, thread: ThreadId, refresh: boolean): Promise<CatalogAnswer> {
+    if (entry.pending) return entry.pending;
+    // The caller of the first look waits for it, so there is nobody else to tell.
+    const first = entry.asked === -Infinity && entry.known === NOTHING;
+    entry.asked = this.now();
+    entry.pending = this.fetch(provider, thread, refresh)
+      .catch(() => NOTHING)
+      .then((got) => {
+        const before = shown(entry.known);
+        entry.known = { skills: got.skills ?? entry.known.skills, commands: got.commands ?? entry.known.commands };
+        entry.pending = null;
+        if (!first && this.entries.get(key) === entry && !sameCatalog(before, shown(entry.known))) {
+          this.listeners.forEach((listener) => listener());
+        }
+        return entry.known;
+      });
+    return entry.pending;
   }
 }
 

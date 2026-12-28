@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type AgentCatalog, AgentCatalogs } from "./agentCatalog";
+import { type AgentCatalog, AgentCatalogs, type CatalogAnswer } from "./agentCatalog";
 
 const catalog = (...skills: string[]): AgentCatalog => ({
   skills: skills.map((name) => ({ name, description: "" })),
@@ -59,6 +59,51 @@ describe("agent catalogs", () => {
     catalogs.revalidate("claude", "b");
     await settle();
     expect(asked).toEqual([false, true, false, true]);
+  });
+
+  it("shows the list it got while the failed one is asked for again", async () => {
+    const answers: CatalogAnswer[] = [{ skills: catalog("tdd").skills, commands: null }, catalog("tdd")];
+    let asked = 0;
+    const catalogs = new AgentCatalogs(() => Promise.resolve(answers[asked++]!));
+    let heard = 0;
+    catalogs.subscribe(() => heard++);
+
+    expect((await catalogs.get("claude", "t")).skills).toHaveLength(1);
+    expect(asked).toBe(1);
+    expect((await catalogs.get("claude", "t")).skills).toHaveLength(1);
+    expect(asked).toBe(2);
+    await settle();
+    await catalogs.get("claude", "t");
+    expect(asked).toBe(2);
+    expect(heard).toBe(0);
+  });
+
+  it("keeps a list it knew when looking again fails", async () => {
+    const commands = [{ name: "compact", description: "" }];
+    const answers: CatalogAnswer[] = [
+      { skills: catalog("tdd").skills, commands: [] },
+      { skills: null, commands },
+      { skills: null, commands: null },
+    ];
+    let asked = 0;
+    let now = 0;
+    const catalogs = new AgentCatalogs(
+      () => Promise.resolve(answers[asked++]!),
+      3000,
+      () => now,
+    );
+    let heard = 0;
+    catalogs.subscribe(() => heard++);
+    await catalogs.get("claude", "t");
+
+    for (const at of [5000, 10_000]) {
+      now = at;
+      catalogs.revalidate("claude", "t");
+      await settle();
+    }
+    expect(asked).toBe(3);
+    expect(heard).toBe(1);
+    expect(await catalogs.get("claude", "t")).toEqual({ skills: catalog("tdd").skills, commands });
   });
 
   it("asks again after a failure", async () => {

@@ -674,13 +674,14 @@ export class AppStore {
 
   /** Per-thread skills and slash commands, revalidated in the background; see `agentCatalog.ts`. */
   readonly agentCatalogs = new AgentCatalogs(async (provider, thread, refresh) => {
+    // A failed request answers `null`, which is not an empty list.
     const capabilities = findProvider(this.state.allPlugins, provider)?.capabilities;
     const [skills, commands] = await Promise.all([
       capabilities?.list_skills
-        ? this.api.call("provider.skills", { provider, refresh, thread }).then((r) => r.skills, () => [])
+        ? this.api.call("provider.skills", { provider, refresh, thread }).then((r) => r.skills, () => null)
         : [],
       capabilities?.list_commands
-        ? this.api.call("provider.commands", { provider, refresh, thread }).then((r) => r.commands, () => [])
+        ? this.api.call("provider.commands", { provider, refresh, thread }).then((r) => r.commands, () => null)
         : [],
     ]);
     return { skills, commands };

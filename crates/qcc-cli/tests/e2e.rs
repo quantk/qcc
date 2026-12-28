@@ -6530,6 +6530,7 @@ fn voice_input_goes_to_the_recognizer_chosen() {
         while heard.len() < 2 {
             let told = told.recv().await.unwrap();
             assert_eq!(told.method, "voice.live");
+            assert_eq!(told.params["stage"], json!({ "kind": "hearing" }));
             heard.push((told.params["committed"].clone(), told.params["draft"].clone()));
         }
         assert_eq!(heard[1], (json!("heard 4"), json!("and 4 more")));
@@ -6539,6 +6540,16 @@ fn voice_input_goes_to_the_recognizer_chosen() {
         assert!(refused.is_err());
         let text = client.call_raw("voice.finish", json!({ "recording": id })).await.unwrap();
         assert_eq!(text["text"], "heard 8 bytes");
+
+        // That it broke off is told while the recording goes on, not at its end.
+        let opened = client.call_raw("voice.open", json!({})).await.unwrap();
+        let id = opened["recording"].clone();
+        client.call_raw("voice.audio", json!({ "recording": id, "pcm": "AAAA" })).await.unwrap();
+        let told = told.recv().await.unwrap();
+        let reason = "Echo live stopped working";
+        assert_eq!(told.params["stage"], json!({ "kind": "stopped", "reason": reason }));
+        let error = client.call_raw("voice.finish", json!({ "recording": id })).await.unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
 
         // Deleted, it stays the choice: recordings do not go to the other one.
         client.call_raw("voice.uninstall", live.clone()).await.unwrap();

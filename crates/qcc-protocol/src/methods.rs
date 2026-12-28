@@ -2196,8 +2196,21 @@ pub struct VoiceLiveNotification {
     pub committed: String,
     /// What follows it so far: may change with the next words.
     pub draft: String,
-    /// The recognizer is still starting.
-    pub loading: bool,
+    pub stage: VoiceLiveStage,
+}
+
+/// How the recognizer of a recording that goes on is doing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VoiceLiveStage {
+    Starting,
+    Hearing,
+    /// It broke off and is started once more, with all it had heard.
+    Restarting,
+    /// No more text comes before the recording is over, which goes on.
+    Stopped {
+        reason: String,
+    },
 }
 
 // ----- skills -----------------------------------------------------------------------

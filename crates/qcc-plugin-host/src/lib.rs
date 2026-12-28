@@ -24,7 +24,7 @@ pub mod services;
 
 pub use actor::{PluginError, PluginHandle};
 pub use api::{
-    Contribution, EnvironmentRequest, FileEntry, FileRoot, KeyOf, LiveText, NewComment,
+    Contribution, EnvironmentRequest, FileEntry, FileRoot, KeyOf, LiveStage, LiveText, NewComment,
     Notification, Outcome, PluginRequest, ProviderRequest, Recognizer, RecognizerState,
     ReviewRequest, SecretValue, SessionOpening, SessionStart, SettledThread, SpawnThread,
     ThreadChange, ThreadSummary, ThreadsAnswer, ThreadsCall, TranscriptionNews,

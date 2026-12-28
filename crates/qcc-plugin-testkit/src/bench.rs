@@ -5,10 +5,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use qcc_plugin_host::services::{HttpDone, KvStore};
+use qcc_plugin_host::services::{HttpDone, KvStore, ProcessBackend};
 use qcc_plugin_host::{
-    Grant, HttpBackend, HttpReply, HttpRequest, Manifest, Notification, PluginError, PluginHandle,
-    PluginHost, PluginRequest, Services, ThreadsAnswer, ThreadsCall,
+    Grant, HttpBackend, HttpReply, HttpRequest, LiveText, Manifest, Notification, PluginError,
+    PluginHandle, PluginHost, PluginRequest, Services, ThreadsAnswer, ThreadsCall,
+    TranscriptionNews,
 };
 
 pub use qcc_plugin_host::Outcome;
@@ -73,6 +74,7 @@ pub struct BenchBuilder {
     kv: Option<Box<dyn KvStore>>,
     daemon: Daemon,
     network: Network,
+    processes: Option<Arc<dyn ProcessBackend>>,
 }
 
 impl BenchBuilder {
@@ -106,6 +108,12 @@ impl BenchBuilder {
         self
     }
 
+    /// What runs the plugin's programs. By default they are run for real.
+    pub fn processes(mut self, processes: Arc<dyn ProcessBackend>) -> Self {
+        self.processes = Some(processes);
+        self
+    }
+
     pub fn build(self) -> Bench {
         let calls: Arc<Mutex<Vec<ThreadsCall>>> = Arc::default();
         let notifications: Arc<Mutex<Vec<Notification>>> = Arc::default();
@@ -116,6 +124,12 @@ impl BenchBuilder {
         }
         let requests: Arc<Mutex<Vec<HttpRequest>>> = Arc::default();
         services.http = Arc::new(BenchHttp { network: self.network, sent: requests.clone() });
+        if let Some(processes) = self.processes {
+            services.processes = processes;
+        }
+        let voice: Arc<Mutex<Vec<TranscriptionNews>>> = Arc::default();
+        let told = voice.clone();
+        services.transcription = Arc::new(move |_plugin, news| told.lock().unwrap().push(news));
         let (log, daemon) = (calls.clone(), self.daemon);
         services.threads = Arc::new(move |_plugin, call| {
             let answer = daemon(&call);
@@ -133,7 +147,7 @@ impl BenchBuilder {
         let mut host = PluginHost::new().expect("wasm engine");
         let plugin =
             host.load(self.manifest, &self.wasm, &self.grant, services).expect("plugin loads");
-        Bench { _host: host, plugin, calls, requests, notifications, crash }
+        Bench { _host: host, plugin, calls, requests, notifications, voice, crash }
     }
 }
 
@@ -145,6 +159,7 @@ pub struct Bench {
     calls: Arc<Mutex<Vec<ThreadsCall>>>,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     notifications: Arc<Mutex<Vec<Notification>>>,
+    voice: Arc<Mutex<Vec<TranscriptionNews>>>,
     crash: Arc<Mutex<Option<String>>>,
 }
 
@@ -163,6 +178,7 @@ impl Bench {
             wasm: wasm.to_vec(),
             grant: Grant::AllRequested,
             kv: None,
+            processes: None,
             daemon: Arc::new(|call| Err(format!("the bench does not answer {call:?}"))),
             network: Arc::new(|request| {
                 Err(format!("no network on the bench for {}", request.url))
@@ -227,6 +243,16 @@ impl Bench {
 
     pub fn notifications(&self) -> Vec<Notification> {
         self.notifications.lock().unwrap().clone()
+    }
+
+    /// The live texts of recordings since the last time they were taken.
+    pub fn take_live(&self) -> Vec<(u64, LiveText)> {
+        let news = std::mem::take(&mut *self.voice.lock().unwrap());
+        let live = |news| match news {
+            TranscriptionNews::Live { recording, text } => Some((recording, text)),
+            TranscriptionNews::Changed => None,
+        };
+        news.into_iter().filter_map(live).collect()
     }
 
     pub fn crash(&self) -> Option<String> {

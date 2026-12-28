@@ -1,9 +1,10 @@
 // A recording a recognizer hears while it goes on (`voice.open`).
 
+import type { VoiceLiveStage } from "../../api/protocol.gen";
 import type { LiveSpeech } from "../../state/spokenText";
 import { store } from "../../state/store";
 
-export type LiveNews = LiveSpeech & { loading: boolean };
+export type LiveNews = LiveSpeech & { stage: VoiceLiveStage };
 
 /** Sent at once: a request each 100 ms is not much, and the recognizer needs no finer steps. */
 const SENT_SAMPLES = 1_600;
@@ -39,9 +40,9 @@ export class LiveSession {
     const { api } = store();
     this.unsubscribe = api.onNotification((notification) => {
       if (notification.method !== "voice.live" || this.over) return;
-      const { recording, committed, draft, loading } = notification.params;
+      const { recording, committed, draft, stage } = notification.params;
       // Only one recording goes on at a time, so what comes before its id is known is its own.
-      if (this.recording === null || this.recording === recording) news({ committed, draft, loading });
+      if (this.recording === null || this.recording === recording) news({ committed, draft, stage });
     });
     this.opened = api.call("voice.open", {}).then(({ recording }) => {
       this.recording = recording;

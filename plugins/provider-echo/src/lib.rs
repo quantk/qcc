@@ -1503,14 +1503,18 @@ impl Transcriber for Echo {
         let committed = if *heard > 0 { format!("heard {heard}") } else { String::new() };
         *heard += audio.pcm.len();
         let draft = format!("and {} more", audio.pcm.len());
-        let _ =
-            transcription::live(audio.recording, &LiveText { committed, draft, loading: false });
+        let stage = if *heard % 2 == 0 {
+            LiveStage::Hearing
+        } else {
+            LiveStage::Stopped("Echo live stopped working".into())
+        };
+        let _ = transcription::live(audio.recording, &LiveText { committed, draft, stage });
     }
 
     fn finish(&mut self, recording: u64) -> Result<Reply<String>, String> {
         match self.recordings.remove(&recording) {
             Some(heard) if heard % 2 == 0 => Ok(Reply::Now(format!("heard {heard} bytes"))),
-            _ => Err("Echo live could not start".into()),
+            _ => Err("Echo live stopped working".into()),
         }
     }
 

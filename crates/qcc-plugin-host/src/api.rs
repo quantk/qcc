@@ -180,7 +180,19 @@ pub struct LiveText {
     pub committed: String,
     /// May still change.
     pub draft: String,
-    pub loading: bool,
+    pub stage: LiveStage,
+}
+
+/// How the recognizer of a recording that goes on is doing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum LiveStage {
+    Starting,
+    #[default]
+    Hearing,
+    /// It broke off and is started once more, with all it had heard.
+    Restarting,
+    /// No more text comes before the recording is over, and why.
+    Stopped(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
@@ -196,8 +196,11 @@ impl Worker {
 
     fn finish(&mut self, session: u64) -> Result<()> {
         let started = Instant::now();
-        let Some(mut recording) = self.sessions.remove(&session) else { return Ok(()) };
-        let Some(engine) = &mut self.engine else { return Ok(()) };
+        let mut recording = self
+            .sessions
+            .remove(&session)
+            .context("the recording was dropped for one with another model")?;
+        let engine = self.engine.as_mut().context("no model is loaded")?;
         loop {
             match recording.finish(engine)? {
                 Ok(text) => {

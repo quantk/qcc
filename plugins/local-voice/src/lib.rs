@@ -17,6 +17,11 @@ use serde_json::{Value, json};
 use crate::models::{MODELS, Model, model};
 
 const PROGRAM: &str = "qcc-speech";
+/// Ten minutes of sound. The app ends a recording long before; one that goes on past this is
+/// not started again when the engine breaks off.
+const MOST_KEPT: usize = 16_000 * 2 * 600;
+/// Two seconds, for sound that is handed over again.
+const PIECE: usize = 16_000 * 2 * 2;
 const NO_PROGRAM: &str = "The speech engine that comes with qcc (qcc-speech) was not found.";
 
 /// How much of a file is there.
@@ -53,9 +58,16 @@ struct Engine {
 struct Recording {
     model: &'static Model,
     loaded: bool,
+    /// All that was said, for an engine that has to be started again.
+    sound: Vec<u8>,
+    /// The engine broke off once already: a second time is the last.
+    restarted: bool,
+    /// The text the user sees.
+    shown: LiveText,
     /// The call that waits for the text.
     finishing: Option<u64>,
-    failed: Option<String>,
+    /// Why no text will come any more.
+    stopped: Option<String>,
 }
 
 /// Text that arrives in pieces, handed on in lines.
@@ -330,31 +342,65 @@ impl LocalVoice {
         process::write_stdin(process, format!("{request}\n").as_bytes())
     }
 
+    fn sound(&mut self, id: u64, pcm: &[u8]) -> Result<(), String> {
+        self.tell(&json!({ "op": "audio", "session": id, "pcm": STANDARD.encode(pcm) }))
+    }
+
+    fn begin(&mut self, id: u64, model: &'static Model) -> Result<(), String> {
+        let request = json!({
+            "op": "open",
+            "session": id,
+            "model": self.path(model.speech.name)?,
+            "vad": self.path(models::VAD.name)?,
+        });
+        let had_one = self.engine.is_some();
+        self.tell(&request).or_else(|error| {
+            // One left from an earlier recording may have died without its end being told yet.
+            self.engine = None;
+            if had_one { self.tell(&request) } else { Err(error) }
+        })
+    }
+
+    fn show(&mut self, id: u64, text: LiveText) {
+        let Some(recording) = self.recordings.get_mut(&id) else { return };
+        if let Err(error) = transcription::live(id, &text) {
+            log::warn(error);
+        }
+        recording.shown = text;
+    }
+
+    /// The same text as before, though the engine is doing otherwise.
+    fn show_stage(&mut self, id: u64, stage: LiveStage) {
+        let Some(recording) = self.recordings.get(&id) else { return };
+        let LiveText { committed, draft, .. } = recording.shown.clone();
+        self.show(id, LiveText { committed, draft, stage });
+    }
+
     fn engine_said(&mut self, event: &Value) {
         let Some(id) = event["session"].as_u64() else { return };
         let Some(recording) = self.recordings.get_mut(&id) else { return };
+        let name = recording.model.name;
         let text = |name: &str| event[name].as_str().unwrap_or_default().to_owned();
-        let live = |text: LiveText| {
-            if let Err(error) = transcription::live(id, &text) {
-                log::warn(error);
-            }
-        };
         match event["event"].as_str() {
-            Some("loading") => {
-                live(LiveText { committed: String::new(), draft: String::new(), loading: true });
-            }
+            Some("loading") if !recording.restarted => self.show_stage(id, LiveStage::Starting),
             Some("loaded") => {
-                log::info(format!("{} loaded in {} ms", recording.model.name, event["ms"]));
+                log::info(format!("{name} loaded in {} ms", event["ms"]));
                 recording.loaded = true;
-                live(LiveText { committed: String::new(), draft: String::new(), loading: false });
+                let nothing_to_catch_up = recording.shown.committed.is_empty();
+                if nothing_to_catch_up {
+                    self.show_stage(id, LiveStage::Hearing);
+                }
             }
             Some("live") => {
                 recording.loaded = true;
-                live(LiveText {
-                    committed: text("committed"),
-                    draft: text("draft"),
-                    loading: false,
-                });
+                let (committed, draft) = (text("committed"), text("draft"));
+                // An engine started again goes through the recording from its start: what the
+                // user has read already does not go away meanwhile.
+                let behind = recording.shown.stage == LiveStage::Restarting
+                    && committed.len() < recording.shown.committed.len();
+                if !behind {
+                    self.show(id, LiveText { committed, draft, stage: LiveStage::Hearing });
+                }
             }
             Some("text") => {
                 if let Some(token) = recording.finishing {
@@ -363,54 +409,90 @@ impl LocalVoice {
                 }
             }
             Some("failed") => {
-                log::warn(format!("{} failed: {}", recording.model.name, text("message")));
-                let what = if recording.loaded { "failed" } else { "could not start" };
-                let why = format!("{} {what}", recording.model.name);
-                self.fail(id, why);
+                log::warn(format!("{name} failed: {}", text("message")));
+                if recording.loaded {
+                    self.end_engine(&format!("{name} failed"));
+                } else {
+                    self.give_up(id, format!("{name} could not start"));
+                }
             }
             _ => {}
         }
     }
 
-    /// Told when the text is asked for: whoever still speaks is not interrupted.
-    fn fail(&mut self, id: u64, why: String) {
+    /// The user is told at once. The recording itself goes on and is answered at its end: it
+    /// is the app's to keep.
+    fn give_up(&mut self, id: u64, why: String) {
         let Some(recording) = self.recordings.get_mut(&id) else { return };
-        match recording.finishing {
-            Some(token) => {
-                complete(token, Err(&why));
-                self.recordings.remove(&id);
+        if let Some(token) = recording.finishing {
+            complete(token, Err(&why));
+            self.recordings.remove(&id);
+            return;
+        }
+        recording.sound = Vec::new();
+        recording.stopped = Some(why.clone());
+        self.show_stage(id, LiveStage::Stopped(why));
+    }
+
+    /// Hands a new engine all it has to know to go on with the recording.
+    fn restart(&mut self, id: u64) -> Result<(), String> {
+        let Some(recording) = self.recordings.get_mut(&id) else { return Ok(()) };
+        recording.restarted = true;
+        recording.loaded = false;
+        let (model, finishing) = (recording.model, recording.finishing.is_some());
+        let sound = std::mem::take(&mut recording.sound);
+        self.show_stage(id, LiveStage::Restarting);
+        let told = self.begin(id, model).and_then(|()| {
+            sound.chunks(PIECE).try_for_each(|piece| self.sound(id, piece))?;
+            if finishing { self.tell(&json!({ "op": "finish", "session": id })) } else { Ok(()) }
+        });
+        if let Some(recording) = self.recordings.get_mut(&id) {
+            recording.sound = sound;
+        }
+        told
+    }
+
+    /// The engine is gone: what it was needed for is started again, once.
+    fn engine_ended(&mut self, why: impl Fn(&Recording) -> String) {
+        self.engine = None;
+        for id in self.recordings.keys().copied().collect::<Vec<_>>() {
+            let recording = &self.recordings[&id];
+            if recording.stopped.is_some() {
+                continue;
             }
-            None => recording.failed = Some(why),
+            let why = why(recording);
+            if recording.restarted || recording.sound.len() >= MOST_KEPT {
+                self.give_up(id, why);
+                continue;
+            }
+            log::warn(format!("{why}: starting it again"));
+            if let Err(error) = self.restart(id) {
+                log::warn(error);
+                self.give_up(id, why);
+            }
         }
     }
 
-    fn engine_ended(&mut self, code: Option<i32>, out_of_memory: bool) {
-        self.engine = None;
+    fn engine_exited(&mut self, code: Option<i32>, out_of_memory: bool) {
         if !self.recordings.is_empty() {
             log::warn(format!("the speech engine ended with {code:?} while it was needed"));
         }
-        for id in self.recordings.keys().copied().collect::<Vec<_>>() {
-            let recording = &self.recordings[&id];
-            if recording.failed.is_some() {
-                continue;
-            }
+        self.engine_ended(|recording| {
             let name = recording.model.name;
-            let why = if out_of_memory {
+            if out_of_memory {
                 format!("{name} ran out of memory")
             } else if recording.loaded {
                 format!("{name} stopped working")
             } else {
                 format!("{name} could not start")
-            };
-            self.fail(id, why);
-        }
+            }
+        });
     }
 
-    /// Ends an engine that has the model in its memory, or is about to.
-    fn end_engine(&mut self) {
+    fn end_engine(&mut self, why: &str) {
         if let Some(engine) = self.engine.take() {
             let _ = process::kill(engine.process);
-            self.engine_ended(None, false);
+            self.engine_ended(|_| why.to_owned());
         }
     }
 }
@@ -429,45 +511,52 @@ impl Transcriber for LocalVoice {
 
     fn open(&mut self, open: OpenRecording) -> Result<(), String> {
         let model = model(&open.recognizer)?;
-        let request = json!({
-            "op": "open",
-            "session": open.recording,
-            "model": self.path(model.speech.name)?,
-            "vad": self.path(models::VAD.name)?,
-        });
-        self.tell(&request).map_err(|error| {
+        self.begin(open.recording, model).map_err(|error| {
             log::warn(error);
             format!("{} could not start", model.name)
         })?;
-        let recording = Recording { model, loaded: false, finishing: None, failed: None };
+        let recording = Recording {
+            model,
+            loaded: false,
+            sound: Vec::new(),
+            restarted: false,
+            shown: LiveText {
+                committed: String::new(),
+                draft: String::new(),
+                stage: LiveStage::Hearing,
+            },
+            finishing: None,
+            stopped: None,
+        };
         self.recordings.insert(open.recording, recording);
         Ok(())
     }
 
     fn audio(&mut self, audio: RecordingAudio) {
-        if self.engine.is_none() || !self.recordings.contains_key(&audio.recording) {
+        let Some(recording) = self.recordings.get_mut(&audio.recording) else { return };
+        if recording.stopped.is_some() {
             return;
         }
-        let pcm = STANDARD.encode(&audio.pcm);
-        // An engine that is gone is told of by its exit.
-        let _ = self.tell(&json!({ "op": "audio", "session": audio.recording, "pcm": pcm }));
+        if recording.sound.len() < MOST_KEPT {
+            recording.sound.extend_from_slice(&audio.pcm);
+        }
+        // An engine that is gone is told of by its exit, and the next one gets this too.
+        if self.engine.is_some() {
+            let _ = self.sound(audio.recording, &audio.pcm);
+        }
     }
 
     fn finish(&mut self, id: u64) -> Result<Reply<String>, String> {
-        let recording = self.recordings.get(&id).ok_or("The recording is not there any more.")?;
-        if let Some(why) = recording.failed.clone() {
+        let token = self.token();
+        let recording =
+            self.recordings.get_mut(&id).ok_or("The recording is not there any more.")?;
+        if let Some(why) = recording.stopped.clone() {
             self.recordings.remove(&id);
             return Err(why);
         }
-        let name = recording.model.name;
-        if self.tell(&json!({ "op": "finish", "session": id })).is_err() {
-            self.recordings.remove(&id);
-            return Err(format!("{name} stopped working"));
-        }
-        let token = self.token();
-        if let Some(recording) = self.recordings.get_mut(&id) {
-            recording.finishing = Some(token);
-        }
+        recording.finishing = Some(token);
+        // As with sound: should the engine be gone, its exit starts another.
+        let _ = self.tell(&json!({ "op": "finish", "session": id }));
         Ok(Reply::Later(token))
     }
 
@@ -506,7 +595,13 @@ impl Transcriber for LocalVoice {
     fn uninstall(&mut self, id: String) -> Result<Reply<()>, String> {
         let model = model(&id)?;
         self.stop_download(model.id);
-        self.end_engine();
+        // Not to be started again: the model it would load is about to go.
+        let of_model =
+            self.recordings.iter().filter(|(_, recording)| recording.model.id == model.id);
+        for id in of_model.map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.give_up(id, format!("{} was deleted", model.name));
+        }
+        self.end_engine("The speech engine was stopped");
         self.errors.remove(model.id);
         let path = self.path(model.speech.name)?;
         let process = run(vec!["remove".into(), path], None)?;
@@ -533,7 +628,7 @@ impl Plugin for LocalVoice {
                 }
                 ProcessEvent::Stderr { data, .. } => log::warn(String::from_utf8_lossy(&data)),
                 ProcessEvent::Exit { code, out_of_memory, .. } => {
-                    self.engine_ended(code, out_of_memory);
+                    self.engine_exited(code, out_of_memory);
                 }
             }
             return;

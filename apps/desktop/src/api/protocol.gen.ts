@@ -4100,9 +4100,15 @@ export type VoiceLiveNotification = {
 	committed: string,
 	/**  What follows it so far: may change with the next words. */
 	draft: string,
-	/**  The recognizer is still starting. */
-	loading: boolean,
+	stage: VoiceLiveStage,
 };
+
+/**  How the recognizer of a recording that goes on is doing. */
+export type VoiceLiveStage = { kind: "starting" } | { kind: "hearing" } | 
+/**  It broke off and is started once more, with all it had heard. */
+{ kind: "restarting" } | 
+/**  No more text comes before the recording is over, which goes on. */
+{ kind: "stopped"; reason: string };
 
 export type VoiceOpenResult = {
 	recording: number,

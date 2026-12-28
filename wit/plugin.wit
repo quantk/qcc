@@ -1584,8 +1584,18 @@ interface types {
     committed: string,
     /// What follows it, as it sounds so far: may change with the next words.
     draft: string,
+    stage: live-stage,
+  }
+
+  variant live-stage {
     /// The recognizer is still starting (a model on its way into the memory).
-    loading: bool,
+    starting,
+    hearing,
+    /// It broke off and is started once more, with all it had heard.
+    restarting,
+    /// No more text comes before the recording is over; why, in a sentence for the user.
+    /// The recording goes on, and its end is answered as ever.
+    stopped(string),
   }
 
   /// What a plugin that lists reviews is asked (permission `reviews`). All of it needs

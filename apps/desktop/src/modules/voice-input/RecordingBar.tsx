@@ -32,7 +32,27 @@ function Clock({ since }: { since: number | null }) {
 export function RecordingBar({ voice }: { voice: VoiceSnapshot }) {
   const { current, live, recognizer, microphone, silent, trouble } = voice;
   const working = current.phase === "transcribing";
-  const waiting = live?.loading ? `Loading ${recognizer ?? "the model"}…` : "Transcribing…";
+  const model = recognizer ?? "the model";
+  const stage = live?.stage;
+  const waiting =
+    stage?.kind === "starting"
+      ? `Loading ${model}…`
+      : stage?.kind === "restarting"
+        ? `Starting ${model} again…`
+        : "Transcribing…";
+  const stopped = trouble ?? (stage?.kind === "stopped" ? stage.reason : null);
+  const note = stopped ? (
+    <Note>
+      <b className="font-semibold">{stopped.replace(/\.$/, "")}.</b>{" "}
+      {live ? "Live text stopped here, but the recording goes on and is kept." : "The recording goes on and is kept."}
+    </Note>
+  ) : (
+    stage?.kind === "restarting" && (
+      <Note>
+        <b className="font-semibold">{model} broke off.</b> Starting it again… The recording goes on.
+      </Note>
+    )
+  );
   return (
     <div className="flex w-full min-w-0 flex-col gap-2">
       <div className="flex w-full min-w-0 items-center gap-2.5">
@@ -79,17 +99,13 @@ export function RecordingBar({ voice }: { voice: VoiceSnapshot }) {
           </Button>
         )}
       </div>
-      {!working && trouble && (
-        <Note>
-          {trouble.replace(/\.$/, "")}. The recording goes on and is kept.
-        </Note>
-      )}
-      {!working && !trouble && silent && (
+      {!working && note}
+      {!working && !note && silent && (
         <Note>
           No sound from <b className="font-semibold">{microphone?.label}</b> <MicrophoneMenu />
         </Note>
       )}
-      {!working && !trouble && !silent && microphone?.missing && (
+      {!working && !note && !silent && microphone?.missing && (
         <Note>
           <b className="font-semibold">{microphone.missing}</b> is not connected, so {microphone.label} records.
         </Note>

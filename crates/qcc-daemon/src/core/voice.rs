@@ -9,13 +9,13 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use qcc_plugin_host::{
-    LiveText, Outcome, PluginHandle, PluginRequest, Recognizer, RecognizerState, TranscriptionNews,
-    TranscriptionRequest,
+    LiveStage, LiveText, Outcome, PluginHandle, PluginRequest, Recognizer, RecognizerState,
+    TranscriptionNews, TranscriptionRequest,
 };
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, MAX_VOICE_AUDIO_BYTES, VOICE_LIVE, VOICE_UPDATED, VoiceAudioParams, VoiceChoice,
-    VoiceLiveNotification, VoiceOpenResult, VoiceRecognizer, VoiceRecognizerState,
+    VoiceLiveNotification, VoiceLiveStage, VoiceOpenResult, VoiceRecognizer, VoiceRecognizerState,
     VoiceRecordingParams, VoiceStatusResult, VoiceTranscribeParams, VoiceTranscribeResult,
     VoiceUpdatedNotification,
 };
@@ -411,8 +411,14 @@ impl Core {
                 // Only of its own recordings: a plugin does not speak for another.
                 let open = self.voice.open.get(&recording);
                 let Some(open) = open.filter(|open| open.plugin == plugin) else { return };
-                let LiveText { committed, draft, loading } = text;
-                let live = VoiceLiveNotification { recording, committed, draft, loading };
+                let LiveText { committed, draft, stage } = text;
+                let stage = match stage {
+                    LiveStage::Starting => VoiceLiveStage::Starting,
+                    LiveStage::Hearing => VoiceLiveStage::Hearing,
+                    LiveStage::Restarting => VoiceLiveStage::Restarting,
+                    LiveStage::Stopped(reason) => VoiceLiveStage::Stopped { reason },
+                };
+                let live = VoiceLiveNotification { recording, committed, draft, stage };
                 notify(&open.out, VOICE_LIVE, live);
             }
         }

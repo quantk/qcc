@@ -25,9 +25,9 @@ use qcc_domain::{SubAgent, Todo, TodoStatus, WaitKind, WaitReport};
 use qcc_domain::{is_icon_name, plausible_icon};
 
 use crate::api::{
-    Contribution, EnvironmentRequest, LiveText, NewComment, Notification, Outcome, PluginRequest,
-    ProviderRequest, Recognizer, RecognizerState, SessionOpening, SessionStart, SettledThread,
-    SpawnThread, ThreadChange, ThreadSummary, TranscriptionRequest, UiRequest,
+    Contribution, EnvironmentRequest, LiveStage, LiveText, NewComment, Notification, Outcome,
+    PluginRequest, ProviderRequest, Recognizer, RecognizerState, SessionOpening, SessionStart,
+    SettledThread, SpawnThread, ThreadChange, ThreadSummary, TranscriptionRequest, UiRequest,
 };
 use crate::bindings::qcc::plugin::comments as wit_comments;
 use crate::bindings::qcc::plugin::notifications as wit_notifications;
@@ -558,7 +558,13 @@ fn recognizer(recognizer: wit::Recognizer) -> Recognizer {
 }
 
 pub(crate) fn live_text(text: wit::LiveText) -> LiveText {
-    LiveText { committed: text.committed, draft: text.draft, loading: text.loading }
+    let stage = match text.stage {
+        wit::LiveStage::Starting => LiveStage::Starting,
+        wit::LiveStage::Hearing => LiveStage::Hearing,
+        wit::LiveStage::Restarting => LiveStage::Restarting,
+        wit::LiveStage::Stopped(why) => LiveStage::Stopped(why),
+    };
+    LiveText { committed: text.committed, draft: text.draft, stage }
 }
 
 pub(crate) fn notification(notification: wit_notifications::Notification) -> Notification {

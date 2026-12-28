@@ -204,7 +204,7 @@ class VoiceRecorder {
       this.live = null;
       if (text === "") return this.fail(session, { message: "No speech was heard.", kept: false, local });
       this.dispatch({ type: "transcribed" }, NOTHING_RECORDED);
-      insertIntoComposer(threadId, text, { highlight: true });
+      insertIntoComposer(threadId, text, { spoken: true });
     } catch (error) {
       if (session !== this.session) return;
       const kept = recording.pcm.length > 0;

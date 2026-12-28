@@ -2,7 +2,6 @@
 // called. The recorder itself lives in `modules/voice-input`.
 
 import type { VoiceRecognizer, VoiceStatusResult } from "../api/protocol.gen";
-import { insertAt } from "./composerInput";
 
 /** Tried in order; the app and Chrome record the first, Safari the second. */
 export const VOICE_MIME_TYPES = ["audio/webm;codecs=opus", "audio/mp4"] as const;
@@ -173,25 +172,6 @@ export function voiceClock(elapsedMs: number): { label: string; ending: boolean 
   const left = VOICE_MAX_SECONDS * 1000 - elapsedMs;
   if (left > VOICE_ENDING_SECONDS * 1000) return { label: formatVoiceElapsed(elapsedMs), ending: false };
   return { label: `${formatVoiceElapsed(Math.ceil(left / 1000) * 1000)} left`, ending: true };
-}
-
-/** Text the recognizer has while the user speaks; `draft` may still change. */
-export type LiveSpeech = { committed: string; draft: string };
-
-export type LiveWord = { text: string; draft: boolean };
-
-export function liveWords({ committed, draft }: LiveSpeech): LiveWord[] {
-  const words = (text: string, draft: boolean) =>
-    text.split(/\s+/).filter(Boolean).map((word) => ({ text: word, draft }));
-  return [...words(committed, false), ...words(draft, true)];
-}
-
-/** The field's text around where the spoken text will go, with the spaces it will get. */
-export function aroundSpeech(text: string, start: number, end: number, live: LiveSpeech): { before: string; after: string } {
-  const spoken = liveWords(live).map((word) => word.text).join(" ");
-  if (!spoken) return { before: text, after: "" };
-  const placed = insertAt(text, start, end, spoken);
-  return { before: placed.text.slice(0, placed.caret - spoken.length), after: placed.text.slice(placed.caret) };
 }
 
 const QUIETEST_DB = -52;

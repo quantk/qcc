@@ -1,7 +1,7 @@
 // A recording a recognizer hears while it goes on (`voice.open`).
 
+import type { LiveSpeech } from "../../state/spokenText";
 import { store } from "../../state/store";
-import type { LiveSpeech } from "../../state/voiceInput";
 
 export type LiveNews = LiveSpeech & { loading: boolean };
 

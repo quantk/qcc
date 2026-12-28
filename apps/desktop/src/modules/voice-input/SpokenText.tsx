@@ -1,6 +1,6 @@
 import { type RefObject, useLayoutEffect, useReducer, useRef } from "react";
 
-import { type LiveSpeech, aroundSpeech, liveWords } from "../../state/voiceInput";
+import { type LiveSpeech, placeLive } from "../../state/spokenText";
 import { cn } from "@/lib/utils";
 
 type Field = { input: RefObject<HTMLTextAreaElement | null>; text: string; className: string };
@@ -23,7 +23,13 @@ export function LiveText({ input, text, live, className }: Field & { live: LiveS
     document.addEventListener("selectionchange", moved);
     return () => document.removeEventListener("selectionchange", moved);
   }, []);
-  const words = liveWords(live);
+  const element = input.current;
+  const { before, words, after } = placeLive(
+    text,
+    element?.selectionStart ?? text.length,
+    element?.selectionEnd ?? text.length,
+    live,
+  );
   // The newest words stay in view in a message too long to show whole.
   useLayoutEffect(() => {
     const element = box.current;
@@ -38,13 +44,6 @@ export function LiveText({ input, text, live, className }: Field & { live: LiveS
     const field = input.current;
     return () => void (field && (field.style.caretColor = ""));
   }, [input]);
-  const element = input.current;
-  const { before, after } = aroundSpeech(
-    text,
-    element?.selectionStart ?? text.length,
-    element?.selectionEnd ?? text.length,
-    live,
-  );
   return (
     <div ref={box} aria-hidden data-slot="live-text" className={cn(layer, "relative text-foreground", className)}>
       {before}

@@ -2,10 +2,11 @@
 // listens while drawn, and whatever comes meanwhile waits in that thread's draft.
 
 import type { NewAttachment } from "../api/protocol.gen";
+import { placeSpeech } from "./spokenText";
 
 export type InsertOptions = {
-  /** The user has not typed or chosen it, so the composer shows for a moment what came in. */
-  highlight?: boolean;
+  /** It was dictated: it becomes a part of the sentence it lands in, and is marked for a moment. */
+  spoken?: boolean;
 };
 
 /** Puts `text` in at the caret. */
@@ -39,7 +40,8 @@ export function insertIntoComposer(threadId: string, text: string, options: Inse
     return;
   }
   const draft = readDraft(threadId);
-  saveDraft(threadId, insertAt(draft, draft.length, draft.length, text).text);
+  const place = options.spoken ? placeSpeech : insertAt;
+  saveDraft(threadId, place(draft, draft.length, draft.length, text).text);
 }
 
 const focusers = new Map<string, () => void>();

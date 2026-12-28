@@ -15,6 +15,7 @@ import { insertAt, listenComposer, listenComposerFocus, readDraft, saveDraft } f
 import { keyMode } from "../../state/keyMode";
 import { composeMessage, notePictures } from "../../state/notes";
 import { type CardField, ComposerCards } from "./Cards";
+import { placeSpeech } from "../../state/spokenText";
 import { clearNotes, sendsCards, typeInNote, useThreadNotes } from "../../state/threadNotes";
 import { useWholeChips } from "./wholeChips";
 import { VoiceFailed, RecordingBar } from "../voice-input/RecordingBar";
@@ -147,19 +148,19 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   writing.current = { card, text };
   useEffect(
     () =>
-      listenComposer(thread.id, (inserted, { highlight }) => {
+      listenComposer(thread.id, (inserted, options) => {
         const { card, text } = writing.current;
         const element = card ? active.current : input.current;
         const current = card?.text ?? text;
-        const placed = insertAt(
-          current,
-          element?.selectionStart ?? current.length,
-          element?.selectionEnd ?? current.length,
-          inserted,
-        );
-        if (highlight) {
-          const from = placed.caret - inserted.length;
-          setSpoken({ field: card?.id ?? null, text: placed.text, from, to: placed.caret });
+        const start = element?.selectionStart ?? current.length;
+        const end = element?.selectionEnd ?? current.length;
+        let placed: { text: string; caret: number };
+        if (options.spoken) {
+          const { text, from, to } = placeSpeech(current, start, end, inserted);
+          placed = { text, caret: to };
+          setSpoken({ field: card?.id ?? null, text, from, to });
+        } else {
+          placed = insertAt(current, start, end, inserted);
         }
         if (element && typeInto(element, current, placed)) return;
         caretTo.current = placed.caret;

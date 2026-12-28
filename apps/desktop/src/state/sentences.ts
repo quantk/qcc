@@ -17,6 +17,12 @@ const GOES_ON = new RegExp(
 const NUMBERED = new RegExp(`${BEFORE}(?:[Рр]ис|[Тт]абл|[Сс]тр|[Гг]л|[Рр]азд|[Пп]{1,2}|[Ff]igs?|[Ee]q|[Ss]ec|[Cc]h|[Nn]os?|[Vv]ol|pp?)\\.$`, "u");
 /** Initials, and "г. Москва", though not "в 2026 г. Потом". */
 const INITIAL = new RegExp(`(?:^|[\\s(«„“".])(?!${CODE})(?:\\p{Lu}|(?<!\\d\\s?)г)\\.$`, "u");
+
+/** Whether the period at the end belongs to a word cut short, so that the sentence goes on. */
+export function endsShortened(text: string): boolean {
+  return GOES_ON.test(text) || INITIAL.test(text);
+}
+
 const NUMBER_ONLY = /^\s*\d+[.)]$/;
 /** "(почему?) потому": closed, and nothing new begins. */
 const CLOSED = /[?!…][)»”"']+$/;

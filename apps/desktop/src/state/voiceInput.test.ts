@@ -5,11 +5,9 @@ import {
   VOICE_IDLE,
   type VoiceEvent,
   type VoiceState,
-  aroundSpeech,
   endsVoiceHold,
   formatVoiceElapsed,
   isVoiceKey,
-  liveWords,
   loudness,
   microphoneError,
   microphoneSilent,
@@ -166,25 +164,6 @@ describe("voiceClock", () => {
     expect(voiceClock(150_000)).toEqual({ label: "0:30 left", ending: true });
     expect(voiceClock(179_200)).toEqual({ label: "0:01 left", ending: true });
     expect(voiceClock(181_000)).toEqual({ label: "0:00 left", ending: true });
-  });
-});
-
-describe("live text", () => {
-  it("is words, first the settled and then the draft", () => {
-    expect(liveWords({ committed: "add a ", draft: " wave" })).toEqual([
-      { text: "add", draft: false },
-      { text: "a", draft: false },
-      { text: "wave", draft: true },
-    ]);
-    expect(liveWords({ committed: "", draft: " " })).toEqual([]);
-  });
-
-  it("stands at the caret as the finished text will", () => {
-    const live = { committed: "look at", draft: "this" };
-    expect(aroundSpeech("please now", 6, 6, live)).toEqual({ before: "please ", after: " now" });
-    expect(aroundSpeech("", 0, 0, live)).toEqual({ before: "", after: "" });
-    expect(aroundSpeech("run the old tests", 8, 11, live)).toEqual({ before: "run the ", after: " tests" });
-    expect(aroundSpeech("as it is", 2, 2, { committed: "", draft: "" })).toEqual({ before: "as it is", after: "" });
   });
 });
 

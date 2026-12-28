@@ -10,6 +10,7 @@ Open it with `Ctrl+,` or its button at the foot of the sidebar. Tabs are on the 
 | Tab | What is there |
 | --- | --- |
 | General | Appearance and behaviour |
+| Notifications | [Notifications on this device](remote-access.md#notifications-on-a-phone); only in a remote browser |
 | Agents | Which agents are offered and what their new threads start with |
 | Plugins | Each plugin, its permissions and settings |
 | Layout | [Block layout](#block-layout) |

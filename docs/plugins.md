@@ -288,12 +288,14 @@ started is not replayed. A `ThreadChange` carries:
 The permission is separate from `threads` on purpose: it lets a plugin read what every agent does
 and says, but not start or drive threads.
 
-A plugin with the `notifications` permission can tell the user something on their desktop with
+A plugin with the `notifications` permission can tell the user something with
 `notifications::show`: a title, a body, the thread it is about and whether it is worth showing while
 the user looks at that thread. The daemon passes it to every connected client that watches threads
 (the `notification.show` protocol notification); the desktop app shows it as a system notification
-and opens the thread when the user clicks it, where the desktop reports clicks. With no app connected
-the notification is dropped. Titles over 200 characters and bodies over 1,000 are cut.
+and opens the thread when the user clicks it, where the desktop reports clicks. The daemon also
+pushes it to the paired devices where the user turned
+[notifications](remote-access.md#notifications-on-a-phone) on. With neither, the notification is
+dropped. Titles over 200 characters and bodies over 1,000 are cut.
 
 Both are what the bundled `notify` plugin (`plugins/notify`) is built on; its settings are in
 [Notifications](desktop.md#notifications).

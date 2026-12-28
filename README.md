@@ -149,7 +149,7 @@ agents start other agents, and is extended with WebAssembly plugins.
   <tr>
     <td colspan="2" valign="top">
       <img src="docs/images/remote.png" alt="qcc in a phone's browser, three screens: the thread list with one thread waiting, a permission prompt with Allow and Deny, and a lead's summary of its children's work">
-      <p align="center"><b>From your phone</b><br><sub>The same app in the browser through remote access: see who needs you and answer.</sub></p>
+      <p align="center"><b>From your phone</b><br><sub>The same app in the browser through remote access: see who needs you and answer. It notifies you with the page closed, too.</sub></p>
     </td>
   </tr>
 </table>
@@ -286,7 +286,7 @@ every command is in the [CLI reference](docs/cli.md).
 | ⏰ [Automations](docs/automations.md) | prompts sent to an agent on a schedule: cron or intervals, overlapping and missed runs, history |
 | 🧠 [Memory](docs/memory.md) | one memory for every agent in place of each one's own: entries agents save, an index at the start of each session, search, retract and undo |
 | 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |
-| 📱 [Remote access](docs/remote-access.md) | the app in a phone's browser |
+| 📱 [Remote access](docs/remote-access.md) | the app in a phone's browser, with notifications |
 | 🐙 [GitHub](docs/github.md) | pull requests of a thread's branch beside the thread: checks, mergeability, reviews, unresolved review threads; a watch that wakes the agent on failed checks, reviews and conflicts; github.com and GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; a watch that wakes the agent on a failed pipeline, comments and conflicts; review of a merge request: diff, discussions, draft comments posted only on confirmation, files and discussions handed to the agent; gitlab.com and self-hosted |
 | 🧩 [Plugins](docs/using-plugins.md) | installing and permissions; [writing a plugin](docs/plugins.md), [provider plugins](docs/provider-plugins.md) |

@@ -37,7 +37,7 @@ The same pages, with search, are on the website: <https://qcc.quantick.dev>.
 - [Automations](automations.md): prompts on a schedule.
 - [Memory](memory.md): one memory for every agent.
 - [Secrets](secrets.md): tokens agents use without seeing them.
-- [Remote access](remote-access.md): the app in a phone's browser.
+- [Remote access](remote-access.md): the app in a phone's browser, with notifications.
 
 **Integrations**
 

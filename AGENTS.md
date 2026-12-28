@@ -47,7 +47,7 @@ WASM-плагинами.
 | `crates/qcc-plugins-bundle` | собирает `plugins/*` в wasm и встраивает в демон |
 | `crates/qcc-protocol` | методы JSON-RPC, пути и переменные окружения (`paths.rs`) |
 | `crates/qcc-client` | клиент протокола |
-| `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `terminals/` (терминалы мимо общего цикла ядра, права агента на них), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
+| `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `terminals/` (терминалы мимо общего цикла ядра, права агента на них), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств), `push/` (Web Push на привязанные устройства: подписки, шифрование, доставка) |
 | `crates/qcc-terminal` | терминалы тредов: шелл на PTY, экран Ghostty (официальный WASM в `vendor/`) под wasmtime, снимок и поток для нескольких зрителей с подтверждениями, метки команд в шелле; не знает ни тредов, ни RPC. Устройство — `researches/terminal.md` |
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
 | `crates/qcc-acp` | общее для ACP-провайдеров (`opencode`, `agy`, `cursor`, `dsh`): мост, зонды моделей и версий, диалект агента, каталог skill'ов и команд |
@@ -56,7 +56,7 @@ WASM-плагинами.
 | `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `agy` (Antigravity), `cursor` (Cursor), `dsh` (DeepSeek Harness), `echo` (тестовый) |
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |
 | `plugins/orchestration` | skill `qcc-orchestration` и команды `handoff`/`review` |
-| `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
+| `plugins/notify` | уведомления на рабочем столе и на привязанных устройствах: агент закончил ход, упал или ждёт ответа |
 | `plugins/memory` | общая память агентов (`qcc memory`): журнал и записи в `kv`, поиск, индекс в начале сессии через `session-context`, выключение собственной памяти агентов (`native-memory`) |
 | `plugins/secrets` | skill `qcc-secrets`: как агентам пользоваться секретами (`qcc secret`), не видя значений |
 | `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`); skill `qcc-browser`: как смотреть и трогать страницу треда во встроенном браузере (`qcc browser`); skill `qcc-terminal`: когда брать общий терминал треда, а когда свой Bash (`qcc terminal`); skill `qcc-charts`: блоки ```` ```chart ````, ```` ```mermaid ```` и ```` ```html ````, которые рисует лента; короткий список возможностей ленты (`CONTEXT.md`) в начале каждой сессии через `session-context` |

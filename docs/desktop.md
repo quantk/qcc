@@ -269,4 +269,8 @@ They come from the bundled `notify` plugin. Its settings, in its card in Setting
 | `quiet-when-shown` | `true` | nothing about the thread open while the window has focus |
 
 A turn you interrupted is not told. Turning the plugin off (`qcc plugin disable notify`) stops all
-of them. Notifications reach you only while the app runs; the daemon does not keep them for later.
+of them, on your phone too. On the computer they reach you only while the app runs; the daemon does
+not keep them for later.
+
+A phone paired for remote access can have the same notifications, also with the app closed: see
+[Notifications on a phone](remote-access.md#notifications-on-a-phone).

@@ -98,7 +98,7 @@ plugins/provider-claude-code, provider-acp, provider-agy, provider-codex,
                           provider-cursor, provider-dsh   bridges to real agents
 plugins/env-git-worktree  environment: a git worktree per thread
 plugins/orchestration     skill for agents, handoff and review commands
-plugins/notify            desktop notifications when an agent finishes, fails or asks
+plugins/notify            notifications when an agent finishes, fails or asks
 plugins/github            pull requests of a thread's branch, beside the thread
 plugins/gitlab            merge requests of a thread's branch, beside the thread
 ```

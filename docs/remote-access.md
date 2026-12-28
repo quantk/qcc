@@ -63,6 +63,11 @@ What the gateway does to keep others out:
   secret values (`secret.reveal`), which would cross the network in the clear. For the same reason it
   has no [terminals](terminal.md) (the gateway refuses all of `terminal.*`) and cannot get the token
   of the MCP proxy (`mcp.endpoint`, which [`qcc mcp connect`](mcp.md) calls on the computer).
+- [Notifications](#notifications-on-a-phone) are sent to an address the device gives. The daemon
+  takes only an `https` address with a public name, connects only if the name leads to a public IP address
+  and follows no redirects, so a device cannot make it send requests inside your network. The addresses and
+  the key that signs the notifications are in `push.json` in the data directory, readable by you
+  alone; the private key never leaves the daemon.
 - For the same reason a device is shown the names, but not the values, of agents' environment
   variables and of MCP servers' variables and headers. A value left alone stays as it is on the
   computer, also when its variable or server is renamed; typing replaces it. A server's URL and
@@ -248,7 +253,6 @@ on a group's heading the group's actions.
 What needs the desktop app's backend is left out in a browser:
 
 - opening a thread or a file in your editor or another program;
-- system notifications (a page over plain HTTP may not show them);
 - the update check and the About tab;
 - the in-app browser: links open in a new tab;
 - Browse… buttons for folders and programs: type the path instead;
@@ -267,8 +271,43 @@ layout, the editor and the rest are shared. See
 [Settings kept by the daemon](settings.md#settings-kept-by-the-daemon).
 
 The browser keeps the connection open and reconnects by itself, at once when the page comes back
-to the foreground: phones suspend pages in the background, so there are no notifications from a
-page that is not open.
+to the foreground, as phones suspend pages in the background. Notifications come without it.
+
+## Notifications on a phone
+
+A paired phone, tablet or browser can be told when an agent finishes its turn, fails or waits for
+you, also while the app is closed. On the device, open **Settings → Notifications**, turn on
+**Notifications on this device** and allow them when the browser asks. A notification has the
+thread's title, what happened and the start of the agent's last message or question; tapping it
+opens the thread. A newer one about the same thread takes the place of the older, and opening the
+thread clears it.
+
+It takes:
+
+- **HTTPS**: browsers push only to pages that came over it, so put
+  [a reverse proxy](#behind-a-reverse-proxy-with-https) in front of the gateway. Over plain HTTP the
+  switch is off and says so.
+- On an iPhone or iPad, **the app on the Home Screen** (Share → Add to Home Screen), opened from
+  there: Safari's own tabs get none. The app on the Home Screen has to be
+  [paired by itself](#pairing-a-phone).
+- **The computer's way out to the internet**: the daemon sends to the push service of the browser's
+  maker, directly, without the proxy of `HTTPS_PROXY`. The phone needs only the internet for the
+  notification, but to open the thread it must reach qcc, so away from home connect the VPN first.
+
+What is told is decided in one place for the computer and the phones, the settings of the `notify`
+plugin (see [Notifications](desktop.md#notifications)). A thread you are looking at, on the computer
+or on any device, is not pushed: it is on the screen, the window has focus and you did something
+there in the last two minutes. A phone that is off or out of reach gets what it missed when it is
+back, for up to a day.
+
+The switch is each device's own. **Forget the pairing**, `qcc remote revoke` and the switch end its
+notifications; while remote access is off (`qcc remote disable`) nothing is sent. If you blocked
+notifications for the site, the browser does not ask again: allow them in its settings for the site.
+
+What leaves your network: the push service (Google's for Chrome, Mozilla's for Firefox, Apple's for
+Safari) passes on the notification **encrypted for that browser** and cannot read it. It sees when
+one is sent, its size, your network's address and that qcc sends it. The text is readable on the
+device, on its lock screen too unless you hide it in the system's settings.
 
 ## Where the app's files come from
 
@@ -294,3 +333,9 @@ tried, and 1001 when remote access is turned off. On a device's connection, `des
 screen settings reaches only its own connections. `thread.file_link` (`thread_id`, `path`) is for
 a device's connection only: it answers with the path of a [media link](#security-read-this-first),
 which is read with `GET` and takes `Range`.
+
+`push.status`, `push.subscribe` (`endpoint`, `p256dh`, `auth`: what the browser's `PushManager`
+gives) and `push.unsubscribe` are for a device's connection only, about its one Web Push
+subscription; each answers with the daemon's public VAPID key and the address subscribed.
+`attention.set` (`thread_id`, or nothing) tells which thread the user looks at on this connection; the
+daemon forgets it when the connection ends.

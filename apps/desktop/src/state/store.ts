@@ -105,7 +105,6 @@ const SIDE_PANEL = "qcc.side-panel";
 const PANEL_TABS = "qcc.panel-tabs";
 /** Of the versions that had these tabs over the conversation. */
 const OLD_THREAD_TABS = "qcc.thread-tabs";
-const BROWSER_PAGES = "qcc.browser-pages";
 
 /** `width`: null while the user has not chosen one. */
 export type SidePanel = { open: boolean; width: number | null };
@@ -133,9 +132,7 @@ function readSidePanel(width: number | null): SidePanel {
 function readPanelTabs(layout: Layout): tabs.TabsByThread {
   const saved = readJson(PANEL_TABS);
   if (saved !== null) return tabs.parseTabs(saved);
-  const pages = Object.entries((readJson(BROWSER_PAGES) ?? {}) as Record<string, { url?: unknown } | null>);
-  const open = pages.filter(([, page]) => typeof page?.url === "string" && page.url !== "").map(([thread]) => thread);
-  const moved = tabs.migrateTabs(readJson(OLD_THREAD_TABS), layout, open);
+  const moved = tabs.migrateTabs(readJson(OLD_THREAD_TABS), layout);
   saveJson(PANEL_TABS, tabs.serializeTabs(moved));
   localStore()?.removeItem(OLD_THREAD_TABS);
   return moved;

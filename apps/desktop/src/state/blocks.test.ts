@@ -150,15 +150,12 @@ describe("block layout", () => {
   it("forgets retired blocks but keeps unknown ones", () => {
     expect(
       parseLayout({
-        "insights.usage": { slot: null, order: 0 },
-        "mcp.panel": { slot: "thread.tabs", order: 4 },
+        "changes.panel": { slot: "thread.tabs", order: 4 },
         overview: { slot: "views", order: 0 },
         live: { slot: "sidebar", order: 3 },
         "plugin:notes/thread": { slot: null, order: 0 },
       }),
     ).toEqual({ "plugin:notes/thread": { slot: null, order: 0 } });
-    expect(currentBlockId("insights.details")).toBe("insights.thread");
-    expect(currentBlockId("insights.usage")).toBe("context.window");
     expect(currentBlockId("changes.panel")).toBe("changes");
     expect(currentBlockId("files.tree")).toBe("files.tree");
   });

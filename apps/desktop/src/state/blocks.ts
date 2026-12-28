@@ -161,10 +161,6 @@ const SLOT_IDS = new Set<string>(SLOTS.map((slot) => slot.id));
  * side panel's tab) opens its successor.
  */
 export const RETIRED_BLOCKS: Readonly<Record<string, string>> = {
-  "insights.usage": "context.window",
-  "insights.details": "insights.thread",
-  "mcp.panel": "insights.thread",
-  "skills.panel": "insights.thread",
   "changes.panel": "changes",
 };
 

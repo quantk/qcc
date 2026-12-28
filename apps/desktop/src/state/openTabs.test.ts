@@ -210,7 +210,7 @@ describe("open tabs", () => {
 
 describe("tabs kept by a version that had them over the conversation", () => {
   const saved = (active: string | null, block: string | null, ...paths: string[]) => ({ open: paths.map((path) => file(path)), active, block });
-  const migrated = (entry: unknown, layout: Layout = {}, pages: string[] = []) => tabsOf(migrateTabs({ t1: entry }, layout, pages), "t1");
+  const migrated = (entry: unknown, layout: Layout = {}) => tabsOf(migrateTabs({ t1: entry }, layout), "t1");
 
   it("go to the panel in their order, with the one that was shown", () => {
     const tabs = migrated(saved(openTabId("file", "a"), "timeline", "a", "b"));
@@ -236,13 +236,6 @@ describe("tabs kept by a version that had them over the conversation", () => {
   it("open nothing for the conversation or a section the user has hidden", () => {
     expect(migrated(saved("timeline", "timeline"))).toBe(NO_TABS);
     expect(migrated(saved("changes", "changes"), { changes: { slot: null, order: 0 } })).toBe(NO_TABS);
-  });
-
-  it("get the thread's page as one more, without showing it", () => {
-    const state = migrateTabs({ t1: saved(openTabId("file", "a"), null, "a") }, {}, ["t1", "t2"]);
-    expect(ids(state)).toEqual(["a", ONLY_PAGE]);
-    expect(active(state)).toBe(openTabId("file", "a"));
-    expect(ids(state, "t2")).toEqual([ONLY_PAGE]);
-    expect(migrateTabs(null, {}, [])).toEqual({});
+    expect(migrateTabs(null, {})).toEqual({});
   });
 });

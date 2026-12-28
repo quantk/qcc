@@ -6,7 +6,6 @@ import type { BrowserProfiles, ColorScheme, LinkRule, PageRef } from "../../elec
 import type { Thread } from "../api/protocol.gen";
 import type { ThreadOutputs } from "./liveOutput";
 import { folderOf, rootOf } from "./selectors";
-import { ONLY_PAGE } from "./openTabs";
 import type { Timeline } from "./timeline";
 
 export { EACH_PROJECT, sameAddress, toAddress };
@@ -85,12 +84,10 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function parsePage(entry: Json): SavedPage {
-  const { url, chosenSize, size, expandedSize, scheme, own, apart, served } = entry;
-  // Kept as `size` before it could be set for all: then `desktop` was what nobody had chosen.
-  const chosen = chosenSize === undefined && size !== "desktop" ? size : chosenSize;
+  const { url, chosenSize, expandedSize, scheme, own, apart, served } = entry;
   return {
     url: typeof url === "string" && toAddress(url) === url ? url : "",
-    chosenSize: isSize(chosen) ? chosen : null,
+    chosenSize: isSize(chosenSize) ? chosenSize : null,
     expandedSize: isSize(expandedSize) ? expandedSize : NEW_PAGE.expandedSize,
     scheme: scheme === "light" || scheme === "dark" ? scheme : "system",
     own: own === true,
@@ -138,11 +135,9 @@ export function parsePages(value: unknown): SavedPages {
   if (!isObject(value)) return {};
   const threads: Record<string, KeptPages> = {};
   for (const [thread, entry] of Object.entries(value)) {
-    if (!isObject(entry)) continue;
-    // A thread had one page and this was it, in the tab that is now the first.
-    const listed = isObject(entry.pages) ? entry.pages : { [ONLY_PAGE]: entry };
+    if (!isObject(entry) || !isObject(entry.pages)) continue;
     const pages: Record<string, SavedPage> = {};
-    for (const [page, saved] of Object.entries(listed)) if (isNumber(page) && isObject(saved)) pages[page] = parsePage(saved);
+    for (const [page, saved] of Object.entries(entry.pages)) if (isNumber(page) && isObject(saved)) pages[page] = parsePage(saved);
     const { next, last } = entry;
     const above = Math.max(0, ...Object.keys(pages).map(Number)) + 1;
     threads[thread] = {

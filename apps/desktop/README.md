@@ -870,8 +870,7 @@ document as others come and go.
 A page is a thread and a number (`PageRef`; the window's maps go by `PageId`, both in one string). The
 window gives the numbers out (`nextId` in `pages.ts`) and never one twice, as agents call tabs by them.
 The tabs of the kind `page` say which pages a thread has and in what order; what else is kept of each
-(address, sizes, scheme, who opened it) is in `qcc.browser-pages`. Before there were several, a thread's
-page was its whole entry there: `parsePages` makes it page 1, which is the key its tab always had. A page
+(address, sizes, scheme, who opened it) is in `qcc.browser-pages`. A page
 the agent opens makes the tab without showing it. Closing a tab unloads the page and tells the main
 process (`browser_close`): the agent's command that runs on it ends at once with the reason, and its
 later ones in the turn are refused until it opens a page or goes to another tab. Where the user has

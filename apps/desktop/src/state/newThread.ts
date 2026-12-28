@@ -29,10 +29,6 @@ export type ProjectChoice = { provider: ProviderId; agents: Record<ProviderId, A
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-/**
- * Earlier versions saved the last project and its directory under `cwd`; that directory becomes
- * the project's folder rather than the one for threads outside projects.
- */
 export function readNewThreadMemory(raw: unknown): NewThreadMemory {
   if (!raw || typeof raw !== "object") return {};
   const value = raw as Record<string, unknown>;
@@ -49,13 +45,8 @@ export function readNewThreadMemory(raw: unknown): NewThreadMemory {
       if (typeof folder === "string") folders[project] = folder;
     }
   }
-  const legacyProject = text(value.project);
   const cwd = text(value.cwd);
-  if (legacyProject) {
-    if (cwd && !(legacyProject in folders)) folders[legacyProject] = cwd;
-  } else if (cwd) {
-    memory.cwd = cwd;
-  }
+  if (cwd) memory.cwd = cwd;
   if (Object.keys(folders).length > 0) memory.folders = folders;
   const projects: Record<ProjectId, ProjectChoice> = {};
   if (value.projects && typeof value.projects === "object") {

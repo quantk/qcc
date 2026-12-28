@@ -91,11 +91,6 @@ describe("parsePages", () => {
     expect(parsePages(saved)).toEqual(saved);
   });
 
-  it("makes the one page a thread had its first tab, as it was", () => {
-    const page = { url: "http://localhost:5173/a", chosenSize: "phone", expandedSize: "desktop", scheme: "dark" };
-    expect(parsePages({ t1: page })).toEqual({ t1: { pages: { "1": { ...page, own: false, apart: false, served: null } }, next: 2, last: "1" } });
-  });
-
   it("keeps which file a tab is served from, and nothing that names another kind of server", () => {
     const served = (value: unknown) => parsePages({ t: { pages: { "1": { served: value } } } }).t!.pages["1"]!.served;
     const kept = { file: "site/index.html", origin: "http://127.0.0.1:4000" };
@@ -114,15 +109,12 @@ describe("parsePages", () => {
     expect(next("many")!.next).toBe(8);
   });
 
-  it("reads what was kept before a size could be set for all", () => {
-    const old = (size: string) => parsePages({ t: { url: "", size, expandedSize: "fit", scheme: "system" } }).t!.pages["1"]!.chosenSize;
-    expect([old("phone"), old("desktop")]).toEqual(["phone", null]);
-  });
-
   it("does not trust what it cannot read", () => {
     expect(parsePages(null)).toEqual({});
     expect(parsePages([1])).toEqual({});
-    expect(parsePages({ a: 1, b: { url: "file:///etc/passwd", size: "huge", scheme: 3 } })).toEqual({ b: { pages: { "1": NEW_PAGE }, next: 2, last: "1" } });
+    const bad = { url: "file:///etc/passwd", chosenSize: "huge", scheme: 3 };
+    const read = parsePages({ a: 1, b: { url: "http://localhost:5173/" }, c: { pages: [bad] }, d: { pages: { "1": bad } } });
+    expect(read).toEqual({ d: { pages: { "1": NEW_PAGE }, next: 2, last: "1" } });
   });
 });
 

@@ -130,19 +130,9 @@ describe("the tabs of a thread", () => {
     expect(Object.keys(pages.getPages().saved.t1!.pages)).toEqual(["1", "3"]);
   });
 
-  it("keep the one page a thread had, as its first", async () => {
-    await start({
-      "qcc.browser-pages": { t1: { url: A, chosenSize: "phone", expandedSize: "fit", scheme: "dark" } },
-      "qcc.panel-tabs": { t1: { open: [{ kind: "page", key: "1", params: {} }], active: "tab:page:1", block: null, closed: [] } },
-    });
-    expect(tabs()).toEqual(["1"]);
-    expect(pages.savedPage(pages.getPages(), "t1/1")).toMatchObject({ url: A, chosenSize: "phone", scheme: "dark" });
-    await draw("t1/1");
-    expect(loaded()).toEqual(["t1/1"]);
-  });
-
   it("are kept for a browser that stands by itself, where closing the others is not about them", async () => {
-    await start({ "qcc.browser-pages": { t1: { url: A } }, "qcc.panel-tabs": {} }, { "browser.page": { slot: "thread.tabs", order: 5 } });
+    const saved = { t1: { pages: { "1": { url: A } }, next: 2, last: "1" } };
+    await start({ "qcc.browser-pages": saved, "qcc.panel-tabs": {} }, { "browser.page": { slot: "thread.tabs", order: 5 } });
     expect(tabs()).toEqual(["1"]);
     store.closeAllTabs("t1");
     expect(tabs()).toEqual(["1"]);

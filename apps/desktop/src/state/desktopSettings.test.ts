@@ -14,7 +14,7 @@ function memoryStorage(entries: Record<string, string> = {}) {
 }
 
 const OLD = {
-  "qcc.block-layout": JSON.stringify({ metrics: { slot: "sidebar", order: 0 }, "insights.usage": { slot: "views", order: 0 } }),
+  "qcc.block-layout": JSON.stringify({ metrics: { slot: "sidebar", order: 0 }, "changes.panel": { slot: "views", order: 0 } }),
   "qcc.sidebar-width": "333",
   "qcc.side-panel": JSON.stringify({ open: false, tab: "files", width: 5000 }),
   "qcc.zoom": "1.25",

@@ -79,15 +79,7 @@ describe("readNewThreadMemory", () => {
     expect(readNewThreadMemory("x")).toEqual({});
   });
 
-  it("turns the old project and directory into that project's folder", () => {
-    const memory = readNewThreadMemory({ provider: "codex", cwd: "/src/app", project: "prj_app", model: "o3" });
-    expect(memory.cwd).toBeUndefined();
-    expect(memory.folders).toEqual({ prj_app: "/src/app" });
-    expect(memory.provider).toBe("codex");
-    expect(newThreadStart(memory, undefined, projects)).toEqual({ project: null, cwd: "" });
-  });
-
-  it("keeps an old directory chosen without a project", () => {
+  it("keeps the directory chosen outside projects", () => {
     expect(readNewThreadMemory({ cwd: "/tmp/x" }).cwd).toBe("/tmp/x");
   });
 

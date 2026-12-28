@@ -239,9 +239,8 @@ export function parseTabs(value: unknown): TabsByThread {
 /**
  * What the versions kept that had these tabs over the conversation. The files and diffs go to the
  * panel, and so does the section that was shown there, unless the user has put it there themselves.
- * `pages`: threads with a page in the browser, which had a place of its own.
  */
-export function migrateTabs(value: unknown, layout: Layout, pages: readonly string[]): TabsByThread {
+export function migrateTabs(value: unknown, layout: Layout): TabsByThread {
   let state: TabsByThread = {};
   for (const [threadId, entry] of entriesOf(value)) {
     const files = parseList(entry.open);
@@ -255,7 +254,6 @@ export function migrateTabs(value: unknown, layout: Layout, pages: readonly stri
     if (layout[id]?.slot === "thread.tabs") state = activateCentre(state, threadId, id);
     else if (id !== CONVERSATION && !layout[id]) state = open(state, threadId, blockTab(id), shown !== section);
   }
-  for (const threadId of pages) state = open(state, threadId, pageTab(ONLY_PAGE), true);
   return state;
 }
 

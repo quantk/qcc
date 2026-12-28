@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import type { AllowedSite, SiteAnswer, SitePermission } from "./bridge.cjs";
-import { EACH_PROJECT, cookieJar, isLoopbackHost } from "./shared.mjs";
+import { cookieJar, isLoopbackHost } from "./shared.mjs";
 
 /** `https://example.com`, `http://192.168.1.5:8080`; null for what is no site, such as `about:blank`. */
 export function siteOf(url: string): string | null {
@@ -43,9 +43,8 @@ function parse(text: string): Rules {
   const { always } = JSON.parse(text) as { always?: unknown };
   const rules: Rules = {};
   if (!always || typeof always !== "object") return rules;
-  for (const [project, value] of Object.entries(always)) {
-    // Before there were profiles, a project had its sites right here, and cookies of its own.
-    const profiles: Record<string, unknown> = Array.isArray(value) ? { [EACH_PROJECT]: value } : value && typeof value === "object" ? value : {};
+  for (const [project, profiles] of Object.entries(always)) {
+    if (!profiles || typeof profiles !== "object" || Array.isArray(profiles)) continue;
     for (const [profile, sites] of Object.entries(profiles)) {
       const known = sitesOf(sites);
       if (known.length > 0) rules[project] = { ...rules[project], [profile]: known };

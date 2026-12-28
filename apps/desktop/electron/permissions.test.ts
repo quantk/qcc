@@ -72,7 +72,7 @@ describe("sites", () => {
     const broken = join(dir, "broken.json");
     writeFileSync(broken, "{");
     expect(new Permissions(broken).allows(at("t", "p"), "https://a.com/")).toBe(false);
-    writeFileSync(broken, JSON.stringify({ always: { p: ["https://a.com", "https://b.com/path", "*", 5] } }));
+    writeFileSync(broken, JSON.stringify({ always: { p: { [EACH_PROJECT]: ["https://a.com", "https://b.com/path", "*", 5] } } }));
     expect(new Permissions(broken).list(at("t", "p"))).toEqual([{ site: "https://a.com", scope: "always" }]);
     quiet.mockRestore();
   });
@@ -91,17 +91,11 @@ describe("sites", () => {
     }
   });
 
-  it("takes what was allowed before there were profiles for the cookies each project has apart", () => {
+  it("ignores a project whose sites are not listed by profile", () => {
     mkdirSync(join(dir, "profile"));
-    writeFileSync(file, JSON.stringify({ always: { p1: ["https://gitlab.com"] } }));
-    const old = new Permissions(file);
-    expect(old.allows(at("t1", "p1"), "https://gitlab.com/")).toBe(true);
-    expect(old.allows(at("t1", "p1", "aa"), "https://gitlab.com/")).toBe(false);
-    old.allow(at("t1", "p1", "aa"), "https://b.com", "always");
-    expect(new Permissions(file).listAll()).toEqual([
-      { site: "https://b.com", project: "p1", profile: "aa" },
-      { site: "https://gitlab.com", project: "p1", profile: EACH_PROJECT },
-    ]);
+    const always = { p1: ["https://a.com"], p2: [["https://a.com"]], p3: "https://a.com", p4: { [EACH_PROJECT]: ["https://b.com"] } };
+    writeFileSync(file, JSON.stringify({ always }));
+    expect(new Permissions(file).listAll()).toEqual([{ site: "https://b.com", project: "p4", profile: EACH_PROJECT }]);
   });
 
   it("forgets a removed profile and nothing else", () => {

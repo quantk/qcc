@@ -48,6 +48,8 @@ thread for a plugin's own needs. The app does not show it in the sidebar, and
 `thread list` shows it only with `--hidden`; it is addressed by id. A plugin that did not give a
 `cwd` in `threads.spawn` gets its own directory for the thread, `<data>/plugin-data/<id>/threads`.
 
+![A lead thread after its three children finished: the Subthreads card, the answer naming each child by a chip that opens its thread, and the children under the lead in the sidebar](images/orchestration.png)
+
 ## When a child finishes
 
 A thread **has finished** when it is done or waits for the user:

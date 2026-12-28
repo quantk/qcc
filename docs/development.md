@@ -226,7 +226,7 @@ for.
 
 ## Screenshots
 
-The pictures in the README, on the website and in [Introduction](introduction.md) are taken by a
+The pictures in the README, on the website and on the pages of this documentation are taken by a
 script against a stand-in agent, not by hand:
 
 ```sh

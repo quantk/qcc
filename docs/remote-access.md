@@ -216,6 +216,8 @@ gets a line with the id and the name of each device paired or revoked.
 
 ## The app in a browser
 
+![Three screens of a phone's browser: the thread list with one thread waiting, a permission request with Allow and Deny, and a lead thread's report on its children](images/remote.png)
+
 It is the same app as the desktop window. On a narrow screen it shows one column: the thread list,
 and what you open from it with a **Threads** button back to the list; a thread's side panel opens
 over it. A thread that waits for you shows its question or approval in the timeline, answered as

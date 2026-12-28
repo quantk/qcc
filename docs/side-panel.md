@@ -117,6 +117,8 @@ here the same way.
 
 ### Agents
 
+![The Agents section of a lead thread in the side panel: one child is done, one is working, one waits for permission to run a command, with Allow and Deny on its card](images/agents.png)
+
 A thread that started other threads has this section: what each one is doing, with their
 permission requests, which you can answer right there.
 
@@ -129,6 +131,8 @@ permission requests, which you can answer right there.
   open.
 
 ## Changes
+
+![Changes in the side panel beside the conversation: the diffs of a worktree thread with a comment on a line, and the buttons Send to agent, Apply to invoicer and Merge](images/changes.png)
 
 Press `D` in the "+" menu, or click the changed files under a reply, in the summary or on the
 panel's first page.

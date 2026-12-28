@@ -8,6 +8,8 @@ changes, a page — opens in a tab of the [side panel](side-panel.md) beside it.
 have [placed over the conversation](settings.md#block-layout) yourself gives the middle a row of
 tabs, with the timeline as the first of them.
 
+![A thread in a worktree: the agent's edits as diffs, the commands it ran, its answer and the turn summary under it; the side panel shows the context window](images/timeline.png)
+
 ## The timeline
 
 The timeline shows the agent's messages, commands, edits with their diffs, tool calls and

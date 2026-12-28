@@ -6,6 +6,8 @@ the window ends nothing.
 There are no terminals in a [remote browser](remote-access.md), as its connection is not encrypted,
 and none on Windows.
 
+![A terminal the agent opened, beside the conversation: a test watcher shows one failing test and then, after the agent's fix, all six passing](images/terminal.png)
+
 ## Opening a terminal
 
 Use **+** → **Terminal** (`T`) in the [side panel](side-panel.md), `Ctrl+Shift+~`, or, if the

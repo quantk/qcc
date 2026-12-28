@@ -136,6 +136,8 @@ settings](#changes-reach-running-sessions).
 
 ## In the app
 
+![The MCP servers screen: counters of ready, needing sign-in and disabled servers, qcc's servers with a switch each, and one server from Claude Code's own configuration](images/mcp.png)
+
 The **MCP servers** screen (and the palette) has:
 
 - counters of servers ready, needing sign-in, disabled or failed (click to filter), and a search by

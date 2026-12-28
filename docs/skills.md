@@ -72,6 +72,8 @@ one. For Codex, a skill is still written `/name`: qcc sends it as Codex's own sk
 
 ## In the app
 
+![The Skills screen: the qcc group folded, Claude Code's installed and built-in skills, and the text of the commit-style skill open on the right](images/skills.png)
+
 The **Skills** screen (also in the palette) lists every skill in folding groups: **qcc** first, then
 one per agent. The header counts all
 skills; the search looks in names, descriptions and plugins of every group and opens the groups with

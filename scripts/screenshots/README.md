@@ -45,5 +45,6 @@ touched. The app is driven through its DevTools port and `xdotool`; the phone sc
 
 The scenes find buttons and tabs by their visible names, so a renamed one stops the shoot with what
 it waited for; `lib/frames.mjs` is the place to fix it. When a picture changes what it shows, change
-its caption and alt text too: in `README.md`, `README.ru.md`, `site/src/pages/index.astro` and
-`docs/introduction.md`.
+its caption and alt text too: in `README.md`, `README.ru.md`, `site/src/pages/index.astro` and the
+pages of `docs/` that show it (`grep -rn images/ docs/*.md`): introduction, timeline, side-panel,
+browser, terminal, orchestration, mcp, skills and remote-access.

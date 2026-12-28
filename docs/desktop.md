@@ -108,8 +108,8 @@ the agent and how long ago it was active.
 
 ### Finding, pinning and archived threads
 
-- **Find**: the field at the top ("Find a thread", `Ctrl+Shift+F`; on a phone the magnifier) ("Find
-  a thread…" in the palette) searches every thread, archived ones too, by title, folder and worktree
+- **Find**: the field at the top ("Find a thread", `Ctrl+Shift+F`; on a phone the magnifier; "Find a
+  thread…" in the palette) searches every thread, archived ones too, by title, folder and worktree
   base; words may come in any order. Results are one flat list, title matches first. `Esc` clears
   it.
 - **Pin**: "Pin to the top" in a thread's menu puts it first among its siblings. The pin button of a

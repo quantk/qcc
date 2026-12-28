@@ -4,6 +4,8 @@ Web pages beside the chat: open the agent's dev server, look at what it made, po
 and say what is wrong with it. The agent can use the same pages. The browser is part of the
 desktop app only; in a [remote browser](remote-access.md) links open in a new tab.
 
+![A page of the project's dev server in the side panel, with overdue invoices highlighted: the agent has clicked the Overdue filter, and a bar says Claude Code is using this page, with a Take over button](images/browser.png)
+
 ## Tabs and windows
 
 A thread may have several pages, each a tab of the [side panel](side-panel.md) named by its

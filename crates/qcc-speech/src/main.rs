@@ -59,11 +59,23 @@ fn size(path: &std::path::Path) -> Option<u64> {
     path.metadata().ok().map(|file| file.len())
 }
 
+/// A core dump would leave what the user said on the disk, and the end of a crashed engine is
+/// told only once the dump is written. On macOS programs leave none by default.
+fn leave_no_core_dump() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+    {
+        eprintln!("core dumps stay on: {error}");
+    }
+}
+
 fn main() -> anyhow::Result<ExitCode> {
     let args = Args::parse();
     transcribe_cpp::disable_logging();
     match args.command {
         Command::Serve { threads: count, idle } => {
+            leave_no_core_dump();
             serve::serve(count.unwrap_or_else(threads), Duration::from_secs(idle))?;
         }
         Command::Download { url, sha256, size, to } => {

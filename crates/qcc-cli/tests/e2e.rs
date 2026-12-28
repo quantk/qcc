@@ -5530,6 +5530,13 @@ mod remote {
                 let refused = call(&mut socket, 4, method).await;
                 assert_eq!(refused["error"]["code"], -32601, "{method}: {refused}");
             }
+            let refused = call(&mut socket, 5, "mcp.endpoint").await;
+            assert_eq!(refused["error"]["code"], -32601, "{refused}");
+            // A client on this computer reaches the core with the same method.
+            let (local, _) = qcc_client::Client::connect_raw(&daemon.socket).await.unwrap();
+            let answer = local.call_raw("mcp.endpoint", json!({ "name": "docs" })).await;
+            let answer = answer.unwrap_err().to_string();
+            assert!(answer.contains("there is no MCP server"), "{answer}");
             let mut by_header = open(&address, &[("authorization", &bearer)]).await.unwrap();
             assert_eq!(json(&mut by_header).await["auth"], "ok");
 

@@ -226,11 +226,13 @@ async fn authenticate(
 }
 
 /// What a device may not do: pair others or turn remote access off, read secret values,
-/// and use terminals. What is typed and shown there would cross the network in the clear.
+/// use terminals, and take the token of the MCP proxy, which is for programs on this
+/// computer. What is typed, shown and handed out there would cross the network in the clear.
 fn refuse(method: &str) -> Option<RpcError> {
     let refused = method.starts_with("remote.")
         || method.starts_with("terminal.")
-        || method == "secret.reveal";
+        || method == "secret.reveal"
+        || method == "mcp.endpoint";
     refused.then(|| {
         RpcError::new(codes::METHOD_NOT_FOUND, format!("{method} is not available remotely"))
     })
@@ -739,11 +741,13 @@ mod tests {
     }
 
     #[test]
-    fn devices_cannot_manage_remote_access_or_read_secrets() {
+    fn devices_cannot_manage_remote_access_or_take_secrets_and_tokens() {
         assert!(refuse("remote.pair").is_some());
         assert!(refuse("secret.reveal").is_some());
         assert!(refuse("terminal.open").is_some());
         assert!(refuse("terminal.agent").is_some());
+        assert!(refuse("mcp.endpoint").is_some());
+        assert!(refuse("mcp.status").is_none());
         assert!(refuse("thread.list").is_none());
     }
 }

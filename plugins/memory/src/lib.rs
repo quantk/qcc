@@ -650,12 +650,10 @@ impl Ui for MemoryPlugin {
     }
 
     fn action(&mut self, action: UiAction) -> Result<String, String> {
-        let request = {
-            let screen = &mut self.screen;
-            self.memory.get_or_insert(Memory::new(Store::load(Kv)?));
-            let memory = self.memory.as_mut().expect("loaded above");
-            view::act(screen, memory, now(), &action.action, action.value.as_deref())
-        };
+        self.memory()?;
+        let memory = self.memory.as_mut().expect("loaded above");
+        let request =
+            view::act(&mut self.screen, memory, now(), &action.action, action.value.as_deref());
         match request {
             Some(Request::ReadNativeMemory(provider)) => {
                 if let Err(message) = self.read_native(&provider, Pending::Screen) {

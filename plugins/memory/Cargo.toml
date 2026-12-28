@@ -15,5 +15,9 @@ qcc-plugin-sdk = { workspace = true, features = ["ui"] }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+qcc-plugin-host.workspace = true
+qcc-plugin-testkit.workspace = true
+
 # Generated component glue needs `unsafe`, which the workspace lints forbid.
 [lints]

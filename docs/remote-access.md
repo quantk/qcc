@@ -55,7 +55,7 @@ What the gateway does to keep others out:
   it.
 - A device may not manage remote access (pair others, revoke, turn it off) and may not read
   secret values (`secret.reveal`), which would cross the network in the clear. For the same reason it
-  has no [terminals](desktop.md#terminal): the gateway refuses all of `terminal.*`.
+  has no [terminals](terminal.md): the gateway refuses all of `terminal.*`.
 
 ## Turning it on
 
@@ -201,8 +201,10 @@ the line above).
    history of the page or in a bookmark.
 3. Bookmark the page or add it to the home screen.
 
-In the desktop app, Settings → Remote access does the same: turn it on, **Pair a device** shows
-the QR code and the link, and the list of devices has **Revoke** on each.
+In the desktop app, **Settings → Remote access** does the same: turn it on (an address to listen on,
+or this computer's own), **Pair a device** shows the QR code and the link once, and the list of
+devices, with when and from where each last connected, has **Revoke** on each. The tab warns that the
+traffic is plain HTTP, and the palette has "Remote access".
 
 A browser without a token (or whose token was revoked) asks for the pairing link: paste it, or
 the bare token. On iOS, a page added to the home screen keeps its own storage apart from Safari's,
@@ -219,6 +221,16 @@ and what you open from it with a **Threads** button back to the list; a thread's
 over it. A thread that waits for you shows its question or approval in the timeline, answered as
 in the window; the composer sends messages, and attaches files picked or pasted on the phone.
 
+On a phone a bar of tabs at the bottom stays under the thread list and every screen: **Threads**,
+then the screens at the sidebar's foot (Automations, MCP servers, Skills, Settings, in the layout's
+order). Five fit; when the layout or plugins put more there, the fifth tab is **More** with the rest.
+Pressing the current tab again draws its screen afresh, at its top; on Threads it scrolls the list to
+the top. Inside a thread the bar gives way to the message box: the Threads button at the top, or the
+system's back (Android's back, Safari's swipe from the left edge), returns to the list. Archived
+threads are a row at the end of the list ("Archived · 3") and are found by search. Metrics and the
+other screens of the top row are buttons in the header. A press and hold on a thread opens its menu,
+on a group's heading the group's actions.
+
 What needs the desktop app's backend is left out in a browser:
 
 - opening a thread or a file in your editor or another program;
@@ -232,7 +244,7 @@ What needs the desktop app's backend is left out in a browser:
 The zoom, the timeline text size, the panel widths and the Vim mode are the device's own, kept by the daemon
 apart from the computer's and from other devices' (`qcc desktop set zoom 90% --device phone`); the
 layout, the editor and the rest are shared. See
-[Settings kept by the daemon](desktop.md#settings-kept-by-the-daemon).
+[Settings kept by the daemon](settings.md#settings-kept-by-the-daemon).
 
 The browser keeps the connection open and reconnects by itself, at once when the page comes back
 to the foreground: phones suspend pages in the background, so there are no notifications from a

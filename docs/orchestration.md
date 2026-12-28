@@ -55,8 +55,8 @@ A thread **has finished** when it is done or waits for the user:
 - **done**: idle, failed or archived, and its agent waits on nothing in the background that would
   bring it back on its own (the `waits on …` that `qcc thread list` shows: a background command, a
   monitor, a timer). A command that is only `left running`, such as a development server of Codex,
-  does not count: the agent does not come back for it. A thread whose last turn was interrupted or failed is done even so. A thread
-  waiting for a usage limit to reset (`pending_resume`) is working.
+  does not count: the agent does not come back for it. A thread whose last turn was interrupted or
+  failed is done even so. A thread waiting for a usage limit to reset (`pending_resume`) is working.
 - **waiting for the user**: it cannot go on until the user answers an approval or a question, so
   whoever waits on it should hear about it now.
 
@@ -114,7 +114,7 @@ at a time, deepest first, and prints a line per archived thread, the one asked f
   threads under it. The command prints why each thread stayed and exits with 1; run it again with
   `--force` to discard the uncommitted work, or commit it first.
 - **Programs in terminals.** A thread with a program running in one of its
-  [terminals](desktop.md#terminal) refuses too, and says which; `--stop-terminals` ends them.
+  [terminals](terminal.md) refuses too, and says which; `--stop-terminals` ends them.
 - `--no-descendants` archives only the thread and leaves its children as they are.
 - **Progress.** An archive that takes longer than 300 ms (removing large worktrees, agents slow to
   let go of their sessions) shows a live list on a terminal: each thread with its step (waiting,
@@ -155,4 +155,4 @@ The `orchestration` plugin is an ordinary plugin on the public API (permissions 
 From inside an agent `--thread` can be omitted: by default it is the agent's own thread.
 `qcc command list` shows the commands of all plugins.
 
-How skills are offered, turned on and off is described in [Skills](agents.md#skills).
+How skills are offered, turned on and off is described in [Skills](skills.md).

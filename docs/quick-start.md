@@ -1,6 +1,7 @@
 # Quick start
 
-This page assumes qcc and at least one agent are installed (see [Installation](installation.md)).
+Start your first threads, from the app and from the CLI. This page assumes qcc and at least one agent
+are installed (see [Installation](installation.md)).
 No agent yet? The built-in `echo` provider is a test agent that answers without any account; in the
 app it is hidden until **Show example plugins** is turned on in the settings.
 
@@ -27,28 +28,14 @@ qcc project import --recent           # those used in the last 30 days; --all fo
 qcc project import ~/src/shop-api     # the folders you name
 ```
 
-Only folders are taken: a path, a name, a time and a count of sessions. Conversations are not
-imported, and the agents' files and settings are not changed. A git worktree counts as its
-repository, and folders that are gone, temporary folders, your home folder and `/` are left out.
-What each agent can tell differs:
-
-| Agent | Where its folders come from | What is missing |
-| --- | --- | --- |
-| Claude Code | the folder names in `~/.claude.json` and its session files | time and count of a folder known from `~/.claude.json` alone |
-| Codex | its latest 500 session files and the folders in `config.toml` | time and count of a folder known from `config.toml` alone |
-| opencode | `opencode api --standalone GET /api/project`, which opencode logs like any run of it | number of sessions |
-| DeepSeek Harness | `~/.dsh/storages/workspace.json` | |
-| Antigravity | `~/.gemini/projects.json` and Antigravity's list of last conversations | number of sessions; the time of a folder without a last conversation |
-| Cursor | nowhere: it keeps chats under hashes and slugs that do not say which folder | every folder |
-
-Only installed agents are asked. One that cannot answer is named in a warning, and the others are
-listed all the same.
+Only folders are taken, not conversations, and the agents' files are not changed. What each agent
+can tell about its folders is in [Importing projects](projects-and-worktrees.md#importing-projects).
 
 ## In the app
 
 1. Open the app. It starts the daemon if none is running.
 2. Press `Ctrl+N` for a new thread. Pick the directory (or a project and its folder), the agent,
-   the model, the effort and the [permission mode](agents.md#permission-mode). Turn on the
+   the model, the effort and the [permission mode](permissions.md). Turn on the
    worktree switch to give the thread a git worktree of its own, so the agent does not touch your
    checkout.
 3. Write the first message. The timeline shows what the agent does as it does it: messages,
@@ -57,10 +44,10 @@ listed all the same.
    in the sidebar; answer it in the thread.
 5. Write the next message while the agent works: it is queued for the next turn, or, with
    **Steer**, mixed into the running one.
-6. For a worktree thread, look at the **Changes** tab, comment on lines if something should be
-   different, then **Apply to …** or **Merge** the work into your checkout.
+6. For a worktree thread, open [Changes](side-panel.md#changes) in the side panel, comment on lines
+   if something should be different, then **Apply to …** or **Merge** the work into your checkout.
 
-Everything the app shows is described in [Desktop app](desktop.md).
+The rest of the app is described in [Desktop app](desktop.md).
 
 ## From the CLI
 
@@ -92,9 +79,6 @@ qcc interaction resolve <thread-id> <interaction-id> --answer 0 --answer 1,2 --a
 Several questions asked together take one `--answer` per question, in order: option ids separated
 by commas, `=` and words of your own, or both (`1=but only on weekdays`). `qcc thread show` lists
 each question with its options' ids.
-
-```sh
-```
 
 ### Work in a worktree
 

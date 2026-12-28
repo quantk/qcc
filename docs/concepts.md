@@ -25,8 +25,8 @@ directory. It has a state:
 | `failed`   | the agent's session could not be started or died with an error           |
 | `archived` | put away: its session is released, its worktree removed, its timeline kept |
 
-A thread also has a provider, model, effort and [permission mode](agents.md#permission-mode), all
-of which can change between turns ([Switching agent and model](agents.md#switching-agent-and-model)),
+A thread also has a provider, model, effort and [permission mode](permissions.md), all
+of which can change between turns ([Switching agent and model](models.md#switching-agent-and-model)),
 and optionally a project, an environment and a parent.
 
 ## Turns and sessions
@@ -34,13 +34,13 @@ and optionally a project, an environment and a parent.
 A **turn** is one round of work: it starts with a message to the agent (or a command such as
 compaction) and ends when the agent is done, fails or is interrupted. A message sent while a turn
 runs is **queued** for the next turn, or **steered** into the running one when the provider can do
-that ([Messages during a turn](agents.md#messages-during-a-turn)).
+that ([Messages during a turn](running-threads.md#messages-during-a-turn)).
 
 A **session** is the agent process and its conversation behind a thread. A thread keeps its session
 across turns and resumes it after a restart of the daemon. Starting a new conversation (`thread
 reset`) or switching to another agent starts a new session in the same thread; the new agent is
 given the conversation so far. A thread can also be **forked** from the end of any earlier turn into
-a new thread ([Forking a thread](agents.md#forking-a-thread)).
+a new thread ([Forking a thread](fork-and-rewind.md#forking-a-thread)).
 
 ## The timeline
 
@@ -50,7 +50,7 @@ Every thread has a **timeline**: the same kinds of items whatever the agent.
 - commands with their output and exit code;
 - file edits with their diffs, files read, searches;
 - tool calls, MCP tool calls included, skills put to use and sub-agents started;
-- the agent's task list as it stands ([Task list](agents.md#task-list));
+- the agent's task list as it stands ([Task list](running-threads.md#task-list));
 - **interactions**: approvals and questions the agent waits on, answered from the app or with
   `qcc interaction resolve`;
 - items of plugins' own kinds, drawn by the plugin's UI.
@@ -67,8 +67,7 @@ bridge), `agy` (`agy acp`, through the shared ACP bridge), `cursor` (`agent acp`
 shared ACP bridge), `dsh` (`dsh --profile acp`, DeepSeek Harness, through the same bridge), and
 `echo`, a test agent. A provider
 declares what its agent can do — the permission modes it enforces, steering, compaction, forking —
-and qcc offers only that. Models and effort levels are asked of the agent itself. See [Agents and
-sessions](agents.md).
+and qcc offers only that. Models and effort levels are asked of the agent itself. See [Agents](agents.md).
 
 ## Environments
 
@@ -108,15 +107,15 @@ manifest asks for. A plugin can add:
 - **settings**, shown in the app and checked by the daemon;
 - **screens, thread tabs and timeline items** in the desktop app.
 
-See [Writing a plugin](plugins.md).
+See [Using plugins](using-plugins.md) and [Writing a plugin](plugins.md).
 
 ## Shared setup
 
 What qcc keeps in the daemon reaches every agent, on top of the agent's own configuration:
 
 - **MCP servers** set up once in qcc are given to every session; one thread can turn some off
-  ([MCP servers](agents.md#mcp-servers)).
-- **Skills** offered by plugins ([Skills](agents.md#skills)).
+  ([MCP servers](mcp.md)).
+- **Skills** offered by plugins ([Skills](skills.md)).
 - **Per-agent settings**: the program's path, environment variables, default model, effort and
   permission mode ([Settings](agents.md#settings)).
 - **Secrets**: tokens and passwords agents use through `qcc secret exec` without seeing them

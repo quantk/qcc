@@ -2,50 +2,59 @@
 
 The same pages, with search, are on the website: <https://qcc.quantick.dev>.
 
-Getting started:
+**Start here**
 
-- [introduction.md](introduction.md) — what qcc is, what it does and how the pieces fit together.
-- [installation.md](installation.md) — the install script, the desktop bundles, building from
-  source, the agents, starting the daemon.
-- [quick-start.md](quick-start.md) — the first threads, from the app and from the CLI.
-- [concepts.md](concepts.md) — threads, turns, sessions, the timeline, providers, environments,
-  projects, parents and children, plugins.
+- [Introduction](introduction.md): what qcc is and how the pieces fit together.
+- [Installation](installation.md): the releases, Nix, building from source, the agents.
+- [Quick start](quick-start.md): the first threads, from the app and the CLI.
+- [Concepts](concepts.md): threads, turns, sessions, the timeline, providers.
 
-Guides and reference:
+**Desktop app**
 
-- [agents.md](agents.md) — supported agents, models, effort, switching agents, settings, MCP
-  servers, permission modes, queue and steer, reset and compaction, context breakdown, message
-  notes, attachments, skills.
-- [projects-and-worktrees.md](projects-and-worktrees.md) — projects, isolating threads in git
-  worktrees, delivering their work back, comments on changes.
-- [orchestration.md](orchestration.md) — agents starting agents through the CLI, mode
-  inheritance, `thread wait`, and the `orchestration` plugin (`handoff`, `review`).
-- [github.md](github.md) — the `github` plugin: pull requests of a thread's branch beside the
-  thread (checks, mergeability, reviews, unresolved review threads), github.com and GitHub
-  Enterprise, the token as a secret, how often it asks the API, the watch that wakes the agent
-  on failed checks, reviews and conflicts.
-- [gitlab.md](gitlab.md) — the `gitlab` plugin: merge requests of a thread's branch beside the
-  thread (pipeline, mergeability, approvals, open discussions), gitlab.com and self-hosted
-  instances, the token as a secret, how often it asks the API, the watch that wakes the agent on
-  a failed pipeline, comments and conflicts.
-- [secrets.md](secrets.md) — secrets agents use without seeing them: the keyring or a file,
-  global and project scopes, `qcc secret exec` with redacted output, `qcc secret ask` and the
-  hidden field in the app, redaction of values from every timeline, and what it does not protect.
-- [memory.md](memory.md) — one memory for every agent: entries agents save with `qcc memory`,
-  projects and the user, the index each session starts with, confirming, retracting and undoing,
-  and the agents' own memory turned off while it is on.
-- [automations.md](automations.md) — prompts the daemon sends an agent on a schedule (cron or
-  intervals): new thread or one thread per automation, overlapping and missed runs, history.
-- [remote-access.md](remote-access.md) — the app in a phone's browser in the local network:
-  turning it on, pairing devices with a QR code, revoking them, what it protects against and what
-  not (plain HTTP: for a network you trust), what the browser leaves out.
-- [desktop.md](desktop.md) — running the desktop app (`./dev desktop`, `./dev app`) and what each
-  screen, panel and shortcut does.
-- [cli.md](cli.md) — every `qcc` command and option, generated from the CLI itself.
-- [releasing.md](releasing.md) — making a release: the versions, the changelog, the tag, what the
-  release workflow builds.
-- [development.md](development.md) — dev commands, repository architecture, and recorded agent
-  traffic for bridge tests.
-- [plugins.md](plugins.md) — writing a plugin: host limits, plugin UI, commands, skills, threads,
-  following every thread, desktop notifications (the `notify` plugin), secrets and HTTP for
-  plugins, settings and permissions.
+- [Desktop app](desktop.md): the window, the thread list, new threads, projects, notifications.
+- [A thread in the app](timeline.md): the timeline, the composer, replies, charts and diagrams.
+- [Side panel](side-panel.md): changes, line comments, files, Open in editor.
+- [Browser](browser.md): web pages beside the thread.
+- [Terminal](terminal.md): shells beside the thread.
+- [Keyboard](keyboard.md): every shortcut and the Vim mode.
+- [Settings and layout](settings.md): the settings screen, block layout, `qcc desktop`.
+
+**Agents**
+
+- [Agents](agents.md): supported agents, which are offered, settings, memory limits.
+- [Models and effort](models.md): picking a model and switching agents.
+- [Permission modes](permissions.md): what an agent may do without asking.
+- [Running threads](running-threads.md): queue and steer, task list, background work, sub-agents.
+- [Fork and rewind](fork-and-rewind.md): try again from an earlier reply.
+- [Context, limits and metrics](context-and-limits.md): context, subscription limits, spending.
+- [MCP servers](mcp.md): adding them, OAuth sign-in, status.
+- [Skills](skills.md): skills and slash commands.
+
+**Workflows**
+
+- [Projects and worktrees](projects-and-worktrees.md): projects, isolated worktrees, comments.
+- [Orchestration](orchestration.md): agents starting agents.
+- [Automations](automations.md): prompts on a schedule.
+- [Memory](memory.md): one memory for every agent.
+- [Secrets](secrets.md): tokens agents use without seeing them.
+- [Remote access](remote-access.md): the app in a phone's browser.
+
+**Integrations**
+
+- [GitHub](github.md): pull requests of a thread's branch.
+- [GitLab](gitlab.md): merge requests of a thread's branch.
+
+**Plugins**
+
+- [Using plugins](using-plugins.md): installing, permissions, turning them on and off.
+- [Writing a plugin](plugins.md): the SDK, UI, commands, skills, secrets and HTTP.
+- [Provider plugins](provider-plugins.md): what an agent provider declares.
+
+**Reference**
+
+- [CLI reference](cli.md): every `qcc` command and option.
+
+**Development**
+
+- [Development](development.md): dev commands, architecture, the website.
+- [Releases](releasing.md): versions, changelog, tags.

@@ -1,6 +1,7 @@
 # Development
 
-Instructions for coding agents working on the repository are in [AGENTS.md](../AGENTS.md).
+Working on qcc itself: dev commands, the desktop app, the architecture and the website. Instructions
+for coding agents are in [AGENTS.md](../AGENTS.md).
 
 ## Dev commands
 
@@ -27,8 +28,50 @@ Inside `nix develop` the same is available as `make run|demo|check|test|clean`.
 Every `qcc` command has `--json`. Outside `./dev` the data lives in `~/.local/share/qcc`
 (`QCC_DATA_DIR`), and the socket is `$XDG_RUNTIME_DIR/qcc/qccd.sock` (`QCC_SOCKET`).
 
-How `./dev desktop` differs from `./dev app` is described in
-[Desktop app](desktop.md#running-it).
+## Running the desktop app
+
+```sh
+./dev desktop   # build and open the app; the daemon starts by itself
+./dev app       # the same for daily use: a release build, updated when the command is run again
+```
+
+`./dev desktop` is for development: Vite with hot reload, a debug build, data in `./.dev`.
+
+`./dev app` is for using the app. It builds a release with the frontend inside (no dev server, so
+editing the sources reloads nothing) and installs `qccd`, `qcc` and the window (`window/`) into
+`~/.local/lib/qcc` (another location: `QCC_APP_DIR`).
+
+- The data lives where an installed qcc keeps it: `~/.local/share/qcc`, with the socket
+  `$XDG_RUNTIME_DIR/qcc/qccd.sock`, apart from `.dev`. So builds in the repository, and the agents
+  that run them, do not restart the working daemon.
+- Running `./dev app` again rebuilds, replaces only the files that changed, restarts the daemon of
+  the old build (if agents are working in it, it asks first) and reopens the window. If everything is
+  up to date and the window is open, it touches nothing.
+- To open the app without building, run `~/.local/lib/qcc/qcc-app` (a wrapper with what the app needs
+  around it on Nix, suitable for a launcher). The CLI of the working daemon is
+  `~/.local/lib/qcc/qcc`.
+
+Released builds (`.deb`, AppImage, `.dmg` with `qccd` and `qcc` inside) are described in
+[Installation](installation.md#installing-a-release).
+
+## Backend and protocol types
+
+Electron's main process (`apps/desktop/electron`) is a thin proxy: it keeps one connection to `qccd`,
+passes requests and notifications through as they are, and starts the daemon itself if it is not
+running. What it does on its own is what a page cannot: show system notifications, open files, links
+and editors, show the file dialog, ask for the latest release. The daemon outlives the window.
+
+TypeScript types are generated from `qcc-protocol` (`apps/desktop/src/api/protocol.gen.ts`); a test
+fails if the file is out of date:
+
+```sh
+QCC_UPDATE_TS=1 cargo test -p qcc-protocol --test typescript   # regenerate
+nix develop .#desktop -c ./scripts/check-desktop.sh            # tsc, vitest, build
+```
+
+The interface is modular: everything except the window frame is a contribution to a registry of
+extension points. How to add a screen, a thread tab, a timeline item renderer or a command is
+described in [apps/desktop/README.md](../apps/desktop/README.md).
 
 ## Architecture
 
@@ -130,7 +173,7 @@ QCC_UPDATE_GOLDEN=1 cargo test -p provider-claude-code --test conformance
 [Astro Starlight](https://starlight.astro.build) project, and its pages are the files of `docs/`.
 They are not copied: `site/src/content/docs` is a link to `docs/`, and `site/src/lib/docs.mjs`
 takes each page's title from its `# heading`, its description from the first paragraph, and turns
-links between the files (`agents.md#permission-mode`) into links between pages. A link to a file
+links between the files (`permissions.md#permission-mode`) into links between pages. A link to a file
 outside `docs/` goes to the file on GitHub. So write `docs/` for GitHub as before, without
 frontmatter; a new page also needs its place in the sidebar, in `site/astro.config.mjs`.
 `docs/README.md` is GitHub's index of the folder and is not a page; the landing page is
@@ -144,6 +187,11 @@ of the file); a test fails while it is out of date.
 ```
 
 The build fails on a link to a page or a heading that does not exist (starlight-links-validator).
+
+When a section moves to another page, old links from outside must still arrive. A fragment never
+reaches the server, so `site/src/lib/moved.mjs` maps each old anchor of a page to its new address,
+and a small script on that page follows it. The build fails if a target does not exist, or if the old
+page still has the anchor.
 Search is Pagefind's index, made by the build, so it works in `build` + `preview`, not in `dev`.
 
 `.github/workflows/site.yml` builds the site on pull requests and pushes to `main` that touch
@@ -172,5 +220,6 @@ nix build .#desktop
 `.github/workflows/nix.yml` builds both packages on pull requests and on `main`, so a stale hash
 shows up there. The app runs on nixpkgs' Electron, whose version the `electron` package in
 `apps/desktop/package.json` follows; `nix/desktop-env.nix` is what it needs around it, for the
-package and for `./dev app`. The packages skip the test suite (`doCheck = false`): it runs in `./dev check`, and
-much of it starts daemons and git repositories that a build sandbox is not meant for.
+package and for `./dev app`. The packages skip the test suite (`doCheck = false`): it runs in
+`./dev check`, and much of it starts daemons and git repositories that a build sandbox is not meant
+for.

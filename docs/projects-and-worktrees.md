@@ -1,5 +1,8 @@
 # Projects and worktrees
 
+Group threads by project, and give a thread its own git worktree so agents do not get in each
+other's way or yours. This page also covers reviewing and commenting on what they changed.
+
 ## Projects
 
 A project is a name and several repositories or folders. Threads are grouped by project: in the
@@ -11,7 +14,7 @@ qcc project add-folder Shop ~/src/shop-infra      # remove-folder, rename, delet
 qcc project icon Shop shopping-cart --color teal    # an icon of the app's set, an emoji, or none
 qcc project color Shop violet                       # the background in the app's sidebar, or none
 qcc project list
-qcc project import                                # projects from the folders your agents were used in
+qcc project import                                # projects from the folders your agents were used in (below)
 qcc thread spawn --project Shop --cwd ~/src/shop-web --provider codex --prompt '…'
 qcc thread project <thread-id> Shop               # or none to remove it from the project
 ```
@@ -26,7 +29,7 @@ qcc thread project <thread-id> Shop               # or none to remove it from th
   created), and the agent sees the other folders by default, as in Codex desktop: Claude Code gets
   them through `--add-dir`, Codex as additional sandbox directories (`writable_roots`) and a
   mention in the instructions, opencode as a list at the start of the session. The rest of the disk
-  is not forbidden: the [permission mode](agents.md#permission-mode) decides what is allowed
+  is not forbidden: the [permission mode](permissions.md) decides what is allowed
   without asking. Folders are read when a session starts, so project changes reach the agent with
   the next session.
 
@@ -48,7 +51,36 @@ or `{"kind": "emoji", "emoji": "🛒"}`, absent when there is none. In `project.
 (`"violet"`), absent when there is none, and `project.update` treats it the same way.
 
 The app groups threads outside projects by directory. Such a group can be turned into a project
-with one button.
+with one button. [Projects in the app](desktop.md#projects) covers the sidebar and the project dialog.
+
+### Importing projects
+
+The folders you worked in with your agents can become projects: at the
+[first-run setup](quick-start.md#bring-your-projects), in the app with **Import projects…**
+(Settings → Setup or the palette), or from the CLI:
+
+```sh
+qcc project import                    # list what was found; asks which to take in a terminal
+qcc project import --recent           # those used in the last 30 days; --all for every one
+qcc project import ~/src/shop-api     # the folders you name
+```
+
+Only folders are taken: a path, a name, a time and a count of sessions. Conversations are not
+imported, and the agents' files and settings are not changed. A git worktree counts as its
+repository, and folders that are gone, temporary folders, your home folder and `/` are left out.
+What each agent can tell differs:
+
+| Agent | Where its folders come from | What is missing |
+| --- | --- | --- |
+| Claude Code | the folder names in `~/.claude.json` and its session files | time and count of a folder known from `~/.claude.json` alone |
+| Codex | its latest 500 session files and the folders in `config.toml` | time and count of a folder known from `config.toml` alone |
+| opencode | `opencode api --standalone GET /api/project`, which opencode logs like any run of it | number of sessions |
+| DeepSeek Harness | `~/.dsh/storages/workspace.json` | |
+| Antigravity | `~/.gemini/projects.json` and Antigravity's list of last conversations | number of sessions; the time of a folder without a last conversation |
+| Cursor | nowhere: it keeps chats under hashes and slugs that do not say which folder | every folder |
+
+Only installed agents are asked. One that cannot answer is named in a warning, and the others are
+listed all the same.
 
 ## Worktree
 
@@ -203,7 +235,7 @@ changes.
 
 - **Checkpoints**: before each turn the plugin saves the files of the thread's checkout under
   `refs/qcc/checkpoints/<thread>/`, so a fork can start from the files of an earlier turn (see
-  [Going back to the files of a turn](agents.md#going-back-to-the-files-of-a-turn)).
+  [Going back to the files of a turn](fork-and-rewind.md#going-back-to-the-files-of-a-turn)).
 
 All of this is done by an ordinary plugin, `plugins/env-git-worktree`, with permissions for `git`,
 `bash` and `rmdir`. The core knows nothing about git: an environment declares `custom-placement`,
@@ -212,11 +244,11 @@ asked to save and restore them.
 
 ## Comments on changes
 
-You can leave comments on lines of what a thread changed, as in a code review: in the app on the
-Changes tab, or from the CLI. A comment remembers the file, the line number (in the new code or,
-for a deleted line, in the old code) and the line's text, so it can be found after the code has
-moved. Comments are stored in the daemon's journal, separately for each thread, and are deleted
-together with the thread.
+You can leave comments on lines of what a thread changed, as in a code review: in the app's
+[Changes](side-panel.md#line-comments) tab, or from the CLI. A comment remembers the file, the line
+number (in the new code or, for a deleted line, in the old code) and the line's text, so it can be
+found after the code has moved. Comments are stored in the daemon's journal, separately for each
+thread, and are deleted together with the thread.
 
 ```sh
 qcc comment add --thread <id> src/lib.rs 42 "this needs a timeout"   # --old: a line of the old code

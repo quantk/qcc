@@ -58,5 +58,6 @@ explained in [Concepts](concepts.md).
 
 - [Installation](installation.md): the install script, the desktop bundles, building from source.
 - [Quick start](quick-start.md): the first threads, from the app and from the CLI.
-- [Desktop app](desktop.md): what every screen and panel does.
+- [Desktop app](desktop.md): the window, and a page for each part of it.
+- [Agents](agents.md): which agents are supported, their models and permissions.
 - [CLI reference](cli.md): every `qcc` command and option.

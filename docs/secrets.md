@@ -28,7 +28,7 @@ qcc secret rm GITLAB_TOKEN --global
   secrets and the project's; outside threads, all of them.
 - Deleting a project deletes its secrets.
 - In the app, global secrets are managed in Settings → Secrets, and a project's own on the Secrets
-  tab of its settings ([desktop](desktop.md#secrets)).
+  tab of its settings ([below](#in-the-app)).
 
 ## Where the values are kept
 
@@ -43,7 +43,7 @@ qcc secret rm GITLAB_TOKEN --global
 - When the keyring appears later (Secret Service was turned on), the next start moves the values
   from the file into it and deletes the file.
 - The tokens of MCP servers qcc signs in to are kept in the same store, under `mcp/<server>`
-  ([agents](agents.md#servers-that-sign-in-with-oauth)); they are not secrets of their own and
+  ([MCP servers](mcp.md#servers-that-sign-in-with-oauth)); they are not secrets of their own and
   `qcc secret list` does not show them.
 - Names, scopes and times are kept apart from the values, in `<data>/secrets/index.json`, so
   listing secrets never needs the keyring. The journal (`qcc.db`) never holds a value.
@@ -99,11 +99,10 @@ run inside an agent's thread (or with `--thread <id>`):
 
 - The thread waits on a request, like a question to the user: it is "waiting" in the sidebar and
   `qcc thread list --state waiting`, and the notifications plugin says so.
-- The app shows a card with the agent's prompt, the scope, a password field and **Save** and
-  **Decline** (in the timeline and the lineage view). From a
-  terminal: `qcc secret answer <thread> <interaction>` reads the value like `set` does;
-  `--decline` refuses. `qcc interaction resolve … --cancel` declines too, but a value cannot be
-  given through `interaction resolve`, whose answer the timeline records.
+- The app shows a card with the agent's prompt, a password field and **Save** and **Decline** ([in
+  the app](#in-the-app)). From a terminal: `qcc secret answer <thread> <interaction>` reads the
+  value like `set` does; `--decline` refuses. `qcc interaction resolve … --cancel` declines too, but
+  a value cannot be given through `interaction resolve`, whose answer the timeline records.
 - The value goes to the store before the request is resolved. The timeline records only
   "secret NAME stored" or "declined" (the resolution `{"type": "selected", "option_id": "stored"}`
   or `"declined"`).
@@ -115,6 +114,24 @@ run inside an agent's thread (or with `--thread <id>`):
   away. Agents are told to run `ask` in the foreground with a long timeout.
 - Without `--project`/`--global` the secret is stored in the thread's project, or global outside
   projects.
+
+## In the app
+
+**Settings → Secrets** manages the global secrets. A row shows the name, when the value was last set
+and which projects have their own of that name. **Add** asks for a name and the value in a password
+field; the pencil sets a new value, the bin deletes the secret after a confirmation. A value is never
+shown, not even after saving. The box on top says where the daemon keeps values. Below, "Projects"
+lists the projects with secrets of their own; **Manage** opens a project's settings.
+
+A project's settings (the "project settings" button in the sidebar) have a **Secrets** tab with the
+project's own secrets, each marked when it overrides a global one, with the same actions; a secret
+added there belongs to the project. A folded list shows the global secrets the project's threads
+inherit. A project being created has no such tab yet. The palette has "Add a secret" (global or a
+project, preset to the open thread's), "Secrets" and "Secrets of this thread's project".
+
+When an agent asks for a secret, the thread waits as for a question, and a card shows the agent's
+explanation, the scope, a password field, **Save** and **Decline**, in the timeline and in the lineage
+view. Once answered, the timeline keeps one line: "Secret NAME stored", "declined" or "not answered".
 
 ## Redaction in timelines
 

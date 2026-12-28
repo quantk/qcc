@@ -19,8 +19,8 @@ qcc automation remove "Morning summary"    # its threads stay
 Without `--provider` the automation uses the agent of the session the command runs in (an agent
 asked to "do this every hour" makes the automation with its own agent), else the default provider
 of `qcc settings`; without `--cwd`, the current directory. An automation is named by its id
-(`aut_…`) or its exact name. Every command takes `--json`. In
-the desktop app the same lives on the **Automations** screen ([desktop.md](desktop.md)).
+(`aut_…`) or its exact name. Every command takes `--json`. The app has the same on its
+[Automations screen](#in-the-app).
 
 ## Schedules
 
@@ -92,13 +92,27 @@ and the thread. How the agent's work went is the thread's to tell: open it, or
 `qcc thread wait <id>` for its last answer. Removing an automation removes its history; its
 threads stay.
 
-## How it is built
+## In the app
 
-Automations live in the daemon's core, next to projects and settings, rather than in a plugin.
-An automation is the user's own standing request: what it does on each run is what a client does
-(`thread.spawn`, `thread.send`) with the user's authority, and the daemon owns the journal where
-its definition and history belong. Nothing about it is specific to an agent; the core does not
-look at which provider an automation uses. The API is `automation.list`, `automation.create`,
-`automation.update`, `automation.set_enabled`, `automation.delete`, `automation.run` and
-`automation.runs`; a client that watches threads is also told `automations.updated` whenever an
-automation changes or runs.
+The **Automations** screen (calendar-clock icon) and the palette ("Automations", "New automation")
+show a card per automation: name, schedule (in words on hover for the simple shapes), prompt, agent,
+model and directory, when it runs next (or that it is off) and how its latest run went. Buttons run it
+now (a run that starts a thread opens it; a skipped one says why), edit it and delete it; the switch
+turns its schedule on and off, and an automation that is off still runs by hand. **Recent runs**
+unfolds the last 20 runs with when, why, what came of it and a link to the thread.
+
+The dialog for a new or changed automation takes a name, a schedule (the buttons fill in examples), the
+prompt, the agent, model, effort and permission mode, the directory (typed, picked from a project's
+folders or browsed), a separate git worktree for each run, a new thread or one continued, what to do
+while the previous run is at work (skip, or run alongside or queue), whether to make up for a missed
+run, and whether it is on. What the daemon refuses (a schedule it cannot read, a directory that does
+not exist) is shown in the dialog.
+
+A thread an automation started has a button with its name in the header; it opens the screen with
+that automation's runs unfolded.
+
+## Protocol
+
+The daemon's methods are `automation.list`, `automation.create`, `automation.update`,
+`automation.set_enabled`, `automation.delete`, `automation.run` and `automation.runs`. A client that
+watches threads is also told `automations.updated` whenever an automation changes or runs.

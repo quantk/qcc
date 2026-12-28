@@ -89,7 +89,8 @@ The desktop bundles can be installed by hand as well. They carry their own `qccd
   `qcc` and `qccd` in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it; this
   needs FUSE's `fusermount`). On Debian and Ubuntu take the `.deb`: it needs nothing else for
   [the sandbox](#the-sandbox-on-ubuntu).
-- **macOS (Apple silicon):** `qcc_<version>_aarch64.dmg`. After copying the app to Applications, clear the quarantine flag:
+- **macOS (Apple silicon):** `qcc_<version>_aarch64.dmg`. After copying the app to Applications,
+  clear the quarantine flag:
 
   ```sh
   xattr -d com.apple.quarantine /Applications/qcc.app
@@ -161,10 +162,10 @@ In a flake of your own (NixOS or Home Manager):
 `overlays.default` adds `qcc` and `qcc-desktop` to `pkgs` for those who prefer overlays.
 
 `nix flake update qcc` moves to the latest `main`. To stay on a release, pin its tag:
-`url = "github:quantk/qcc/vX.Y.Z"` (or `nix profile install github:quantk/qcc/vX.Y.Z`), and
-change the tag to update. Where user namespaces are turned off, NixOS needs
-`security.chromiumSuidSandbox.enable = true` for the app's sandbox. The packages first appear in the release after 0.4.0; older tags have
-none.
+`url = "github:quantk/qcc/vX.Y.Z"` (or `nix profile install github:quantk/qcc/vX.Y.Z`), and change
+the tag to update. Where user namespaces are turned off, NixOS needs
+`security.chromiumSuidSandbox.enable = true` for the app's sandbox. The packages first appear in the
+release after 0.4.0; older tags have none.
 
 The app starts the `qccd` from its own package when no daemon is running, and that daemon hands
 agents the `qcc` next to it, so `PATH` does not matter. qcc has no updater of its own: a Nix
@@ -180,25 +181,27 @@ git clone https://github.com/quantk/qcc.git && cd qcc
 ```
 
 The CLI of that build is `~/.local/lib/qcc/qcc`; put the directory on your `PATH` to call it as
-`qcc`. Running `./dev app` again rebuilds and updates it; see [Desktop app](desktop.md#running-it).
+`qcc`. Running `./dev app` again rebuilds and updates it; see
+[Running the desktop app](development.md#running-the-desktop-app).
 The other commands for working on qcc itself are in [Development](development.md).
 
 ## Installing the agents
 
 qcc does not bring an agent of its own. Install the agents you want and log in to them as usual:
 
-| Agent       | Program    | Provider      | Tested with                  |
-| ----------- | ---------- | ------------- | ---------------------------- |
-| Claude Code | `claude`   | `claude-code` | Claude Code 2.1.325, 2.1.332 |
-| Codex       | `codex`    | `codex`       | codex-cli 0.166.0            |
-| opencode    | `opencode` | `opencode`    | opencode 1.19.4              |
-| Antigravity | `agy`      | `agy`         | Antigravity CLI 1.5.27       |
-| Cursor      | `agent`    | `cursor`      | Cursor Agent 2026.12.15      |
-| DeepSeek Harness | `dsh` | `dsh`         | DeepSeek Harness 0.3.0-rc.5  |
+| Agent | Program |
+| --- | --- |
+| Claude Code | `claude` |
+| Codex | `codex` |
+| opencode | `opencode` |
+| Antigravity | `agy` |
+| Cursor | `agent` |
+| DeepSeek Harness | `dsh` |
 
 qcc finds them in `PATH`, or you can point it at a binary in the settings (`qcc settings program`,
-or **Settings** in the app). How each one is driven is described in [Agents and
-sessions](agents.md); DeepSeek Harness has its own notes on signing in [there](agents.md#deepseek-harness).
+or **Settings** in the app). The versions qcc was tested with and what is special about each agent are
+in [Agents](agents.md#supported-agents); DeepSeek Harness has its own notes on
+[signing in](agents.md#signing-in).
 
 ## Starting the daemon
 

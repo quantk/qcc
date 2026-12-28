@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { tallyChildren, tallyLabel, tallyParts } from "../../state/lineage";
-import { attentionOf, cardTime, threadTitle } from "../../state/selectors";
+import { attentionOf, cardTime, childStatus, threadTitle } from "../../state/selectors";
 import { childStateTone, threadTone, threadToneLabel } from "../../state/status";
 import { store, useApp } from "../../state/store";
 import { StatusDot } from "../../ui/kit";
@@ -12,7 +12,7 @@ import { useNow } from "../../util/useNow";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { cn } from "@/lib/utils";
-import { AGENTS, childStatus } from "./LineageViews";
+import { AGENTS } from "./LineageViews";
 
 export function ChildrenChip({ children }: { children: readonly Thread[] }) {
   const tally = useMemo(() => tallyChildren(children), [children]);

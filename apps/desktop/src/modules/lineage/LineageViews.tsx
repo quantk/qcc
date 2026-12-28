@@ -17,14 +17,7 @@ import {
   isNarrowed,
 } from "../../state/children";
 import { useChildFilter } from "./agentsView";
-import {
-  activityText,
-  attentionOf,
-  cardTime,
-  failureText,
-  providerName,
-  threadTitle,
-} from "../../state/selectors";
+import { attentionOf, cardTime, childStatus, providerName, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { childStateTone, threadTone, threadToneLabel } from "../../state/status";
 import { Choice, InteractionPrompt, StatusDot } from "../../ui/kit";
@@ -54,16 +47,6 @@ export function ParentLink({ parent }: { parent: Thread }) {
 }
 
 export const AGENTS = "agents";
-
-export function childStatus(thread: Thread): string {
-  const attention = attentionOf(thread);
-  if (attention === "active") return activityText(thread) || "Working";
-  if (attention === "waiting") return "Waiting for your answer";
-  if (attention === "failed") return failureText(thread);
-  if (thread.last_turn_status === "interrupted") return "Stopped";
-  if (!thread.last_turn_status) return "Not started";
-  return thread.activity?.kind === "agentMessage" && thread.activity.detail ? thread.activity.detail : "Done";
-}
 
 /** Same as the sidebar rows' dots. */
 export function ChildrenView({ parent }: { parent: Thread }) {

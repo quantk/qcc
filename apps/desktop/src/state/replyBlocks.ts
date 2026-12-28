@@ -81,12 +81,13 @@ export function codeIn<N>({ text, pieces }: Words<N>): { start: number; end: num
 }
 
 type Point = { offset?: number; column?: number };
-type HastNode = {
+export type HastNode = {
   type: string;
   tagName?: string;
   value?: string;
   children?: HastNode[];
   position?: { start: Point; end: Point };
+  properties?: Record<string, unknown>;
 };
 
 export const HAST: Tree<HastNode> = {
@@ -115,12 +116,13 @@ function sourceOf(chunk: string, { nodes }: Block<HastNode>): string {
 
 const wordsRaw = (node: HastNode): string => node.value ?? (node.children ?? []).map(wordsRaw).join("");
 
-function parsed(chunk: string): HastNode[] {
+/** The tree of a text, by the parser that draws replies. */
+export function parseMarkdown(chunk: string): HastNode[] {
   let root: HastNode | null = null;
   const keep = () => (tree: unknown) => {
     root = tree as HastNode;
   };
-  // A function without hooks, so the very parser that draws replies can be asked for its tree.
+  // A function without hooks, so it can be asked for its tree outside a component.
   ReactMarkdown({ children: chunk, remarkPlugins: [remarkGfm], rehypePlugins: [keep] as Options["rehypePlugins"] });
   return (root as HastNode | null)?.children ?? [];
 }
@@ -139,7 +141,7 @@ export function sourceBlocks(text: string): readonly SourceBlock[] {
       chunkOf.set(node, chunk);
       node.children?.forEach(spread);
     };
-    const children = parsed(chunk);
+    const children = parseMarkdown(chunk);
     children.forEach(spread);
     return children;
   });

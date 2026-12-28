@@ -7,7 +7,7 @@
 // is, and while a spawn still runs, how many threads it is about to create.
 
 import type { AgentWait, Item, StoppedTask, Thread } from "../api/protocol.gen";
-import { activityText, failureText } from "./selectors";
+import { activityText, failureText, saidText } from "./selectors";
 import { stoppedTitle, taskLabel, untoldStops } from "./stops";
 import { commandLabel } from "./shell";
 import { splitThreadIds } from "./threadRefs";
@@ -133,8 +133,7 @@ export function lastAction(thread: Thread): string {
       return "Not started";
     case "cancelled":
     case "completed": {
-      const said = thread.activity?.kind === "agentMessage" ? thread.activity.detail : "";
-      return said || (state === "cancelled" ? "Stopped" : "Done");
+      return saidText(thread) || (state === "cancelled" ? "Stopped" : "Done");
     }
   }
 }

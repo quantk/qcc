@@ -1,6 +1,7 @@
 import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util/format";
 import type { AgentListResult, PermissionMode, PluginInfo, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import { agentOf } from "./agents";
+import { plainLine } from "./plainLine";
 import { doing, progressText, todoProgress, todosOf } from "./todos";
 
 export function visiblePlugins(plugins: readonly PluginInfo[], showExamples: boolean): readonly PluginInfo[] {
@@ -239,6 +240,21 @@ export function rowStatus(thread: Thread, unread: boolean): RowStatus | null {
   return activity ? { text: activity, tone: "quiet" } : null;
 }
 
+/** The line of the agent's last reply, if that is the last thing it did. */
+export function saidText(thread: Thread): string {
+  return thread.activity?.kind === "agentMessage" ? plainLine(thread.activity.detail) : "";
+}
+
+export function childStatus(thread: Thread): string {
+  const attention = attentionOf(thread);
+  if (attention === "active") return activityText(thread) || "Working";
+  if (attention === "waiting") return "Waiting for your answer";
+  if (attention === "failed") return failureText(thread);
+  if (thread.last_turn_status === "interrupted") return "Stopped";
+  if (!thread.last_turn_status) return "Not started";
+  return saidText(thread) || "Done";
+}
+
 export function activityText(thread: Thread): string {
   if (!thread.activity) return "";
   const { kind, detail, status } = thread.activity;
@@ -246,16 +262,18 @@ export function activityText(thread: Thread): string {
   const path = relativePath(detail, thread.cwd);
   switch (kind) {
     case "agentMessage":
-      return detail || (status === "pending" ? "Writing…" : "");
+      return saidText(thread) || (status === "pending" ? "Writing…" : "");
     case "reasoning":
       return status === "pending" ? "Thinking…" : "Thought it over";
     case "plan":
-      return detail ? `Plan: ${detail}` : "Planning…";
+      return detail ? `Plan: ${plainLine(detail)}` : "Planning…";
     case "todos": {
       const progress = todoProgress(todosOf(thread));
       if (!progress.current) return `Tasks: ${progressText(progress)} done`;
       // An active form (`Running the tests`) reads on its own; a bare entry needs a label.
-      return progress.current.active_form?.trim() ? doing(progress.current) : `Task: ${progress.current.text}`;
+      return progress.current.active_form?.trim()
+        ? plainLine(doing(progress.current))
+        : `Task: ${plainLine(progress.current.text)}`;
     }
     case "command":
       return `Run ${detail}`;

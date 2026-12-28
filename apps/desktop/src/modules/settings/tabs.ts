@@ -7,6 +7,7 @@ export const SETTINGS = "settings";
 /** The built-in tabs; a section registered with `ui.settingsSection` is a tab under its own id. */
 export const GENERAL_TAB = "general";
 export const AGENTS_TAB = "agents";
+export const REVIEWS_TAB = "reviews";
 export const PLUGINS_TAB = "plugins";
 export const LAYOUT_TAB = "layout";
 

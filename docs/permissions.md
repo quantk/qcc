@@ -38,7 +38,8 @@ Requests addressed to you arrive in the timeline and are closed in the app or wi
 If a thread has a mode its agent no longer offers, its session starts in the nearest stricter mode
 the agent has (`accept-edits` becomes `ask`, which shows in the thread). A mode with nothing
 stricter (`read-only` for opencode) stops the start with an error until you pick another. A default
-mode in the agent's settings or an automation's mode is carried over the same way.
+mode in the agent's settings or an automation's mode is carried over the same way, and so is the
+[mode of reviews](reviews.md#what-it-may-do-unasked).
 
 ### Commands that only look
 
@@ -60,7 +61,7 @@ when it can enforce it, not just tell the agent.
 The mode is the `--permission-mode` flag. For `read-only` qcc uses `dontAsk` with only the reading
 tools (`Read`, `Grep`, `Glob`) and `Bash` limited to [commands that look](#commands-that-only-look),
 and `--restricted`, so that allow rules in your settings files cannot loosen it. Anything else is
-refused without a prompt.
+refused without a prompt, skills and MCP tools included.
 
 ### Codex
 

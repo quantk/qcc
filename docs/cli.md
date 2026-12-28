@@ -960,6 +960,7 @@ Show and change the daemon's settings: paths of agent programs, defaults and env
 - [`qcc settings default-provider`](#qcc-settings-default-provider) — The agent new threads get when none is named; `none` to unset.
 - [`qcc settings resume-after-limit`](#qcc-settings-resume-after-limit) — Whether a thread whose turn a usage limit cut off goes on by itself once the limit starts over (`on` or `off`). A thread can be set otherwise with `qcc thread auto-resume`.
 - [`qcc settings report-children`](#qcc-settings-report-children) — Whether a thread an agent started with a prompt tells that agent when it finishes, with a message qcc sends the parent (`on` or `off`; on unless set off). `qcc thread spawn --notify/--no-notify` sets one thread otherwise.
+- [`qcc settings reviews`](#qcc-settings-reviews) — How agents work on the changes you review.
 - [`qcc settings provider`](#qcc-settings-provider) — Defaults and environment of one agent's threads.
 
 ### qcc settings show
@@ -1010,6 +1011,16 @@ qcc settings report-children [OPTIONS] <STATE>
 ```
 
 - `<STATE>`
+
+### qcc settings reviews
+
+How agents work on the changes you review.
+
+```sh
+qcc settings reviews [OPTIONS]
+```
+
+- `--permission-mode <MODE>` — The permission mode of new reviews and of every new question; an agent without it gets the nearest stricter one it has. `default` for `auto`.
 
 ### qcc settings provider
 

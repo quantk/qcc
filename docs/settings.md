@@ -12,6 +12,7 @@ Open it with `Ctrl+,` or its button at the foot of the sidebar. Tabs are on the 
 | General | Appearance and behaviour |
 | Notifications | [Notifications on this device](remote-access.md#notifications-on-a-phone); only in a remote browser |
 | Agents | Which agents are offered and what their new threads start with |
+| Reviews | The [permission mode of reviews](reviews.md#what-it-may-do-unasked) |
 | Plugins | Each plugin, its permissions and settings |
 | Layout | [Block layout](#block-layout) |
 | Keyboard | [Vim mode](keyboard.md#vim-mode) and the list of keys |
@@ -25,7 +26,7 @@ Plugins and modules add their own tabs. A red mark on a tab tells of a problem i
 you turned on or made the default whose program is not found, or a plugin that cannot start. The
 screen opens on the tab it was left on while the window is open.
 
-Changes to the daemon's settings (default agent, agents, plugin settings) are kept as a draft
+Changes to the daemon's settings (default agent, agents, reviews, plugin settings) are kept as a draft
 across tabs until **Save** or **Discard** in the header. A change made meanwhile elsewhere, such as
 with `qcc settings`, shows at once, and saving the draft keeps it unless the draft changed the same
 value.

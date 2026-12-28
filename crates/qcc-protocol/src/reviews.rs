@@ -145,10 +145,11 @@ pub struct ReviewUpdateParams {
 method!(
     /// Ask the review's agent about some lines of the change, or about all of it. The
     /// question is a hidden thread under the review's (`Thread::question`), in the same
-    /// directory and in the strictest permission mode the agent has; the answer comes as
-    /// that thread's conversation, and `thread.send` asks further. It starts from the end
-    /// of the review's own conversation where there is one and the agent can fork it.
-    /// Several questions may be asked at once.
+    /// directory and in the permission mode the settings give reviews
+    /// (`ReviewSettings::permission_mode`); the answer comes as that thread's
+    /// conversation, and `thread.send` asks further. It starts from the end of the
+    /// review's own conversation where there is one and the agent can fork it. Several
+    /// questions may be asked at once.
     ReviewAsk, "review.ask", ReviewAskParams => ThreadResult
 );
 

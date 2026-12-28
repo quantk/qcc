@@ -134,7 +134,11 @@ impl Core {
         if review.is_none() {
             self.check_installed(&p.provider)?;
         }
-        if let Some(parent) = &parent {
+        // How loose a question may run is what the user set for reviews, not something the
+        // agent of the review hands on.
+        if let Some(parent) = &parent
+            && question.is_none()
+        {
             check_ceiling(parent, p.permission_mode)?;
         }
         self.check_skills(p.skills_enabled.iter().chain(&p.skills_disabled))?;
@@ -325,7 +329,10 @@ impl Core {
         Some(if supported.contains(&mode) { mode } else { mode.fit(&supported).unwrap_or(mode) })
     }
 
-    fn permission_modes(&self, provider: &ProviderId) -> Result<Vec<PermissionMode>, RpcError> {
+    pub(super) fn permission_modes(
+        &self,
+        provider: &ProviderId,
+    ) -> Result<Vec<PermissionMode>, RpcError> {
         self.provider_of(provider).map(|(_, info)| info.capabilities.permission_modes.clone())
     }
 
@@ -858,9 +865,7 @@ impl Core {
     ) -> Result<ThreadResult, RpcError> {
         let ThreadSetAgentParams { thread_id, provider, model, effort } = p;
         let supported = self.permission_modes(&provider)?;
-        // A review is as strict as its agent can be, whichever it is.
         let review = self.supervisor.thread(&thread_id).is_some_and(|t| t.review.is_some());
-        let strictest = if review { self.strictest_mode(&provider)? } else { None };
         // A thread that keeps its agent is only given another model.
         if self.supervisor.thread(&thread_id).is_some_and(|thread| thread.provider != provider) {
             self.check_installed(&provider)?;
@@ -872,12 +877,13 @@ impl Core {
             // A mode the new agent cannot enforce would fail every start. The nearest
             // stricter one keeps the user's intent; dropping the mode would hand the
             // thread to the agent's own configuration, which may allow anything.
-            if review {
-                events.extend(engine.set_permission_mode(strictest, now));
-            } else if let Some(mode) = engine.thread().permission_mode
+            if let Some(mode) = engine.thread().permission_mode
                 && !supported.contains(&mode)
             {
-                events.extend(engine.set_permission_mode(mode.fit(&supported), now));
+                // A review reads what someone else wrote, so it is never left to that
+                // configuration while the agent has any mode.
+                let strictest = supported.iter().min().copied().filter(|_| review);
+                events.extend(engine.set_permission_mode(mode.fit(&supported).or(strictest), now));
             }
             events.extend(engine.set_agent(provider, model, effort, now));
             events

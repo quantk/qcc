@@ -7,8 +7,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use qcc_domain::{
-    EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ReviewDetail, ReviewList,
-    ReviewScope, ReviewSourceInfo, ReviewState, Thread, ThreadEnvironment, ThreadId, ThreadReview,
+    EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ProviderId, ReviewDetail,
+    ReviewList, ReviewScope, ReviewSourceInfo, ReviewState, Thread, ThreadEnvironment, ThreadId,
+    ThreadReview,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -286,7 +287,7 @@ impl Core {
                 )
             })?;
         let params = ThreadSpawnParams {
-            permission_mode: self.strictest_mode(&p.provider)?,
+            permission_mode: self.review_mode(&p.provider)?,
             provider: p.provider,
             model: p.model,
             effort: p.effort,
@@ -309,13 +310,37 @@ impl Core {
         self.spawn_thread(params, SpawnOrigin::Review(Box::new(review), detail.fetch.clone()))
     }
 
-    /// Someone else's change is read, not worked on.
-    pub(super) fn strictest_mode(
+    /// The mode of a review's own thread. The change is read without its agent, so an
+    /// agent with nothing as strict as the settings ask is no reason to refuse it: the
+    /// thread is as strict as that agent can be.
+    fn review_mode(&self, provider: &ProviderId) -> Result<Option<PermissionMode>, RpcError> {
+        let supported = self.permission_modes(provider)?;
+        Ok(self.settings.reviews.mode().fit(&supported).or(supported.into_iter().min()))
+    }
+
+    /// The mode a question is asked in: the one the settings give reviews now, whatever
+    /// mode the review started in, or the nearest stricter one of the agent's.
+    pub(super) fn question_mode(
         &self,
-        provider: &qcc_domain::ProviderId,
+        provider: &ProviderId,
     ) -> Result<Option<PermissionMode>, RpcError> {
-        let (_, info) = self.provider_of(provider)?;
-        Ok(info.capabilities.permission_modes.iter().min().copied())
+        let supported = self.permission_modes(provider)?;
+        // An agent without modes always runs as its own configuration says.
+        if supported.is_empty() {
+            return Ok(None);
+        }
+        let wanted = self.settings.reviews.mode();
+        wanted.fit(&supported).map(Some).ok_or_else(|| {
+            RpcError::new(
+                codes::INVALID_PARAMS,
+                format!(
+                    "provider {provider} has no permission mode as strict as {:?}, which the \
+                     settings give reviews; pick another agent, or another mode in the Reviews \
+                     tab of the settings",
+                    wanted.as_str()
+                ),
+            )
+        })
     }
 
     /// Try again to make the directory of a review that has none, at the commit under

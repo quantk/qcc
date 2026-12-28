@@ -2468,11 +2468,33 @@ pub struct Settings {
     /// does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report_children: Option<bool>,
+    #[serde(default, skip_serializing_if = "ReviewSettings::is_unset")]
+    pub reviews: ReviewSettings,
 }
 
 impl Settings {
     pub fn reports_children(&self) -> bool {
         self.report_children.unwrap_or(true)
+    }
+}
+
+/// How agents work on the changes of others the user reviews.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSettings {
+    /// The mode of a review's thread and of each question asked from now on, in any
+    /// review. An agent without it gets the nearest stricter one it has. Absent:
+    /// `auto`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+}
+
+impl ReviewSettings {
+    pub fn mode(&self) -> PermissionMode {
+        self.permission_mode.unwrap_or(PermissionMode::Auto)
+    }
+
+    fn is_unset(&self) -> bool {
+        *self == Self::default()
     }
 }
 

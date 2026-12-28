@@ -96,13 +96,34 @@ Every question is a thread of its own, hidden from the list, in the directory of
 starts from the end of the review's own conversation if there is one and the agent can
 [fork](fork-and-rewind.md); otherwise it is told what the change is, which files it touches and which
 lines you picked. The author's title, description and code are passed as quoted text, not as
-instructions. It is the usual agent with the repository's own instructions (`AGENTS.md`), in the strictest
-[permission mode](permissions.md) it has. For Claude Code and Codex that is `read-only`, which limits
-its tools too: Claude Code reads and searches files and runs commands that only look, and cannot call
-its own skills or [MCP](mcp.md) tools. An agent without such a mode, such as opencode, asks you before
-it changes anything.
+instructions. It is your usual agent, with its skills and [MCP servers](mcp.md) and the repository's
+own instructions (`AGENTS.md`).
 
 Questions and answers are kept with the review: they outlive a restart and are archived with it.
+
+### What it may do unasked
+
+The [permission mode](permissions.md) of reviews is one setting for all of them: Settings →
+**Reviews**, or
+
+```sh
+qcc settings reviews --permission-mode ask      # `default` goes back to auto
+```
+
+It is `auto` until you choose another: the agent's own reviewer decides, and you are not asked. The
+setting holds for new reviews and for every question asked from then on, in reviews started earlier
+too. A question asked before keeps its mode.
+
+- An agent without the mode gets the nearest stricter one it has: with `auto`, Antigravity and
+  DeepSeek Harness run in `accept-edits`, opencode and Cursor in `ask`. The settings and the field you
+  type the question in say so.
+- If an agent has nothing as strict (`read-only` for opencode, Cursor and Antigravity), its questions
+  are refused until you choose another agent or mode.
+- In `read-only` Claude Code cannot use its skills and MCP servers.
+
+In every mode the agent is told to change nothing and to send nothing to the author; asked for a
+change, it is to say what it would change. That is an instruction, not a lock: only `read-only`
+enforces it. In `ask` a change it tries comes to you as a request under the lines.
 
 ## New commits
 

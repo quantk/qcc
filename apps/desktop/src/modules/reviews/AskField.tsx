@@ -3,9 +3,11 @@ import { useEffect, useRef } from "react";
 import type { Thread, ThreadId } from "../../api/protocol.gen";
 import { type AskDraft, askDraft, setAskDraft } from "../../state/askDrafts";
 import { placeName, placeProblem } from "../../state/codePlace";
+import { questionMode, reviewMode, reviewModeChoices } from "../../state/reviewMode";
 import { CHANGE_PRESETS, PRESETS } from "../../state/reviewQuestions";
-import { modeLabel } from "../../state/selectors";
-import { store } from "../../state/store";
+import { findProvider, modeLabel } from "../../state/selectors";
+import { store, useApp } from "../../state/store";
+import { REVIEWS_TAB, openSettings } from "../settings/tabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -51,10 +53,12 @@ export function AskField({ thread, draft }: { thread: Thread; draft: AskDraft })
     return () => cancelAnimationFrame(frame);
   }, [place]);
 
-  const problem = place && placeProblem(place);
+  const wanted = useApp((state) => reviewMode(state.settings?.settings));
+  const provider = useApp((state) => findProvider(state.allPlugins, thread.provider));
+  const { mode, note, problem: unfit } = questionMode(wanted, provider);
+  const problem = (place && placeProblem(place)) ?? unfit;
   const error = problem ?? draft.error;
   const about = place ? placeName(place) : "About the whole change";
-  const mode = thread.permission_mode ? modeLabel[thread.permission_mode].toLowerCase() : null;
   return (
     <div ref={box} className="flex flex-col gap-2">
       <Textarea
@@ -91,7 +95,23 @@ export function AskField({ thread, draft }: { thread: Thread; draft: AskDraft })
               {error}
             </span>
           ) : (
-            [about, "the agent can open any file", mode, "Enter to ask"].filter(Boolean).join(" · ")
+            <>
+              {about} · the agent can open any file ·{" "}
+              {mode && (
+                <>
+                  <Button
+                    variant="link"
+                    className="h-auto p-0 text-xs font-normal text-muted-foreground underline"
+                    title={`${reviewModeChoices().find(({ value }) => value === mode)?.detail}. Change it in Settings → Reviews`}
+                    onClick={() => openSettings(REVIEWS_TAB)}
+                  >
+                    {modeLabel[mode].toLowerCase()}
+                  </Button>
+                  {note && ` (${note})`} ·{" "}
+                </>
+              )}
+              Enter to ask
+            </>
           )}
         </span>
         <Button variant="ghost" size="sm" onClick={close}>

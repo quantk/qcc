@@ -28,6 +28,13 @@ pub(crate) enum SettingsCommand {
     /// finishes, with a message qcc sends the parent (`on` or `off`; on unless set
     /// off). `qcc thread spawn --notify/--no-notify` sets one thread otherwise.
     ReportChildren { state: String },
+    /// How agents work on the changes you review.
+    Reviews {
+        /// The permission mode of new reviews and of every new question; an agent
+        /// without it gets the nearest stricter one it has. `default` for `auto`.
+        #[arg(long, value_name = "MODE")]
+        permission_mode: Option<String>,
+    },
     /// Defaults and environment of one agent's threads.
     Provider {
         provider: String,
@@ -74,6 +81,7 @@ pub(crate) async fn run(
             if !settings.reports_children() {
                 out("report finished children  off");
             }
+            out(format!("reviews  permission mode {}", settings.reviews.mode().as_str()));
             for program in &programs {
                 let at = match (&program.path, &program.error) {
                     (Some(path), _) => path.clone(),
@@ -129,6 +137,11 @@ pub(crate) async fn run(
                 other => anyhow::bail!("{other:?} is not `on` or `off`"),
             };
         }
+        SettingsCommand::Reviews { permission_mode } => {
+            if let Some(mode) = permission_mode {
+                settings.reviews.permission_mode = parse_mode(&mode)?;
+            }
+        }
         SettingsCommand::Provider {
             provider,
             model,
@@ -146,10 +159,7 @@ pub(crate) async fn run(
                 defaults.effort = (effort != "default").then_some(effort);
             }
             if let Some(mode) = permission_mode {
-                defaults.permission_mode = match mode.as_str() {
-                    "default" => None,
-                    mode => Some(mode.parse::<PermissionMode>().map_err(anyhow::Error::msg)?),
-                };
+                defaults.permission_mode = parse_mode(&mode)?;
             }
             for pair in env {
                 let (name, value) =
@@ -175,4 +185,12 @@ pub(crate) async fn run(
         print_json(&result)?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `None` for `default`.
+fn parse_mode(mode: &str) -> anyhow::Result<Option<PermissionMode>> {
+    match mode {
+        "default" => Ok(None),
+        mode => mode.parse().map(Some).map_err(anyhow::Error::msg),
+    }
 }

@@ -1,5 +1,5 @@
 //! Questions about a change under review. Each is a hidden thread under the review's,
-//! in the same directory and in the strictest mode its agent has, so several run at
+//! in the same directory and in the mode the settings give reviews, so several run at
 //! once, and what any thread has (its journal, stopping, a usage limit waited out) a
 //! question has too.
 
@@ -156,8 +156,8 @@ impl Core {
         changes: &EnvironmentChanges,
     ) -> Result<ThreadResult, RpcError> {
         let (thread, review) = self.review_in_use(id)?;
-        let permission_mode = self.strictest_mode(&thread.provider)?;
-        let note = review_note::question(review, changes, place.as_ref(), permission_mode);
+        let permission_mode = self.question_mode(&thread.provider)?;
+        let note = review_note::question(review, changes, place.as_ref());
         let question = ThreadQuestion { place, head: review.head.clone(), done: false };
         let params = ThreadSpawnParams {
             provider: thread.provider.clone(),

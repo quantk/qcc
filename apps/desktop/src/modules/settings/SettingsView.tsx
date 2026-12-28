@@ -57,12 +57,14 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EditorSetting } from "../open-in-editor/EditorSetting";
+import { ReviewSettings } from "../reviews/ReviewSettings";
 import { LayoutSettings } from "./LayoutSettings";
 import {
   AGENTS_TAB,
   GENERAL_TAB,
   LAYOUT_TAB,
   PLUGINS_TAB,
+  REVIEWS_TAB,
   pluginCardId,
   selectSettingsTab,
   setPluginCardOpen,
@@ -174,6 +176,7 @@ export function SettingsView() {
       title: "Agents",
       problem: unsavable ?? (missing.length > 0 ? `${missing.join(", ")} not installed` : undefined),
     },
+    { id: REVIEWS_TAB, title: "Reviews" },
     { id: PLUGINS_TAB, title: "Plugins", problem: broken.length > 0 ? `${broken.join(", ")} cannot start` : undefined },
     { id: LAYOUT_TAB, title: "Layout" },
     ...contributed(false),
@@ -326,6 +329,14 @@ export function SettingsView() {
                 />
               ))}
             </div>
+          </Pane>
+        </TabsContent>
+        <TabsContent value={REVIEWS_TAB} className="min-h-0 overflow-auto">
+          <Pane
+            title="Reviews"
+            hint="How agents work on the changes you review. Saved in the daemon, so the CLI sees it too (qcc settings reviews)."
+          >
+            <ReviewSettings Setting={Setting} settings={settings} providers={offered} change={setDraft} />
           </Pane>
         </TabsContent>
         <TabsContent value={PLUGINS_TAB} className="min-h-0 overflow-auto">

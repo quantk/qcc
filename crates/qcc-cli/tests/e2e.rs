@@ -7632,6 +7632,7 @@ fn a_projects_skill_is_read_from_the_folder_a_thread_works_in() {
 }
 
 mod reviews {
+    use std::os::unix::fs::PermissionsExt as _;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -7961,7 +7962,7 @@ mod reviews {
         let thread = daemon.thread(&notes);
         assert_eq!(thread["parent"], review.as_str());
         assert_eq!(thread["hidden"], true);
-        assert_eq!(thread["permission_mode"], "read-only");
+        assert_eq!(thread["permission_mode"], "auto");
         assert_eq!(thread["cwd"], daemon.thread(&review)["cwd"]);
         assert_eq!(thread["question"]["place"], place());
         assert_eq!(thread["title"], "/notes");
@@ -7999,12 +8000,80 @@ mod reviews {
             assert_eq!(thread["parent"], review.as_str());
         }
 
-        // Another agent did not have that conversation, and is as strict as it can be.
         let agent = json!({ "thread_id": review, "provider": "echo", "model": "echo-2" });
         let set = call(&daemon, "thread.set_agent", agent).unwrap();
-        assert_eq!(set["thread"]["permission_mode"], "read-only");
+        assert_eq!(set["thread"]["permission_mode"], "auto");
         let question = ask(&daemon, &review, "/agent", Value::Null);
         assert!(answered(&daemon, &question).contains("echo-2"));
+        daemon.stop();
+    }
+
+    fn set_mode(daemon: &Daemon, mode: &str) {
+        let set = daemon.qcc(&["settings", "reviews", "--permission-mode", mode]);
+        assert!(set.ok, "{}", set.stderr);
+    }
+
+    #[test]
+    fn a_question_is_asked_in_the_mode_the_settings_give_reviews_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        assert_eq!(daemon.thread(&review)["permission_mode"], "auto");
+        assert!(daemon.qcc(&["thread", "send", &review, "read the change"]).ok);
+        answered(&daemon, &review);
+        // As a review opened by an older qcc: it may be stricter than its questions are to be.
+        let strict = json!({ "thread_id": review, "permission_mode": "read-only" });
+        call(&daemon, "thread.set_mode", strict).unwrap();
+
+        let unasked = ask(&daemon, &review, "/approve", place());
+        answered(&daemon, &unasked);
+        assert!(!types(&daemon.events(&unasked)).contains(&"interaction/requested"));
+        let thread = daemon.thread(&unasked);
+        assert_eq!(thread["permission_mode"], "auto");
+        assert_eq!(thread["forked_from"]["thread"], review.as_str());
+
+        set_mode(&daemon, "ask");
+        let asking = ask(&daemon, &review, "/approve", place());
+        daemon.wait_for(&asking, "interaction/requested");
+        assert_eq!(daemon.thread(&asking)["permission_mode"], "ask");
+        assert_eq!(daemon.thread(&asking)["forked_from"]["thread"], review.as_str());
+        assert_eq!(daemon.thread(&unasked)["permission_mode"], "auto", "it was asked before");
+
+        let shown = daemon.qcc(&["settings", "show"]).stdout;
+        assert!(shown.contains("reviews  permission mode ask"), "{shown}");
+        set_mode(&daemon, "default");
+        let kept = daemon.qcc(&["settings", "show", "--json"]).json();
+        assert!(kept["settings"].get("reviews").is_none(), "{kept}");
+        assert!(!daemon.qcc(&["settings", "reviews", "--permission-mode", "careful"]).ok);
+        daemon.stop();
+    }
+
+    #[test]
+    fn an_agent_without_the_mode_of_reviews_gets_the_nearest_stricter_one_or_no_questions() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        let hand_to = |provider: &str| {
+            let agent = json!({ "thread_id": review, "provider": provider });
+            call(&daemon, "thread.set_agent", agent)
+        };
+        // Neither has to be installed here, and neither gets to work.
+        let program = dir.path().join("agent");
+        write(program.clone(), "#!/bin/sh\nexit 1\n");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for name in ["opencode", "agy"] {
+            assert!(daemon.qcc(&["settings", "program", name, program.to_str().unwrap()]).ok);
+        }
+        for (provider, mode) in [("agy", "accept-edits"), ("opencode", "ask")] {
+            hand_to(provider).unwrap();
+            let question = ask(&daemon, &review, "why?", place());
+            assert_eq!(daemon.thread(&question)["permission_mode"], mode, "{provider}");
+        }
+
+        set_mode(&daemon, "read-only");
+        let params = json!({ "thread_id": review, "text": "why?", "place": place() });
+        let refused = call(&daemon, "review.ask", params).unwrap_err();
+        assert!(refused.contains("read-only") && refused.contains("Reviews tab"), "{refused}");
+        // Reading it is not refused, not even to an agent that cannot be as strict.
+        assert_eq!(hand_to("agy").unwrap()["thread"]["permission_mode"], "ask");
         daemon.stop();
     }
 

@@ -2264,6 +2264,16 @@ export type ReviewSetViewedParams = {
 	viewed: boolean,
 };
 
+/**  How agents work on the changes of others the user reviews. */
+export type ReviewSettings = {
+	/**
+	 *  The mode of a review's thread and of each question asked from now on, in any
+	 *  review. An agent without it gets the nearest stricter one it has. Absent:
+	 *  `auto`.
+	 */
+	permission_mode?: PermissionMode | null,
+};
+
 export type ReviewSource = {
 	plugin: string,
 	info: ReviewSourceInfo,
@@ -2610,6 +2620,7 @@ export type Settings = {
 	 *  does.
 	 */
 	report_children?: boolean | null,
+	reviews?: ReviewSettings,
 };
 
 export type SettingsResult = {

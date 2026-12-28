@@ -183,7 +183,7 @@ case "$command" in
   app)
     # A release build with the frontend inside: no dev server, nothing reloads
     # while the sources change. Run this again to update.
-    cargo build --quiet --release -p qcc-daemon -p qcc-cli
+    cargo build --quiet --release -p qcc-daemon -p qcc-cli -p qcc-speech
     mkdir -p "$APP_DIR"
     rm -rf "$APP_DIR/.new"
     (
@@ -195,7 +195,7 @@ case "$command" in
         ${QCC_ELECTRON_DIST:+--electron "$QCC_ELECTRON_DIST"}
     )
     updated=()
-    for binary in qccd qcc; do
+    for binary in qccd qcc qcc-speech; do
       # Only what changed is replaced: a new file is a new inode, which would
       # make the running daemon look outdated.
       if ! cmp -s "target/release/$binary" "$APP_DIR/$binary"; then

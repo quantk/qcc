@@ -65,7 +65,7 @@ stdenv.mkDerivation (finalAttrs: {
     mv build/qcc-desktop $out/lib/qcc-desktop
     cp -r dist $out/share/qcc/web
 
-    ln -s ${qcc}/bin/qcc $out/bin/qcc
+    ln -s ${qcc}/bin/qcc ${qcc}/bin/qcc-speech $out/bin/
     makeShellWrapper ${qcc}/bin/qccd $out/bin/qccd --set-default QCC_WEB_DIR $out/share/qcc/web
     ln -s $out/bin/qccd $out/bin/qcc $out/lib/qcc-desktop/
 

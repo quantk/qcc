@@ -2,7 +2,7 @@
 //
 //   node electron/build/package.mjs window OUT [--electron DIR] [--bin DIR]
 //     A folder with the app in it: OUT/qcc-desktop, or OUT/qcc.app on macOS. Electron is
-//     downloaded unless DIR has it (Nix); --bin has the qccd and qcc to carry.
+//     downloaded unless DIR has it (Nix); --bin has the qccd, qcc and qcc-speech to carry.
 //   node electron/build/package.mjs bundles OUT --bin DIR
 //     The .deb and the AppImage, or the .dmg on macOS, which is for Apple silicon only.
 //
@@ -24,7 +24,7 @@ const ASSETS = import.meta.dirname;
 const ICONS = join(DESKTOP, "electron/icons");
 /** The program's name on every system, and of the .deb's folder and icons. */
 const PROGRAM = "qcc-desktop";
-const BINARIES = ["qccd", "qcc"];
+const BINARIES = ["qccd", "qcc", "qcc-speech"];
 const APPIMAGE_RUNTIME = {
   url: "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
   sha256: "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
@@ -276,7 +276,7 @@ try {
   if (what === "window") {
     await makeWindow(out, options);
   } else {
-    if (!values.bin) throw new Error("the bundles carry qccd and qcc: say where they are with --bin");
+    if (!values.bin) throw new Error("the bundles carry qccd, qcc and qcc-speech: say where they are with --bin");
     const window = await makeWindow(work, options);
     if (process.platform === "darwin") makeDmg(window, out, options);
     else {

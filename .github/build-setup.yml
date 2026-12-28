@@ -1,2 +1,8 @@
 - name: Install the wasm32-wasip2 target for the bundled plugins
   run: rustup target add wasm32-wasip2
+# The speech engine of qcc-speech is C++, built by its crate with cmake. GitHub's images have
+# both; an image that no longer does fails here and not in the middle of a build script.
+- name: Check cmake and the C++ compiler
+  run: |
+    cmake --version
+    c++ --version

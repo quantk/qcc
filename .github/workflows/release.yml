@@ -129,6 +129,10 @@ jobs:
           fi
       - name: "Install the wasm32-wasip2 target for the bundled plugins"
         run: "rustup target add wasm32-wasip2"
+      - name: "Check cmake and the C++ compiler"
+        run: |
+          cmake --version
+          c++ --version
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest

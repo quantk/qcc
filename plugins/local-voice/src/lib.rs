@@ -23,6 +23,9 @@ const MOST_KEPT: usize = 16_000 * 2 * 600;
 /// Two seconds, for sound that is handed over again.
 const PIECE: usize = 16_000 * 2 * 2;
 const NO_PROGRAM: &str = "The speech engine that comes with qcc (qcc-speech) was not found.";
+/// What the program exits with where its models cannot run.
+const PROCESSOR_TOO_OLD: i32 = 3;
+const OLD_PROCESSOR: &str = "Speech models need a newer processor, with AVX2.";
 
 /// How much of a file is there.
 #[derive(Clone, Copy, Default)]
@@ -95,7 +98,8 @@ struct LocalVoice {
     downloads: HashMap<&'static str, Download>,
     /// Why the last download of a model ended.
     errors: HashMap<&'static str, String>,
-    no_program: bool,
+    /// Why no model can be used, whichever it is.
+    unusable: Option<&'static str>,
     engine: Option<Engine>,
     recordings: HashMap<u64, Recording>,
     next_token: u64,
@@ -179,9 +183,8 @@ impl LocalVoice {
         }
         let process = run(args, None).inspect_err(|error| {
             log::warn(error);
-            self.no_program = true;
+            self.unusable = Some(NO_PROGRAM);
         })?;
-        self.no_program = false;
         self.looks.insert(process, Look { out: Lines::default(), asking, deleting });
         Ok(())
     }
@@ -226,8 +229,8 @@ impl LocalVoice {
     }
 
     fn state(&self, model: &Model) -> RecognizerState {
-        if self.no_program {
-            RecognizerState::Unavailable(NO_PROGRAM.into())
+        if let Some(why) = self.unusable {
+            RecognizerState::Unavailable(why.into())
         } else if let Some(download) = self.downloads.get(model.id) {
             RecognizerState::Installing(download.done)
         } else if self.installed(model) {
@@ -657,7 +660,8 @@ impl Plugin for LocalVoice {
                     }
                 }
                 ProcessEvent::Stderr { data, .. } => log::warn(String::from_utf8_lossy(&data)),
-                ProcessEvent::Exit { .. } => {
+                ProcessEvent::Exit { code, .. } => {
+                    self.unusable = (code == Some(PROCESSOR_TOO_OLD)).then_some(OLD_PROCESSOR);
                     self.files.get_or_insert_default();
                     if let Some(look) = self.looks.remove(&process) {
                         self.looked(look);

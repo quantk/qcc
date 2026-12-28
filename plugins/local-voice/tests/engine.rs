@@ -10,8 +10,8 @@ use qcc_plugin_host::services::{
     ProcessBackend, ProcessHandle, ProcessOutput, ProcessSink, SpawnOptions,
 };
 use qcc_plugin_testkit::{
-    Bench, LiveStage, LiveText, Outcome, PluginRequest, ThreadsAnswer, ThreadsCall,
-    TranscriptionRequest,
+    Bench, LiveStage, LiveText, Outcome, PluginRequest, RecognizerState, ThreadsAnswer,
+    ThreadsCall, TranscriptionRequest,
 };
 use serde_json::{Value, json};
 
@@ -89,7 +89,11 @@ impl Engines {
     }
 
     fn exits(&self, run: usize) {
-        self.exit(run, Some(0));
+        self.exits_with(run, 0);
+    }
+
+    fn exits_with(&self, run: usize, code: i32) {
+        self.exit(run, Some(code));
     }
 
     fn exit(&self, run: usize, code: Option<i32>) {
@@ -294,4 +298,21 @@ fn deleting_the_model_in_use_ends_the_recording_and_starts_nothing() {
     assert_eq!(told(&bench).last().unwrap().2, LiveStage::Stopped(reason.into()));
     let started: Vec<_> = engines.0.lock().unwrap().iter().map(|run| run.args[0].clone()).collect();
     assert_eq!(started, ["serve", "remove", "files"]);
+}
+
+#[test]
+fn a_processor_the_engine_cannot_run_on_is_told_before_anything_is_downloaded() {
+    let (bench, engines) = start();
+    let ask = PluginRequest::Transcription(TranscriptionRequest::Recognizers);
+    let answer = std::thread::scope(|scope| {
+        let answer = scope.spawn(|| bench.call(ask));
+        while engines.count() < 1 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        engines.exits_with(0, 3);
+        answer.join().unwrap()
+    });
+    let Ok(Outcome::Recognizers(all)) = answer else { panic!("not the recognizers") };
+    let reason = "Speech models need a newer processor, with AVX2.";
+    assert!(all.iter().all(|one| one.state == RecognizerState::Unavailable(reason.into())));
 }

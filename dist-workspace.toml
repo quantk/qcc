@@ -1,5 +1,5 @@
 # Release configuration for `dist` (https://opensource.axo.dev/cargo-dist/).
-# It builds `qcc` and `qccd`, the shell installers, and writes
+# It builds `qcc`, `qccd` and `qcc-speech`, the shell installers, and writes
 # .github/workflows/release.yml; after changing this file run `dist generate`.
 [workspace]
 members = ["cargo:."]
@@ -17,7 +17,8 @@ targets = [
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
 ]
-# Both binaries land in the same directory: qccd hands agents the `qcc` next to it.
+# All the binaries land in the same directory: qccd hands agents the `qcc` next to it, and
+# runs the `qcc-speech` there.
 install-path = ["$XDG_BIN_HOME/", "$XDG_DATA_HOME/../bin", "~/.local/bin"]
 install-updater = false
 # dist would pick README.ru.md on its own.
@@ -29,7 +30,7 @@ pr-run-mode = "plan"
 precise-builds = true
 # The bundled plugins are compiled to wasm32-wasip2 by crates/qcc-plugins-bundle/build.rs.
 github-build-setup = "../build-setup.yml"
-# The desktop app: packages with qccd and qcc inside, built from the archives above.
+# The desktop app: packages with qccd, qcc and qcc-speech inside, built from the archives above.
 global-artifacts-jobs = ["./desktop"]
 # Linux on Ubuntu 22.04 for an older glibc, aarch64 on a native arm runner;
 # macOS on Apple silicon. The macOS label is

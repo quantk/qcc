@@ -82,21 +82,21 @@ On a clean `main`, with `vPREV` the previous tag:
 The tag starts `.github/workflows/release.yml`:
 
 - **dist** ([axodotdev/cargo-dist](https://github.com/axodotdev/cargo-dist), configured in
-  `dist-workspace.toml`) builds `qcc` and `qccd` for Linux (x86_64, aarch64) on Ubuntu 22.04 (for an older
-  glibc) and for Apple silicon on `macos-26` runners, and writes the archives, checksums and shell
-  installers;
+  `dist-workspace.toml`) builds `qcc`, `qccd` and `qcc-speech` for Linux (x86_64, aarch64) on Ubuntu 22.04
+  (for an older glibc) and for Apple silicon on `macos-26` runners, and writes the archives,
+  checksums and shell installers;
 - `.github/workflows/desktop.yml`, which the release workflow calls, builds the desktop bundles
-  with `apps/desktop/electron/build/package.mjs`, putting the `qccd` and `qcc` built by dist inside
-  them, with a `.sha256` next to each bundle for `install.sh`. It then starts every bundle on a clean
+  with `apps/desktop/electron/build/package.mjs`, putting the programs built by dist inside them,
+  with a `.sha256` next to each bundle for `install.sh`. It then starts every bundle on a clean
   machine (`electron/build/smoke.mjs`): the window must open and connect to the daemon it carries,
   or there is no release;
 - then one GitHub Release with all of it is created.
 
 On pull requests the workflow only runs `dist plan`. `desktop.yml` runs by itself on pull requests
-that touch the app, and by hand (`gh workflow run desktop.yml --ref <branch>`), with `qcc` and `qccd`
-built from the same commit. Run it before tagging a release that changes the packaging or
-Electron's version: nothing else here starts the app on macOS. Its artifacts have the bundles and a
-picture of the window.
+that touch the app, and by hand (`gh workflow run desktop.yml --ref <branch>`), with the programs
+built from the same commit. Run it before tagging a release that changes the packaging or Electron's
+version: nothing else here starts the app on macOS. Its artifacts have the bundles and a picture of
+the window.
 
 The macOS app is signed ad hoc, which Apple silicon requires, with the entitlements in
 `electron/build/entitlements.plist` (JIT, the microphone); there is no Apple developer's signature
@@ -117,6 +117,13 @@ labels against [actions/runner-images](https://github.com/actions/runner-images)
 holds no labels: its build matrix comes from `dist plan` at run time, which `dist plan` shows
 locally.
 
+After `dist generate`, put the "manifest generated in this job" lines of the release step back: they
+are the one edit of `release.yml` kept by hand, which `allow-dirty` in `dist-workspace.toml` is for.
+
+`qcc-speech` is C++ inside, built by cmake with the flags in `.cargo/config.toml`: on x86-64 for any
+processor with AVX2, never for the one of the machine that builds it. On an older processor the
+program says so and exits, and the settings show voice models as unavailable.
+
 A local dry run of one target:
 
 ```sh
@@ -127,7 +134,7 @@ The desktop bundles can be built locally the same way the release does it (`dpkg
 `mksquashfs` are needed; a `.dmg` only on macOS), and started:
 
 ```sh
-cargo build --release -p qcc-daemon -p qcc-cli
+cargo build --release -p qcc-daemon -p qcc-cli -p qcc-speech
 cd apps/desktop
 nix develop ../..#desktop -c bash -c 'pnpm install --frozen-lockfile && pnpm run build && pnpm run build:electron'
 nix shell nixpkgs#dpkg nixpkgs#squashfsTools nixpkgs#nodejs -c \
@@ -136,4 +143,4 @@ node electron/build/smoke.mjs PATH/TO/qcc-desktop --shot window.png
 ```
 
 Binaries built inside `nix develop` run only where that Nix store is; for bundles to give away take
-the `qcc` and `qccd` of a release.
+the programs of a release.

@@ -31,6 +31,7 @@
         fileset = lib.fileset.unions [
           ./Cargo.toml
           ./Cargo.lock
+          ./.cargo
           ./crates
           ./plugins
           ./wit
@@ -107,13 +108,6 @@
             # For the speech engine of crates/qcc-speech, which is C++.
             pkgs.cmake
           ];
-          # The engine is several times slower without the processor's own instructions. Nix
-          # leaves them out twice: in the compiler wrapper, and through SOURCE_DATE_EPOCH, by
-          # which ggml takes the build for one that must run anywhere.
-          speech = {
-            NIX_ENFORCE_NO_NATIVE = "0";
-            TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=ON";
-          };
 
           desktopEnv = pkgs.callPackage ./nix/desktop-env.nix {
             electronDist = pkgs.electron.dist;
@@ -129,11 +123,11 @@
           };
 
           # The daemon, the CLI and the plugins. No GUI dependencies.
-          default = pkgs.mkShell (speech // { packages = core; });
+          default = pkgs.mkShell { packages = core; };
 
           # The desktop app on top of that: Node for its build, and Electron.
           # `nix develop .#desktop`.
-          desktop = pkgs.mkShell (speech // {
+          desktop = pkgs.mkShell {
             packages = core ++ [
               pkgs.nodejs
               pkgs.pnpm
@@ -143,7 +137,7 @@
             # need around them.
             QCC_ELECTRON_DIST = pkgs.electron.dist;
             QCC_DESKTOP_ENV = desktopEnv;
-          });
+          };
         }
       );
     };

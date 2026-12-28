@@ -59,6 +59,24 @@ fn size(path: &std::path::Path) -> Option<u64> {
     path.metadata().ok().map(|file| file.len())
 }
 
+/// How the plugin learns that no model can run here.
+const PROCESSOR_TOO_OLD: u8 = 3;
+
+/// The engine is built with these for x86-64 (`.cargo/config.toml`) and does not look whether
+/// they are there: without them it would die of the first one it meets.
+#[cfg(target_arch = "x86_64")]
+fn processor_will_do() -> bool {
+    std::arch::is_x86_feature_detected!("avx2")
+        && std::arch::is_x86_feature_detected!("fma")
+        && std::arch::is_x86_feature_detected!("f16c")
+        && std::arch::is_x86_feature_detected!("bmi2")
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn processor_will_do() -> bool {
+    true
+}
+
 /// A core dump would leave what the user said on the disk, and the end of a crashed engine is
 /// told only once the dump is written. On macOS programs leave none by default.
 fn leave_no_core_dump() {
@@ -72,6 +90,10 @@ fn leave_no_core_dump() {
 
 fn main() -> anyhow::Result<ExitCode> {
     let args = Args::parse();
+    if !processor_will_do() {
+        eprintln!("qcc-speech needs a processor with AVX2, FMA, F16C and BMI2");
+        return Ok(ExitCode::from(PROCESSOR_TOO_OLD));
+    }
     transcribe_cpp::disable_logging();
     match args.command {
         Command::Serve { threads: count, idle } => {

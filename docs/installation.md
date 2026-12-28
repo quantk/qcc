@@ -27,10 +27,12 @@ It first finds the tag of the release: `QCC_VERSION=vX.Y.Z` names it (pre-releas
 release, and the tag gives the version in the names of the desktop bundles.
 
 **CLI and daemon.** The script runs the shell installers that dist publishes with the release, one
-for `qcc-cli` and one for `qcc-daemon`, so both go to the same directory (`$XDG_BIN_HOME`, or
-`~/.local/bin`): `qccd` hands agents the `qcc` next to it. The installers' own settings pass
-through the environment: `QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for another directory,
-`QCC_CLI_NO_MODIFY_PATH=1` and `QCC_DAEMON_NO_MODIFY_PATH=1` to leave the shell profiles alone.
+each for `qcc-cli`, `qcc-daemon` and `qcc-speech` (the engine of voice input), so all go to the same
+directory (`$XDG_BIN_HOME`, or `~/.local/bin`): `qccd` hands agents the `qcc` next to it and runs
+the `qcc-speech` there. The installers' own settings pass through the environment:
+`QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for another directory (the engine follows the
+daemon), `QCC_CLI_NO_MODIFY_PATH=1` and `QCC_DAEMON_NO_MODIFY_PATH=1` to leave the shell profiles
+alone.
 
 **Desktop app.** `QCC_NO_DESKTOP=1` or `sh -s -- --no-desktop` skips it;
 `QCC_DESKTOP_INSTALL_DIR` puts it elsewhere.
@@ -70,23 +72,26 @@ script installs them as usual, without it it stops and installs nothing.
 
 ### By hand
 
-The dist installers can also be run by hand; install both:
+The dist installers can also be run by hand; install all three, or leave out `qcc-speech` if you do
+without speech recognition on your computer:
 
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/latest/download/qcc-cli-installer.sh | sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/latest/download/qcc-daemon-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/latest/download/qcc-speech-installer.sh | sh
 ```
 
 `releases/latest` is the latest final release; a pre-release is reached through its tag,
 `releases/download/vX.Y.Z-rc.N/...`.
 
-The same binaries are in the `qcc-cli-<target>.tar.xz` and `qcc-daemon-<target>.tar.xz` archives
-of the release, with a `.sha256` next to each.
+The same binaries are in the `qcc-cli-<target>.tar.xz`, `qcc-daemon-<target>.tar.xz` and
+`qcc-speech-<target>.tar.xz` archives of the release, with a `.sha256` next to each.
 
-The desktop bundles can be installed by hand as well. They carry their own `qccd` and `qcc`:
+The desktop bundles can be installed by hand as well. They carry their own `qccd`, `qcc` and
+`qcc-speech`:
 
 - **Linux:** `qcc_<version>_amd64.deb` (`sudo apt install ./qcc_<version>_amd64.deb`; it also puts
-  `qcc` and `qccd` in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it; this
+  them in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it; this
   needs FUSE's `fusermount`). On Debian and Ubuntu take the `.deb`: it needs nothing else for
   [the sandbox](#the-sandbox-on-ubuntu).
 - **macOS (Apple silicon):** `qcc_<version>_aarch64.dmg`. After copying the app to Applications,
@@ -131,8 +136,8 @@ time (the desktop app the longest).
 
 | Package | What is in it |
 | --- | --- |
-| `qcc` | the CLI `qcc` and the daemon `qccd` |
-| `desktop` | the desktop app `qcc-desktop` with its menu entry and icons, plus `qcc` and `qccd` |
+| `qcc` | the CLI `qcc`, the daemon `qccd` and its speech engine `qcc-speech` |
+| `desktop` | the desktop app `qcc-desktop` with its menu entry and icons, plus all of `qcc` |
 | `default` | the same as `desktop`: everything |
 
 Try it or install it into your profile:

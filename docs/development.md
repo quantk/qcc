@@ -38,8 +38,8 @@ Every `qcc` command has `--json`. Outside `./dev` the data lives in `~/.local/sh
 `./dev desktop` is for development: Vite with hot reload, a debug build, data in `./.dev`.
 
 `./dev app` is for using the app. It builds a release with the frontend inside (no dev server, so
-editing the sources reloads nothing) and installs `qccd`, `qcc` and the window (`window/`) into
-`~/.local/lib/qcc` (another location: `QCC_APP_DIR`).
+editing the sources reloads nothing) and installs `qccd`, `qcc`, `qcc-speech` and the window
+(`window/`) into `~/.local/lib/qcc` (another location: `QCC_APP_DIR`).
 
 - The data lives where an installed qcc keeps it: `~/.local/share/qcc`, with the socket
   `$XDG_RUNTIME_DIR/qcc/qccd.sock`, apart from `.dev`. So builds in the repository, and the agents
@@ -51,7 +51,7 @@ editing the sources reloads nothing) and installs `qccd`, `qcc` and the window (
   around it on Nix, suitable for a launcher). The CLI of the working daemon is
   `~/.local/lib/qcc/qcc`.
 
-Released builds (`.deb`, AppImage, `.dmg` with `qccd` and `qcc` inside) are described in
+Released builds (`.deb`, AppImage, `.dmg` with the programs inside) are described in
 [Installation](installation.md#installing-a-release).
 
 ## Backend and protocol types
@@ -201,8 +201,8 @@ the domain.
 ## Nix packages
 
 `flake.nix` has packages besides the dev shells, for installing qcc with Nix (see
-[Installation](installation.md#nix-and-nixos)): `qcc` (the CLI and the daemon, `nix/qcc.nix`),
-`desktop` (the app, `nix/desktop.nix`, with `qcc` and `qccd` linked next to it) and `default`
+[Installation](installation.md#nix-and-nixos)): `qcc` (the CLI, the daemon and the speech engine, `nix/qcc.nix`),
+`desktop` (the app, `nix/desktop.nix`, with those linked next to it) and `default`
 (the same as `desktop`). Their version is the workspace version from `Cargo.toml`, and their
 sources are the Rust workspace and `apps/desktop`, so editing `docs/` or `site/` rebuilds nothing.
 

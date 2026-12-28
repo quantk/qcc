@@ -1,11 +1,12 @@
 #!/bin/sh
-# Installs qcc from a GitHub release: the CLI (`qcc`), the daemon (`qccd`) and the desktop app.
+# Installs qcc from a GitHub release: the CLI (`qcc`), the daemon (`qccd`) with the speech engine it
+# runs (`qcc-speech`), and the desktop app.
 #
 #   curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 #
-# The CLI and the daemon come from the two shell installers dist publishes with every release, run
-# one after the other so that both binaries land in the same directory ($XDG_BIN_HOME, or
-# ~/.local/bin): qccd hands agents the qcc next to it. Their options pass through the environment,
+# The three programs come from the shell installers dist publishes with every release, run one after
+# the other so that all of them land in the same directory ($XDG_BIN_HOME, or ~/.local/bin): qccd
+# hands agents the qcc next to it and runs the qcc-speech there. Their options pass through the environment,
 # e.g. QCC_CLI_INSTALL_DIR and QCC_DAEMON_INSTALL_DIR, or QCC_CLI_NO_MODIFY_PATH=1 and
 # QCC_DAEMON_NO_MODIFY_PATH=1.
 #
@@ -176,11 +177,21 @@ base="$repo/releases/download/$tag"
 
 say "installing qcc $tag"
 
-for part in cli daemon; do
+# qccd looks for the speech engine beside itself.
+QCC_SPEECH_INSTALL_DIR="${QCC_SPEECH_INSTALL_DIR:-${QCC_DAEMON_INSTALL_DIR:-}}"
+QCC_SPEECH_NO_MODIFY_PATH="${QCC_SPEECH_NO_MODIFY_PATH:-${QCC_DAEMON_NO_MODIFY_PATH:-}}"
+export QCC_SPEECH_INSTALL_DIR QCC_SPEECH_NO_MODIFY_PATH
+
+for part in cli daemon speech; do
     installer="$tmp/qcc-$part-installer.sh"
     url="$base/qcc-$part-installer.sh"
-    fetch "$url" "$installer" ||
+    if ! fetch "$url" "$installer"; then
+        if [ "$part" = speech ]; then
+            warn "no speech engine for voice input: $url is not there (releases up to 0.15 have none)"
+            continue
+        fi
         fail "could not download $url (is there such a release? see $repo/releases)"
+    fi
     sh "$installer" || fail "the installer of qcc-$part failed"
 done
 

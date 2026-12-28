@@ -1,0 +1,6 @@
+# How ggml, the engine of crates/qcc-speech, is compiled. Left to itself it takes the processor
+# of the machine that builds it, and dies on an older one. On x86-64 it gets AVX2 and what came
+# with it (2013); without those the text comes about three times later. Other processors ignore
+# these and get their plain instruction set. To try others, set the variable yourself.
+[env]
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"

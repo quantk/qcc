@@ -38,7 +38,7 @@ impl Core {
     }
 
     /// Why the thread cannot be forked from `record`; `None` when it can.
-    fn blocker(&self, record: &TurnRecord) -> Option<String> {
+    pub(super) fn blocker(&self, record: &TurnRecord) -> Option<String> {
         let info = self.host.provider(&record.provider).map(|(_, info)| info);
         let name = info.map_or_else(|| record.provider.to_string(), |info| info.name.clone());
         fork_blocker(record, &name, info.map(|info: &ProviderInfo| &info.capabilities))

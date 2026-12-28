@@ -22,6 +22,10 @@ impl Core {
     /// directories. None when no environment can.
     pub(super) fn checkpoint_source(&self, id: &ThreadId) -> Option<CheckpointSource> {
         let thread = self.supervisor.thread(id)?;
+        // It changes no files, and is neither forked nor rewound with them.
+        if thread.question.is_some() {
+            return None;
+        }
         if let Some(environment) = &thread.environment {
             if environment.state != EnvironmentState::Ready {
                 return None;

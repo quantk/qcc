@@ -8,7 +8,7 @@ use crate::ids::{InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId}
 use crate::interaction::{InteractionRequest, InteractionResolution};
 use crate::item::{Item, ItemTask};
 use crate::provider::{McpServerStatus, PermissionMode};
-use crate::review::ThreadReview;
+use crate::review::{ThreadQuestion, ThreadReview};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
 use crate::wait::{AgentWait, StoppedTask};
@@ -364,6 +364,11 @@ pub enum EventPayload {
     /// The user marked a file of the review as viewed, or took the mark back.
     #[serde(rename = "review/viewed")]
     ReviewFileViewed { path: String, viewed: bool },
+
+    /// The thread is a question about the review its parent is. A later one replaces it:
+    /// the user is done with the answer, or the agent was told of a newer commit.
+    #[serde(rename = "review/question")]
+    QuestionChanged { question: ThreadQuestion },
 
     #[serde(rename = "interaction/requested")]
     InteractionRequested {

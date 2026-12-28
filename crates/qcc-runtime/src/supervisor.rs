@@ -98,6 +98,7 @@ impl NewThread {
             forked_from,
             fork_at,
             review: None,
+            question: None,
         }
     }
 }

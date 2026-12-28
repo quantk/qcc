@@ -7872,4 +7872,177 @@ mod reviews {
         daemon.wait_for(&thread, "turn/completed");
         daemon.stop();
     }
+
+    /// A review on the echo agent, its directory ready.
+    fn opened(dir: &Path) -> (Daemon, GitLab, Repositories, String) {
+        let repositories = Repositories::make(dir);
+        let gitlab = GitLab::start(&repositories.head);
+        repositories.served_by(&gitlab);
+        let daemon = Daemon::start(&dir.join("data"));
+        set_up(&daemon, &gitlab);
+        add_project(&daemon, &repositories.checkout);
+        let review = start(&daemon, &gitlab).unwrap();
+        environment_becomes(&daemon, &review, "ready");
+        (daemon, gitlab, repositories, review)
+    }
+
+    fn ask(daemon: &Daemon, review: &str, text: &str, place: Value) -> String {
+        let params = json!({ "thread_id": review, "text": text, "place": place });
+        let asked = call(daemon, "review.ask", params).unwrap();
+        asked["thread"]["id"].as_str().unwrap().to_owned()
+    }
+
+    fn place() -> Value {
+        json!({
+            "path": "src/lib.rs",
+            "lines": [
+                { "old": 1, "text": "fn deliver() {}" },
+                { "new": 1, "text": "fn deliver() { retry() }" },
+            ],
+            "selected": "retry",
+        })
+    }
+
+    fn answered(daemon: &Daemon, question: &str) -> String {
+        let waited = daemon.qcc(&["thread", "wait", question, "--json"]).json();
+        waited["threads"][0]["last_message"].as_str().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn questions_are_hidden_threads_that_run_side_by_side_and_leave_the_review_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, repositories, review) = opened(dir.path());
+        let before = daemon.events(&review).len();
+
+        let slow = ask(&daemon, &review, "/slow one two three four five six seven", place());
+        let notes = ask(&daemon, &review, "/notes", place());
+        let whole = ask(&daemon, &review, "/notes", Value::Null);
+        let told = answered(&daemon, &notes);
+        for part in [
+            "\"!128\" of \"shop/shop-api\"".to_owned(),
+            "> With backoff.".to_owned(),
+            format!("{}`", repositories.head),
+            "M \"src/lib.rs\" +1 -1".to_owned(),
+            ">     1       - fn deliver() {}\n>           1 + fn deliver() { retry() }".to_owned(),
+            "the user selected \"retry\"".to_owned(),
+        ] {
+            assert!(told.contains(&part), "{part:?} is not in {told}");
+        }
+        assert!(answered(&daemon, &whole).contains("about the change as a whole"));
+        assert_eq!(daemon.thread(&slow)["status"], "active", "the others did not wait for it");
+
+        let thread = daemon.thread(&notes);
+        assert_eq!(thread["parent"], review.as_str());
+        assert_eq!(thread["hidden"], true);
+        assert_eq!(thread["permission_mode"], "read-only");
+        assert_eq!(thread["cwd"], daemon.thread(&review)["cwd"]);
+        assert_eq!(thread["question"]["place"], place());
+        assert_eq!(thread["title"], "/notes");
+        assert!(thread["forked_from"].is_null(), "the review has no conversation to start from");
+        let listed = daemon.qcc(&["thread", "list"]).stdout;
+        assert!(listed.contains(&review) && !listed.contains(&notes), "{listed}");
+        assert_eq!(daemon.events(&review).len(), before, "the review heard of nothing");
+
+        // Asked further, the session goes on: what it was told is not told again.
+        let sent = daemon.qcc(&["thread", "send", &notes, "/notes"]);
+        assert!(sent.ok, "{}", sent.stderr);
+        assert!(!answered(&daemon, &notes).contains("With backoff"));
+        assert!(daemon.qcc(&["thread", "send", &notes, "/history"]).ok);
+        assert_eq!(answered(&daemon, &notes).matches("/notes").count(), 2);
+        assert_eq!(git(Path::new(thread["cwd"].as_str().unwrap()), &["status", "--porcelain"]), "");
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_question_starts_from_the_conversation_of_the_review_when_there_is_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        assert!(daemon.qcc(&["thread", "send", &review, "read the change"]).ok);
+        answered(&daemon, &review);
+        assert!(daemon.qcc(&["thread", "send", &review, "/fail badly"]).ok);
+        daemon.wait_for(&review, "turn/completed");
+        answered(&daemon, &review);
+
+        let asked = [(); 2].map(|()| ask(&daemon, &review, "/history", place()));
+        for question in &asked {
+            let said = answered(&daemon, question);
+            assert!(said.contains("read the change") && !said.contains("/fail"), "{said}");
+            let thread = daemon.thread(question);
+            assert_eq!(thread["forked_from"]["thread"], review.as_str());
+            assert_eq!(thread["parent"], review.as_str());
+        }
+
+        // Another agent did not have that conversation, and is as strict as it can be.
+        let agent = json!({ "thread_id": review, "provider": "echo", "model": "echo-2" });
+        let set = call(&daemon, "thread.set_agent", agent).unwrap();
+        assert_eq!(set["thread"]["permission_mode"], "read-only");
+        let question = ask(&daemon, &review, "/agent", Value::Null);
+        assert!(answered(&daemon, &question).contains("echo-2"));
+        daemon.stop();
+    }
+
+    #[test]
+    fn questions_outlive_a_restart_and_go_with_their_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        let kept = ask(&daemon, &review, "first", place());
+        answered(&daemon, &kept);
+        let done = json!({ "thread_id": kept, "done": true });
+        call(&daemon, "review.set_question_done", done).unwrap();
+        let cut = ask(&daemon, &review, "/slow a b c d e f g h i j k l m n o p", place());
+        daemon.wait_for(&cut, "turn/started");
+        daemon.stop();
+
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let thread = daemon.thread(&kept);
+        assert_eq!(thread["question"]["place"], place());
+        assert_eq!(thread["question"]["done"], true);
+        assert!(daemon.qcc(&["thread", "send", &kept, "/history"]).ok);
+        assert!(answered(&daemon, &kept).contains("first"));
+        let thread = daemon.thread(&cut);
+        assert_ne!(thread["status"], "active", "{thread:#}");
+        assert_eq!(thread["last_turn_status"], "interrupted");
+
+        let working = ask(&daemon, &review, "/slow a b c d e f g h i j k l m n o p", place());
+        let deleted = ask(&daemon, &review, "/slow a b c d e f g h i j k l m n o p", place());
+        let gone = call(&daemon, "review.delete_question", json!({ "thread_id": deleted }));
+        assert_eq!(gone.unwrap()["thread"]["archived"], true);
+        assert_eq!(daemon.thread(&working)["archived"], Value::Null);
+        daemon.wait_for(&working, "turn/started");
+
+        let cwd = daemon.thread(&review)["cwd"].as_str().unwrap().to_owned();
+        let archived = daemon.qcc(&["thread", "archive", &review]);
+        assert!(archived.ok, "{}", archived.stderr);
+        for id in [&review, &kept, &cut, &working] {
+            assert_eq!(daemon.thread(id)["archived"], true);
+        }
+        assert!(!Path::new(&cwd).exists());
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_question_that_never_reached_its_agent_is_asked_again_with_all_it_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        let question = ask(&daemon, &review, "/crash", place());
+        daemon.wait_for(&question, "provider/error");
+        // The plugin may still be starting over, but what the agent is told is settled.
+        let sent = daemon.qcc(&["thread", "send", &question, "/notes"]);
+        assert!(sent.ok, "{}", sent.stderr);
+        let events = daemon.events(&question);
+        let told: Vec<&Value> =
+            events.iter().filter(|event| event["type"] == "input/submitted").collect();
+        assert_eq!(told.len(), 2, "{events:#?}");
+        assert!(told[1]["notes"].to_string().contains("With backoff"), "{events:#?}");
+
+        let refused = |params: Value| call(&daemon, "review.ask", params).unwrap_err();
+        let error = refused(json!({ "thread_id": question, "text": "why?" }));
+        assert!(error.contains("is not a review"), "{error}");
+        let error = refused(json!({ "thread_id": review, "text": "  " }));
+        assert!(error.contains("is empty"), "{error}");
+        let nowhere = json!({ "path": "src/lib.rs", "lines": [] });
+        let error = refused(json!({ "thread_id": review, "text": "why?", "place": nowhere }));
+        assert!(error.contains("needs its lines"), "{error}");
+        daemon.stop();
+    }
 }

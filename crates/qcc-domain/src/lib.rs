@@ -69,9 +69,10 @@ pub use provider::{
     plausible_icon, records,
 };
 pub use review::{
-    EnvironmentFetch, ReviewAnswers, ReviewApprovals, ReviewChecks, ReviewDetail, ReviewFile,
-    ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope, ReviewServer, ReviewSourceInfo,
-    ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict, ThreadReview,
+    CodePlace, EnvironmentFetch, QuotedLine, ReviewAnswers, ReviewApprovals, ReviewChecks,
+    ReviewDetail, ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope,
+    ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict,
+    ThreadQuestion, ThreadReview,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

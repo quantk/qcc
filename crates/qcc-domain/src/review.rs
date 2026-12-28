@@ -214,6 +214,10 @@ pub struct EnvironmentFetch {
     pub commit: String,
 }
 
+/// A description longer than this is cut: it is kept with the thread, and every
+/// question to an agent carries it.
+const DESCRIPTION_MAX_CHARS: usize = 12_000;
+
 /// The review a thread was opened for, as it was then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadReview {
@@ -228,6 +232,9 @@ pub struct ThreadReview {
     pub author: String,
     pub source_branch: String,
     pub target_branch: String,
+    /// The author's words, in Markdown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// The commit in the thread's directory.
     pub head: String,
     /// Files the user marked as viewed, by path, sorted.
@@ -248,6 +255,7 @@ impl ThreadReview {
             author: summary.author.clone(),
             source_branch: detail.source_branch.clone(),
             target_branch: detail.target_branch.clone(),
+            description: clipped(&detail.description),
             head: detail.head.clone(),
             viewed: Vec::new(),
         }
@@ -261,5 +269,108 @@ impl ThreadReview {
             }
             _ => {}
         }
+    }
+}
+
+fn clipped(text: &str) -> String {
+    match text.char_indices().nth(DESCRIPTION_MAX_CHARS) {
+        Some((at, _)) => format!("{}\n[… cut …]", &text[..at]),
+        None => text.to_owned(),
+    }
+}
+
+/// A line of a change as its diff shows it: with `old` alone it was removed, with
+/// `new` alone added, with both it stands around the changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct QuotedLine {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<u32>,
+    pub text: String,
+}
+
+/// Lines of a change something is said about. The text finds them again once the code
+/// moved, and tells what they were once it is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct CodePlace {
+    /// As `thread.changes` names it.
+    pub path: String,
+    /// In the order of the diff, one after another.
+    pub lines: Vec<QuotedLine>,
+    /// The few lines above and below them in the diff, which tell apart lines that
+    /// read the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+    /// The part of the only line that was selected, such as a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<String>,
+}
+
+impl CodePlace {
+    pub const MAX_LINES: usize = 500;
+    const MAX_BYTES: usize = 100_000;
+
+    /// Why it cannot stand for a place in a change.
+    pub fn problem(&self) -> Option<&'static str> {
+        let texts = self.lines.iter().map(|line| &line.text).chain(&self.before);
+        let bytes: usize = texts.chain(&self.after).chain(&self.selected).map(String::len).sum();
+        if self.path.trim().is_empty() {
+            Some("a place in the change needs a file")
+        } else if self.lines.is_empty()
+            || self.lines.iter().any(|line| line.old.or(line.new).is_none_or(|number| number == 0))
+        {
+            Some("a place in the change needs its lines, with their numbers from 1")
+        } else if self.lines.len() > Self::MAX_LINES || bytes > Self::MAX_BYTES {
+            Some("too much code is selected: pick at most 500 lines")
+        } else {
+            None
+        }
+    }
+}
+
+/// The question a thread was started with, by someone who reads the change its parent
+/// is a review of. The answer is the thread's conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadQuestion {
+    /// Absent: about the whole change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<CodePlace>,
+    /// The commit the agent was last told is in the directory.
+    pub head: String,
+    /// The user has what they wanted to know.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place(lines: Vec<QuotedLine>) -> CodePlace {
+        let (before, after) = (Vec::new(), Vec::new());
+        CodePlace { path: "a.rs".into(), lines, before, after, selected: None }
+    }
+
+    #[test]
+    fn a_place_needs_a_file_and_numbered_lines_within_reason() {
+        let line = |old, new| QuotedLine { old, new, text: "x".into() };
+        assert_eq!(place(vec![line(Some(3), None), line(None, Some(3))]).problem(), None);
+        assert!(place(Vec::new()).problem().is_some());
+        assert!(place(vec![line(None, None)]).problem().is_some());
+        assert!(place(vec![line(None, Some(0))]).problem().is_some());
+        assert!(place(vec![line(None, Some(1)); 501]).problem().is_some());
+        let nowhere = CodePlace { path: " ".into(), ..place(vec![line(None, Some(1))]) };
+        assert!(nowhere.problem().is_some());
+    }
+
+    #[test]
+    fn a_long_description_is_cut_at_a_character() {
+        assert_eq!(clipped("short"), "short");
+        let cut = clipped(&"é".repeat(DESCRIPTION_MAX_CHARS + 5));
+        assert_eq!(cut.matches('é').count(), DESCRIPTION_MAX_CHARS);
+        assert!(cut.ends_with("[… cut …]"));
     }
 }

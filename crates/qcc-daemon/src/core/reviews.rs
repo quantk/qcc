@@ -281,6 +281,8 @@ impl Core {
         let params = ThreadSpawnParams {
             permission_mode: self.strictest_mode(&p.provider)?,
             provider: p.provider,
+            model: p.model,
+            effort: p.effort,
             cwd: folder,
             environment: Some(environment),
             base: None,
@@ -289,8 +291,6 @@ impl Core {
             reuse_branch: false,
             prompt: None,
             attachments: Vec::new(),
-            model: None,
-            effort: None,
             parent: None,
             project: None,
             skills_enabled: Vec::new(),
@@ -303,7 +303,7 @@ impl Core {
     }
 
     /// Someone else's change is read, not worked on.
-    fn strictest_mode(
+    pub(super) fn strictest_mode(
         &self,
         provider: &qcc_domain::ProviderId,
     ) -> Result<Option<PermissionMode>, RpcError> {

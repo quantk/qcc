@@ -24,8 +24,10 @@ pub(super) enum SpawnOrigin {
     Fork(ForkStart, Option<String>, Option<String>),
     /// A review of this change, whose commits its environment gets first.
     Review(Box<ThreadReview>, EnvironmentFetch),
+    Question(Box<NewQuestion>),
 }
 
+use super::questions::NewQuestion;
 use super::{
     Action, Core, MAX_SPAWN_DEPTH, QUERY_TIMEOUT, Responder, Subscriber, call_environment,
     environment_error, now_ms, thread_not_found,
@@ -49,7 +51,7 @@ impl Core {
     ) -> Result<ThreadResult, RpcError> {
         let (mut automation, mut fork, mut title, mut checkpoint, mut review) =
             (None, None, None, None, None);
-        let mut fetch = None;
+        let (mut fetch, mut question, mut notes) = (None, None, Vec::new());
         match origin {
             SpawnOrigin::Client => {}
             SpawnOrigin::Automation(id, name) => (automation, title) = (Some(id), Some(name)),
@@ -59,6 +61,11 @@ impl Core {
             SpawnOrigin::Review(change, commits) => {
                 title = Some(format!("{} {}", change.label, change.title));
                 (review, fetch) = (Some(*change), Some(commits));
+            }
+            SpawnOrigin::Question(asked) => {
+                let NewQuestion { question: about, text, note, fork: from } = *asked;
+                p.prompt = Some(text);
+                (question, notes, fork) = (Some(about), vec![note], from);
             }
         }
         if checkpoint.is_some() && p.environment.is_none() {
@@ -239,6 +246,11 @@ impl Core {
         {
             events.extend(engine.record(EventPayload::ReviewAttached { review }, now));
         }
+        if let Some(question) = question
+            && let Ok(engine) = self.supervisor.engine(&id)
+        {
+            events.extend(engine.record(EventPayload::QuestionChanged { question }, now));
+        }
         if let Some(enabled) = p.report_to_parent
             && let Ok(engine) = self.supervisor.engine(&id)
         {
@@ -246,12 +258,9 @@ impl Core {
         }
         let prompt = match (p.prompt, attachments) {
             (None, attachments) if attachments.is_empty() => None,
-            (text, attachments) => Some(UserInput {
-                text: text.unwrap_or_default(),
-                notes: Vec::new(),
-                attachments,
-                origin: None,
-            }),
+            (text, attachments) => {
+                Some(UserInput { text: text.unwrap_or_default(), notes, attachments, origin: None })
+            }
         };
         if let Some(prompt) = &prompt
             && let Ok(engine) = self.supervisor.engine(&id)
@@ -664,6 +673,7 @@ impl Core {
     fn with_pending_notes(&mut self, id: &ThreadId, mut input: UserInput) -> UserInput {
         input.notes.extend(self.take_notes(id));
         input.notes.extend(self.stopped_note(id, input.origin.as_ref()));
+        input.notes.extend(self.question_notes(id));
         input
     }
 
@@ -697,8 +707,15 @@ impl Core {
         }
     }
 
-    /// Release the sessions that wait for their turn to end to take a change.
+    /// Release the sessions that wait for their turn to end to take a change, and those
+    /// of questions that were answered.
     pub(super) fn release_idle(&mut self) {
+        let ended: Vec<ThreadId> = self.turn_ends.iter().map(|(id, _)| id.clone()).collect();
+        for id in ended {
+            if self.lets_session_go(&id) {
+                self.sessions.entry(id).or_default().release_when_idle = true;
+            }
+        }
         let waiting: Vec<ThreadId> = self
             .sessions
             .iter()
@@ -709,7 +726,9 @@ impl Core {
             .collect();
         for id in waiting {
             let Ok(engine) = self.supervisor.engine(&id) else { continue };
-            if engine.busy() {
+            let thread = engine.thread();
+            // What a question left running in the background may still add to the answer.
+            if engine.busy() || (thread.question.is_some() && !thread.waits.is_empty()) {
                 continue;
             }
             let live = engine.session_live();
@@ -745,9 +764,11 @@ impl Core {
             }
             let notes = self.take_notes(&id);
             let stopped = self.stopped_note(&id, None);
+            let about = self.question_notes(&id);
             let Ok(engine) = self.supervisor.engine(&id) else { continue };
             let mut all = notes.clone();
             all.extend(stopped);
+            all.extend(about);
             let delivery = engine.deliver_queued(&all, now);
             if !engine.has_queued_input() {
                 self.queued.remove(&id);
@@ -831,6 +852,9 @@ impl Core {
     ) -> Result<ThreadResult, RpcError> {
         let ThreadSetAgentParams { thread_id, provider, model, effort } = p;
         let supported = self.permission_modes(&provider)?;
+        // A review is as strict as its agent can be, whichever it is.
+        let review = self.supervisor.thread(&thread_id).is_some_and(|t| t.review.is_some());
+        let strictest = if review { self.strictest_mode(&provider)? } else { None };
         // A thread that keeps its agent is only given another model.
         if self.supervisor.thread(&thread_id).is_some_and(|thread| thread.provider != provider) {
             self.check_installed(&provider)?;
@@ -842,7 +866,9 @@ impl Core {
             // A mode the new agent cannot enforce would fail every start. The nearest
             // stricter one keeps the user's intent; dropping the mode would hand the
             // thread to the agent's own configuration, which may allow anything.
-            if let Some(mode) = engine.thread().permission_mode
+            if review {
+                events.extend(engine.set_permission_mode(strictest, now));
+            } else if let Some(mode) = engine.thread().permission_mode
                 && !supported.contains(&mode)
             {
                 events.extend(engine.set_permission_mode(mode.fit(&supported), now));

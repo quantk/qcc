@@ -1,0 +1,272 @@
+//! Questions about a change under review. Each is a hidden thread under the review's,
+//! in the same directory and in the strictest mode its agent has, so several run at
+//! once, and what any thread has (its journal, stopping, a usage limit waited out) a
+//! question has too.
+
+use std::time::Duration;
+
+use qcc_domain::{
+    ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload, ForkOrigin, Thread,
+    ThreadId, ThreadQuestion, ThreadReview, TurnStatus, history,
+};
+use qcc_plugin_host::{EnvironmentRequest, Outcome};
+use qcc_protocol::jsonrpc::{RpcError, codes};
+use qcc_protocol::methods::{
+    Empty, ReviewAskParams, ReviewDeleteQuestionParams, ReviewSetQuestionDoneParams, ThreadResult,
+    ThreadSpawnParams,
+};
+use qcc_runtime::ForkStart;
+
+use super::threads::SpawnOrigin;
+use super::{
+    Command, Core, QUERY_TIMEOUT, Responder, call_environment, environment_error, now_ms,
+    thread_not_found,
+};
+use crate::review_note;
+
+/// How long a question that is just starting or stopping may take before it is given
+/// up to delete it, and how often it is looked at.
+const DELETE_PATIENCE: Duration = Duration::from_secs(30);
+const DELETE_LOOK: Duration = Duration::from_millis(200);
+
+/// A question as its thread is made.
+pub(super) struct NewQuestion {
+    pub question: ThreadQuestion,
+    pub text: String,
+    /// What the agent is told of the change along with it.
+    pub note: String,
+    /// The end of the review's own conversation, which already knows the change.
+    pub fork: Option<ForkStart>,
+}
+
+fn invalid(message: impl Into<String>) -> RpcError {
+    RpcError::new(codes::INVALID_PARAMS, message)
+}
+
+impl Core {
+    /// The review `id` is, if it can be asked about now.
+    fn review_to_ask(&self, id: &ThreadId) -> Result<(&Thread, &ThreadReview), RpcError> {
+        self.check_open(id)?;
+        let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
+        let review = thread
+            .review
+            .as_ref()
+            .ok_or_else(|| invalid(format!("thread {id} is not a review")))?;
+        let ready = thread
+            .environment
+            .as_ref()
+            .is_some_and(|environment| environment.state == EnvironmentState::Ready);
+        if !ready {
+            return Err(environment_error(format!("the files of {} are not here", review.label)));
+        }
+        Ok((thread, review))
+    }
+
+    pub(super) fn review_ask(&self, p: ReviewAskParams, responder: Responder) {
+        let text = p.text.trim().to_owned();
+        let checked = if text.is_empty() {
+            Err(invalid("the question is empty"))
+        } else if let Some(problem) = p.place.as_ref().and_then(CodePlace::problem) {
+            Err(invalid(problem))
+        } else {
+            self.review_to_ask(&p.thread_id).and_then(|_| self.ready_environment(&p.thread_id))
+        };
+        let (plugin, environment, cwd) = match checked {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                let error = environment_error("the files of the review are not here");
+                return responder.reply::<Empty>(Err(error));
+            }
+            Err(error) => return responder.reply::<Empty>(Err(error)),
+        };
+        let request = EnvironmentRequest::Changes {
+            thread: p.thread_id.clone(),
+            cwd,
+            inspect: false,
+            scope: ChangeScope::All,
+        };
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            let changes = match call_environment(plugin, environment, request, QUERY_TIMEOUT).await
+            {
+                Ok(Outcome::EnvironmentChanges(changes)) => changes,
+                Ok(other) => {
+                    let error = environment_error(format!("the environment answered {other:?}"));
+                    return responder.reply::<Empty>(Err(error));
+                }
+                Err(error) => {
+                    return responder.reply::<Empty>(Err(environment_error(error.to_string())));
+                }
+            };
+            let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                responder.reply(core.ask_question(&p.thread_id, text, p.place, &changes));
+            })));
+        });
+    }
+
+    fn ask_question(
+        &mut self,
+        id: &ThreadId,
+        text: String,
+        place: Option<CodePlace>,
+        changes: &EnvironmentChanges,
+    ) -> Result<ThreadResult, RpcError> {
+        let (thread, review) = self.review_to_ask(id)?;
+        let permission_mode = self.strictest_mode(&thread.provider)?;
+        let note = review_note::question(review, changes, place.as_ref(), permission_mode);
+        let question = ThreadQuestion { place, head: review.head.clone(), done: false };
+        let params = ThreadSpawnParams {
+            provider: thread.provider.clone(),
+            cwd: thread.cwd.clone(),
+            environment: None,
+            base: None,
+            environment_dir: None,
+            branch: None,
+            reuse_branch: false,
+            prompt: None,
+            attachments: Vec::new(),
+            model: thread.model.clone(),
+            effort: thread.effort.clone(),
+            parent: Some(id.clone()),
+            project: thread.project.clone(),
+            permission_mode,
+            skills_enabled: thread.skills_enabled.clone(),
+            skills_disabled: thread.skills_disabled.clone(),
+            started_by: None,
+            hidden: true,
+            // The answer is for the user, who sees it.
+            report_to_parent: Some(false),
+        };
+        let fork = self.review_fork(id)?;
+        let question = NewQuestion { question, text, note, fork };
+        self.spawn_thread(params, SpawnOrigin::Question(Box::new(question)))
+    }
+
+    /// The latest turn of the review's conversation, if the agent questions go to had it
+    /// and can fork from it.
+    fn review_fork(&self, id: &ThreadId) -> Result<Option<ForkStart>, RpcError> {
+        let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
+        let events = self
+            .store
+            .events(id, 0)
+            .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error.to_string()))?;
+        let now = history(&events);
+        let turn = now.turns.into_iter().rev().find(|turn| {
+            turn.status == TurnStatus::Completed
+                && turn.provider == thread.provider
+                && turn.conversation == now.conversation
+                && turn.rewound.is_none()
+                && self.blocker(turn).is_none()
+        });
+        Ok(turn.and_then(|turn| {
+            Some(ForkStart {
+                origin: ForkOrigin { thread: id.clone(), turn: turn.turn_id, seq: turn.seq },
+                provider_session: turn.session?,
+                point: turn.point?,
+            })
+        }))
+    }
+
+    /// What goes to the agent of a question along with the next message, other than what
+    /// any thread's agent is told: the change itself, until a turn got to its end. An
+    /// agent that failed before may have kept nothing of what it was told.
+    pub(super) fn question_notes(&self, id: &ThreadId) -> Vec<String> {
+        let Some(engine) = self.supervisor.engine_ref(id) else { return Vec::new() };
+        if engine.thread().question.is_none() || engine.session_live() {
+            return Vec::new();
+        }
+        let events = match self.store.events(id, 0) {
+            Ok(events) => events,
+            Err(error) => {
+                tracing::warn!(thread = %id, %error, "cannot read what the question was asked with");
+                return Vec::new();
+            }
+        };
+        if history(&events).turns.iter().any(|turn| turn.status == TurnStatus::Completed) {
+            return Vec::new();
+        }
+        events
+            .into_iter()
+            .find_map(|event| match event.payload {
+                EventPayload::InputSubmitted { notes, .. } => Some(notes),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether the session of a thread whose turn ended is let go: a review may have
+    /// dozens of questions, and each would hold an agent's process. The next message
+    /// resumes it.
+    pub(super) fn lets_session_go(&self, id: &ThreadId) -> bool {
+        self.supervisor.thread(id).is_some_and(|thread| {
+            thread.question.is_some()
+                && self
+                    .host
+                    .provider(&thread.provider)
+                    .is_some_and(|(_, info)| info.capabilities.resume)
+        })
+    }
+
+    /// Questions about the review `id` that are not deleted.
+    pub(super) fn questions_of<'a>(
+        &'a self,
+        id: &'a ThreadId,
+    ) -> impl Iterator<Item = &'a Thread> + 'a {
+        self.supervisor.threads().filter(move |thread| {
+            thread.question.is_some() && !thread.archived && thread.parent.as_ref() == Some(id)
+        })
+    }
+
+    fn question(&self, id: &ThreadId) -> Result<&ThreadQuestion, RpcError> {
+        let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
+        thread.question.as_ref().ok_or_else(|| {
+            invalid(format!("thread {id} is not a question about a change under review"))
+        })
+    }
+
+    pub(super) fn review_set_question_done(
+        &mut self,
+        p: ReviewSetQuestionDoneParams,
+    ) -> Result<ThreadResult, RpcError> {
+        let question = self.question(&p.thread_id)?;
+        if question.done != p.done {
+            let question = ThreadQuestion { done: p.done, ..question.clone() };
+            self.record_question(&p.thread_id, question);
+        }
+        self.thread_result(&p.thread_id)
+    }
+
+    fn record_question(&mut self, id: &ThreadId, question: ThreadQuestion) {
+        if let Ok(engine) = self.supervisor.engine(id) {
+            let events = engine.record(EventPayload::QuestionChanged { question }, now_ms());
+            self.commit(events);
+        }
+    }
+
+    /// A question is deleted as threads are: archived. One at work is stopped.
+    pub(super) fn review_delete_question(
+        &mut self,
+        p: ReviewDeleteQuestionParams,
+        responder: Responder,
+    ) {
+        if let Err(error) = self.question(&p.thread_id) {
+            return responder.reply::<Empty>(Err(error));
+        }
+        self.delete_question(p.thread_id, DELETE_PATIENCE, responder);
+    }
+
+    /// A session cannot be stopped while it starts, which is just when a question asked
+    /// by mistake is deleted: that is waited out.
+    fn delete_question(&mut self, id: ThreadId, patience: Duration, responder: Responder) {
+        if !self.in_transition(&id) || patience.is_zero() {
+            return self.archive_working(&id, responder);
+        }
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(DELETE_LOOK).await;
+            let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                core.delete_question(id, patience.saturating_sub(DELETE_LOOK), responder);
+            })));
+        });
+    }
+}

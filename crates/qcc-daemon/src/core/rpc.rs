@@ -10,11 +10,12 @@ use qcc_protocol::methods::{
     McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
-    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewFind,
-    ReviewGet, ReviewList, ReviewSetViewed, ReviewStart, SecretAnswer, SecretAsk, SecretDelete,
-    SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet,
-    SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges,
-    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
+    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewAsk,
+    ReviewDeleteQuestion, ReviewFind, ReviewGet, ReviewList, ReviewSetQuestionDone,
+    ReviewSetViewed, ReviewStart, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal,
+    SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead,
+    ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
+    ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
     ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
     ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
     ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
@@ -479,6 +480,19 @@ impl Core {
                 let result = params::<ReviewSetViewed>(raw).and_then(|p| self.review_set_viewed(p));
                 responder.reply(result);
             }
+            ReviewAsk::NAME => match params::<ReviewAsk>(raw) {
+                Ok(p) => self.review_ask(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewSetQuestionDone::NAME => {
+                let result = params::<ReviewSetQuestionDone>(raw)
+                    .and_then(|p| self.review_set_question_done(p));
+                responder.reply(result);
+            }
+            ReviewDeleteQuestion::NAME => match params::<ReviewDeleteQuestion>(raw) {
+                Ok(p) => self.review_delete_question(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
             CommandList::NAME => responder.reply(Ok(self.command_list())),
             CommandRun::NAME => match params::<CommandRun>(raw) {
                 Ok(p) => self.command_run(p, responder),

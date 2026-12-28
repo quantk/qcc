@@ -95,8 +95,10 @@ fn archive_result(thread: qcc_domain::Thread) -> ThreadArchiveResult {
 impl Core {
     pub(super) fn thread_archive(&mut self, p: ThreadArchiveParams, responder: Responder) {
         let ThreadArchiveParams { thread_id, force, descendants, stop_terminals, progress } = p;
-        if descendants {
-            self.archive_tree(thread_id, force, stop_terminals, progress, responder);
+        // Questions work in the directory of their review and mean nothing without it.
+        let asked = self.questions_of(&thread_id).next().is_some();
+        if descendants || asked {
+            self.archive_tree(thread_id, !descendants, force, stop_terminals, progress, responder);
             return;
         }
         if !stop_terminals
@@ -231,6 +233,17 @@ impl Core {
         }
     }
 
+    /// Archive one thread, stopping it if it is working.
+    pub(super) fn archive_working(&mut self, id: &ThreadId, responder: Responder) {
+        if self.archiving.contains(id) {
+            return responder.reply::<Empty>(Err(RpcError::new(
+                codes::THREAD_BUSY,
+                "the thread is being archived already",
+            )));
+        }
+        self.archive_one(id, false, true, responder);
+    }
+
     pub(super) fn finish_archive(&mut self, id: &ThreadId, removed: bool, responder: Responder) {
         self.archiving.remove(id);
         self.sessions.remove(id);
@@ -280,10 +293,12 @@ impl Core {
         order
     }
 
-    /// Archive `root` and every live thread under it.
+    /// Archive `root` and every live thread under it, or of those only the questions about
+    /// the review it is.
     fn archive_tree(
         &mut self,
         root: ThreadId,
+        only_questions: bool,
         force: bool,
         stop_terminals: bool,
         progress: Option<u64>,
@@ -292,7 +307,18 @@ impl Core {
         let Some(thread) = self.supervisor.thread(&root).cloned() else {
             return responder.reply::<Empty>(Err(thread_not_found(&root)));
         };
-        let members = self.live_descendants(&root);
+        let members = if only_questions {
+            let questions: Vec<ThreadId> =
+                self.questions_of(&root).map(|thread| thread.id.clone()).collect();
+            let under = |id: ThreadId| {
+                let mut under = self.live_descendants(&id);
+                under.push((id, root.clone()));
+                under
+            };
+            questions.into_iter().flat_map(under).collect()
+        } else {
+            self.live_descendants(&root)
+        };
         // Everything that would refuse at once is checked before anything is
         // touched, so a busy tree is refused whole.
         let busy = |message: String| RpcError::new(codes::THREAD_BUSY, message);

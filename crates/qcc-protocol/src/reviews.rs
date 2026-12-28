@@ -2,7 +2,7 @@
 //! (permission `reviews`), and the threads opened to review them.
 
 use qcc_domain::{
-    ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewSummary, ThreadId,
+    CodePlace, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewSummary, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -105,8 +105,13 @@ method!(
 pub struct ReviewStartParams {
     pub plugin: String,
     pub id: String,
-    /// The agent of the thread, once it is written to.
+    /// The agent of the thread, once it is written to, and of the questions about the
+    /// change. `thread.set_agent` changes it, and its model and effort.
     pub provider: ProviderId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 method!(
@@ -120,4 +125,48 @@ pub struct ReviewSetViewedParams {
     /// As `thread.changes` names it.
     pub path: String,
     pub viewed: bool,
+}
+
+method!(
+    /// Ask the review's agent about some lines of the change, or about all of it. The
+    /// question is a hidden thread under the review's (`Thread::question`), in the same
+    /// directory and in the strictest permission mode the agent has; the answer comes as
+    /// that thread's conversation, and `thread.send` asks further. It starts from the end
+    /// of the review's own conversation where there is one and the agent can fork it.
+    /// Several questions may be asked at once.
+    ReviewAsk, "review.ask", ReviewAskParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewAskParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub text: String,
+    /// Absent: about the whole change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<CodePlace>,
+}
+
+method!(
+    /// Put the answer to a question away as understood, or take that back.
+    ReviewSetQuestionDone, "review.set_question_done", ReviewSetQuestionDoneParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSetQuestionDoneParams {
+    /// The question's thread.
+    pub thread_id: ThreadId,
+    pub done: bool,
+}
+
+method!(
+    /// Delete a question, stopping its agent if it is still at work. Its thread is
+    /// archived.
+    ReviewDeleteQuestion, "review.delete_question", ReviewDeleteQuestionParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewDeleteQuestionParams {
+    /// The question's thread.
+    pub thread_id: ThreadId,
 }

@@ -811,6 +811,7 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         | EventPayload::EnvironmentPreparing
         | EventPayload::ThreadCreated { .. }
         | EventPayload::ReviewFileViewed { .. }
+        | EventPayload::QuestionChanged { .. }
         | EventPayload::ThreadStatusChanged { .. }
         | EventPayload::SessionStarted { .. }
         | EventPayload::SessionIdentified { .. }

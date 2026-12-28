@@ -246,6 +246,7 @@ impl Timeline {
             | EventPayload::SkillsChanged { .. }
             | EventPayload::ReviewAttached { .. }
             | EventPayload::ReviewFileViewed { .. }
+            | EventPayload::QuestionChanged { .. }
             | EventPayload::ContextCompacted { .. }
             | EventPayload::ContextUsageUpdated { .. }
             | EventPayload::ConversationReset

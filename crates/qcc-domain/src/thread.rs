@@ -6,7 +6,7 @@ use crate::ids::{AutomationId, InteractionId, ProjectId, ProviderId, ThreadId, T
 use crate::interaction::InteractionRequest;
 use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
 use crate::provider::{McpServerStatus, PermissionMode};
-use crate::review::{EnvironmentFetch, ThreadReview};
+use crate::review::{EnvironmentFetch, ThreadQuestion, ThreadReview};
 use crate::usage::ThreadUsage;
 use crate::wait::{AgentWait, StoppedTask};
 
@@ -382,6 +382,10 @@ pub struct Thread {
     /// message it has a directory with the change and no agent running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<ThreadReview>,
+    /// The thread answers a question about the change its parent is a review of. It
+    /// works in the parent's directory and is hidden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<ThreadQuestion>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -407,6 +411,7 @@ impl Thread {
                 | EventPayload::TaskStopped { .. }
                 | EventPayload::TaskStopFailed { .. }
                 | EventPayload::ReviewFileViewed { .. }
+                | EventPayload::QuestionChanged { .. }
         ) {
             self.updated_at = event.ts;
         }
@@ -613,6 +618,7 @@ impl Thread {
                 self.after_rewind();
             }
             EventPayload::ReviewAttached { review } => self.review = Some(review.clone()),
+            EventPayload::QuestionChanged { question } => self.question = Some(question.clone()),
             EventPayload::ReviewFileViewed { path, viewed } => {
                 if let Some(review) = &mut self.review {
                     review.set_viewed(path, *viewed);
@@ -718,6 +724,7 @@ mod tests {
             forked_from: None,
             fork_at: None,
             review: None,
+            question: None,
         }
     }
 

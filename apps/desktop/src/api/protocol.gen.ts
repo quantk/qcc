@@ -517,6 +517,25 @@ export type ChangedFile = {
 	deletions?: number | null,
 };
 
+/**
+ *  Lines of a change something is said about. The text finds them again once the code
+ *  moved, and tells what they were once it is gone.
+ */
+export type CodePlace = {
+	/**  As `thread.changes` names it. */
+	path: string,
+	/**  In the order of the diff, one after another. */
+	lines: QuotedLine[],
+	/**
+	 *  The few lines above and below them in the diff, which tell apart lines that
+	 *  read the same.
+	 */
+	before?: string[],
+	after?: string[],
+	/**  The part of the only line that was selected, such as a name. */
+	selected?: string | null,
+};
+
 export type CommandContribution = {
 	plugin: string,
 } & CommandInfo;
@@ -1055,7 +1074,12 @@ files?: RestoredFiles | null } |
  */
 { type: "review/attached"; review: ThreadReview } | 
 /**  The user marked a file of the review as viewed, or took the mark back. */
-{ type: "review/viewed"; path: string; viewed: boolean } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
+{ type: "review/viewed"; path: string; viewed: boolean } | 
+/**
+ *  The thread is a question about the review its parent is. A later one replaces it:
+ *  the user is done with the answer, or the agent was told of a newer commit.
+ */
+{ type: "review/question"; question: ThreadQuestion } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
 
 /**  What a read file holds, as far as it is shown. */
 export type FileContent = 
@@ -1975,6 +1999,16 @@ export type QuestionOption = {
 	preview?: string | null,
 };
 
+/**
+ *  A line of a change as its diff shows it: with `old` alone it was removed, with
+ *  `new` alone added, with both it stands around the changes.
+ */
+export type QuotedLine = {
+	old?: number | null,
+	new?: number | null,
+	text: string,
+};
+
 export type RemoteDevice = {
 	id: string,
 	name: string,
@@ -2102,10 +2136,23 @@ export type ReviewApprovals = {
 	required?: number | null,
 };
 
+export type ReviewAskParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	text: string,
+	/**  Absent: about the whole change. */
+	place?: CodePlace | null,
+};
+
 /**  The automatic checks of its latest commit, taken together. */
 export type ReviewChecks = "running" | "passed" | "failed" | 
 /**  Neither: cancelled, skipped or waiting for a person to start them. */
 "stopped";
+
+export type ReviewDeleteQuestionParams = {
+	/**  The question's thread. */
+	thread_id: ThreadId,
+};
 
 export type ReviewDetail = {
 	summary: ReviewSummary,
@@ -2204,6 +2251,12 @@ export type ReviewServer = {
 	note?: string | null,
 };
 
+export type ReviewSetQuestionDoneParams = {
+	/**  The question's thread. */
+	thread_id: ThreadId,
+	done: boolean,
+};
+
 export type ReviewSetViewedParams = {
 	thread_id: ThreadId,
 	/**  As `thread.changes` names it. */
@@ -2244,8 +2297,13 @@ export type ReviewStanding = "waitingForMe" |
 export type ReviewStartParams = {
 	plugin: string,
 	id: string,
-	/**  The agent of the thread, once it is written to. */
+	/**
+	 *  The agent of the thread, once it is written to, and of the questions about the
+	 *  change. `thread.set_agent` changes it, and its model and effort.
+	 */
 	provider: ProviderId,
+	model?: string | null,
+	effort?: string | null,
 };
 
 export type ReviewState = "open" | "merged" | "closed";
@@ -3059,6 +3117,11 @@ export type Thread = {
 	 *  message it has a directory with the change and no agent running.
 	 */
 	review?: ThreadReview | null,
+	/**
+	 *  The thread answers a question about the change its parent is a review of. It
+	 *  works in the parent's directory and is hidden.
+	 */
+	question?: ThreadQuestion | null,
 };
 
 /**
@@ -3370,6 +3433,19 @@ export type ThreadPathsResult = {
 	incomplete?: boolean,
 };
 
+/**
+ *  The question a thread was started with, by someone who reads the change its parent
+ *  is a review of. The answer is the thread's conversation.
+ */
+export type ThreadQuestion = {
+	/**  Absent: about the whole change. */
+	place?: CodePlace | null,
+	/**  The commit the agent was last told is in the directory. */
+	head: string,
+	/**  The user has what they wanted to know. */
+	done?: boolean,
+};
+
 export type ThreadReadFileParams = {
 	thread_id: ThreadId,
 	/**  Relative to the working directory, `/`-separated, or absolute. */
@@ -3438,6 +3514,8 @@ export type ThreadReview = {
 	author: string,
 	source_branch: string,
 	target_branch: string,
+	/**  The author's words, in Markdown. */
+	description?: string,
 	/**  The commit in the thread's directory. */
 	head: string,
 	/**  Files the user marked as viewed, by path, sorted. */
@@ -4115,6 +4193,9 @@ export type Methods = {
 	"review.find": { params: ReviewFindParams; result: ReviewFindResult },
 	"review.start": { params: ReviewStartParams; result: ThreadResult },
 	"review.set_viewed": { params: ReviewSetViewedParams; result: ThreadResult },
+	"review.ask": { params: ReviewAskParams; result: ThreadResult },
+	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
+	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
 	"agent.list": { params: Empty; result: AgentListResult },

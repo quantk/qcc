@@ -275,8 +275,11 @@ impl Core {
         else {
             return Vec::new();
         };
+        // A question works in the directory of the review it is under.
+        let review = thread.question.as_ref().and(thread.parent.as_ref());
+        let made = review.and_then(|review| self.supervisor.thread(review)).unwrap_or(thread);
         let own: Vec<&str> = std::iter::once(thread.cwd.as_str())
-            .chain(thread.environment.as_ref().map(|env| env.source_dir.as_str()))
+            .chain(made.environment.as_ref().map(|env| env.source_dir.as_str()))
             .collect();
         project
             .folders

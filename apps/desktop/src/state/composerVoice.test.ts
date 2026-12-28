@@ -124,10 +124,14 @@ describe("a message that is being dictated", () => {
     const live = () => box.querySelector("[data-slot=live-text]")?.textContent;
     expect(live()).toContain("Проверь сборку");
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     hear("", "Сборку", { kind: "restarting" });
+    expect(box.textContent).not.toContain("again");
+    act(() => void vi.advanceTimersByTime(500));
     expect(box.textContent).toContain("GigaAM v4 broke off. Starting it again");
     hear("", "Сборку и тесты", { kind: "hearing" });
     expect(box.textContent).not.toContain("again");
+    vi.useRealTimers();
 
     hear("", "Сборку и тесты", { kind: "stopped", reason: "GigaAM v4 stopped working" });
     expect(box.textContent).toContain("GigaAM v4 stopped working. Live text stopped here, but the recording goes on");

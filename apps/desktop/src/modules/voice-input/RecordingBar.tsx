@@ -28,12 +28,29 @@ function Clock({ since }: { since: number | null }) {
   return <span className={cn("flex-none text-destructive tabular-nums", ending && "font-semibold")}>{label}</span>;
 }
 
+/** A new engine mostly catches up sooner than this, and then there is nothing to tell. */
+const PAUSE_NOTICED_MS = 400;
+
+function useLasting(on: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setLasting(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [on, ms]);
+  return on && lasting;
+}
+
 /** Takes the place of the composer's lower row while a recording goes on or is turned into text. */
 export function RecordingBar({ voice }: { voice: VoiceSnapshot }) {
   const { current, live, recognizer, microphone, silent, trouble } = voice;
   const working = current.phase === "transcribing";
   const model = recognizer ?? "the model";
   const stage = live?.stage;
+  const restarting = useLasting(stage?.kind === "restarting", PAUSE_NOTICED_MS);
   const waiting =
     stage?.kind === "starting"
       ? `Loading ${model}…`
@@ -47,7 +64,7 @@ export function RecordingBar({ voice }: { voice: VoiceSnapshot }) {
       {live ? "Live text stopped here, but the recording goes on and is kept." : "The recording goes on and is kept."}
     </Note>
   ) : (
-    stage?.kind === "restarting" && (
+    restarting && (
       <Note>
         <b className="font-semibold">{model} broke off.</b> Starting it again… The recording goes on.
       </Note>

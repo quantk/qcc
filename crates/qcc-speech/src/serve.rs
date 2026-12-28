@@ -244,7 +244,7 @@ impl Worker {
     }
 }
 
-pub fn samples(pcm: &[u8]) -> Vec<f32> {
+fn samples(pcm: &[u8]) -> Vec<f32> {
     pcm.as_chunks::<2>().0.iter().map(|s| f32::from(i16::from_le_bytes(*s)) / 32768.0).collect()
 }
 

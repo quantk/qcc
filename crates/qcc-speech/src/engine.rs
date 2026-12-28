@@ -8,7 +8,7 @@ use transcribe_cpp::{
     CancelToken, Error, Model, RunOptions, Session, SessionOptions, VadSession, VadSessionOptions,
 };
 
-use crate::phrases::{Job, Phrases};
+use crate::phrases::Phrases;
 
 /// Which files to run: the speech model and the voice detector.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,10 +92,6 @@ impl Recording {
 
     pub fn has_work(&self) -> bool {
         self.phrases.next_job().is_some()
-    }
-
-    pub fn next_job(&self) -> Option<Job> {
-        self.phrases.next_job()
     }
 
     pub fn committed(&self) -> &str {

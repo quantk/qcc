@@ -5,7 +5,6 @@ mod download;
 mod engine;
 mod phrases;
 mod serve;
-mod try_out;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -45,8 +44,6 @@ enum Command {
     Files { files: Vec<PathBuf> },
     /// Delete files and their unfinished downloads.
     Remove { files: Vec<PathBuf> },
-    /// Recognize 16 kHz mono WAV files and print the text: to try a model from a terminal.
-    Try(try_out::Args),
 }
 
 /// Half of the processor, and no more than six threads: with more the text comes hardly sooner,
@@ -123,7 +120,6 @@ fn main() -> anyhow::Result<ExitCode> {
                 }
             }
         }
-        Command::Try(args) => try_out::run(&args, args.threads.unwrap_or_else(threads))?,
     }
     Ok(ExitCode::SUCCESS)
 }

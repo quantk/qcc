@@ -17,7 +17,7 @@ import { composeMessage, notePictures } from "../../state/notes";
 import { type CardField, ComposerCards } from "./Cards";
 import { clearNotes, sendsCards, typeInNote, useThreadNotes } from "../../state/threadNotes";
 import { useWholeChips } from "./wholeChips";
-import { KeptRecording, RecordingBar } from "../voice-input/RecordingBar";
+import { VoiceFailed, RecordingBar } from "../voice-input/RecordingBar";
 import { JustSpoken, LiveText, underLiveText } from "../voice-input/SpokenText";
 import { useVoice, voiceRecorder } from "../voice-input/recorder";
 import {
@@ -299,7 +299,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             remove={(message) => void store().unqueue(thread.id, message.queueId)}
           />
         )}
-        <KeptRecording threadId={thread.id} voice={voice} />
+        <VoiceFailed threadId={thread.id} voice={voice} />
         <div className="relative">
           <CompletionList
             completion={completion}

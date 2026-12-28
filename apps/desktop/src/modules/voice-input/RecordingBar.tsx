@@ -139,11 +139,18 @@ function MicrophoneMenu() {
   );
 }
 
-/** Over the composer: a recording that could not be turned into text waits here. */
-export function KeptRecording({ threadId, voice }: { threadId: string; voice: VoiceSnapshot }) {
+/** Over the composer: what went wrong, and the recording waiting to be tried again if there is one. */
+export function VoiceFailed({ threadId, voice }: { threadId: string; voice: VoiceSnapshot }) {
   const status = useVoiceStatus();
   const failure = voice.failures[threadId];
-  if (!failure?.kept) return null;
+  if (!failure) return null;
+  if (!failure.kept) {
+    return (
+      <p role="status" className="mb-1.5 flex items-center gap-2 px-1 text-sm text-destructive">
+        <MicOffIcon className="size-4 flex-none" /> {failure.message}
+      </p>
+    );
+  }
   const now = recognizerInUse(status);
   const elsewhere = failure.local && now?.local === false;
   return (

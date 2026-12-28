@@ -75,8 +75,8 @@ pub struct Phrases {
     voice: Option<Range<usize>>,
     /// How far the last draft reached.
     drafted: usize,
-    /// Seconds of work per second of sound, as last measured.
-    cost: f64,
+    /// Seconds of work per second of sound, as measured last and the time before.
+    costs: (f64, f64),
     committed: String,
     draft: String,
 }
@@ -157,7 +157,10 @@ impl Phrases {
         if open.voice_end <= self.drafted {
             return None;
         }
-        let expected = self.cost * samples_to_seconds(self.heard - open.start);
+        // One slow run says little: the first after a model is loaded, or a machine busy for a
+        // moment. Two in a row do.
+        let cost = self.costs.0.min(self.costs.1);
+        let expected = cost * samples_to_seconds(self.heard - open.start);
         if expected > SLOWEST_DRAFT {
             return None;
         }
@@ -168,7 +171,8 @@ impl Phrases {
     /// The text of `job`, and how long it took. Returns whether anything shown changed.
     pub fn done(&mut self, job: &Job, text: &str, took: Duration) -> bool {
         let range = job.range();
-        self.cost = took.as_secs_f64() / samples_to_seconds(range.len()).max(1.0);
+        let cost = took.as_secs_f64() / samples_to_seconds(range.len()).max(1.0);
+        self.costs = (cost, self.costs.0);
         let text = text.trim();
         match job {
             Job::Draft(_) => {
@@ -340,11 +344,22 @@ mod tests {
     }
 
     #[test]
+    fn one_slow_draft_does_not_stop_the_live_text() {
+        let mut recording = Recording::new();
+        recording.speak(1.0);
+        recording.answer("one", Duration::from_secs(3));
+        recording.speak(3.0);
+        assert!(matches!(recording.phrases.next_job(), Some(Job::Draft(_))));
+    }
+
+    #[test]
     fn a_slow_machine_drafts_less_often_and_then_only_at_pauses() {
         let mut recording = Recording::new();
         recording.speak(2.0);
         // 0.25 s of work per second of sound.
         recording.answer("one", Duration::from_millis(500));
+        recording.speak(0.6);
+        recording.answer("one", Duration::from_millis(650));
         recording.speak(0.6);
         assert_eq!(recording.phrases.next_job(), None, "half a second is not enough here");
         recording.speak(2.4);

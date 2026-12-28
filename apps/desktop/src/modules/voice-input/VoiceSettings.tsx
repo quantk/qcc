@@ -73,7 +73,7 @@ function MicrophoneSettings() {
             className="max-w-72"
             value={present?.id ?? saved?.id ?? null}
             options={[
-              { value: null, label: microphones.system ? `System default · ${microphones.system}` : "System default" },
+              { value: null, label: "System default", detail: microphones.system ?? undefined },
               ...microphones.all.map((one) => ({ value: one.id, label: one.label })),
               ...(saved && !present ? [{ value: saved.id, label: missing ? `${saved.label} · not connected` : saved.label }] : []),
             ]}

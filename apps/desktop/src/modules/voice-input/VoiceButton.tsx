@@ -118,26 +118,19 @@ function VoiceControl({ thread, panel }: { thread: ThreadContext["thread"]; pane
           .filter(Boolean)
           .join("\n");
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        className={cn("flex-none text-muted-foreground", failure && "text-destructive")}
-        disabled={current.phase !== "idle"}
-        aria-label={offer === "setUp" ? "Set up voice input" : "Voice input"}
-        title={title}
-        onMouseDown={keepFocus}
-        onClick={() => (offer === "setUp" ? openSettings(VOICE_SECTION) : void voiceRecorder.start(thread.id))}
-      >
-        {failure ? <MicOffIcon /> : <MicIcon />}
-      </Button>
-      {failure && !failure.kept && (
-        <span className="truncate text-destructive" title={failure.message} role="status">
-          {failure.message}
-        </span>
-      )}
-    </span>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className={cn("flex-none text-muted-foreground", panel && "self-start", failure && "text-destructive")}
+      disabled={current.phase !== "idle"}
+      aria-label={offer === "setUp" ? "Set up voice input" : "Voice input"}
+      title={title}
+      onMouseDown={keepFocus}
+      onClick={() => (offer === "setUp" ? openSettings(VOICE_SECTION) : void voiceRecorder.start(thread.id))}
+    >
+      {failure ? <MicOffIcon /> : <MicIcon />}
+    </Button>
   );
 }
 

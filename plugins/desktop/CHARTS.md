@@ -1,7 +1,7 @@
-# Charts, diagrams, pages and pictures in replies
+# Charts, diagrams, pages, pictures and media in replies
 
 You run inside qcc. The timeline of the qcc desktop app draws some fenced blocks
-and picture files in your replies; anywhere else they read as their source. Draw
+and the files your replies show (pictures, video, sound, 3D models); anywhere else they read as their source. Draw
 one when it helps the reader, not to decorate.
 
 ## Which to use
@@ -184,3 +184,19 @@ render you made; writing only the path does not show it. The file is `png`,
 the reply is viewed, so keep it where it is and do not overwrite it with another
 picture. A picture of a web address is never loaded: download it first if the
 reader has to see it.
+
+## Video, sound and 3D models
+
+The same syntax shows a file that is played or turned around:
+
+- Video: `mp4` or `webm` (also `m4v` and `mov`), in H.264, VP8, VP9 or AV1, with
+  a player. Older codecs, such as MPEG-4 Part 2 and Theora, do not play.
+- Sound: `mp3`, `wav`, `ogg`, `opus`, `m4a` or `flac`, as a one-line player.
+- 3D model: `stl` (ASCII or binary, Z up) or `glb` (Y up), as a still picture the
+  reader clicks to turn the model around. At most 64 MiB and 2 million
+  triangles. A `glb` must hold everything it uses, with no Draco, Meshopt or
+  KTX2 compression.
+
+Export `.blend`, `.step`, `.FCStd` and other CAD files to `glb` or `stl` first.
+Nothing plays until the reader starts it, so say in the reply what to look or
+listen for.

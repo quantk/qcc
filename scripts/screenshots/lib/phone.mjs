@@ -32,10 +32,7 @@ export async function phone(stage, file) {
 
   const screens = [];
   const take = async (name) => {
-    await sleep(1200);
-    // The composer takes focus when a thread opens; a phone would not show the ring.
-    await page.eval(() => document.activeElement?.blur());
-    await sleep(500);
+    await sleep(1700);
     const screen = join(ROOT, `phone-${name}.png`);
     await page.picture(screen);
     screens.push(screen);

@@ -112,9 +112,9 @@ def rounding(turn):
     turn.bash('git commit -am "Round invoice totals half up"',
               "Commit the fix")
     pause(0.5)
-    reply = ("The bug was in cents(): it rounded through float, which cannot hold 1.005 "
-             "exactly. It now rounds the Decimal itself, half up. All 6 tests pass, committed "
-             "on release-1.4/rounding.")
+    reply = ("The bug was in `cents()`: it rounded through `float`, which cannot hold 1.005 "
+             "exactly. It now rounds the `Decimal` itself, half up. All 6 tests pass, committed "
+             "on `release-1.4/rounding`.")
     turn.say(reply, speed=2)
     return reply
 

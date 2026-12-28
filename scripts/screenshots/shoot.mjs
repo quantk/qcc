@@ -45,15 +45,16 @@ async function withApp(screen, work) {
   try {
     await stage.startDaemon("--web-dir", join(REPO, "apps/desktop/dist"));
     await stage.qcc("project", "create", "invoicer", "--folder", PROJECT);
-    // Before the app starts: an open window does not show servers added under it.
-    await stage.qcc("mcp", "add", "docs", "--url", "https://docs.example.com/mcp");
-    await stage.qcc("mcp", "add", "postgres", "--env", "DATABASE_URL=postgres://localhost/invoicer", "--", "npx", "-y", "@example/postgres-mcp");
-    await stage.qcc("mcp", "add", "sentry", "--url", "https://mcp.sentry.example/mcp", "--header", "Authorization=Bearer ${SENTRY_TOKEN}");
-    await stage.qcc("mcp", "add", "jira", "--url", "https://jira.example.com/mcp");
-    await stage.qcc("mcp", "disable", "jira");
     await stage.qcc("desktop", "set", "sidebar-width", "300");
     const app = await App.start(stage, screen);
     try {
+      // The window hears of servers added under it, once it has loaded the project.
+      await app.page.waitText("invoicer");
+      await stage.qcc("mcp", "add", "docs", "--url", "https://docs.example.com/mcp");
+      await stage.qcc("mcp", "add", "postgres", "--env", "DATABASE_URL=postgres://localhost/invoicer", "--", "npx", "-y", "@example/postgres-mcp");
+      await stage.qcc("mcp", "add", "sentry", "--url", "https://mcp.sentry.example/mcp", "--header", "Authorization=Bearer ${SENTRY_TOKEN}");
+      await stage.qcc("mcp", "add", "jira", "--url", "https://jira.example.com/mcp");
+      await stage.qcc("mcp", "disable", "jira");
       await work(app);
     } finally {
       await app.close();

@@ -1,0 +1,11 @@
+Speech models of qcc's voice input. Delete them in Settings, Voice.
+
+GigaAM v4, by Sber, MIT license
+  https://huggingface.co/ai-sage/GigaAM-v4
+Parakeet TDT 0.6B v3, by NVIDIA, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Silero VAD v6.2, by the Silero Team, MIT license
+  https://github.com/snakers4/silero-vad
+
+Converted to GGUF and quantized by the authors of transcribe.cpp:
+  https://huggingface.co/handy-computer

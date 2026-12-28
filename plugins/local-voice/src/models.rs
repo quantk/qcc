@@ -10,6 +10,7 @@ pub struct File {
 pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
+    /// Languages, author and license: the app shows it beside the name.
     pub description: &'static str,
     pub speech: File,
 }
@@ -30,11 +31,10 @@ pub const VAD: File = File {
 };
 
 pub const MODELS: [Model; 2] = [
-    // MIT.
     Model {
         id: "gigaam-v4",
         name: "GigaAM v4",
-        description: "Russian and English",
+        description: "Russian and English · Sber, MIT",
         speech: File {
             name: "gigaam-v4-e2e-rnnt-Q8_0.gguf",
             url: "https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/442d9ac7b0e71f6db48ad8021600a51bf48509c8/gigaam-v4-e2e-rnnt-Q8_0.gguf",
@@ -42,11 +42,10 @@ pub const MODELS: [Model; 2] = [
             sha256: "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29",
         },
     },
-    // CC-BY-4.0, by NVIDIA.
     Model {
         id: "parakeet-v3",
         name: "Parakeet v3",
-        description: "25 European languages",
+        description: "25 European languages · NVIDIA, CC BY 4.0",
         speech: File {
             name: "parakeet-tdt-0.6b-v3-Q8_0.gguf",
             url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q8_0.gguf",

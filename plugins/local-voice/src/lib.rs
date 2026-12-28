@@ -162,10 +162,7 @@ impl LocalVoice {
     fn path(&mut self, name: &str) -> Result<String, String> {
         if self.dir.is_none() {
             // Writing is how a plugin learns where its folder is.
-            let note = own_files::write(
-                "models/README",
-                "Speech models of qcc's voice input. Delete them in Settings, Voice.\n",
-            )?;
+            let note = own_files::write("models/README", include_str!("models.txt"))?;
             self.dir = note.strip_suffix("README").map(str::to_owned);
         }
         let dir = self.dir.as_ref().ok_or("the folder of the models is not known")?;

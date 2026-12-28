@@ -7630,3 +7630,242 @@ fn a_projects_skill_is_read_from_the_folder_a_thread_works_in() {
     }
     daemon.stop();
 }
+
+mod reviews {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    use serde_json::{Value, json};
+
+    use super::{Daemon, git, repo, run_qcc, types, write};
+
+    const PATH: &str = "shop/shop-api";
+
+    /// A GitLab on this computer with one merge request, `!128`, from a fork.
+    struct GitLab {
+        url: String,
+        /// Serves until the test is over.
+        _runtime: tokio::runtime::Runtime,
+    }
+
+    impl GitLab {
+        fn start(head: &str) -> Self {
+            use axum::extract::Request;
+            use axum::response::IntoResponse as _;
+
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let change = json!({
+                "iid": 128, "title": "Retry webhooks", "description": "With backoff.",
+                "state": "opened", "author": { "username": "alice" },
+                "reviewers": [{ "username": "me" }],
+                "updated_at": "2026-12-03T10:05:00.000Z", "sha": head,
+                "source_branch": "main", "target_branch": "main",
+                "references": { "full": format!("{PATH}!128") },
+                "web_url": format!("{url}/{PATH}/-/merge_requests/128"),
+            });
+            let answer = move |request: Request| {
+                let one = "/api/v4/projects/shop%2Fshop-api/merge_requests/128";
+                let asked = request.uri().query().unwrap_or_default();
+                let body = match request.uri().path() {
+                    "/api/v4/user" => Some(json!({ "username": "me" })),
+                    "/api/v4/merge_requests" if asked.contains("reviewer_username=me") => {
+                        Some(json!([change]))
+                    }
+                    "/api/v4/merge_requests" => Some(json!([])),
+                    path if path == one => Some(change.clone()),
+                    path => match path.strip_prefix(one) {
+                        Some("/diffs" | "/discussions" | "/reviewers") => Some(json!([])),
+                        _ => None,
+                    },
+                };
+                std::future::ready(match body {
+                    Some(body) => axum::Json(body).into_response(),
+                    None => axum::http::StatusCode::NOT_FOUND.into_response(),
+                })
+            };
+            let app = axum::Router::new().fallback(answer);
+            runtime.spawn(async move { axum::serve(listener, app).await });
+            Self { url, _runtime: runtime }
+        }
+
+        fn id(&self) -> String {
+            format!("{}/{PATH}!128", self.url)
+        }
+    }
+
+    /// The server's repository, whose merge request only its own ref has, and the
+    /// user's checkout of it with work in progress.
+    struct Repositories {
+        server: PathBuf,
+        checkout: PathBuf,
+        head: String,
+    }
+
+    impl Repositories {
+        fn make(dir: &Path) -> Self {
+            let author = repo(dir, &[("src/lib.rs", "fn deliver() {}\n"), ("README.md", "shop\n")]);
+            let server = dir.join("server.git");
+            let checkout = dir.join("checkout");
+            for (kind, to) in [("--bare", &server), ("--no-hardlinks", &checkout)] {
+                git(
+                    dir,
+                    &["clone", "--quiet", kind, author.to_str().unwrap(), to.to_str().unwrap()],
+                );
+            }
+            git(&author, &["checkout", "--quiet", "-b", "fork"]);
+            write(author.join("src/lib.rs"), "fn deliver() { retry() }\n");
+            write(author.join("src/retry.rs"), "fn retry() {}\n");
+            git(&author, &["add", "--all"]);
+            git(&author, &["commit", "--quiet", "--message", "retry"]);
+            let head = git(&author, &["rev-parse", "HEAD"]).trim().to_owned();
+            let to = server.to_str().unwrap();
+            git(&author, &["push", "--quiet", to, "HEAD:refs/merge-requests/128/head"]);
+            // The target went on since: that is not the author's change.
+            git(&author, &["checkout", "--quiet", "main"]);
+            write(author.join("README.md"), "the shop\n");
+            git(&author, &["commit", "--quiet", "--all", "--message", "main goes on"]);
+            git(&author, &["push", "--quiet", to, "main"]);
+
+            git(&checkout, &["checkout", "--quiet", "-b", "mine"]);
+            write(checkout.join("README.md"), "uncommitted\n");
+            write(checkout.join("notes.txt"), "untracked\n");
+            Self { server, checkout, head }
+        }
+
+        /// The checkout's `origin` is on the GitLab, whose git is the folder.
+        fn served_by(&self, gitlab: &GitLab) {
+            let remote = format!("{}/{PATH}.git", gitlab.url);
+            git(&self.checkout, &["remote", "set-url", "origin", &remote]);
+            let instead = format!("url.{}.insteadOf", self.server.display());
+            git(&self.checkout, &["config", &instead, &remote]);
+        }
+
+        fn state(&self) -> [String; 3] {
+            [
+                git(&self.checkout, &["status", "--porcelain", "--branch"]),
+                git(&self.checkout, &["for-each-ref", "refs/heads", "refs/remotes", "refs/tags"]),
+                git(&self.checkout, &["diff"]),
+            ]
+        }
+    }
+
+    fn set_up(daemon: &Daemon, gitlab: &GitLab) {
+        let set = daemon.qcc(&["plugin", "set", "gitlab", "instances", &gitlab.url]);
+        assert!(set.ok, "{}", set.stderr);
+        let stored =
+            run_qcc(daemon, &["secret", "set", "--global", "GITLAB_TOKEN"], &[], "glpat\n");
+        assert_eq!(stored.code, 0, "{}", stored.stderr);
+    }
+
+    fn add_project(daemon: &Daemon, folder: &Path) {
+        let made = daemon.qcc(&["project", "create", "shop", "--folder", folder.to_str().unwrap()]);
+        assert!(made.ok, "{}", made.stderr);
+    }
+
+    fn call(daemon: &Daemon, method: &str, params: Value) -> Result<Value, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let (client, _) = qcc_client::Client::connect_raw(&daemon.socket).await.unwrap();
+            client.call_raw(method, params).await.map_err(|error| error.to_string())
+        })
+    }
+
+    fn start(daemon: &Daemon, gitlab: &GitLab) -> Result<String, String> {
+        let params = json!({ "plugin": "gitlab", "id": gitlab.id(), "provider": "echo" });
+        let started = call(daemon, "review.start", params)?;
+        Ok(started["thread"]["id"].as_str().unwrap().to_owned())
+    }
+
+    fn environment_becomes(daemon: &Daemon, thread: &str, state: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let thread = daemon.thread(thread);
+            if thread["environment"]["state"] == state {
+                return thread;
+            }
+            assert!(Instant::now() < deadline, "never {state}: {thread:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_change_of_a_fork_is_opened_once_without_an_agent_or_a_trace_in_the_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let repositories = Repositories::make(dir.path());
+        let gitlab = GitLab::start(&repositories.head);
+        repositories.served_by(&gitlab);
+        let before = repositories.state();
+        let data = dir.path().join("data");
+        let daemon = Daemon::start(&data);
+        set_up(&daemon, &gitlab);
+
+        let listed = call(&daemon, "review.list", json!({})).unwrap();
+        let review = &listed["sources"][0]["reviews"][0];
+        assert_eq!(review["label"], "!128", "{listed:#}");
+        assert_eq!(review["standing"], "waitingForMe");
+        let link = format!("{}/{PATH}/-/merge_requests/128/diffs", gitlab.url);
+        let found = call(&daemon, "review.find", json!({ "url": link })).unwrap();
+        assert_eq!(found["found"], json!({ "plugin": "gitlab", "id": gitlab.id() }));
+
+        let refused = start(&daemon, &gitlab).unwrap_err();
+        assert!(refused.contains("No qcc project has a folder with shop/shop-api"), "{refused}");
+        add_project(&daemon, &repositories.checkout);
+
+        let thread = start(&daemon, &gitlab).unwrap();
+        let ready = environment_becomes(&daemon, &thread, "ready");
+        assert_eq!(ready["review"]["head"], repositories.head.as_str());
+        let changes = daemon.qcc(&["thread", "changes", &thread, "--json"]).json();
+        let files: Vec<&str> = changes["changes"]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(files, ["src/lib.rs", "src/retry.rs"]);
+        assert_eq!(repositories.state(), before);
+        let events = daemon.events(&thread);
+        let agent = |kind: &&str| kind.starts_with("session/") || kind.starts_with("turn/");
+        assert!(!types(&events).iter().any(agent), "{events:#?}");
+
+        let viewed = json!({ "thread_id": thread, "path": "src/retry.rs", "viewed": true });
+        call(&daemon, "review.set_viewed", viewed).unwrap();
+        daemon.stop();
+        let daemon = Daemon::start(&data);
+        assert_eq!(daemon.thread(&thread)["review"]["viewed"], json!(["src/retry.rs"]));
+        assert_eq!(start(&daemon, &gitlab).unwrap(), thread);
+        assert!(!types(&daemon.events(&thread)).iter().any(agent));
+
+        // The first message brings the agent, in the directory of the change.
+        let sent = daemon.qcc(&["thread", "send", &thread, "hello"]);
+        assert!(sent.ok, "{}", sent.stderr);
+        daemon.wait_for(&thread, "turn/completed");
+        assert_eq!(daemon.thread(&thread)["cwd"], ready["cwd"]);
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_change_that_could_not_be_fetched_is_tried_again_in_the_same_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let repositories = Repositories::make(dir.path());
+        let gitlab = GitLab::start(&repositories.head);
+        repositories.served_by(&gitlab);
+        let daemon = Daemon::start(&dir.path().join("data"));
+        set_up(&daemon, &gitlab);
+        add_project(&daemon, &repositories.checkout);
+
+        let away = dir.path().join("away.git");
+        std::fs::rename(&repositories.server, &away).unwrap();
+        let thread = start(&daemon, &gitlab).unwrap();
+        environment_becomes(&daemon, &thread, "failed");
+        std::fs::rename(&away, &repositories.server).unwrap();
+        assert_eq!(start(&daemon, &gitlab).unwrap(), thread);
+        environment_becomes(&daemon, &thread, "ready");
+        daemon.stop();
+    }
+}

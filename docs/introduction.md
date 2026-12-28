@@ -9,7 +9,7 @@ qcc has no agent loop of its own. The real agent CLIs do the work; qcc runs thei
 **threads**, keeps every thread's timeline in a journal, isolates threads in git worktrees, lets
 agents start other agents, and is extended with WebAssembly plugins.
 
-![A thread in a worktree: the agent edits the code, runs the tests and explains the fix; the right panel shows how full the context window is, what fills it and the size of each request](images/timeline.png)
+![A thread in a worktree: the agent edits the code, runs the tests and explains the fix; the side panel shows how full the context window is, what fills it and the size of each request](images/timeline.png)
 
 ## What it does
 

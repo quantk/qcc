@@ -25,9 +25,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work, naming each child by a chip that opens its thread" width="100%">
+  <img src="docs/images/demo.gif" alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from Agents in the side panel, and the lead sums up their work, naming each child by a chip that opens its thread" width="100%">
   <br>
-  <sub><i>A lead agent hands three tasks to children in their own worktrees. They work side by side under it in the sidebar; one waits for permission to run its tests, answered from the lead's Agents tab, and the lead reports back.</i></sub>
+  <sub><i>A lead agent hands three tasks to children in their own worktrees. They work side by side under it in the sidebar; one waits for permission to run its tests, answered from Agents in the side panel, and the lead reports back.</i></sub>
 </p>
 
 ---
@@ -94,6 +94,13 @@ agents start other agents, and is extended with WebAssembly plugins.
       explicit permissions. Yours can add commands, skills, settings, screens and tabs.
     </td>
   </tr>
+  <tr>
+    <td colspan="3" valign="top">
+      <h3>🖥️ Browser and terminals beside the chat</h3>
+      Open a dev server or your shell in the side panel of a thread. Agents work in the same pages and
+      terminals through <code>qcc browser</code> and <code>qcc terminal</code>, so you see what they do and can take over.
+    </td>
+  </tr>
 </table>
 
 ## A closer look
@@ -101,22 +108,32 @@ agents start other agents, and is extended with WebAssembly plugins.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/timeline.png" alt="A thread in a worktree: the agent edits the code, runs the tests and explains the fix; the right panel shows how full the context window is, what fills it and the size of each request">
+      <img src="docs/images/timeline.png" alt="A thread in a worktree: the agent's edits as highlighted diffs, the tests and the commit it ran, its answer and the turn's summary line; the side panel shows how full the context window is, what fills it and the size of each request">
       <p align="center"><b>Timeline</b><br><sub>Commands, edits with highlighted diffs and the answer. Beside them, the context window: what fills it and how it grew request by request.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/changes.png" alt="The Changes tab of a worktree thread with a review comment on a line">
+      <img src="docs/images/changes.png" alt="A worktree thread with Changes open in the side panel beside the conversation: the diff of the new files and a review comment on a line, ready to send to the agent">
       <p align="center"><b>Review</b><br><sub>Comment on lines of a worktree's diff, send the comments to the agent, apply or merge.</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, each named by a chip with its status, and the children under it in the sidebar">
+      <img src="docs/images/orchestration.png" alt="A lead thread whose three subthreads have finished: the answer names each child by a chip that opens its thread, and the children sit under the lead in the sidebar">
       <p align="center"><b>Orchestration</b><br><sub>A lead agent delegated three tasks, waited for them and reports back. Each child is a chip that opens its thread.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/agents.png" alt="The Agents tab of a lead thread: one child is done, one is working, one waits for permission to run a command, with Allow and Deny right on its card">
+      <img src="docs/images/agents.png" alt="Agents open in the side panel of a lead thread: one child is done, one is working, one waits for permission to run a command, with Allow and Deny right on its card">
       <p align="center"><b>Agents</b><br><sub>What each child of a thread is doing. Answer a permission prompt right from the card.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/browser.png" alt="The project's dev server open in the side panel beside the conversation: the agent has highlighted the overdue invoices and clicked the Overdue filter; a bar says Claude Code is using this page, with a Take over button">
+      <p align="center"><b>Browser</b><br><sub>The agent checks its change in a page you see beside the chat. Take over whenever you like.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/terminal.png" alt="A terminal in the side panel, opened by the agent, beside the conversation: a test watcher showed one failure and, after the agent's fix, all six tests passing">
+      <p align="center"><b>Terminal</b><br><sub>Tests or a dev server the agent started keep running where you can watch them and type.</sub></p>
     </td>
   </tr>
   <tr>
@@ -127,6 +144,12 @@ agents start other agents, and is extended with WebAssembly plugins.
     <td width="50%" valign="top">
       <img src="docs/images/skills.png" alt="The Skills screen: Claude Code's installed skills in a list and one skill's text open beside it">
       <p align="center"><b>Skills</b><br><sub>qcc's skills and each agent's own in one list. Open one to read its text, source and files.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/images/remote.png" alt="qcc in a phone's browser, three screens: the thread list with one thread waiting, a permission prompt with Allow and Deny, and a lead's summary of its children's work">
+      <p align="center"><b>From your phone</b><br><sub>The same app in the browser through remote access: see who needs you and answer.</sub></p>
     </td>
   </tr>
 </table>

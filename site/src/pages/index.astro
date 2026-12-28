@@ -9,6 +9,9 @@ import orchestration from '../../../docs/images/orchestration.png';
 import agentsTab from '../../../docs/images/agents.png';
 import mcp from '../../../docs/images/mcp.png';
 import skills from '../../../docs/images/skills.png';
+import browser from '../../../docs/images/browser.png';
+import terminal from '../../../docs/images/terminal.png';
+import remote from '../../../docs/images/remote.png';
 // As is: an optimised copy would lose the animation.
 import demo from '../../../docs/images/demo.gif?url';
 import { repoUrl } from '../lib/docs.mjs';
@@ -53,6 +56,11 @@ const features = [
     text: 'How full the context window is, what fills it (system prompt, tools, MCP, memory, skills), how it grew request by request, and compaction on request. How much of the Claude and Codex subscription limits is left.',
   },
   {
+    title: 'Browser and terminals',
+    icon: 'seti:html',
+    text: 'Open a dev server or your shell beside the chat. Agents work in the same pages and terminals through the qcc CLI, so you see what they do and can take over.',
+  },
+  {
     title: 'Shared setup',
     icon: 'puzzle',
     text: "MCP servers, skills and per-agent settings live in the daemon and reach every agent, on top of each agent's own configuration. Secrets agents use without seeing them.",
@@ -65,12 +73,15 @@ const features = [
 ];
 
 const shots = [
-  { image: timeline, title: 'Timeline', text: 'Commands, edits with highlighted diffs and the answer. Beside them, the context window: what fills it and how it grew request by request.', alt: 'A thread in a worktree: the agent edits the code, runs the tests and explains the fix; the right panel shows how full the context window is, what fills it and the size of each request' },
-  { image: changes, title: 'Review', text: "Comment on lines of a worktree's diff, send the comments to the agent, apply or merge.", alt: 'The Changes tab of a worktree thread with a review comment on a line' },
-  { image: orchestration, title: 'Orchestration', text: 'A lead agent delegated three tasks, waited for them and reports back. Each child is a chip that opens its thread.', alt: 'A lead thread summarising the work of its three children, each named by a chip with its status, and the children under it in the sidebar' },
-  { image: agentsTab, title: 'Agents', text: 'What each child of a thread is doing. Answer a permission prompt right from the card.', alt: 'The Agents tab of a lead thread: one child is done, one is working, one waits for permission to run a command' },
+  { image: timeline, title: 'Timeline', text: 'Commands, edits with highlighted diffs and the answer. Beside them, the context window: what fills it and how it grew request by request.', alt: "A thread in a worktree: the agent's edits as highlighted diffs, the tests and the commit it ran, its answer and the turn's summary line; the side panel shows how full the context window is, what fills it and the size of each request" },
+  { image: changes, title: 'Review', text: "Comment on lines of a worktree's diff, send the comments to the agent, apply or merge.", alt: 'A worktree thread with Changes open in the side panel beside the conversation: the diff of the new files and a review comment on a line, ready to send to the agent' },
+  { image: orchestration, title: 'Orchestration', text: 'A lead agent delegated three tasks, waited for them and reports back. Each child is a chip that opens its thread.', alt: 'A lead thread whose three subthreads have finished: the answer names each child by a chip that opens its thread, and the children sit under the lead in the sidebar' },
+  { image: agentsTab, title: 'Agents', text: 'What each child of a thread is doing. Answer a permission prompt right from the card.', alt: 'Agents open in the side panel of a lead thread: one child is done, one is working, one waits for permission to run a command, with Allow and Deny right on its card' },
+  { image: browser, title: 'Browser', text: 'The agent checks its change in a page you see beside the chat. Take over whenever you like.', alt: "The project's dev server open in the side panel beside the conversation: the agent has highlighted the overdue invoices and clicked the Overdue filter; a bar says Claude Code is using this page, with a Take over button" },
+  { image: terminal, title: 'Terminal', text: 'Tests or a dev server the agent started keep running where you can watch them and type.', alt: "A terminal in the side panel, opened by the agent, beside the conversation: a test watcher showed one failure and, after the agent's fix, all six tests passing" },
   { image: mcp, title: 'MCP servers', text: "Servers qcc gives every agent, each with a switch, next to the agents' own, with their state across threads.", alt: "The MCP servers screen: counters of ready, needing sign-in and disabled servers, the servers qcc gives every agent with a switch each, and a server from the agent's own configuration" },
   { image: skills, title: 'Skills', text: "qcc's skills and each agent's own in one list. Open one to read its text, source and files.", alt: "The Skills screen: Claude Code's installed skills in a list and one skill's text open beside it" },
+  { image: remote, title: 'From your phone', text: 'The same app in the browser through remote access: see who needs you and answer.', alt: "qcc in a phone's browser, three screens: the thread list with one thread waiting, a permission prompt with Allow and Deny, and a lead's summary of its children's work", wide: true },
 ];
 
 const agents = [
@@ -110,12 +121,12 @@ const agents = [
         width="1440"
         height="900"
         loading="eager"
-        alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work, naming each child by a chip that opens its thread"
+        alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from Agents in the side panel, and the lead sums up their work, naming each child by a chip that opens its thread"
       />
     </div>
     <figcaption>
       A lead agent hands three tasks to children in their own worktrees. One waits for permission to
-      run its tests, answered from the lead's Agents tab, and the lead reports back.
+      run its tests, answered from Agents in the side panel, and the lead reports back.
     </figcaption>
   </figure>
 
@@ -152,8 +163,8 @@ const agents = [
   <h2>A closer look</h2>
   <div class="shots not-content">
     {shots.map((shot) => (
-      <figure>
-        <Image src={shot.image} alt={shot.alt} widths={[640, 1000, 1400]} sizes="(min-width: 50rem) 36rem, 100vw" />
+      <figure class:list={{ wide: shot.wide }}>
+        <Image src={shot.image} alt={shot.alt} widths={[640, 1000, 1400]} sizes={shot.wide ? '(min-width: 50rem) 72rem, 100vw' : '(min-width: 50rem) 36rem, 100vw'} />
         <figcaption><strong>{shot.title}</strong> {shot.text}</figcaption>
       </figure>
     ))}
@@ -273,6 +284,9 @@ const agents = [
   }
   .shots figure {
     margin: 0;
+  }
+  .shots figure.wide {
+    grid-column: 1 / -1;
   }
   .shots img {
     display: block;

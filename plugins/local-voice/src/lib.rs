@@ -398,9 +398,10 @@ impl LocalVoice {
                 recording.loaded = true;
                 let (committed, draft) = (text("committed"), text("draft"));
                 // An engine started again goes through the recording from its start: what the
-                // user has read already does not go away meanwhile.
+                // user has read already does not go away meanwhile. It may come out a little
+                // shorter the second time.
                 let behind = recording.shown.stage == LiveStage::Restarting
-                    && committed.len() < recording.shown.committed.len();
+                    && (committed.len() + draft.len()) * 10 < recording.shown.committed.len() * 9;
                 if !behind {
                     self.show(id, LiveText { committed, draft, stage: LiveStage::Hearing });
                 }

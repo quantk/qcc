@@ -191,8 +191,8 @@ fn an_engine_that_dies_is_started_again_and_catches_up() {
     loads(&engines, 1);
     hears(&engines, 1, "", "The first");
     assert_eq!(told(&bench), [], "the text the user has read does not go away");
-    hears(&engines, 1, "The first sentence.", "And the second");
-    let after = live("The first sentence.", "And the second", LiveStage::Hearing);
+    hears(&engines, 1, "The first sentence", "");
+    let after = live("The first sentence", "", LiveStage::Hearing);
     assert_eq!(told(&bench), [after]);
 
     let text = finish(&bench, 1, || {

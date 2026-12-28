@@ -176,5 +176,6 @@ function textPicked(view: HTMLElement): LinesPicked | null {
       picked = { path: picked.path, from: picked.from, to: spot.index, by: "text" };
     }
   }
-  return picked;
+  // A double click between words selects the space there.
+  return picked && (picked.text === undefined || picked.text.trim()) ? picked : null;
 }

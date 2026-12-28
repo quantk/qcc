@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""A stand-in for the claude CLI that speaks its stream-json protocol and plays
+scripted turns (scenarios.py next to this file). Commands and edits are carried out
+for real in the session's directory, so diffs, worktrees and child threads are real."""
+import difflib
+import json
+import os
+import queue
+import random
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+import scenarios  # noqa: E402
+
+VERSION = "2.1.332"
+MODELS = {"sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6", "haiku": "claude-haiku-5-5"}
+MODEL = MODELS["sonnet"]
+SESSION = str(uuid.uuid4())
+out_lock = threading.Lock()
+answers: dict[str, queue.Queue] = {}
+messages: queue.Queue = queue.Queue()
+context = {"tokens": 21800}
+# The sandbox of shoot.mjs: the daemon hands its agents HOME but no variables of ours.
+LOG = Path(os.environ["HOME"]).parent / "fake-claude.log"
+
+
+def log(text):
+    with open(LOG, "a") as f:
+        f.write(f"{os.getpid()} {text}\n")
+
+
+def emit(obj):
+    with out_lock:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+def usage(out=40):
+    return {"input_tokens": 4, "cache_creation_input_tokens": 900,
+            "cache_read_input_tokens": context["tokens"], "output_tokens": out}
+
+
+SKILLS = [
+    ("money-math", "Rules for amounts in invoicer: Decimal only, cents half up, tax after discount. (project)", {}),
+    ("release-checklist", "Cut a release of invoicer: version, changelog, tag and the checks before it. (project)", {}),
+    ("commit-style", "How I like commit messages: imperative, one logical change, why in the body. (user)", {}),
+    ("python-testing", "Write unittest tests first and run only the affected module while iterating. (user)", {}),
+    ("pdf", "Read, fill and merge PDF files. (claude.ai sync)", {}),
+    ("review-tools:security-pass", "Look over a diff for injection, secrets and unsafe file access. (review-tools)", {}),
+    ("init", "Initialize a CLAUDE.md file with codebase documentation", {"builtin": True}),
+    ("loop", "Run a prompt or slash command on a recurring interval", {"builtin": True}),
+    ("review", "Review a pull request", {"builtin": True}),
+    ("simplify", "Review changed code for reuse, quality and efficiency, then fix it", {"builtin": True}),
+]
+
+
+def context_usage(tokens):
+    fixed = [("System prompt", 3400), ("System tools", 14200), ("Skills", 1900),
+             ("Memory files", 1300)]
+    messages = max(tokens - sum(n for _, n in fixed), 500)
+    categories = [{"name": name, "tokens": n} for name, n in [*fixed, ("Messages", messages)]]
+    used = sum(c["tokens"] for c in categories)
+    categories += [{"name": "Free space", "tokens": 200000 - used - 33000, "kind": "free"},
+                   {"name": "Autocompact buffer", "tokens": 33000, "kind": "buffer"}]
+    return {"maxTokens": 200000, "categories": categories,
+            "memoryFiles": [{"path": "CLAUDE.md", "type": "Project", "tokens": 900},
+                            {"path": "~/.claude/CLAUDE.md", "type": "User", "tokens": 400}],
+            "skills": {"skillFrontmatter": [{"name": name, "tokens": 190}
+                                            for name, _, extra in SKILLS if not extra]}}
+
+
+def _mcp_from_args():
+    for arg in sys.argv[1:]:
+        if arg.startswith("--mcp-config="):
+            try:
+                return list(json.loads(arg.split("=", 1)[1]).get("mcpServers", {}))
+            except ValueError:
+                return []
+    return []
+
+
+mcp_servers = _mcp_from_args()
+# What the agent has configured itself, beside the servers qcc hands it.
+OWN_MCP = ["playwright"]
+MCP_STATES = {"sentry": "needs-auth"}
+
+
+def respond(request_id, response):
+    emit({"type": "control_response",
+          "response": {"subtype": "success", "request_id": request_id, "response": response}})
+
+
+def control(message):
+    rid = message.get("request_id")
+    sub = message["request"].get("subtype")
+    if sub == "initialize":
+        respond(rid, {"commands": [], "models": [
+            {"value": "default", "resolvedModel": MODELS["sonnet"], "displayName": "Default",
+             "description": "Sonnet 5.6"},
+            {"value": "sonnet", "resolvedModel": MODELS["sonnet"], "displayName": "Sonnet 5.6",
+             "supportedEffortLevels": ["low", "medium", "high"]},
+            {"value": "opus", "resolvedModel": MODELS["opus"], "displayName": "Opus 5.6",
+             "supportedEffortLevels": ["low", "medium", "high", "max"]},
+            {"value": "haiku", "resolvedModel": MODELS["haiku"], "displayName": "Haiku 5.5"}]})
+    elif sub == "reload_skills":
+        respond(rid, {"skills": [{"name": name, "description": description, **extra}
+                                 for name, description, extra in SKILLS]})
+    elif sub == "mcp_status":
+        names = mcp_servers + OWN_MCP
+        respond(rid, {"mcpServers": [{"name": n, "status": MCP_STATES.get(n, "connected")}
+                                     for n in names]})
+    elif sub == "mcp_set_servers":
+        before = set(mcp_servers)
+        mcp_servers[:] = message["request"].get("servers", {}).keys()
+        respond(rid, {"added": [n for n in mcp_servers if n not in before],
+                      "removed": [n for n in before if n not in mcp_servers], "errors": {}})
+    elif sub == "get_usage":
+        now = datetime.now(timezone.utc)
+        respond(rid, {"subscription_type": "max", "rate_limits_available": True, "rate_limits": {
+            "five_hour": {"utilization": 34, "resets_at": (now + timedelta(hours=3)).isoformat()},
+            "seven_day": {"utilization": 21, "resets_at": (now + timedelta(days=4)).isoformat()}}})
+    elif sub == "get_context_usage":
+        respond(rid, context_usage(context["tokens"]))
+    elif sub == "interrupt":
+        respond(rid, {})
+    else:
+        emit({"type": "control_response",
+              "response": {"subtype": "error", "request_id": rid, "error": f"unsupported {sub}"}})
+
+
+def reader():
+    for line in sys.stdin:
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        kind = message.get("type")
+        if kind == "control_request":
+            control(message)
+        elif kind == "control_response":
+            rid = message["response"].get("request_id")
+            if rid in answers:
+                answers[rid].put(message["response"])
+        elif kind == "user":
+            messages.put(message)
+    messages.put(None)
+
+
+class Turn:
+    def __init__(self, cwd):
+        self.cwd = cwd
+        self.started = time.time()
+
+    def assistant(self, content, out=40):
+        context["tokens"] += random.randint(1200, 4200)
+        emit({"type": "assistant", "uuid": uid(), "session_id": SESSION, "parent_tool_use_id": None,
+              "message": {"model": MODEL, "id": "msg_" + uid().replace("-", "")[:24],
+                          "type": "message", "role": "assistant", "content": content,
+                          "usage": usage(out)}})
+
+    def say(self, text, speed=1.0):
+        emit({"type": "system", "subtype": "status", "status": "requesting", "session_id": SESSION})
+        words = text.split(" ")
+        chunk = []
+        for i, word in enumerate(words):
+            chunk.append(word)
+            if len(chunk) >= 3 or i == len(words) - 1:
+                piece = " ".join(chunk) + ("" if i == len(words) - 1 else " ")
+                emit({"type": "stream_event", "session_id": SESSION, "parent_tool_use_id": None,
+                      "event": {"type": "content_block_delta", "index": 0,
+                                "delta": {"type": "text_delta", "text": piece}}})
+                chunk = []
+                time.sleep(0.045 / speed)
+        self.assistant([{"type": "text", "text": text}], out=len(words) * 2)
+
+    def think(self, seconds):
+        emit({"type": "stream_event", "session_id": SESSION, "parent_tool_use_id": None,
+              "event": {"type": "content_block_delta", "index": 0,
+                        "delta": {"type": "thinking_delta", "thinking": ""}}})
+        time.sleep(seconds)
+        self.assistant([{"type": "thinking", "thinking": "", "signature": "x"}])
+
+    def tool(self, name, inp, run, ask=False):
+        tid = "toolu_" + uid().replace("-", "")[:24]
+        self.assistant([{"type": "tool_use", "id": tid, "name": name, "input": inp}])
+        if ask:
+            rid = uid()
+            waiting = answers[rid] = queue.Queue()
+            emit({"type": "control_request", "request_id": rid, "request": {
+                "subtype": "can_use_tool", "tool_name": name, "display_name": name,
+                "input": inp, "description": inp.get("description", ""), "tool_use_id": tid}})
+            answer = waiting.get()
+            answers.pop(rid, None)
+            if answer["response"].get("behavior") != "allow":
+                emit({"type": "user", "session_id": SESSION, "parent_tool_use_id": None,
+                      "message": {"role": "user", "content": [{
+                          "type": "tool_result", "tool_use_id": tid, "is_error": True,
+                          "content": answer["response"].get("message", "denied")}]}})
+                return None
+        text, failed, details = run()
+        emit({"type": "user", "uuid": uid(), "session_id": SESSION, "parent_tool_use_id": None,
+              "message": {"role": "user", "content": [{
+                  "type": "tool_result", "tool_use_id": tid, "is_error": failed, "content": text}]},
+              "tool_use_result": details})
+        return text
+
+    def bash(self, command, description="", run=None, ask=False, delay=0.6):
+        def go():
+            time.sleep(delay)
+            proc = subprocess.run(run or command, shell=True, cwd=self.cwd, capture_output=True,
+                                  text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+            text = (proc.stdout + proc.stderr).rstrip("\n")
+            return text, proc.returncode != 0, {"stdout": proc.stdout, "stderr": proc.stderr}
+        inp = {"command": command, "description": description}
+        return self.tool("Bash", inp, go, ask=ask)
+
+    def read(self, path):
+        full = os.path.join(self.cwd, path)
+
+        def go():
+            time.sleep(0.2)
+            content = open(full).read()
+            lines = content.split("\n")
+            return "\n".join(f"{i + 1}\t{line}" for i, line in enumerate(lines)), False, {
+                "type": "text", "file": {"filePath": full, "content": content}}
+        return self.tool("Read", {"file_path": full}, go)
+
+    def grep(self, pattern):
+        def go():
+            proc = subprocess.run(["grep", "-rn", pattern, "."], cwd=self.cwd, capture_output=True, text=True)
+            return proc.stdout.rstrip("\n"), False, {}
+        return self.tool("Grep", {"pattern": pattern}, go)
+
+    def edit(self, path, old, new):
+        full = os.path.join(self.cwd, path)
+        original = open(full).read()
+        assert old in original, (path, old)
+        updated = original.replace(old, new, 1)
+
+        def go():
+            time.sleep(0.3)
+            open(full, "w").write(updated)
+            return (f"The file {full} has been updated successfully.", False,
+                    {"filePath": full, "oldString": old, "newString": new, "originalFile": original,
+                     "structuredPatch": patch(original, updated)})
+        return self.tool("Edit", {"file_path": full, "old_string": old, "new_string": new}, go)
+
+    def write(self, path, content):
+        full = os.path.join(self.cwd, path)
+
+        def go():
+            time.sleep(0.3)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, "w").write(content)
+            return (f"File created successfully at: {full}", False,
+                    {"type": "create", "filePath": full, "content": content,
+                     "structuredPatch": [], "originalFile": None})
+        return self.tool("Write", {"file_path": full, "content": content}, go)
+
+    def finish(self, text):
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": text,
+              "session_id": SESSION, "duration_ms": int((time.time() - self.started) * 1000),
+              "num_turns": 3, "usage": {"input_tokens": 40, "output_tokens": 1800,
+                                        "cache_creation_input_tokens": 4000,
+                                        "cache_read_input_tokens": context["tokens"] * 4},
+              "modelUsage": {MODEL: {"contextWindow": 200000}}})
+
+
+def patch(old, new):
+    hunks = []
+    a, b = old.split("\n"), new.split("\n")
+    for group in difflib.SequenceMatcher(None, a, b).get_grouped_opcodes(3):
+        i1, i2, j1, j2 = group[0][1], group[-1][2], group[0][3], group[-1][4]
+        lines = []
+        for tag, x1, x2, y1, y2 in group:
+            if tag == "equal":
+                lines += [" " + line for line in a[x1:x2]]
+            else:
+                lines += ["-" + line for line in a[x1:x2]]
+                lines += ["+" + line for line in b[y1:y2]]
+        hunks.append({"oldStart": i1 + 1, "oldLines": i2 - i1, "newStart": j1 + 1,
+                      "newLines": j2 - j1, "lines": lines})
+    return hunks
+
+
+def text_of(message):
+    content = message["message"]["content"]
+    if isinstance(content, str):
+        return content
+    return "\n".join(block.get("text", "") for block in content if block.get("type") == "text")
+
+
+def main():
+    global MODEL
+    # The same figures at every shoot.
+    random.seed(7)
+    args = sys.argv[1:]
+    if "--version" in args:
+        print(f"{VERSION} (Claude Code)")
+        return
+    if "--model" in args:
+        name = args[args.index("--model") + 1]
+        MODEL = MODELS.get(name, name)
+    threading.Thread(target=reader, daemon=True).start()
+    history = []
+    while True:
+        message = messages.get()
+        if message is None:
+            return
+        text = text_of(message)
+        history.append(text)
+        log(f"turn {len(history)}: {text[:80]!r}")
+        emit({"type": "system", "subtype": "init", "session_id": SESSION, "cwd": os.getcwd(),
+              "model": MODEL, "permissionMode": "default", "claude_code_version": VERSION,
+              "uuid": uid()})
+        turn = Turn(os.getcwd())
+        try:
+            reply = scenarios.play(turn, history)
+        except Exception as error:  # a broken scenario should still end the turn
+            log(f"error: {error!r}")
+            reply = f"(scenario failed: {error})"
+            turn.say(reply)
+        turn.finish(reply or "")
+
+
+if __name__ == "__main__":
+    main()

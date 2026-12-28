@@ -223,3 +223,15 @@ shows up there. The app runs on nixpkgs' Electron, whose version the `electron` 
 package and for `./dev app`. The packages skip the test suite (`doCheck = false`): it runs in
 `./dev check`, and much of it starts daemons and git repositories that a build sandbox is not meant
 for.
+
+## Screenshots
+
+The pictures in the README, on the website and in [Introduction](introduction.md) are taken by a
+script against a stand-in agent, not by hand:
+
+```sh
+scripts/screenshots/shoot.sh   # every screenshot and demo.gif, into docs/images/
+```
+
+Retake them when a change to the app shows in them. Taking a single picture and how it works are in
+[scripts/screenshots/README.md](../scripts/screenshots/README.md).

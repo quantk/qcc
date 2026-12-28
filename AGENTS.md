@@ -68,6 +68,7 @@ WASM-плагинами.
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |
 | `flake.nix`, `nix/` | dev shells и пакеты Nix (`qcc`, `desktop`, `default`); см. «Nix packages» в `docs/development.md` |
 | `scripts/` | проверки; `fixtures/` — запись и редактирование фикстур реальных агентов |
+| `scripts/screenshots/` | съёмка скриншотов и `demo.gif` в `docs/images/` на подменном агенте в песочнице; как запускать и устроено — `README.md` там же |
 | `docs/` | пользовательская документация (английский); `docs/images/` — скриншоты для README |
 | `site/` | сайт qcc.quantick.dev (Astro Starlight): лендинг + страницы из `docs/` (симлинк, не копия); `./dev site`, деплой `.github/workflows/site.yml`; см. «The website» в `docs/development.md` |
 | `researches/` | внутренние исследования и заметки к будущим решениям (русский): варианты, разбор чужих подходов, выводы; на сайт не попадают. Новое исследование — отдельный файл `researches/<тема>.md` со статусом и датой в начале |

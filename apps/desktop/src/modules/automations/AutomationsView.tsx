@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 
 import type { AutomationEntry, AutomationRun } from "../../api/protocol.gen";
 import { clockTime, describeSchedule, outcomeLabel, runSummary, triggerLabel, untilTime } from "../../state/automations";
-import { attentionLabel, attentionOf, providerName, threadTitle } from "../../state/selectors";
+import { providerName, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { Card, EmptyState, ScreenHeader, screenColumn } from "../../ui/kit";
+import { ThreadDot } from "../../ui/kit/ThreadDot";
 import { relativeTime, tailPath } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import {
@@ -197,7 +198,6 @@ function RunList({ id, lastAt }: { id: string; lastAt: number | undefined }) {
 
 function RunRow({ run }: { run: AutomationRun }) {
   const thread = useApp((state) => (run.thread_id ? state.threads[run.thread_id] : undefined));
-  const attention = thread ? attentionOf(thread) : null;
   return (
     <li className="flex items-center gap-3 px-4 py-1.5 text-xs">
       <span className="w-28 shrink-0 tabular-nums text-muted-foreground" title={run.scheduled_for ? `Scheduled for ${clockTime(run.scheduled_for)}` : undefined}>
@@ -220,7 +220,7 @@ function RunRow({ run }: { run: AutomationRun }) {
           disabled={!thread}
           onClick={() => run.thread_id && store().select(run.thread_id)}
         >
-          {attention && <span className={`dot ${attention}`} title={attentionLabel[attention]} />}
+          {thread && <ThreadDot thread={thread} />}
           <span className="truncate">{thread ? threadTitle(thread) : run.thread_id}</span>
         </Button>
       )}

@@ -2,8 +2,10 @@ import { ChevronRight } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
 import { mapThreadIds } from "../../state/threadRefs";
-import { attentionLabel, attentionOf, threadTitle } from "../../state/selectors";
+import { threadTitle } from "../../state/selectors";
+import { threadToneLabel } from "../../state/status";
 import { store, useApp } from "../../state/store";
+import { ThreadDot } from "./ThreadDot";
 
 /**
  * A thread id an agent wrote, as a link to that thread. Only a thread this window knows
@@ -26,10 +28,10 @@ export function ThreadRef({
 }) {
   const thread = useApp((state) => state.threads[id]);
   const shown = useApp((state) => state.selected === id);
+  const status = useApp((state) => (thread ? threadToneLabel(thread, state.seen) : ""));
   if (!thread) return unknown;
-  const attention = attentionOf(thread);
   const title = threadTitle(thread);
-  const label = `${title} · ${attentionLabel[attention]}`;
+  const label = `${title} · ${status}`;
   const open = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -58,7 +60,7 @@ export function ThreadRef({
       className={CHIP}
       onClick={open}
     >
-      <span className={`dot ${attention} self-center group-data-open/ref:border-primary group-data-open/ref:bg-primary`} />
+      <ThreadDot thread={thread} className="self-center" />
       <span className="min-w-0 truncate">{title}</span>
       <ChevronRight aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground" />
     </a>

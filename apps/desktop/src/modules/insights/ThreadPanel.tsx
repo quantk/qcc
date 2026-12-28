@@ -4,9 +4,11 @@ import { useMemo } from "react";
 
 import type { EnvironmentState, Project, Thread } from "../../api/protocol.gen";
 import { guessHome, tildePath } from "../../state/folders";
-import { attentionLabel, attentionOf, environmentsOf, threadTitle } from "../../state/selectors";
+import { environmentsOf, threadTitle } from "../../state/selectors";
+import { threadToneLabel } from "../../state/status";
 import { store, useApp } from "../../state/store";
 import { CopyButton, ProjectIconView } from "../../ui/kit";
+import { ThreadDot } from "../../ui/kit/ThreadDot";
 import type { ThreadContext } from "../../ui/registry";
 import { ThreadMcp, hasThreadMcp } from "../mcp/ThreadMcp";
 import { Section } from "./Facts";
@@ -125,7 +127,7 @@ function KeyValue({ label, copy, children }: { label: string; copy?: string; chi
 }
 
 function StartedFrom({ label, thread }: { label: string; thread: Thread }) {
-  const attention = attentionOf(thread);
+  const status = useApp((state) => threadToneLabel(thread, state.seen));
   return (
     <div className="flex flex-col gap-1.5 border-t pt-3">
       <span className="text-meta text-muted-foreground">{label}</span>
@@ -133,10 +135,10 @@ function StartedFrom({ label, thread }: { label: string; thread: Thread }) {
         type="button"
         data-slot="thread-link"
         className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-control border bg-card px-3 text-left text-sm transition-colors duration-(--motion-fast) hover:border-muted-foreground/50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-[color-mix(in_oklab,var(--raised),var(--text)_9%)] narrow:min-h-touch"
-        title={`Open ${threadTitle(thread)} · ${attentionLabel[attention]}\n${thread.id}`}
+        title={`Open ${threadTitle(thread)} · ${status}\n${thread.id}`}
         onClick={() => store().select(thread.id)}
       >
-        <span className={`dot ${attention} flex-none`} />
+        <ThreadDot thread={thread} />
         <span className="min-w-0 flex-1 truncate">{threadTitle(thread)}</span>
         <ChevronRightIcon aria-hidden className="size-4 flex-none text-faint" />
       </button>

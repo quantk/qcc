@@ -9,6 +9,7 @@ import { attentionTone } from "../../state/status";
 import { store, useApp } from "../../state/store";
 import { openThreadBlock } from "../../ui/blocks";
 import { CopyButton, ProjectIconView, StatusDot } from "../../ui/kit";
+import { ThreadDot } from "../../ui/kit/ThreadDot";
 import { GLANCE_TONE, type Glance, type ThreadBlock, type ThreadContext, blockApplies, useUi } from "../../ui/registry";
 import { compactNumber, elapsed, exactNumber } from "../../util/format";
 import { useNow } from "../../util/useNow";
@@ -229,10 +230,9 @@ function Id({ label, value }: { label: string; value: string }) {
 }
 
 function From({ label, thread }: { label: string; thread: Thread }) {
-  const attention = attentionOf(thread);
   return (
     <Row label={label}>
-      <span className={`dot ${attention} flex-none`} title={attentionLabel[attention]} />
+      <ThreadDot thread={thread} />
       <Link title={thread.id} onClick={() => store().select(thread.id)}>
         {threadTitle(thread)}
       </Link>

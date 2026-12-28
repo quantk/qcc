@@ -872,7 +872,7 @@ disturb it, nor picking.
 
 `fileServers.cts` is a static server on `127.0.0.1` for a folder, started by "Open in browser"
 (`files_serve`, `openFile` in `pages.ts`); what it serves is in
-[the user's documentation](../../docs/desktop.md#a-page-made-of-the-threads-files).
+[the user's documentation](../../docs/browser.md#a-page-made-of-the-threads-files).
 
 - A server answers only with its token in `x-qcc-files-token`. `Guests.restrict` adds it in
   `onBeforeSendHeaders` to the requests of the browser's own sessions, so it is in no address,

@@ -358,7 +358,8 @@ It leaves the list at the daemon's next start. Data it kept in `kv` and
 ## More
 
 qcc's repository is public: the plugin guide
-<https://github.com/quantk/qcc/blob/v{qcc_version}/docs/plugins.md>, the contract
+<https://github.com/quantk/qcc/blob/v{qcc_version}/docs/plugins.md> (agent providers:
+`provider-plugins.md` next to it), the contract
 with every type and import `wit/plugin.wit`, and the bundled plugins in `plugins/` as
 examples (`provider-echo`: views, commands, settings, a web view; `github`: HTTP and
 secrets; `notify`: thread events and notifications; `orchestration`: threads and a

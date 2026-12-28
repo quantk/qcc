@@ -252,16 +252,21 @@ every command is in the [CLI reference](docs/cli.md).
 
 | | |
 | --- | --- |
-| 🤖 [Agents and sessions](docs/agents.md) | models, effort, switching agents, settings, MCP servers, permission modes, steering, compaction, forks, context, usage limits, attachments, skills |
+| 🖥️ [Desktop app](docs/desktop.md) | the window and thread list; [timeline](docs/timeline.md), [side panel and changes](docs/side-panel.md), [browser](docs/browser.md), [terminal](docs/terminal.md), [shortcuts](docs/keyboard.md), [settings and layout](docs/settings.md) |
+| 🤖 [Agents](docs/agents.md) | supported agents, their settings; [models, effort and switching agents](docs/models.md) |
+| 🛡️ [Permission modes](docs/permissions.md) | what an agent may do without asking, per agent |
+| 🧵 [Running threads](docs/running-threads.md) | queue and steer, attachments, task list, background work, sub-agents, compaction; [forks and rewind](docs/fork-and-rewind.md) |
+| 📊 [Context, limits and metrics](docs/context-and-limits.md) | what fills the context, subscription limits, resuming after one, spending |
+| 🔌 [MCP servers](docs/mcp.md) | one set of servers for every agent, OAuth sign-in; [skills and slash commands](docs/skills.md) |
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | projects, isolated worktrees, delivering work back, comments on changes |
 | 🪆 [Orchestration](docs/orchestration.md) | agents starting agents, permission inheritance, `handoff` and `review` |
+| ⏰ [Automations](docs/automations.md) | prompts sent to an agent on a schedule: cron or intervals, overlapping and missed runs, history |
+| 🧠 [Memory](docs/memory.md) | one memory for every agent in place of each one's own: entries agents save, an index at the start of each session, search, retract and undo |
+| 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |
+| 📱 [Remote access](docs/remote-access.md) | the app in a phone's browser |
 | 🐙 [GitHub](docs/github.md) | pull requests of a thread's branch beside the thread: checks, mergeability, reviews, unresolved review threads; a watch that wakes the agent on failed checks, reviews and conflicts; github.com and GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; a watch that wakes the agent on a failed pipeline, comments and conflicts; review of a merge request: diff, discussions, draft comments posted only on confirmation, files and discussions handed to the agent; gitlab.com and self-hosted |
-| 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |
-| 🧠 [Memory](docs/memory.md) | one memory for every agent in place of each one's own: entries agents save, an index at the start of each session, search, retract and undo |
-| ⏰ [Automations](docs/automations.md) | prompts sent to an agent on a schedule: cron or intervals, overlapping and missed runs, history |
-| 🖥️ [Desktop app](docs/desktop.md) | screens, panels, shortcuts, layout |
-| 🧩 [Writing a plugin](docs/plugins.md) | the plugin contract, UI, commands, skills, threads, permissions |
+| 🧩 [Plugins](docs/using-plugins.md) | installing and permissions; [writing a plugin](docs/plugins.md), [provider plugins](docs/provider-plugins.md) |
 | 🛠️ [Development](docs/development.md) | dev commands, architecture, recorded agent traffic |
 
 Contributing with a coding agent? [AGENTS.md](AGENTS.md) has the rules of the codebase.

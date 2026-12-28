@@ -210,6 +210,26 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # tsc, vitest, vite build
 - **Коммитьте по ходу работы, не спрашивая.** Закончили осмысленный кусок и следующий шаг уже про
   другое — прогоните проверки, закоммитьте и идите дальше. Не копите всё в один коммит в конце.
 - Меняя поведение, видимое пользователю (команды CLI, права, возможности провайдеров), обновляйте
-  нужный файл в `docs/` (для приложения — `docs/desktop.md`, для разработчиков приложения —
-  `apps/desktop/README.md`); `README.md` и `README.ru.md` — если меняется то, что показано на
-  витрине.
+  нужную страницу в `docs/` (для разработчиков приложения — `apps/desktop/README.md`);
+  `README.md` и `README.ru.md` — если меняется то, что показано на витрине. Одна тема описана на
+  одной странице, с других — короткая ссылка.
+
+  | Что меняется | Страница в `docs/` |
+  | --- | --- |
+  | окно, список тредов, новый тред, меню треда, проекты в приложении, уведомления | `desktop.md` |
+  | лента, вопросы и разрешения в приложении, композер, reply, голос, то, что лента рисует | `timeline.md` |
+  | боковая панель, Changes, Files, комментарии к строкам, Open in editor | `side-panel.md` |
+  | встроенный браузер, терминалы | `browser.md`, `terminal.md` |
+  | горячие клавиши, Vim mode | `keyboard.md` |
+  | экран настроек, раскладка блоков, `qcc settings` и `qcc desktop` | `settings.md` |
+  | агенты: поддерживаемые, поиск программы, настройки, особенности, память | `agents.md` |
+  | модели и effort; режимы разрешений | `models.md`; `permissions.md` |
+  | ход треда: queue и steer, вложения, task list, фоновые задачи, сабагенты, сжатие | `running-threads.md` |
+  | форк и откат; контекст, лимиты подписок и Metrics | `fork-and-rewind.md`; `context-and-limits.md` |
+  | MCP-серверы; skills | `mcp.md`; `skills.md` |
+  | проекты и worktree; оркестрация; automations | `projects-and-worktrees.md`; `orchestration.md`; `automations.md` |
+  | память; секреты; удалённый доступ | `memory.md`; `secrets.md`; `remote-access.md` |
+  | GitHub; GitLab | `github.md`; `gitlab.md` |
+  | установка и включение плагинов; как писать плагин; возможности провайдеров | `using-plugins.md`; `plugins.md`; `provider-plugins.md` |
+  | команды и флаги CLI (генерируется) | `cli.md` |
+  | разработка qcc; релизы | `development.md`; `releasing.md` |

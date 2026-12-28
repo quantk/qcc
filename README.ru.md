@@ -252,16 +252,21 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 
 | | |
 | --- | --- |
-| 🤖 [Agents and sessions](docs/agents.md) | модели, effort, смена агента, настройки, MCP-серверы, режимы разрешений, steer, сжатие, форки, контекст, лимиты подписок, вложения, skills |
+| 🖥️ [Desktop app](docs/desktop.md) | окно и список тредов; [лента](docs/timeline.md), [боковая панель и изменения](docs/side-panel.md), [браузер](docs/browser.md), [терминал](docs/terminal.md), [горячие клавиши](docs/keyboard.md), [настройки и раскладка](docs/settings.md) |
+| 🤖 [Agents](docs/agents.md) | поддерживаемые агенты, их настройки; [модели, effort и смена агента](docs/models.md) |
+| 🛡️ [Permission modes](docs/permissions.md) | что агенту можно без вопроса, по агентам |
+| 🧵 [Running threads](docs/running-threads.md) | queue и steer, вложения, task list, фоновые задачи, сабагенты, сжатие; [форки и откат](docs/fork-and-rewind.md) |
+| 📊 [Context, limits and metrics](docs/context-and-limits.md) | чем занят контекст, лимиты подписок, продолжение после лимита, расход |
+| 🔌 [MCP servers](docs/mcp.md) | один набор серверов для всех агентов, вход по OAuth; [skills и slash-команды](docs/skills.md) |
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | проекты, изолированные worktree, возврат работы, комментарии к изменениям |
 | 🪆 [Orchestration](docs/orchestration.md) | агенты запускают агентов, наследование режима, `handoff` и `review` |
+| ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |
+| 🧠 [Memory](docs/memory.md) | одна память на всех агентов вместо собственной у каждого: записи, которые сохраняют агенты, индекс в начале каждой сессии, поиск, отзыв и отмена |
+| 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
+| 📱 [Remote access](docs/remote-access.md) | приложение в браузере телефона |
 | 🐙 [GitHub](docs/github.md) | pull request'ы ветки треда рядом с тредом: checks, возможность слить, ревью, неразрешённые review threads; сторож, который будит агента при упавших checks, ревью и конфликтах; github.com и GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; сторож, который будит агента при упавшем pipeline, комментариях и конфликтах; gitlab.com и self-hosted |
-| 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
-| 🧠 [Memory](docs/memory.md) | одна память на всех агентов вместо собственной у каждого: записи, которые сохраняют агенты, индекс в начале каждой сессии, поиск, отзыв и отмена |
-| ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |
-| 🖥️ [Desktop app](docs/desktop.md) | экраны, панели, горячие клавиши, раскладка |
-| 🧩 [Writing a plugin](docs/plugins.md) | контракт плагинов, UI, команды, skills, треды, права |
+| 🧩 [Plugins](docs/using-plugins.md) | установка и права; [как написать плагин](docs/plugins.md), [плагины-провайдеры](docs/provider-plugins.md) |
 | 🛠️ [Development](docs/development.md) | команды разработки, устройство, записанный трафик агентов |
 
 Работаете с репозиторием через кодового агента? Правила кодовой базы — в [AGENTS.md](AGENTS.md).

@@ -14,14 +14,14 @@ release; update them together. Plugins built for API 0.20 must be rebuilt for 0.
 - Terminals beside the chat, in the desktop app: your login shell in the thread's directory, in as many
   tabs as you need (up to 16 a thread), with search, links to the thread's files and dev servers, and
   **Add to message** for what you have selected. The shells live in the daemon, so closing the window
-  ends nothing. See [Terminal](docs/desktop.md#terminal).
+  ends nothing. See [Terminal](docs/terminal.md).
 - Agents can use the same terminals: run a dev server, a REPL or tests that watch where you see them, with
   `qcc terminal`, which the new `qcc-terminal` skill explains to them. In a terminal you opened an agent
-  has to ask first. See [Agents in the terminal](docs/desktop.md#agents-in-the-terminal).
+  has to ask first. See [Agents in the terminal](docs/terminal.md#agents-in-the-terminal).
 - Two more agents:
   - **Cursor**, by Dmitrii Mitrichev ([#3](https://github.com/quantk/qcc/pull/3)). It offers the
     permission modes `ask` and `full`. Every session trusts the working directory, with its rules, hooks
-    and MCP servers, and says so in the timeline; see [Permission mode](docs/agents.md#permission-mode).
+    and MCP servers, and says so in the timeline; see [Permission mode](docs/permissions.md#permission-mode).
   - **DeepSeek Harness** (`dsh`). Its replies arrive whole rather than word by word; signing in and the
     other limits are in [DeepSeek Harness](docs/agents.md#deepseek-harness).
 - A setup on a clean install: which agents were found and how to install the others, then projects from
@@ -30,10 +30,10 @@ release; update them together. Plugins built for API 0.20 must be rebuilt for 0.
   [Bring your projects](docs/quick-start.md#bring-your-projects).
 - A Vim mode for working the window from the keyboard: go through threads, tabs and the blocks and
   sentences of an answer, copy them, quote them or leave a note. It is off until you turn it on in
-  Settings → Keyboard. See [Vim mode](docs/desktop.md#vim-mode).
+  Settings → Keyboard. See [Vim mode](docs/keyboard.md#vim-mode).
 - **Open in browser** for an HTML file of the thread: the page opens in the browser beside the chat with
   its styles, scripts and files. See
-  [A page made of the thread's files](docs/desktop.md#a-page-made-of-the-threads-files).
+  [A page made of the thread's files](docs/browser.md#a-page-made-of-the-threads-files).
 - For plugins: a provider can name the program its agent runs and list the folders the user worked in
   (permission `agent-folders`), and a plugin can write files into its own folder (permission
   `own-files`). See [Plugins](docs/plugins.md).
@@ -70,15 +70,15 @@ them together. The plugin API stays at 0.20, so plugins built for 0.13 keep work
 - A browser beside the chat, in the desktop app: open the agent's dev server or any site, in as many
   tabs as you need, laid out as on a desktop, a tablet or a phone. Point at an element, or take the
   page's console errors or a picture of it, and it goes to the agent with your next message. Links to
-  this computer in the timeline open there. See [Browser](docs/desktop.md#browser).
+  this computer in the timeline open there. See [Browser](docs/browser.md).
 - Agents can use these pages too: open, read, click, type and take screenshots with `qcc browser`,
   which the new `qcc-browser` skill explains to them. An agent works in a tab of its own and leaves
   yours where they are. Pages of this computer are free for it; for any other site the app asks you
   first. **Take over** gives you its page, **Hand back** returns it with a note of what you did. See
-  [Agents in the browser](docs/desktop.md#agents-in-the-browser).
+  [Agents in the browser](docs/browser.md#agents-in-the-browser).
 - Browser profiles: each project has cookies of its own, and you can add named profiles or import
   sign-ins from Firefox, Chrome and their relatives. A profile, or the whole browser, can be closed
-  to agents in Settings → Browser. See [Browser profiles](docs/desktop.md#browser-profiles).
+  to agents in Settings → Browser. See [Browser profiles](docs/browser.md#browser-profiles).
 - The sidebar collapses into a narrow rail of icons with a button in its header or `Ctrl+Shift+B`.
   See [Collapsing the sidebar](docs/desktop.md#collapsing-the-sidebar).
 - A section can be pinned in the side panel, from its tab's right-click menu or with
@@ -90,7 +90,7 @@ them together. The plugin API stays at 0.20, so plugins built for 0.13 keep work
   plugins' sections open beside it, in tabs of the side panel: its "+" menu has them all, **Expand**
   gives a tab the whole view, and each thread remembers its tabs. What you had open moves there, and
   blocks you have placed yourself stay where they are. See
-  [Side panel](docs/desktop.md#side-panel).
+  [Side panel](docs/side-panel.md).
 - The first tab of the side panel (ⓘ) is a summary of the thread: its state, context, work and MCP
   servers. It takes the place of "Thread info".
 - The order of notes in a message is offered only with two or more notes on the thread's replies.
@@ -124,11 +124,11 @@ Before updating:
 - Stop one thing an agent runs without stopping its turn: a command or a sub-agent, or a Claude Code
   monitor, from the timeline, the line over the composer or `qcc thread stop-task`. The agent is
   told with your next message, or at once if you choose. Claude Code and Codex support it. See
-  [Stopping one task](docs/agents.md#stopping-one-task).
+  [Stopping one task](docs/running-threads.md#stopping-one-task).
 - The output of a command shows while it runs: its last line under the folded command, all of it in
   a box that scrolls inside. Codex, opencode and Claude Code report it, and Antigravity if the agent
   says. A command left running stays in the timeline until it ends. See
-  [Output while a command runs](docs/agents.md#output-while-a-command-runs).
+  [Output while a command runs](docs/running-threads.md#output-while-a-command-runs).
 - Commands that Codex left running are shown as background activity. A thread does not wait for
   them: `qcc thread wait` still counts it as done.
 - A project can have a color that fills its heading and threads in the sidebar: pick it in the
@@ -143,7 +143,7 @@ Before updating:
 - Replies to a selection and notes are now cards inside the message box, each with its quote and
   your text, numbered in the reply too. They follow the order of the passages, of adding them, or
   your own. The sent message shows as pairs of quote and answer. See
-  [Replies and notes](docs/desktop.md#replies-and-notes).
+  [Replies and notes](docs/timeline.md#replies-and-notes).
 - Scrolling is smoother in the timeline, the changes, files and the thread list, also while an
   answer is being written. Pictures appear much faster, and code that comes back into view keeps its
   colors.
@@ -186,7 +186,7 @@ The v0.12.0 tag could not be published. This release includes its changes plus t
   of web addresses stay links and are never loaded.
 - Charts: a ` ```chart ` block in a reply is drawn as a line, bar, area or scatter chart, with the
   same data as a table. The new `qcc-charts` skill teaches agents the format. See
-  [Charts](docs/desktop.md#charts).
+  [Charts](docs/timeline.md#charts).
 - A line under a turn's last reply says what the turn edited, which commits it made and how its
   last test run ended.
 - Code blocks in replies are highlighted and have a button that copies their source.
@@ -227,7 +227,7 @@ release; update them together. Plugins built for API 0.18 must be rebuilt for 0.
   of web addresses stay links and are never loaded.
 - Charts: a ` ```chart ` block in a reply is drawn as a line, bar, area or scatter chart, with the
   same data as a table. The new `qcc-charts` skill teaches agents the format. See
-  [Charts](docs/desktop.md#charts).
+  [Charts](docs/timeline.md#charts).
 - A line under a turn's last reply says what the turn edited, which commits it made and how its
   last test run ended.
 - Code blocks in replies are highlighted and have a button that copies their source.
@@ -278,7 +278,7 @@ this release; update them together. Plugins built for API 0.16 must be rebuilt f
 - Resume after a usage limit: with `qcc settings resume-after-limit on`, or `qcc thread auto-resume`
   for one thread, a thread whose turn a limit cut off waits for the reset and then goes on in its
   own session. The wait shows in the timeline and `qcc thread show`, survives a daemon restart and
-  ends on a new message or `qcc thread cancel-resume`. See [Agents](docs/agents.md).
+  ends on a new message or `qcc thread cancel-resume`. See [Agents](docs/context-and-limits.md#resuming-after-a-limit).
 - Children tell their parent when they finish: once the parent is settled, qcc sends it one
   message about the children its agent started or gave work to and that finished meanwhile. The
   setting `report-children` and `qcc thread spawn --notify`/`--no-notify` control it; in the app
@@ -314,7 +314,7 @@ this release; update them together. Plugins built for API 0.14 must be rebuilt f
   not sent automatically. Recordings stop after three minutes. The bundled Codex voice input plugin
   uses your Codex sign-in and sends recordings to OpenAI, which may retain them. The button needs a
   ready transcription plugin and microphone support; browser access needs HTTPS or localhost, and
-  Linux WebKitGTK needs GStreamer plugins. See [The desktop app](docs/desktop.md).
+  Linux WebKitGTK needs GStreamer plugins. See [The desktop app](docs/timeline.md#voice-input).
 - Plugin API 0.16 adds a `transcription` permission and transcriber interface. The app uses the
   first ready transcriber by plugin id. Plugin views gain grouped lists, responsive split views,
   event timelines, diffs and other layout and settings elements. See [Plugins](docs/plugins.md).

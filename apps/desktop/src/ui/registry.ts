@@ -499,7 +499,7 @@ export type ProjectSection = {
 };
 
 /**
- * Keys of the Vim mode's NORMAL, where letters are commands (`docs/desktop.md`, "Vim mode").
+ * Keys of the Vim mode's NORMAL, where letters are commands (`docs/keyboard.md`, "Vim mode").
  * `keys` are written as Vim does (`gg`, `<C-d>`, `<Enter>`), each on its own. The help lists what
  * is registered here, so `title` says what it does.
  */

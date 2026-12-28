@@ -29,10 +29,11 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const threads = useApp((state) => state.threads);
   const thread = threads[threadId];
   const timeline = useApp((state) => state.timelines[threadId]);
-  const loading = useApp((state) => state.loading);
+  const loading = useApp((state) => state.loading || state.daemon.status !== "connected");
   const plugins = useApp((state) => state.allPlugins);
   const provider = useMemo(() => (thread ? findProvider(plugins, thread.provider) : undefined), [plugins, thread]);
   const children = useMemo(() => childrenOf(Object.values(threads), threadId), [threads, threadId]);
+  useEffect(() => store().show(threadId), [threadId]);
   if (!thread) return <div className="empty">{loading ? "Loading…" : "This thread is not known to the daemon."}</div>;
   const parent = thread.parent ? threads[thread.parent] : undefined;
   return (

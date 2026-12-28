@@ -194,6 +194,8 @@ export type AppState = {
   allPlugins: readonly PluginInfo[];
   showExamples: boolean;
   selected: ThreadId | null;
+  /** The selected thread while it is on screen: on a phone the list may be there instead. */
+  shown: ThreadId | null;
   /** The app view shown while no thread is selected; null means the first one. */
   view: string | null;
   timelines: Readonly<Record<ThreadId, Timeline>>;
@@ -288,6 +290,7 @@ export class AppStore {
     allPlugins: [],
     showExamples: this.startingView.showExamples,
     selected: null,
+    shown: null,
     view: null,
     timelines: {},
     outputs: {},
@@ -521,6 +524,14 @@ export class AppStore {
     }
     this.seeSelected();
   }
+
+  /** Returns a function that takes it off the screen. */
+  show = (threadId: ThreadId): (() => void) => {
+    this.set({ shown: threadId });
+    return () => {
+      if (this.state.shown === threadId) this.set({ shown: null });
+    };
+  };
 
   seeSelected = () => {
     const thread = this.state.selected ? this.state.threads[this.state.selected] : undefined;

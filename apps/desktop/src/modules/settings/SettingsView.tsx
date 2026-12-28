@@ -164,8 +164,11 @@ export function SettingsView() {
   const offered = pickableProviders(plugins, agents);
   const defaults = providers.filter((provider) => offered.includes(provider) || provider.id === settings.default_provider);
   const broken = allPlugins.filter((plugin) => plugin.error).map((plugin) => plugin.name ?? plugin.id);
+  const contributed = (early: boolean): Tab[] =>
+    sections.filter(({ order }) => order < 0 === early).map(({ id, title }) => ({ id, title }));
   const tabs: Tab[] = [
     { id: GENERAL_TAB, title: "General" },
+    ...contributed(true),
     {
       id: AGENTS_TAB,
       title: "Agents",
@@ -173,7 +176,7 @@ export function SettingsView() {
     },
     { id: PLUGINS_TAB, title: "Plugins", problem: broken.length > 0 ? `${broken.join(", ")} cannot start` : undefined },
     { id: LAYOUT_TAB, title: "Layout" },
-    ...sections.map((section) => ({ id: section.id, title: section.title })),
+    ...contributed(false),
   ];
   const tab = shownTab(
     selected,

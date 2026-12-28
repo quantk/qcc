@@ -2,6 +2,7 @@ import { CopyIcon, SmartphoneIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import type { RemotePairResult, RemoteStatusResult } from "../../api/protocol.gen";
+import { turnPushOff } from "../../api/push";
 import { qrSvg } from "../../api/qr";
 import type { WebSocketApi } from "../../api/web";
 import { store, useApp } from "../../state/store";
@@ -277,17 +278,23 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
   );
 }
 
+/** Notifications end with the pairing: whoever has the device next should not read them. */
+async function forget(api: WebSocketApi) {
+  await turnPushOff(api).catch((error: unknown) => console.warn("cannot end the notifications", error));
+  api.forget();
+}
+
 /** In a browser: forget the token, to pair again or hand the device on. */
 export function ThisDeviceSettings({ api }: { api: WebSocketApi }) {
   return (
     <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2">
       <p className="min-w-60 flex-1 text-compact text-muted-foreground">
         {api.paired
-          ? "This browser is paired with qcc over plain HTTP. Forgetting the pairing does not revoke it on the computer: do that with qcc remote revoke."
+          ? `This browser is paired with qcc${location.protocol === "https:" ? "" : " over plain HTTP"}. Forgetting the pairing does not revoke it on the computer: do that with qcc remote revoke.`
           : "This browser is not paired."}
       </p>
       {api.paired && (
-        <Button variant="outline" size="sm" onClick={() => api.forget()}>
+        <Button variant="outline" size="sm" onClick={() => void forget(api)}>
           Forget the pairing
         </Button>
       )}

@@ -422,7 +422,10 @@ export type ComposerCompletion = {
 
 export type DialogRenderer = ComponentType<{ close: () => void }>;
 
-/** A part of the settings screen, among the built-in ones, ordered by `order`. */
+/**
+ * A part of the settings screen, ordered by `order` after the built-in ones; below zero, right
+ * after General, where a phone's strip of tabs shows it without scrolling.
+ */
 export type SettingsSection = {
   id: string;
   order: number;

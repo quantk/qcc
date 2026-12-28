@@ -62,6 +62,15 @@ export class WebSocketApi implements Api {
     return this.token !== null;
   }
 
+  get connected(): boolean {
+    return this.state.status === "connected";
+  }
+
+  /** For the service worker, which cannot read local storage. */
+  get deviceToken(): string | null {
+    return this.token;
+  }
+
   /** False when the text holds no token. */
   pair(text: string): boolean {
     const token = tokenFrom(text);

@@ -330,7 +330,7 @@ works as a screen, a tab or a panel tab.
 | Keys of the Vim mode's NORMAL, with what they do and where ([below](#vim-mode)) | `ui.modeKey` | `modules/vim`, `modules/timeline`, `modules/thread-list`, `modules/tabs`, `modules/terminal` |
 | A line along the bottom of the window, under every screen; without one it takes no room | `ui.statusLine` | `modules/vim` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
-| A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
+| A tab of the Settings screen, after Layout (with a negative `order`, after General) | `ui.settingsSection` | `modules/secrets`, `modules/updates`, `modules/notifications` |
 | A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say; its `rail` is the icon-sized face the collapsed sidebar draws, and without one it is left out there | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
 | A button of the collapsed sidebar's rail, above the screens' | `ui.railItem` | `modules/thread-list` |
 | The same on a phone, above every screen | `ui.narrowBarItem` | `modules/thread-list` |
@@ -1094,13 +1094,31 @@ storage (`qcc.remote-token`). Videos and sounds are played through
 [links](#videos-sounds-and-3d-models) of their own.
 
 What needs the backend is the business of the module that uses it, not of the shell: a module
-checks `native` and registers less (`open-in-editor`, `updates`, `notifications`, plugin web views
+checks `native` and registers less (`open-in-editor`, `updates`, plugin web views
 in `plugin-ui`), or draws a control only with it (Browse… buttons), or does it the browser's way
 (`ComposerAttachments` picks files with an `<input type="file">` and sends their bytes, `Markdown`
 opens links with `window.open`). `modules/remote` is both sides of remote access: the Settings tab
 that turns the gateway on and pairs devices in the window, and in a browser the pairing dialog (when
 the daemon state says the page is not paired) and the "This device" tab. In tests `native` is
 false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugin-ui/index.test.ts`).
+
+### Notifications
+
+`modules/notifications` shows the daemon's `notification.show` as a system notification in the
+window; in a browser it has the Settings tab that turns Web Push on. `src/api/push.ts` keeps the browser's
+subscription and the daemon's the same: on every connection it subscribes again if either has lost
+its own. `src/state/push.ts` says why a browser cannot have notifications.
+
+`public/sw.js` is the service worker, plain JavaScript served as it is. It shows a push, opens its
+thread on a click (a message to an open page, else `/#thread=<id>`) and, when the browser replaces
+the subscription with no page open, tells the daemon over a WebSocket of its own; the token and the
+key for that are in the cache `qcc-push`, as a service worker cannot read local storage. It has no
+`fetch` handler on purpose: the app is never cached, so a new build is there on the next load.
+
+`src/state/attention.ts` tells the daemon which thread the user looks at (`attention.set`), in the
+window as in a browser, so that nothing is pushed about it.
+
+### On a phone
 
 Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
 one column: the sidebar (never collapsed there), or what was opened from it with a button back. Under the list and the screens (not a thread) `shell/PhoneTabs.tsx` draws the bottom tabs:

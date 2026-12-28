@@ -26,6 +26,7 @@ import { detectEditor, openInEditor, openWithDefaultApp } from "./editor.cjs";
 import { FileServers, type Listing } from "./fileServers.cjs";
 import { browserCommands, Guests } from "./guests.cjs";
 import { defaultSocket, launchDaemon, leaveLaunchersCgroup } from "./launch.cjs";
+import { MediaFiles, type Part } from "./media.cjs";
 import { applicationMenu, showTextMenu } from "./menu.cjs";
 import { Permissions } from "./permissions.cjs";
 import {
@@ -38,6 +39,7 @@ import {
   isAppUrl,
   isExternalUrl,
   mayFrameNavigate,
+  MEDIA_SCHEME,
   MOCKUP_CSP,
   MOCKUP_SCHEME,
   noNetwork,
@@ -114,6 +116,11 @@ const fileServers = new FileServers({
   },
   list: (id, path) => daemon.call("thread.list_dir", { thread_id: id, path, include_ignored: true }) as Promise<Listing>,
 });
+
+const media = new MediaFiles(
+  (thread, path, offset, length) =>
+    daemon.call("thread.read_file_range", { thread_id: thread, path, offset, length }) as Promise<Part>,
+);
 
 const guests = new Guests({
   send,
@@ -250,6 +257,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   daemon_state: () => daemon.state,
   files_serve: (args) =>
     fileServers.serve(text(args, "thread"), text(args, "path"), typeof args.port === "number" ? args.port : undefined),
+  media_link: (args) => media.link(text(args, "thread"), text(args, "path")),
   files_keep: (args) => fileServers.keep(strings(args, "origins"), strings(args, "seen")),
   attachment_preview: (args) => attachmentPreview(text(args, "path")),
   show_notification: (args) =>
@@ -393,11 +401,11 @@ async function serveMockup(): Promise<Response> {
   }
 }
 
-/** The microphone for voice input and writing to the clipboard, for the app's own page only. */
+/** The microphone for voice input, writing to the clipboard and a video's full screen, for the app's own page only. */
 function restrictPermissions(): void {
   const allowed = (permission: string, url: string, mainFrame: boolean, media: readonly string[]) => {
     if (!mainFrame || !isAppUrl(url)) return false;
-    if (permission === "clipboard-sanitized-write") return true;
+    if (permission === "clipboard-sanitized-write" || permission === "fullscreen") return true;
     return permission === "media" && media.every((type) => type === "audio");
   };
   session.defaultSession.setPermissionRequestHandler((_, permission, grant, details) => {
@@ -485,6 +493,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
   { scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
   { scheme: MOCKUP_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } },
 ]);
 // `<link rel="dns-prefetch">` asks for any name past every policy and proxy.
 app.commandLine.appendSwitch("blink-settings", "dnsPrefetchingEnabled=false");
@@ -513,6 +522,7 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle(PLUGIN_SCHEME, servePlugin);
     protocol.handle(MOCKUP_SCHEME, serveMockup);
     await session.defaultSession.setProxy(noNetwork(DEV_URL));
+    protocol.handle(MEDIA_SCHEME, (request) => media.serve(request));
     restrictPermissions();
     ipcMain.handle("qcc:invoke", invoke);
     ipcMain.on("qcc:tauri-storage", (event) => {

@@ -23,6 +23,9 @@ export type ColorScheme = "system" | "light" | "dark";
 /** A file of a thread's folder as the in-app browser reaches it (`fileServers.cts`). */
 export type ServedFile = { url: string; origin: string };
 
+/** Where a player takes a video or a sound of a thread from (`media.cts`). */
+export type MediaLink = { url: string; size: number; modified: number };
+
 /** Why the page asked for is not there. `retrying`: it comes back by itself. */
 export type PageFailure = { url: string; text: string; noAnswer: boolean; retrying: boolean };
 

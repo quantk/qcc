@@ -3,11 +3,12 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FileContent, Thread } from "../../api/protocol.gen";
 import { languageOfPath } from "../../state/languages";
+import { type MediaKind, mediaKind } from "../../state/media";
 import { fileLines, splitLines } from "../../state/sourceLines";
 import { utf16Offset, wordAt, wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
-import { CopyButton, FileBase, HtmlPreview, Markdown, pictures } from "../../ui/kit";
+import { CopyButton, FileBase, FileSound, FileVideo, HtmlPreview, Markdown, pictures } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useTabPosition, useUi } from "../../ui/registry";
 import { errorMessage, formatSize } from "../../util/format";
 import { Button } from "@/components/ui/button";
@@ -45,8 +46,11 @@ function useFile(thread: Thread, path: string) {
   const edits = useMemo(() => settledEdits(entries ?? []), [entries]);
   // Once the agent stops, any event counts: a turn too quick to be seen working ends with its events.
   const moment = thread.status === "active" ? `working:${edits}` : `still:${thread.last_seq}`;
+  // What is played or drawn is read in parts by what shows it.
+  const media = mediaKind(path);
 
   useEffect(() => {
+    if (media) return;
     let current = true;
     setRead((before) => ({ state: "reading", previous: before.state === "read" ? before : before.state === "reading" ? before.previous : undefined }));
     store()
@@ -58,13 +62,13 @@ function useFile(thread: Thread, path: string) {
     return () => {
       current = false;
     };
-  }, [thread.id, path, moment, asked]);
+  }, [thread.id, path, moment, asked, media]);
 
   const reload = () => {
     pictures.refresh(thread.id);
     setAsked((count) => count + 1);
   };
-  return { read, reload };
+  return { read, reload, media, revision: `${moment}:${asked}` };
 }
 
 /**
@@ -122,7 +126,8 @@ function usePosition(
 
 export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const { path, line } = params;
-  const { read, reload } = useFile(thread, path);
+  const { read, reload, media, revision } = useFile(thread, path);
+  const [mediaSize, setMediaSize] = useState<number | null>(null);
   const shown = read.state === "read" ? read : read.state === "reading" ? read.previous : undefined;
   const rendering = renderingOf(path);
   // Opened at a line: show the source, where the lines are.
@@ -153,7 +158,9 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
         <span className="diff-path min-w-0 truncate" title={path}>
           {path}
         </span>
-        {shown && <span className="flex-none text-xs text-muted-foreground">{formatSize(shown.size)}</span>}
+        {(shown || mediaSize !== null) && (
+          <span className="flex-none text-xs text-muted-foreground">{formatSize(shown?.size ?? mediaSize ?? 0)}</span>
+        )}
         <CopyButton text={path} label="Copy the path" className="size-6" />
         <span className="flex-1" />
         {document && <SourceStatusList status={surface.status(document.id)} />}
@@ -179,18 +186,20 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
         <Button
           variant="ghost"
           size="icon-xs"
-          disabled={read.state === "reading"}
+          disabled={!media && read.state === "reading"}
           title="Read the file again"
           onClick={reload}
         >
-          <RefreshCwIcon className={read.state === "reading" ? "animate-spin" : undefined} />
+          <RefreshCwIcon className={!media && read.state === "reading" ? "animate-spin" : undefined} />
         </Button>
       </div>
       {rendering === "html" &&
         !asSource &&
         text !== null &&
         offered.map((action) => action.previewNote && <action.previewNote key={action.id} {...context} text={text} />)}
-      {read.state === "failed" ? (
+      {media ? (
+        <MediaContent key={path} kind={media} threadId={thread.id} path={path} revision={revision} onSize={setMediaSize} />
+      ) : read.state === "failed" ? (
         <div className="notice error m-3">{read.error}</div>
       ) : !shown ? (
         <p className="p-4 text-sm text-muted-foreground">Reading…</p>
@@ -209,6 +218,24 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           surface={surface}
         />
       )}
+    </div>
+  );
+}
+
+function MediaContent({
+  kind,
+  ...file
+}: {
+  kind: MediaKind;
+  threadId: string;
+  path: string;
+  revision: string;
+  onSize: (size: number) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto p-4">
+      {kind === "video" && <FileVideo {...file} fill />}
+      {kind === "audio" && <FileSound {...file} />}
     </div>
   );
 }

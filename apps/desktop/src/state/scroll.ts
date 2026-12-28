@@ -1,6 +1,6 @@
 // Pure: the virtualized timeline view measures, these decide.
 
-import { countImages, isImagePath } from "./images";
+import { isImagePath, replyMedia } from "./images";
 import type { Entry } from "./timeline";
 import type { SpawnGroup } from "./subthreads";
 import type { TimelineRow } from "./traceGroups";
@@ -11,6 +11,8 @@ const ATTACHMENTS = 88;
 /** The boxes of pictures: under a read, in a reply, the strip of folded steps. */
 const READ_PICTURE = 164;
 const REPLY_PICTURE = 240;
+/** A sound is one line with its player. */
+const REPLY_SOUND = 40;
 const STRIP = 60;
 /** Roughly, at the timeline's widest. */
 const LINE_CHARS = 95;
@@ -62,7 +64,10 @@ function guessHeight(entry: TimelineRow | SpawnGroup): number {
       const { item } = entry;
       switch (item.type) {
         case "agentMessage":
-          return textHeight(item.text) + 16 + countImages(item.text) * REPLY_PICTURE;
+          return replyMedia(item.text).reduce(
+            (height, kind) => height + (kind === "audio" ? REPLY_SOUND : REPLY_PICTURE),
+            textHeight(item.text) + 16,
+          );
         case "plan":
           return TRACE + textHeight(item.text);
         case "fileChange": {

@@ -1,15 +1,17 @@
 // Pictures in the timeline and in markdown: thumbnails in boxes of a fixed height, so
 // that reading them moves nothing, loaded once they come into view.
 
-import { ImageOffIcon } from "lucide-react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fileName } from "../../state/attachments";
 import { toThreadPath } from "../../state/filePaths";
 import { type ImageSource, imageSource, isImagePath, stripPictures } from "../../state/images";
+import { mediaKind } from "../../state/media";
 import { useFileScope } from "./FileLinks";
+import { FileSound, FileVideo } from "./Media";
+import { AS_IT_IS_NOW, Absent, useSeen } from "./mediaParts";
 import { openExternal } from "./openExternal";
 import { showFilePicture, showPicture } from "./PictureViewer";
 import { useRemembered } from "./Remembered";
@@ -17,8 +19,6 @@ import { usePicture } from "./usePicture";
 
 /** The daemon's time of the entry whose pictures are drawn: a later one reads a file again. */
 export const PictureStamp = createContext(0);
-
-const AS_IT_IS_NOW = "The file as it is now, which may differ from what the agent saw.";
 
 /** `read` and `reply` set the height of the box; `strip` is a tile of a fixed size. */
 type Size = "read" | "reply" | "strip";
@@ -29,42 +29,6 @@ const PICTURE: Record<Size, string> = {
   reply: "max-h-60 max-w-full",
   strip: "size-full",
 };
-
-/** True from the first time the element is on screen. */
-function useSeen(): [boolean, (element: Element | null) => void] {
-  const [element, setElement] = useState<Element | null>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (!element || seen) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [element, seen]);
-  return [seen, setElement];
-}
-
-function Absent({ size, reason, hint }: { size: Size; reason: string; hint: string }) {
-  const text = `Picture not shown: ${reason}.`;
-  if (size === "strip") {
-    return (
-      <span
-        className="flex h-14 w-20 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground"
-        role="img"
-        aria-label={text}
-        title={`${hint}\n${text}`}
-      >
-        <ImageOffIcon className="size-4" />
-      </span>
-    );
-  }
-  return (
-    <span className="block text-xs text-muted-foreground" title={hint}>
-      {text}
-    </span>
-  );
-}
 
 /** `url` null: not read yet. Without `open` a click is left to what is around. */
 function Frame(props: {
@@ -78,7 +42,7 @@ function Frame(props: {
 }) {
   const { size, url, open } = props;
   const [broken, setBroken] = useState<string | null>(null);
-  if (url !== null && broken === url) return <Absent size={size} reason="it cannot be drawn" hint={props.hint} />;
+  if (url !== null && broken === url) return <Absent what="Picture" compact={size === "strip"} reason="it cannot be drawn" hint={props.hint} />;
   const image = url !== null && (
     <img
       src={url}
@@ -129,7 +93,7 @@ export function FilePicture(props: {
   return (
     <span ref={ref} className="block min-w-0">
       {shown?.state === "absent" ? (
-        <Absent size={size} reason={shown.reason} hint={hint} />
+        <Absent what="Picture" compact={size === "strip"} reason={shown.reason} hint={hint} />
       ) : (
         <Frame
           size={size}
@@ -183,7 +147,7 @@ export function PictureStrip({ reads }: { reads: readonly { path: string; stamp:
 
 function ExternalImage(props: { source: Extract<ImageSource, { kind: "external" }>; alt: string; inLink: boolean }) {
   const { href } = props.source;
-  const label = `[image: ${props.alt || href || "not shown"}]`;
+  const label = `[${(href && mediaKind(href)) || "image"}: ${props.alt || href || "not shown"}]`;
   if (props.inLink || !href) return <span className="md-image">{label}</span>;
   return (
     <span className="md-image">
@@ -202,7 +166,10 @@ function ExternalImage(props: { source: Extract<ImageSource, { kind: "external" 
   );
 }
 
-/** A picture of markdown. Inside a link it is only drawn: the click is the link's. */
+/**
+ * A picture, video, sound or model of markdown. Inside a link a picture is only drawn and
+ * the others are only named: the click is the link's.
+ */
 export function MarkdownImage({ src, alt, inLink }: { src: string; alt: string; inLink: boolean }) {
   const scope = useFileScope();
   const stamp = useContext(PictureStamp);
@@ -226,10 +193,13 @@ export function MarkdownImage({ src, alt, inLink }: { src: string; alt: string; 
     case "local": {
       if (!scope) return <span className="md-image">[image: {alt || src}]</span>;
       const path = toThreadPath(source.path, scope.roots);
-      if (path === null) return <Absent size="reply" reason="the path names no file" hint={source.path} />;
-      return (
-        <FilePicture key={path} threadId={scope.threadId} path={path} stamp={stamp} size="reply" alt={alt} inert={inLink} />
-      );
+      if (path === null) return <Absent what="Picture" reason="the path names no file" hint={source.path} />;
+      const kind = mediaKind(path);
+      if (kind && inLink) return <span className="md-image">[{kind}: {alt || fileName(path)}]</span>;
+      const file = { threadId: scope.threadId, path, alt };
+      if (kind === "video") return <FileVideo key={path} {...file} revision={stamp} />;
+      if (kind === "audio") return <FileSound key={path} {...file} revision={stamp} />;
+      return <FilePicture key={path} {...file} stamp={stamp} size="reply" inert={inLink} />;
     }
   }
 }

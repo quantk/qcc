@@ -9,6 +9,8 @@ export const APP_SCHEME = "qcc-app";
 export const APP_URL = `${APP_SCHEME}://app/index.html`;
 export const PLUGIN_SCHEME = "qcc-plugin";
 export const MOCKUP_SCHEME = "qcc-mockup";
+/** Videos and sounds of threads (`media.cts`). */
+export const MEDIA_SCHEME = "qcc-media";
 
 /** Of a plugin's page: only the plugin's own files, nothing from the network. */
 export const BUNDLE_CSP = "default-src 'self' 'unsafe-inline' data: blob:; frame-src 'none'; form-action 'none'";
@@ -47,6 +49,7 @@ export const APP_CSP = [
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  `media-src 'self' ${MEDIA_SCHEME}:`,
   "connect-src 'self'",
   `frame-src ${PLUGIN_SCHEME}: ${MOCKUP_SCHEME}:`,
   "object-src 'none'",

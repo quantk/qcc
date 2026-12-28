@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_DATA_URL, countImages, imageSource, isImagePath, stripPictures } from "./images";
+import { MAX_DATA_URL, imageSource, isImagePath, replyMedia, stripPictures } from "./images";
 
 describe("imageSource", () => {
   const local = (path: string) => ({ kind: "local", path });
@@ -21,6 +21,12 @@ describe("imageSource", () => {
     expect(imageSource("file://localhost/tmp/a.png")).toEqual(local("/tmp/a.png"));
     expect(imageSource("file:/tmp/a.png")).toEqual(local("/tmp/a.png"));
     expect(imageSource("file://evil.example/a.png")).toEqual({ kind: "external", href: null });
+  });
+
+  it("reads the sources of videos, sounds and models as those of pictures", () => {
+    expect(imageSource("a.mp4?raw=true")).toEqual(local("a.mp4"));
+    expect(imageSource("/tmp/part.stl#view")).toEqual(local("/tmp/part.stl"));
+    expect(imageSource("https://x.example/a.mp3")).toEqual({ kind: "external", href: "https://x.example/a.mp3" });
   });
 
   it("never takes a picture from the network", () => {
@@ -49,8 +55,10 @@ describe("pictures in files and replies", () => {
     expect(isImagePath("a.png.txt")).toBe(false);
   });
 
-  it("counts them in markdown", () => {
-    expect(countImages("![a](x.png) and ![](<y z.png>) [b](c.png)")).toBe(2);
+  it("tells what a reply shows with the syntax of pictures", () => {
+    expect(replyMedia("![a](x.png) and ![](<y z.png>) [b](c.png)")).toEqual(["image", "image"]);
+    expect(replyMedia('![](a.mp4 "take 2") ![](<my song.mp3>) ![](/x/part%201.stl?v=2)')).toEqual(["video", "audio", "model"]);
+    expect(replyMedia("![](https://x.example/a.mp4) ![](data:image/png;base64,AAAA)")).toEqual(["image", "image"]);
   });
 });
 

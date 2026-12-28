@@ -445,7 +445,8 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     anchorTo: room > 0 || pinned.current ? "start" : "end",
     followOnAppend: true,
     scrollEndThreshold: END_THRESHOLD,
-    // A question the agent waits on keeps what was typed into it while out of view.
+    // A question the agent waits on keeps what was typed into it while out of view, and
+    // what plays goes on playing.
     rangeExtractor: (range) => {
       const indexes = new Set<number>();
       for (let index = Math.max(0, range.startIndex - range.overscan); index <= Math.min(range.count - 1, range.endIndex + range.overscan); index++) {
@@ -454,6 +455,11 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       rows.forEach((row, index) => {
         if (row.entry?.kind === "interaction" && !row.entry.resolution) indexes.add(index);
       });
+      for (const media of viewportRef.current?.querySelectorAll("[data-playing], :fullscreen") ?? []) {
+        const key = media.closest<HTMLElement>("[data-row]")?.dataset.row;
+        const index = key === undefined ? -1 : rows.findIndex((row) => row.key === key);
+        if (index >= 0) indexes.add(index);
+      }
       return [...indexes].sort((a, b) => a - b);
     },
   });
@@ -712,6 +718,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
                     <div
                       key={virtual.key}
                       data-index={virtual.index}
+                      data-row={row.key}
                       data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
                       ref={virtualizer.measureElement}
                       className="absolute top-0 left-0 flex w-full min-w-0 flex-col"

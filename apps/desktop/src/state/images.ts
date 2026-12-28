@@ -2,6 +2,7 @@
 // picture comes from the disk through the daemon or from the text itself, never the network.
 
 import { type FileRoots, toThreadPath } from "./filePaths";
+import { type MediaKind, mediaKind } from "./media";
 
 const EXTENSIONS = /\.(png|jpe?g|gif|webp|svg)$/i;
 
@@ -32,7 +33,7 @@ function decoded(path: string): string {
 /** A query or fragment after the extension is not part of a file's name. */
 function withoutSuffix(path: string): string {
   const bare = path.replace(/[?#].*$/, "");
-  return isImagePath(bare) ? bare : path;
+  return isImagePath(bare) || mediaKind(bare) ? bare : path;
 }
 
 /** What the `src` of a markdown picture stands for. */
@@ -58,9 +59,16 @@ export function imageSource(src: string): ImageSource {
   return path === "" || path.includes("\0") ? nothing : { kind: "local", path };
 }
 
-/** How many pictures a reply names, for guessing its height before it is drawn. */
-export function countImages(markdown: string): number {
-  return markdown.match(/!\[[^\]\n]*\]\(/g)?.length ?? 0;
+/**
+ * What a reply names with the syntax of pictures, for guessing its height before it is
+ * drawn.
+ */
+export function replyMedia(markdown: string): (MediaKind | "image")[] {
+  return [...markdown.matchAll(/!\[[^\]\n]*\]\((<[^>\n]*>|[^)\n]*)/g)].map(([, written = ""]) => {
+    const src = written.startsWith("<") ? written.slice(1, -1) : written.replace(/\s+["'].*$/, "").trim();
+    const source = imageSource(src);
+    return (source.kind === "local" && mediaKind(source.path)) || "image";
+  });
 }
 
 /**

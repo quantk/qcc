@@ -17,6 +17,7 @@ export { EnvEditor } from "./EnvEditor";
 export { ResizeHandle } from "./ResizeHandle";
 export { Remembered, RememberedScope, rememberOpen, remembersOpen, useRemembered } from "./Remembered";
 export { AttachmentTile, MessageAttachments } from "./Attachments";
+export { FileSound, FileVideo } from "./Media";
 export { PictureStamp, PictureStrip, ReadPicture } from "./Pictures";
 export { showPicture } from "./PictureViewer";
 export { pictures } from "./pictureStore";

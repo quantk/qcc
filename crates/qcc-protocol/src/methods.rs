@@ -837,6 +837,59 @@ pub enum FileContent {
 }
 
 method!(
+    /// A part of a video, sound or 3D model file, so that a large one is played or drawn
+    /// without being held whole. The path is taken and checked as by `thread.read_file`.
+    /// A file of any other name is refused: `thread.read_file` gives no bytes of it.
+    ThreadReadFileRange, "thread.read_file_range", ThreadReadFileRangeParams => ThreadReadFileRangeResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadReadFileRangeParams {
+    pub thread_id: ThreadId,
+    /// As in [`ThreadReadFileParams::path`].
+    pub path: String,
+    #[serde(default)]
+    pub offset: u64,
+    /// How many bytes to read, at most 4 MiB at once; 0 asks only about the file.
+    pub length: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadReadFileRangeResult {
+    /// Of the whole file.
+    pub size: u64,
+    /// When the file was last written, in milliseconds since 1970.
+    pub modified: u64,
+    /// By the file's name, like `video/mp4` or `model/stl`.
+    pub mime: String,
+    /// The bytes from `offset`, base64-encoded: fewer than asked for at the end.
+    pub data: String,
+}
+
+method!(
+    /// A link by which the browser of a remote device plays a video or a sound, asking
+    /// the gateway for byte ranges: a `<video>` cannot send the device's token. It names
+    /// one file for one device. Refused to local clients, which read ranges.
+    ThreadFileLink, "thread.file_link", ThreadFileLinkParams => ThreadFileLinkResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadFileLinkParams {
+    pub thread_id: ThreadId,
+    /// As in [`ThreadReadFileParams::path`].
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadFileLinkResult {
+    /// A path on the gateway, like `/media/<ticket>`.
+    pub url: String,
+    pub size: u64,
+    /// When the file was last written, in milliseconds since 1970.
+    pub modified: u64,
+}
+
+method!(
     /// The files and folders in one folder under a thread's working directory, as
     /// git sees it: what `.gitignore` leaves out, `.git`, `node_modules`, `target`
     /// and the like are skipped, as for `thread.paths`, unless `include_ignored`

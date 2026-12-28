@@ -6,6 +6,7 @@
 
 mod auth;
 mod gateway;
+mod links;
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 use crate::core::Command;
+pub(crate) use links::{Link, Links};
 
 pub(crate) const DEFAULT_PORT: u16 = 7470;
 /// A gateway that could not start with the daemon (no network yet) tries again this often.
@@ -168,6 +170,7 @@ pub(crate) struct Remote {
     file: PathBuf,
     stored: Stored,
     keys: Arc<KeyRing>,
+    links: Arc<Links>,
     web_dir: Option<PathBuf>,
     commands: UnboundedSender<Command>,
     running: Option<Running>,
@@ -185,7 +188,18 @@ impl Remote {
         let stored: Stored = crate::settings::load(&file);
         let keys = Arc::new(KeyRing::new(&stored.devices));
         let web_dir = web_dir.or_else(find_web_dir);
-        Self { file, stored, keys, web_dir, commands, running: None, error: None, generation: 0 }
+        let links = Arc::default();
+        Self {
+            file,
+            stored,
+            keys,
+            links,
+            web_dir,
+            commands,
+            running: None,
+            error: None,
+            generation: 0,
+        }
     }
 
     /// At the daemon's start: listen if the user left the gateway on.
@@ -377,8 +391,13 @@ impl Remote {
         self.public_url().map_or_else(|| running.url.clone(), |url| url.url)
     }
 
+    pub(crate) fn links(&self) -> Arc<Links> {
+        Arc::clone(&self.links)
+    }
+
     pub(crate) fn disable(&mut self) -> Result<RemoteStatusResult, RpcError> {
         self.stop();
+        self.links.clear();
         self.stored.enabled = false;
         self.save()?;
         Ok(self.status())
@@ -504,6 +523,7 @@ impl Remote {
         let (stop, stopped) = watch::channel(false);
         let gateway = Arc::new(gateway::Gateway {
             keys: self.keys.clone(),
+            links: self.links(),
             port: address.port(),
             access: RwLock::new(access),
             web_dir: self.web_dir.clone(),

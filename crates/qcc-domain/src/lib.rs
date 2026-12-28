@@ -20,6 +20,7 @@ pub mod ids;
 pub mod interaction;
 pub mod item;
 pub mod limits;
+pub mod media;
 pub mod native_memory;
 pub mod project;
 pub mod provider;
@@ -52,6 +53,7 @@ pub use interaction::{
 };
 pub use item::{Item, ItemShape, ItemStatus, ItemTask, LiveOutput, SubAgent, Todo, TodoStatus};
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
+pub use media::{is_played_mime, media_mime};
 pub use native_memory::{MemoryKind, NativeMemoryItem, NativeMemoryReport, NativeMemorySkip};
 pub use project::{
     ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, ProjectKey, is_icon_name,

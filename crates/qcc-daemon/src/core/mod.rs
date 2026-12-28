@@ -1,5 +1,7 @@
 //! The core task: the single owner of all daemon state.
 
+pub(crate) use files::{open_media, read_part};
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

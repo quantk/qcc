@@ -13,15 +13,16 @@ use qcc_protocol::methods::{
     ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
     SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList,
     SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
-    ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate,
-    ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
-    ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind, ThreadRewindPreview,
-    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode,
-    ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop,
-    ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
-    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
-    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
-    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
+    ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
+    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
+    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns,
+    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
+    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
+    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
+    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -319,6 +320,14 @@ impl Core {
             },
             ThreadReadFile::NAME => match params::<ThreadReadFile>(raw) {
                 Ok(p) => self.thread_read_file(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadReadFileRange::NAME => match params::<ThreadReadFileRange>(raw) {
+                Ok(p) => self.thread_read_file_range(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadFileLink::NAME => match params::<ThreadFileLink>(raw) {
+                Ok(p) => self.thread_file_link(connection, p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ThreadListDir::NAME => match params::<ThreadListDir>(raw) {

@@ -12,19 +12,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use qcc_domain::is_played_mime;
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
-use super::KeyRing;
 use super::auth::{self, Limiter};
-use crate::core::Command;
+use super::{KeyRing, Links};
+use crate::core::{Command, open_media, read_part};
 
 /// A WebSocket that has not said its token by then is closed.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -51,6 +52,7 @@ const CONNECTION_ALLOWLIST: HeaderName = HeaderName::from_static("connection-all
 
 pub(crate) struct Gateway {
     pub(super) keys: Arc<KeyRing>,
+    pub(super) links: Arc<Links>,
     pub(super) port: u16,
     pub(super) access: RwLock<Access>,
     pub(super) web_dir: Option<PathBuf>,
@@ -119,6 +121,7 @@ impl Gateway {
 pub(crate) async fn serve(listener: tokio::net::TcpListener, gateway: Arc<Gateway>) {
     let app = Router::new()
         .route("/ws", get(websocket))
+        .route("/media/{ticket}", get(media))
         .fallback(static_file)
         .layer(middleware::from_fn_with_state(gateway.clone(), guard))
         .with_state(gateway);
@@ -314,6 +317,151 @@ async fn connection(
     tracing::info!(%device, %address, "a remote device disconnected");
 }
 
+/// How much of a played file is read at once.
+const MEDIA_PART: u32 = 256 * 1024;
+
+/// A video or a sound behind a link of [`Links`], with byte ranges so a player can seek.
+/// The file is looked up again for every request, so what is no longer readable through
+/// the thread is no longer played.
+async fn media(
+    State(gateway): State<Arc<Gateway>>,
+    UrlPath(ticket): UrlPath<String>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    let not_found = || plain(StatusCode::NOT_FOUND, "not found");
+    let link = gateway.links.find(&ticket, Instant::now());
+    let Some(link) = link.filter(|link| gateway.keys.contains(&link.device)) else {
+        return not_found();
+    };
+    let (root_to, root) = oneshot::channel();
+    let thread_id = link.thread_id.clone();
+    let ask = move |core: &mut crate::core::Core| {
+        let _ = root_to.send(core.thread_root(&thread_id).ok());
+    };
+    let _ = gateway.commands.send(Command::Continue(Box::new(ask)));
+    let Ok(Some(root)) = root.await else {
+        return not_found();
+    };
+    let path = link.path.clone();
+    let opened = tokio::task::spawn_blocking(move || open_media(&root, &path)).await;
+    let Ok(Ok(media)) = opened else {
+        return not_found();
+    };
+    if !is_played_mime(media.mime) {
+        return not_found();
+    }
+
+    let range = headers.get(header::RANGE).and_then(|range| range.to_str().ok());
+    let (status, start, length) = match parse_range(range, media.size) {
+        ByteRange::All => (StatusCode::OK, 0, media.size),
+        ByteRange::Part { start, length } => (StatusCode::PARTIAL_CONTENT, start, length),
+        ByteRange::Outside => {
+            let mut response = plain(StatusCode::RANGE_NOT_SATISFIABLE, "no such bytes");
+            if let Ok(value) = HeaderValue::from_str(&format!("bytes */{}", media.size)) {
+                response.headers_mut().insert(header::CONTENT_RANGE, value);
+            }
+            return response;
+        }
+    };
+    let body = if method == Method::HEAD {
+        Body::empty()
+    } else {
+        media_body(gateway, link.device, media.file, start, length)
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(media.mime));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
+    headers.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        let range = format!("bytes {start}-{}/{}", start + length - 1, media.size);
+        if let Ok(value) = HeaderValue::from_str(&range) {
+            headers.insert(header::CONTENT_RANGE, value);
+        }
+    }
+    response
+}
+
+/// The bytes as the browser takes them, stopped when the device is revoked or remote
+/// access is turned off.
+fn media_body(
+    gateway: Arc<Gateway>,
+    device: String,
+    file: std::fs::File,
+    start: u64,
+    length: u64,
+) -> Body {
+    let parts = futures_util::stream::unfold(
+        (gateway, device, Some(file), start, length),
+        |(gateway, device, file, offset, left)| async move {
+            let mut file = file?;
+            if left == 0 || *gateway.stopped.borrow() || !gateway.keys.contains(&device) {
+                return None;
+            }
+            let wanted = u32::try_from(left).map_or(MEDIA_PART, |left| left.min(MEDIA_PART));
+            let read = tokio::task::spawn_blocking(move || {
+                read_part(&mut file, offset, wanted).map(|bytes| (bytes, file))
+            })
+            .await;
+            let (part, file, offset, left) = match read {
+                Ok(Ok((bytes, file))) if !bytes.is_empty() => {
+                    let count = bytes.len() as u64;
+                    (Ok(bytes), Some(file), offset + count, left - count)
+                }
+                // The file got shorter: the promised length cannot be kept.
+                _ => (Err(std::io::Error::other("the file changed")), None, offset, left),
+            };
+            Some((part, (gateway, device, file, offset, left)))
+        },
+    );
+    Body::from_stream(parts)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ByteRange {
+    All,
+    Part { start: u64, length: u64 },
+    Outside,
+}
+
+/// What a `Range` header asks of a file of `size` bytes. One that is not a single range of
+/// bytes asks for all of it, as HTTP allows.
+fn parse_range(header: Option<&str>, size: u64) -> ByteRange {
+    let Some((from, to)) =
+        header.and_then(|h| h.strip_prefix("bytes=")).and_then(|r| r.split_once('-'))
+    else {
+        return ByteRange::All;
+    };
+    let number = |text: &str| {
+        text.bytes().all(|b| b.is_ascii_digit()).then(|| text.parse::<u64>().ok()).flatten()
+    };
+    match (number(from), number(to)) {
+        (None, Some(last)) if from.is_empty() => match last.min(size) {
+            0 => ByteRange::Outside,
+            length => ByteRange::Part { start: size - length, length },
+        },
+        (Some(start), end) if end.is_some() || to.is_empty() => {
+            if start >= size {
+                return ByteRange::Outside;
+            }
+            let end = end.map_or(size - 1, |end| end.min(size - 1));
+            if end < start {
+                ByteRange::All
+            } else {
+                ByteRange::Part { start, length: end - start + 1 }
+            }
+        }
+        _ => ByteRange::All,
+    }
+}
+
 async fn static_file(
     State(gateway): State<Arc<Gateway>>,
     method: Method,
@@ -428,6 +576,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn byte_ranges_stay_inside_the_file() {
+        let part = |start, length| ByteRange::Part { start, length };
+        for (header, size, range) in [
+            ("bytes=0-", 10, part(0, 10)),
+            ("bytes=2-4", 10, part(2, 3)),
+            ("bytes=9-", 10, part(9, 1)),
+            ("bytes=5-500", 10, part(5, 5)),
+            ("bytes=-3", 10, part(7, 3)),
+            ("bytes=-30", 10, part(0, 10)),
+            ("bytes=10-", 10, ByteRange::Outside),
+            ("bytes=-0", 10, ByteRange::Outside),
+            ("bytes=0-", 0, ByteRange::Outside),
+            ("bytes=4-2", 10, ByteRange::All),
+            ("bytes=0-1,4-5", 10, ByteRange::All),
+            ("bytes=-", 10, ByteRange::All),
+            ("bytes=a-", 10, ByteRange::All),
+            ("bytes=1-a", 10, ByteRange::All),
+            ("items=0-1", 10, ByteRange::All),
+        ] {
+            assert_eq!(parse_range(Some(header), size), range, "{header} of {size}");
+        }
+        assert_eq!(parse_range(None, 10), ByteRange::All);
+    }
+
+    #[test]
     fn paths_stay_inside_the_apps_folder() {
         assert_eq!(relative_path("/").as_deref(), Some("index.html"));
         assert_eq!(relative_path("/assets/index-x1.js").as_deref(), Some("assets/index-x1.js"));
@@ -516,6 +689,7 @@ mod tests {
             let (stop, stopped) = watch::channel(false);
             let gateway = Gateway {
                 keys: Arc::new(keys),
+                links: Arc::default(),
                 port: address.port(),
                 access: RwLock::default(),
                 web_dir: None,

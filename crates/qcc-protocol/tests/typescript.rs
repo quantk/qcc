@@ -81,6 +81,8 @@ fn generate() -> String {
         .method::<ThreadChanges>()
         .method::<ThreadPaths>()
         .method::<ThreadReadFile>()
+        .method::<ThreadReadFileRange>()
+        .method::<ThreadFileLink>()
         .method::<ThreadListDir>()
         .method::<ThreadStat>()
         .method::<ThreadSearch>()

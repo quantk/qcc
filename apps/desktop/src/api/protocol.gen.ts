@@ -2989,6 +2989,20 @@ export type ThreadEventsResult = {
 	outputs?: LiveOutput[],
 };
 
+export type ThreadFileLinkParams = {
+	thread_id: ThreadId,
+	/**  As in [`ThreadReadFileParams::path`]. */
+	path: string,
+};
+
+export type ThreadFileLinkResult = {
+	/**  A path on the gateway, like `/media/<ticket>`. */
+	url: string,
+	size: number,
+	/**  When the file was last written, in milliseconds since 1970. */
+	modified: number,
+};
+
 export type ThreadForkParams = {
 	thread_id: ThreadId,
 	/**  The turn to fork from. Absent: the latest one it can be forked from. */
@@ -3093,6 +3107,26 @@ export type ThreadReadFileParams = {
 	 *  than 16 MiB. Pictures are read up to 16 MiB.
 	 */
 	max_bytes?: number | null,
+};
+
+export type ThreadReadFileRangeParams = {
+	thread_id: ThreadId,
+	/**  As in [`ThreadReadFileParams::path`]. */
+	path: string,
+	offset?: number,
+	/**  How many bytes to read, at most 4 MiB at once; 0 asks only about the file. */
+	length: number,
+};
+
+export type ThreadReadFileRangeResult = {
+	/**  Of the whole file. */
+	size: number,
+	/**  When the file was last written, in milliseconds since 1970. */
+	modified: number,
+	/**  By the file's name, like `video/mp4` or `model/stl`. */
+	mime: string,
+	/**  The bytes from `offset`, base64-encoded: fewer than asked for at the end. */
+	data: string,
 };
 
 export type ThreadReadFileResult = {
@@ -3745,6 +3779,8 @@ export type Methods = {
 	"thread.changes": { params: ThreadChangesParams; result: ThreadChangesResult },
 	"thread.paths": { params: ThreadPathsParams; result: ThreadPathsResult },
 	"thread.read_file": { params: ThreadReadFileParams; result: ThreadReadFileResult },
+	"thread.read_file_range": { params: ThreadReadFileRangeParams; result: ThreadReadFileRangeResult },
+	"thread.file_link": { params: ThreadFileLinkParams; result: ThreadFileLinkResult },
 	"thread.list_dir": { params: ThreadListDirParams; result: ThreadListDirResult },
 	"thread.stat": { params: ThreadStatParams; result: ThreadStatResult },
 	"thread.search": { params: ThreadSearchParams; result: ThreadSearchResult },

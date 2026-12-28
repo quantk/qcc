@@ -6,7 +6,7 @@
 //! it is: the user asks for it by clicking a path an agent named. Listing, searching,
 //! plugins and skills stay inside their folders.
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -14,17 +14,20 @@ use base64::Engine as _;
 use grep_matcher::Matcher as _;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
-use qcc_domain::guess_mime;
+use qcc_domain::{guess_mime, is_played_mime, media_mime};
 use qcc_plugin_host::{FileEntry, FileRoot};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
-    FileContent, PathMatch, SearchMatch, ThreadListDirParams, ThreadListDirResult,
-    ThreadPathsParams, ThreadPathsResult, ThreadReadFileParams, ThreadReadFileResult,
-    ThreadSearchParams, ThreadSearchResult, ThreadStatParams, ThreadStatResult,
+    FileContent, PathMatch, SearchMatch, ThreadFileLinkParams, ThreadFileLinkResult,
+    ThreadListDirParams, ThreadListDirResult, ThreadPathsParams, ThreadPathsResult,
+    ThreadReadFileParams, ThreadReadFileRangeParams, ThreadReadFileRangeResult,
+    ThreadReadFileResult, ThreadSearchParams, ThreadSearchResult, ThreadStatParams,
+    ThreadStatResult,
 };
 
 use super::{Core, Responder, thread_not_found};
 use crate::paths::{DEFAULT_LIMIT, MAX_LIMIT, list_dir, slashed, walker};
+use crate::remote::Link;
 
 /// The largest file a plugin reads or writes whole.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -36,6 +39,9 @@ pub(super) const DEFAULT_TEXT_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The most `thread.read_file` reads of anything.
 const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The most `thread.read_file_range` reads at once.
+const MAX_RANGE_BYTES: u32 = 4 * 1024 * 1024;
 
 /// How much of a file is looked at to tell text from binary.
 const SNIFF_BYTES: usize = 8 * 1024;
@@ -85,7 +91,10 @@ impl Core {
         });
     }
 
-    fn thread_root(&self, thread_id: &qcc_domain::ThreadId) -> Result<PathBuf, RpcError> {
+    pub(crate) fn thread_root(
+        &self,
+        thread_id: &qcc_domain::ThreadId,
+    ) -> Result<PathBuf, RpcError> {
         self.supervisor
             .thread(thread_id)
             .map(|thread| PathBuf::from(&thread.cwd))
@@ -99,6 +108,51 @@ impl Core {
         };
         let limit = p.max_bytes.unwrap_or(DEFAULT_TEXT_BYTES).min(MAX_READ_BYTES);
         tokio::task::spawn_blocking(move || responder.reply(show_file(&root, &p.path, limit)));
+    }
+
+    pub(super) fn thread_read_file_range(
+        &self,
+        p: ThreadReadFileRangeParams,
+        responder: Responder,
+    ) {
+        let root = match self.thread_root(&p.thread_id) {
+            Ok(root) => root,
+            Err(error) => return responder.reply::<ThreadReadFileRangeResult>(Err(error)),
+        };
+        tokio::task::spawn_blocking(move || {
+            responder.reply(read_range(&root, &p.path, p.offset, p.length))
+        });
+    }
+
+    /// `thread.file_link`, for the browser of a remote device only.
+    pub(super) fn thread_file_link(
+        &self,
+        connection: u64,
+        p: ThreadFileLinkParams,
+        responder: Responder,
+    ) {
+        let Some(device) = self.connection_devices.get(&connection).cloned() else {
+            let error = invalid("only a remote device asks for a link to a file");
+            return responder.reply::<ThreadFileLinkResult>(Err(error));
+        };
+        let root = match self.thread_root(&p.thread_id) {
+            Ok(root) => root,
+            Err(error) => return responder.reply::<ThreadFileLinkResult>(Err(error)),
+        };
+        let links = self.remote.links();
+        tokio::task::spawn_blocking(move || {
+            responder.reply(open_media(&root, &p.path).and_then(|media| {
+                if !is_played_mime(media.mime) {
+                    return Err(invalid(format!("{} is not a video or a sound", p.path)));
+                }
+                let link = Link { device, thread_id: p.thread_id, path: p.path };
+                Ok(ThreadFileLinkResult {
+                    url: format!("/media/{}", links.give(link, Instant::now())),
+                    size: media.size,
+                    modified: media.modified,
+                })
+            }))
+        });
     }
 
     pub(super) fn thread_list_dir(&self, p: ThreadListDirParams, responder: Responder) {
@@ -342,12 +396,80 @@ fn does_not_exist(path: &str) -> RpcError {
 
 /// What `thread.read_file` reads: an absolute `path` as it is, any other one under `root`.
 fn show_file(root: &Path, path: &str, limit: u64) -> Result<ThreadReadFileResult, RpcError> {
+    let (file_path, shown) = locate(root, path)?;
+    read_at(&file_path, path, shown, limit)
+}
+
+/// Where the path a client asks for leads, and how the answer names it.
+fn locate(root: &Path, path: &str) -> Result<(PathBuf, String), RpcError> {
     let absolute = Path::new(path);
     if !absolute.is_absolute() {
-        return read_file(root, path, limit);
+        let found = inside(root, path).map_err(invalid)?.ok_or_else(|| does_not_exist(path))?;
+        return Ok((found, normalized(path)));
     }
     let tidy: PathBuf = absolute.components().collect();
-    read_at(absolute, path, tidy.to_string_lossy().into_owned(), limit)
+    Ok((absolute.to_path_buf(), tidy.to_string_lossy().into_owned()))
+}
+
+/// A video, sound or model file, opened to be read in parts.
+pub(crate) struct Media {
+    pub(crate) file: std::fs::File,
+    pub(crate) size: u64,
+    /// Milliseconds since 1970; 0 when the system does not say.
+    pub(crate) modified: u64,
+    pub(crate) mime: &'static str,
+}
+
+/// The media file at `path`, taken and checked as `thread.read_file` takes it.
+pub(crate) fn open_media(root: &Path, path: &str) -> Result<Media, RpcError> {
+    let mime = media_mime(path)
+        .ok_or_else(|| invalid(format!("{path} is not a video, sound or model file")))?;
+    let (file_path, _) = locate(root, path)?;
+    let (file, metadata) = open_regular(&file_path, path)?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|time| u64::try_from(time.as_millis()).ok())
+        .unwrap_or_default();
+    Ok(Media { file, size: metadata.len(), modified, mime })
+}
+
+/// Up to `length` bytes of `file` from `offset`: none past its end.
+pub(crate) fn read_part(
+    file: &mut std::fs::File,
+    offset: u64,
+    length: u32,
+) -> std::io::Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = vec![0; length as usize];
+    let read = read_up_to(file, &mut bytes)?;
+    bytes.truncate(read);
+    Ok(bytes)
+}
+
+fn read_range(
+    root: &Path,
+    path: &str,
+    offset: u64,
+    length: u32,
+) -> Result<ThreadReadFileRangeResult, RpcError> {
+    let mut media = open_media(root, path)?;
+    let left = media.size.saturating_sub(offset);
+    let length = u64::from(length.min(MAX_RANGE_BYTES)).min(left);
+    let length = u32::try_from(length).unwrap_or(MAX_RANGE_BYTES);
+    let bytes = if length == 0 {
+        Vec::new()
+    } else {
+        read_part(&mut media.file, offset, length)
+            .map_err(|error| invalid(format!("cannot read {path}: {error}")))?
+    };
+    Ok(ThreadReadFileRangeResult {
+        size: media.size,
+        modified: media.modified,
+        mime: media.mime.to_owned(),
+        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
 }
 
 /// A file under `root` read to be shown, see [`read_at`].
@@ -370,15 +492,8 @@ fn open_without_blocking(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 
-/// The file at `path` read to be shown: text up to `limit` bytes, a picture up to
-/// [`MAX_READ_BYTES`], anything else only named. `asked` names it in errors, `shown`
-/// in the answer. Only a regular file is read.
-fn read_at(
-    path: &Path,
-    asked: &str,
-    shown: String,
-    limit: u64,
-) -> Result<ThreadReadFileResult, RpcError> {
+/// Opens a regular file to be read; nothing else is opened. `asked` names it in errors.
+fn open_regular(path: &Path, asked: &str) -> Result<(std::fs::File, std::fs::Metadata), RpcError> {
     let cannot = |error: std::io::Error| invalid(format!("cannot read {asked}: {error}"));
     let regular = |metadata: &std::fs::Metadata| {
         if metadata.is_dir() {
@@ -391,9 +506,23 @@ fn read_at(
     };
     // Before opening: opening a device can act on it.
     regular(&std::fs::metadata(path).map_err(|_| does_not_exist(asked))?)?;
-    let mut file = open_without_blocking(path).map_err(cannot)?;
+    let file = open_without_blocking(path).map_err(cannot)?;
     let metadata = file.metadata().map_err(cannot)?;
     regular(&metadata)?;
+    Ok((file, metadata))
+}
+
+/// The file at `path` read to be shown: text up to `limit` bytes, a picture up to
+/// [`MAX_READ_BYTES`], anything else only named. `asked` names it in errors, `shown`
+/// in the answer. Only a regular file is read.
+fn read_at(
+    path: &Path,
+    asked: &str,
+    shown: String,
+    limit: u64,
+) -> Result<ThreadReadFileResult, RpcError> {
+    let cannot = |error: std::io::Error| invalid(format!("cannot read {asked}: {error}"));
+    let (mut file, metadata) = open_regular(path, asked)?;
     let size = metadata.len();
     let mut head = vec![0; SNIFF_BYTES];
     let read = read_up_to(&mut file, &mut head).map_err(cannot)?;
@@ -723,6 +852,59 @@ mod tests {
         );
         assert!(read_file(root, "src", DEFAULT_TEXT_BYTES).is_err(), "a folder is not a file");
         assert!(read_file(root, "missing.rs", DEFAULT_TEXT_BYTES).is_err());
+    }
+
+    #[test]
+    fn media_is_read_in_parts_within_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.mp4"), b"0123456789").unwrap();
+        let part = |offset, length| {
+            let read = read_range(root, "a.mp4", offset, length).unwrap();
+            assert_eq!((read.size, read.mime.as_str()), (10, "video/mp4"));
+            base64::engine::general_purpose::STANDARD.decode(read.data).unwrap()
+        };
+
+        assert_eq!(part(0, 4), b"0123");
+        assert_eq!(part(6, 100), b"6789");
+        assert_eq!(part(0, u32::MAX), b"0123456789");
+        assert_eq!(part(10, 4), b"");
+        assert_eq!(part(u64::MAX, 4), b"");
+        assert_eq!(part(3, 0), b"");
+
+        let big = root.join("big.stl");
+        std::fs::File::create(&big).unwrap().set_len(u64::from(MAX_RANGE_BYTES) + 5).unwrap();
+        let read = read_range(root, "big.stl", 0, u32::MAX).unwrap();
+        let data = base64::engine::general_purpose::STANDARD.decode(read.data).unwrap();
+        assert_eq!(data.len(), MAX_RANGE_BYTES as usize, "no more than one part at once");
+    }
+
+    #[test]
+    fn media_is_read_under_the_rules_of_read_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        std::fs::create_dir_all(root.join("folder.mp4")).unwrap();
+        std::fs::write(root.join("a.mp4"), "a").unwrap();
+        std::fs::write(root.join("notes.txt"), "text").unwrap();
+        std::fs::write(dir.path().join("out.mp4"), "out").unwrap();
+        let outside = dir.path().join("out.mp4").to_str().unwrap().to_owned();
+
+        for path in ["a.mp4", "./a.mp4", &outside] {
+            assert!(read_range(&root, path, 0, 1).is_ok(), "{path} is read, as read_file reads it");
+            assert!(show_file(&root, path, DEFAULT_TEXT_BYTES).is_ok(), "{path}");
+        }
+        for path in ["../out.mp4", "missing.mp4", "folder.mp4", "notes.txt", ""] {
+            assert!(read_range(&root, path, 0, 1).is_err(), "{path} is refused");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("link.mp4")).unwrap();
+            assert!(read_range(&root, "link.mp4", 0, 1).is_err(), "a link out is refused");
+            std::process::Command::new("mkfifo").arg(root.join("pipe.mp4")).status().unwrap();
+            if root.join("pipe.mp4").exists() {
+                assert!(read_range(&root, "pipe.mp4", 0, 1).is_err(), "a pipe is not opened");
+            }
+        }
     }
 
     #[test]

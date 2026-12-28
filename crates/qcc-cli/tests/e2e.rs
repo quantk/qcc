@@ -5388,6 +5388,87 @@ mod remote {
         response.split(' ').nth(1).unwrap().parse().unwrap()
     }
 
+    /// The status, the headers (lower case) and the body of a GET.
+    async fn fetch(address: &str, path: &str, range: Option<&str>) -> (u16, String, Vec<u8>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let range = range.map(|range| format!("range: {range}\r\n")).unwrap_or_default();
+        let request =
+            format!("GET {path} HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n{range}\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        let end = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8(response[..end].to_vec()).unwrap().to_lowercase();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, head, response[end + 4..].to_vec())
+    }
+
+    #[test]
+    fn a_device_plays_a_file_through_a_link() {
+        use qcc_client::Client;
+
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let film: Vec<u8> = (0..700_000u32).map(|byte| (byte % 251) as u8).collect();
+        std::fs::write(work.join("film.mp4"), &film).unwrap();
+        std::fs::write(work.join("notes.txt"), "text").unwrap();
+        std::fs::write(work.join("part.stl"), "solid\nendsolid\n").unwrap();
+        let daemon = Daemon::start(dir.path());
+        let cwd = work.to_str().unwrap();
+        let spawned =
+            daemon.qcc(&["thread", "spawn", "--provider", "echo", "--cwd", cwd, "--json"]);
+        assert!(spawned.ok, "{}", spawned.stderr);
+        let thread = spawned.json()["thread"]["id"].as_str().unwrap().to_owned();
+        let output = daemon.qcc(&["remote", "enable", "--listen", "127.0.0.1:0", "--json"]);
+        let address = output.json()["address"].as_str().unwrap().to_owned();
+        let paired = daemon.qcc(&["remote", "pair", "--json"]).json();
+        let token = paired["token"].as_str().unwrap().to_owned();
+        let device = paired["device"]["id"].as_str().unwrap().to_owned();
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let asked = |path: &str| json!({ "thread_id": thread, "path": path });
+            let (local, _) = Client::connect_raw(&daemon.socket).await.unwrap();
+            let refused = local.call_raw("thread.file_link", asked("film.mp4")).await;
+            assert!(refused.is_err(), "a local client reads ranges: {refused:?}");
+
+            let mut phone = authenticated(&address, &token).await;
+            for (id, path) in
+                ["notes.txt", "part.stl", "../work/film.mp4", "gone.mp4"].into_iter().enumerate()
+            {
+                let refused =
+                    call_with(&mut phone, id as u64, "thread.file_link", asked(path)).await;
+                assert!(refused["error"].is_object(), "{path}: {refused}");
+            }
+            let linked = call_with(&mut phone, 10, "thread.file_link", asked("film.mp4")).await;
+            assert_eq!(linked["result"]["size"], film.len(), "{linked}");
+            let url = linked["result"]["url"].as_str().unwrap().to_owned();
+
+            let (status, head, body) = fetch(&address, &url, None).await;
+            assert_eq!(status, 200, "{head}");
+            assert!(head.contains("content-type: video/mp4"), "{head}");
+            assert!(head.contains("accept-ranges: bytes"), "{head}");
+            assert_eq!(body, film);
+            let (status, head, body) = fetch(&address, &url, Some("bytes=600000-")).await;
+            assert_eq!(status, 206, "{head}");
+            assert!(head.contains("content-range: bytes 600000-699999/700000"), "{head}");
+            assert_eq!(body, film[600_000..]);
+            let (status, head, _) = fetch(&address, &url, Some("bytes=700000-")).await;
+            assert_eq!(status, 416, "{head}");
+            assert_eq!(fetch(&address, "/media/guess", None).await.0, 404);
+
+            std::fs::remove_file(work.join("film.mp4")).unwrap();
+            assert_eq!(fetch(&address, &url, None).await.0, 404);
+            std::fs::write(work.join("film.mp4"), "again").unwrap();
+            assert_eq!(fetch(&address, &url, None).await.2, b"again");
+            assert!(daemon.qcc(&["remote", "revoke", &device]).ok);
+            assert_eq!(fetch(&address, &url, None).await.0, 404);
+        });
+        daemon.stop();
+    }
+
     #[test]
     fn enabling_again_changes_the_gateway_without_losing_it() {
         let dir = tempfile::tempdir().unwrap();

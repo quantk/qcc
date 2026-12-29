@@ -370,16 +370,39 @@ and the app know nothing of the host: the plugin gives its name and a mark of tw
 - `Reviews::find_comment` looks for a comment that may have arrived, by its text, its author and the time
   it was sent, leaving out those in `known`. `None` says that the server does not have it.
 
+A source that can take the comments all at once sets `submits` in its `ReviewSourceInfo`, and one that can
+approve sets `approves`; without them the app does not show the buttons.
+
+- `Reviews::begun` tells which comments the user began on the server's own site and has not published, if
+  the server would publish them along. Answer none where there is no such thing, or where they can be left
+  alone.
+- `Reviews::submit` sends several comments, and approves too if asked (`approve`). Send their texts and
+  nothing else. Send nothing if the latest commit is not `head` (`Behind`), the change is over (`Over`) or
+  the comments begun on the site are not those in `begun` (`BegunChanged`). `Submitted` has the outcome of
+  each comment in their order, how many of `begun` stayed (`begun_left`) and that of the approval, which is
+  absent if you did not try it: approve only when every comment has arrived. A server with a review of its own takes it all in
+  one request (GitHub: `comments` and the event `APPROVE`); GitLab needs several.
+- `Reviews::approval` tells how the user's approval stands, the latest commit and whether the server merges
+  by itself once approved (`auto_merge`). `blocked` is why the user cannot approve: only what the server says
+  for sure, never a guess.
+- `Reviews::approve` approves of `head`, and the server has to refuse any other (`Behind`).
+  `Reviews::take_back_approval` takes it back. If the answer is lost, read how the approval stands and tell
+  that; `Unsure` is for when it cannot be read either.
+
+These come from what the user pressed in the app. qcc has no command or skill for them that an agent could
+use.
+
 A comment must never be sent twice, so the difference between an error and `Unsure` matters. Fail only
 when it is certain that nothing was sent: the daemon gives the draft back to the user, who may send it
 again. If the connection broke or the server failed after the request went out, answer
-`CommentOutcome::Unsure`: the daemon asks `find_comment`, and sends nothing by itself. A plugin that does
-not answer, or is reloaded meanwhile, counts as unsure too. A plugin without the two methods refuses,
-and the user is told so.
+`CommentOutcome::Unsure`: the daemon asks `find_comment`, and sends nothing by itself. The same goes for each comment of `submit`. If one that was
+cut short left something unpublished on the server, `find_comment` has to take it away. A plugin that does
+not answer, or is reloaded meanwhile, counts as unsure too. A plugin without `comment` and `find_comment`
+refuses, and the user is told so.
 
 They need the network, so they usually answer `Reply::Later` and then `Outcome::ReviewList`,
-`ReviewDetail`, `ReviewFound`, `ReviewStates`, `ReviewComment` or `ReviewCommentFound` through
-`completions::complete`. No thread is concerned: secrets are
+`ReviewDetail`, `ReviewFound`, `ReviewStates`, `ReviewComment`, `ReviewCommentFound`, `ReviewBegun`,
+`ReviewSubmitted`, `ReviewApproval` or `ReviewApproved` through `completions::complete`. No thread is concerned: secrets are
 asked for without one, which gives the global ones.
 
 Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`
@@ -404,8 +427,9 @@ anything of the repository. `stop_clone` has to end it with nothing left writing
 deletes the folders. Without `clones`, reviews need a project with the repository.
 
 The example of a plugin that lists reviews is `plugins/gitlab`
-(`src/inbox/`, and `src/comments.rs` for the comments);
-`crates/qcc-plugin-testkit/tests/gitlab_reviews.rs` and `gitlab_comments.rs` show how to test one.
+(`src/inbox/`, `src/comments.rs` and `src/submit.rs` for the comments, `src/approval.rs`);
+`crates/qcc-plugin-testkit/tests/gitlab_reviews.rs`, `gitlab_comments.rs` and `gitlab_submit.rs` show how
+to test one.
 
 ## Turning speech into text
 

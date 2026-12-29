@@ -445,7 +445,7 @@ enforces it. In `ask` a change it tries comes to you as a request under the line
 The message icon left of **Skip**, in the head of a finding or of a question of yours, or `C`, says you
 want to tell the author. An agent writes the comment from the finding and what was said under it, or
 from your question and the answer, and it stands in the card as a draft. Nothing leaves your computer
-until you press **Send now**.
+until you press **Send now** on the card, or send [all of them together](#sending-all-of-them).
 
 A finding or question with a comment counts as dealt with: it is not among those **left**, and its card
 is dimmed when folded, with the icon lit.
@@ -494,6 +494,30 @@ looks for it among the comments of the change and does not send it a second time
 marked as sent. If it is not there after a minute, it is a draft again. **Look for it again** asks at
 once.
 
+### Sending all of them
+
+**Send comments** in the head of the review, with how many drafts are ready, opens a window with all that
+is about to leave:
+
+- each comment with its place and full text. The pencil edits the same draft as the card does, the cross
+  puts it aside. One that will not stand under its lines says where it goes instead;
+- the drafts you began on the code host's own site. The server publishes them in the same go, so they
+  are shown, and counted on the button. They are changed and deleted there;
+- the comments an agent still writes. They do not go;
+- how many findings you have **not looked at** (neither skipped, commented on nor asked about) and how
+  many you skipped. Unfolded, the line leads to each of them;
+- **Approve**, off until you tick it: see [below](#approving-the-change).
+
+The button says what it does: **Send 3 comments**, or **Send 3 comments and approve**. The author gets the
+texts of the comments and nothing else: no summary, no word of the pre-review, no titles or severities of
+findings.
+
+If the author has pushed commits, or a draft you have not seen appeared on the site after you opened the
+window, nothing is sent: the window shows how things are now, and you press again. One comment that the
+server does not accept holds back the others too, and is marked with the reason. You can close the window
+while it sends; it opens again if something went wrong, and says which comments were sent and which are
+still drafts. For those that may not have arrived the same holds as [for one](#sending-one).
+
 ### How it is written
 
 The agent, model and permission mode are those of [questions](#which-agent-answers), and like them it
@@ -504,6 +528,26 @@ The tone, length and language are set by [your prompt](#what-the-agent-is-asked)
 request. The one qcc comes with asks for one to three sentences: first what will break, then what you
 suggest, in the language the merge request is discussed in. The agent does not get that discussion, so
 it goes by the title and the description.
+
+## Approving the change
+
+**Approve** in the head of the review asks first: it names the change and the commit, and warns of
+findings you have not looked at and of auto-merge, with which your approval may merge the change. You
+approve of the commit you read and no other. If the author has pushed a newer one, the server refuses,
+and qcc says so and offers **Update**.
+
+Approved by you, the button is a green **Approved**; pressed again, it takes the approval back without
+asking. It shows what the server says, so an approval given or taken back on the site is there too, at the
+latest when you come back to the window of the app. After an update it is read again, as the server may
+have dropped it with the new commits. Where you cannot approve, the button is off and its tooltip has the
+reason; for a change that is merged or closed there is none.
+
+Ticked in the window with the comments, the approval comes after them, and only if every one has arrived.
+If the comments were sent and the approval was refused, the window says exactly that. When the answer to
+an approval is lost, qcc reads how it stands and does not ask for it again.
+
+How many approvals there are of how many are needed is shown where the server tells it. qcc gives
+agents no command to send comments or to approve: you do it, in the app.
 
 ## New commits
 
@@ -524,8 +568,8 @@ the diff is counted from where the branch parts from its target now.
 
 - The pre-review is an agent's opinion. It misses things, and a finding "seen in code" is so by the
   agent's own word.
-- Comments are sent one by one, one to a finding or question. There is no approval, no comment without a
-  finding or a question, and no reply to those of others: the review in the
+- There is one comment to a finding or question, no comment without either, no request for changes, and
+  no reply to the comments of others: the review in the
   [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can comment and reply.
 - In a file that was only renamed there are no lines to ask about in the diff: open the file, or ask
   about the whole change.

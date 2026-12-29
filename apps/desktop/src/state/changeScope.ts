@@ -28,6 +28,8 @@ export function scopeOfSpan(span: Span, revisions: readonly Revision[]): ChangeS
 export function spanOfScope(scope: ChangeScope, revisions: readonly Revision[]): Span | null {
   if (scope.kind === "all") return { newest: 0, oldest: revisions.length };
   if (scope.kind === "unsaved") return { newest: 0, oldest: 0 };
+  // Not of the commits listed, and nothing to pick there.
+  if (scope.kind === "since") return null;
   const row = (id: string) => revisions.findIndex((revision) => revision.id === id);
   const newest = scope.to ? row(scope.to) + 1 : 0;
   const oldest = scope.from ? row(scope.from) : revisions.length;
@@ -37,11 +39,12 @@ export function spanOfScope(scope: ChangeScope, revisions: readonly Revision[]):
 
 /** The agent may have amended or rebased the commits a scope named. */
 export function scopeHolds(scope: ChangeScope, revisions: readonly Revision[]): boolean {
-  return spanOfScope(scope, revisions) !== null;
+  return scope.kind === "since" || spanOfScope(scope, revisions) !== null;
 }
 
 export function sameScope(a: ChangeScope, b: ChangeScope): boolean {
   if (a.kind !== b.kind) return false;
+  if (a.kind === "since" && b.kind === "since") return a.revision === b.revision;
   if (a.kind !== "revisions" || b.kind !== "revisions") return true;
   return (a.from ?? null) === (b.from ?? null) && (a.to ?? null) === (b.to ?? null);
 }
@@ -53,6 +56,7 @@ export function shortId(id: string): string {
 export function scopeLabel(scope: ChangeScope, revisions: readonly Revision[]): string {
   if (scope.kind === "all") return "All changes";
   if (scope.kind === "unsaved") return "Uncommitted";
+  if (scope.kind === "since") return `Since ${shortId(scope.revision)}`;
   const span = spanOfScope(scope, revisions);
   if (!span) return "Some commits";
   const commits = span.oldest - Math.max(span.newest, 1) + 1;

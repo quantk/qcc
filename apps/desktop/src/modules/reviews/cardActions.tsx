@@ -52,7 +52,7 @@ export function CloseButton(props: { closing: Closing | null; close: (closed: bo
   );
 }
 
-function IconAction(props: {
+export function IconAction(props: {
   label: string;
   keys: string;
   blocked?: string;

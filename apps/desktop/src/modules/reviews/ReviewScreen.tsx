@@ -7,20 +7,23 @@ import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, us
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
 import { moveAskDraft } from "../../state/askDrafts";
 import { tabsOf } from "../../state/openTabs";
+import { type ChangesState, totals as totalsOf } from "../../state/changes";
 import { pathNow, reviewNow } from "../../state/renames";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { outgoing, sendingNews } from "../../state/reviewSending";
 import { reviewStatus } from "../../state/reviewThreads";
+import { newLine, reviewedAt } from "../../state/sinceReview";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
-import { DiffStat, EmptyState, PanelToggle, StopButton, useChanges } from "../../ui/kit";
+import { DiffStat, EmptyState, PanelToggle, StopButton, useChanges, useChangesSince } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
+import { sentence } from "../../util/format";
 import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
 import { ModelChip } from "../thread-controls/ModelSelect";
 import { ApproveButton } from "./ApproveButton";
-import { Branches, ChecksMark, OpenOutside, UpdateButton, shortCommit } from "./parts";
+import { Branches, ChecksMark, Choices, OpenOutside, UpdateButton, shortCommit } from "./parts";
 import { ReadOnlyContext } from "./readOnly";
 import { reviews, useReviews } from "./reader";
 import { ReviewFiles } from "./ReviewFiles";
@@ -338,6 +341,63 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
   );
 }
 
+/** What the diff shows of a review at that commit, and since when things are new there. */
+type Part = { head: string; at: ReturnType<typeof reviewedAt>; since: boolean };
+
+/** Kept until new commits come: a comment sent meanwhile is no reason to take the diff away from under it. */
+const parts = new Map<ThreadId, Part>();
+
+function partOf({ id }: Thread, review: ThreadReview): Part {
+  const known = parts.get(id);
+  if (known?.head === review.head) return known;
+  const part = { head: review.head, at: reviewedAt(review), since: false };
+  parts.set(id, part);
+  return part;
+}
+
+/** Over the diff: only what is new since the user last reviewed it, or all of it. */
+function PartBar(props: { at: NonNullable<Part["at"]>; state: ChangesState; review: ThreadReview; since: boolean; pick: (since: boolean) => void }) {
+  const { at, state, review, since, pick } = props;
+  const { changes, error } = state;
+  const commit = shortCommit(at.commit);
+  if (!changes) {
+    if (!error) return null;
+    return (
+      <p className="flex-none border-b px-3 py-1.5 text-compact text-muted-foreground wrap-anywhere" role="status">
+        What is new since your review at <code>{commit}</code> cannot be shown: {sentence(error)}
+      </p>
+    );
+  }
+  if (changes.files.length === 0) return null;
+  const { mixed = [] } = changes;
+  return (
+    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5">
+      <Choices
+        label="Which changes"
+        value={since ? "since" : "all"}
+        choices={[
+          {
+            value: "since",
+            label: "Since your review",
+            tip: `What the author changed since ${commit}, ${at.how === "said" ? "where you last commented or approved" : "where you began the review"}. What came from ${review.target_branch} is left out`,
+          },
+          { value: "all", label: "All changes" },
+        ]}
+        pick={(part) => pick(part === "since")}
+      />
+      <span className="min-w-0 text-compact text-muted-foreground">
+        {newLine(changes)}
+        {mixed.length > 0 && (
+          <span className="text-warning" title={mixed.join("\n")}>
+            {" · "}
+            {mixed.length === changes.files.length ? "all" : mixed.length} may show changes from {review.target_branch} too
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function Change(props: {
   thread: Thread;
   review: ThreadReview;
@@ -356,10 +416,35 @@ function Change(props: {
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const scrolled = useRef(0);
-  const code = useMemo(() => ({ reader, state, diff }), [reader, state]);
+  const part = partOf(thread, review);
+  const [wantsNew, setWantsNew] = useState(part.since);
+  const news = useChangesSince(props.thread, part.at?.commit ?? null);
+  const since = wantsNew && news?.state.changes?.files.length ? news : null;
+  const pickPart = useCallback(
+    (since: boolean) => {
+      part.since = since;
+      setWantsNew(since);
+    },
+    [part],
+  );
+  // To be done once the diff has the whole change.
+  const then = useRef<(() => void) | null>(null);
+  const showWhole = useCallback(
+    (next: () => void) => {
+      then.current = next;
+      pickPart(false);
+    },
+    [pickPart],
+  );
+  useEffect(() => {
+    if (since) return;
+    then.current?.();
+    then.current = null;
+  }, [since]);
+  const code = useMemo(() => ({ reader, state, diff, since, showWhole }), [reader, state, since, showWhole]);
   const threads = useThreads({ thread, code, pane, show });
   const { list, notes, select, go, steps, destination } = threads;
-  const files = changes?.files ?? [];
+  const files = since?.state.changes?.files ?? changes?.files ?? [];
   const count = changes?.files.length;
   useEffect(() => {
     if (count !== undefined) store().noteReviewSize(thread.id, { head: review.head, files: count });
@@ -424,7 +509,9 @@ function Change(props: {
   );
   const jump = (path: string) => {
     show("diff");
-    diff.current?.jump(pathNow(files, path));
+    const go = () => diff.current?.jump(pathNow(changes.files, path));
+    if (since && !files.some((file) => file.path === pathNow(changes.files, path))) showWhole(go);
+    else go();
   };
   return (
     <div className="flex min-h-0 flex-1">
@@ -459,7 +546,7 @@ function Change(props: {
             </PopoverContent>
           </Popover>
           <span className="text-meta @max-[439px]/review:hidden">
-            <DiffStat {...totals} />
+            <DiffStat {...(since ? totalsOf(since.state.changes) : totals)} />
           </span>
           <Button
             variant={pane === "review" ? "secondary" : "ghost"}
@@ -476,9 +563,10 @@ function Change(props: {
           {/* Hidden, not gone: it keeps what was read, unfolded and scrolled to. */}
           <div className={cn("flex min-h-0 flex-1 flex-col", pane !== "diff" && "invisible")}>
             <ChangesDiff
+              key={since ? "since" : "all"}
               thread={thread}
-              reader={reader}
-              state={state}
+              reader={since?.reader ?? reader}
+              state={since?.state ?? state}
               review={notes}
               select={select}
               folded={viewed}
@@ -486,7 +574,12 @@ function Change(props: {
               inset={12}
               handle={diff}
               onCurrent={setCurrent}
-              bar={(_, view) => <ThreadsBar thread={thread} {...steps} view={view} openReview={() => show("review")} />}
+              bar={(_, view) => (
+                <>
+                  {part.at && news && <PartBar at={part.at} state={news.state} review={review} since={since !== null} pick={pickPart} />}
+                  <ThreadsBar thread={thread} {...steps} view={view} partial={since !== null} openReview={() => show("review")} />
+                </>
+              )}
               lead={files.length === 0 && <p className="hint">This change has no files.</p>}
             />
           </div>

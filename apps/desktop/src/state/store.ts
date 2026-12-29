@@ -1430,6 +1430,23 @@ export class AppStore {
     return Boolean(kept);
   }
 
+  /** An agent compares that thread with the code, or without one all that are open, and looks for
+   *  new problems. Why it does not begin, if it does not. */
+  async checkThreads(threadId: ThreadId, about?: ReviewCommentAbout): Promise<string | null> {
+    try {
+      this.keepDiscussions(threadId, await this.api.call("review.check", { thread_id: threadId, about }));
+      return null;
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+
+  /** Stops the check, or puts away one that came to nothing. */
+  async stopCheck(threadId: ThreadId, about?: ReviewCommentAbout): Promise<void> {
+    const kept = await this.attempt(() => this.api.call("review.stop_check", { thread_id: threadId, about }));
+    if (kept) this.keepDiscussions(threadId, kept);
+  }
+
   /** The user looks at that thread of the review. */
   async seeReviewThread(threadId: ThreadId, about: ReviewCommentAbout): Promise<void> {
     const kept = await this.attempt(() => this.api.call("review.see", { thread_id: threadId, about }));

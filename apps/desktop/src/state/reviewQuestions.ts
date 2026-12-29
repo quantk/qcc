@@ -1,7 +1,7 @@
 // Questions about a change under review. Each is a hidden thread under the review's: its
 // projection says how it stands, its timeline what was asked and answered.
 
-import type { Thread, ThreadId } from "../api/protocol.gen";
+import type { Thread, ThreadId, ThreadQuestion } from "../api/protocol.gen";
 import { relativePath, tailPath } from "../util/format";
 import { waitsForReset } from "./resume";
 import { attentionOf } from "./selectors";
@@ -12,13 +12,16 @@ export const PRESETS = ["Explain", "Who calls this?", "What breaks?", "How was i
 /** Without lines there is no "this" to call. */
 export const CHANGE_PRESETS = PRESETS.filter((text) => text !== "Who calls this?");
 
+/** By the user, rather than put to an agent by qcc to write a comment or to check threads. */
+const isAsked = ({ comment, check }: ThreadQuestion): boolean => comment == null && check == null;
+
 export function questionsOf(threads: Readonly<Record<ThreadId, Thread>>, review: ThreadId): Thread[] {
   // Archived with their review they are still read in it, but for those deleted before.
   const archived = threads[review]?.archived ?? false;
   return Object.values(threads)
     .filter(
       ({ parent, question, ...thread }) =>
-        question && question.comment == null && parent === review && (archived ? !question.deleted : !thread.archived),
+        question && isAsked(question) && parent === review && (archived ? !question.deleted : !thread.archived),
     )
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
 }
@@ -29,6 +32,11 @@ export function writersOf(threads: Readonly<Record<ThreadId, Thread>>, review: T
     const thread = writing && !problem && writer ? threads[writer] : undefined;
     return thread && !thread.archived ? [thread] : [];
   });
+}
+
+/** The hidden threads whose agents compare threads of the review with its code. */
+export function checkersOf(threads: Readonly<Record<ThreadId, Thread>>, review: ThreadId): Thread[] {
+  return Object.values(threads).filter(({ parent, question, archived }) => question?.check != null && parent === review && !archived);
 }
 
 export type QuestionState = "working" | "waiting" | "limited" | "failed" | "stopped" | "answered" | "done";

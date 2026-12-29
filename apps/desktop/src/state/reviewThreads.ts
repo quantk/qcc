@@ -4,6 +4,7 @@
 
 import type {
   AskedFinding,
+  CheckRun,
   CodePlace,
   Finding,
   KeptDiscussion,
@@ -12,11 +13,13 @@ import type {
   ReviewCommentAbout,
   Severity,
   Thread,
+  ThreadCheck,
   ThreadId,
 } from "../api/protocol.gen";
 import { type FindingFilter, passes } from "./findingFilter";
 import { isLive, talkState } from "./reviewTalks";
-import { dismissedFindings, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severities } from "./prereview";
+import { dismissedFindings, findingsOf, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severities } from "./prereview";
+import { checkOf, checkRunOf, isChecking } from "./reviewChecks";
 import { isDecided, isOwn, needsUser } from "./reviewComments";
 import type { QuestionState } from "./reviewQuestions";
 import { threadTitle } from "./selectors";
@@ -33,6 +36,8 @@ export type Since = "changed" | "replied";
 export type ReviewThread = {
   /** Of its card; the same once a comment sent from it became a discussion. */
   id: string;
+  /** Whatever is kept of it with the review is under one of these. */
+  names: readonly string[];
   /** What the user is said to have looked at. */
   about: ReviewCommentAbout;
   finding?: Finding;
@@ -58,9 +63,19 @@ export type ReviewThread = {
   where: Where;
   /** Of a closed one. */
   since: readonly Since[];
+  /** What an agent last said of it, having compared it with the code. */
+  check?: ThreadCheck;
+  /** That was at a commit before the one shown. */
+  stale: boolean;
+  /** An agent is to say it anew. */
+  checking: boolean;
+  /** It stands otherwise than before by that, and the user has not looked since. */
+  turned: boolean;
+  /** A check of this thread alone that is under way, or came to nothing. */
+  run?: CheckRun;
   /** Something in it the user has not seen. */
   news: boolean;
-  /** Closed, and what came of it since was not looked at. */
+  /** Closed, and what came of it since was not looked at, or that it is relevant after all. */
   unlooked: boolean;
   /** It is to be told to the daemon that the user looks at it. */
   unmarked: boolean;
@@ -111,7 +126,7 @@ export function reviewThreads(props: {
     groups.set(key, known);
     return known;
   };
-  for (const finding of prereview?.report?.findings ?? []) group(findingKey(finding.id)).finding = finding;
+  for (const finding of findingsOf(prereview)) group(findingKey(finding.id)).finding = finding;
   const ofFinding = (id: string, asked?: AskedFinding, finding?: Finding): Group => {
     const known = group(findingKey(id));
     if (known.finding) return known;
@@ -161,7 +176,7 @@ export function reviewThreads(props: {
     into.comments.push(comment);
     take(postedIn(comment), into);
   }
-  for (const finding of prereview?.report?.findings ?? []) take(finding.discussion, group(findingKey(finding.id)));
+  for (const finding of findingsOf(prereview)) take(finding.discussion, group(findingKey(finding.id)));
   const ofDiscussion = (id: string): Group => {
     const owner = owners.get(id) ?? group(discussionKey(id));
     owner.discussion ??= discussions.get(id);
@@ -224,12 +239,18 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const answered = Math.max(0, ...questions.map((question) => (question.last_turn_status ? (question.last_turn_at ?? 0) : 0)));
   const theirs = notes.findLast((note) => !note.mine)?.at ?? 0;
   const mine = notes.findLast((note) => note.mine)?.at ?? 0;
+  const names = [...new Set([key, ...questions.map(({ id }) => questionKey(id)), ...(said ? [discussionKey(said.id)] : [])])];
+  const check = checkOf(kept, names);
+  const run = checkRunOf(kept, names);
   const newAnswer = looked > 0 && answered > looked && !isLive(talkState(questions));
-  const news = theirs > until || newAnswer || (!gone && finding !== undefined && looked === 0 && !closed && isLater(finding));
-
   const how = closed ? kept.closed?.[canClose ? discussionKey(said!.id) : (own ?? "")] : undefined;
+  // Closing it is an answer to all that was known by then.
+  const turned = (check?.turned_at ?? 0) > Math.max(looked, how?.at ?? 0);
+  const news = theirs > until || newAnswer || (turned && !closed) || (!gone && finding !== undefined && looked === 0 && !closed && isLater(finding));
+
   const replied = how !== undefined && theirs > Math.max(how.at, mine);
   const since: Since[] = [...(how?.changed ? (["changed"] as const) : []), ...(replied ? (["replied"] as const) : [])];
+  const unlooked = (replied && theirs > until) || (closed && turned && check?.verdict === "relevant");
   const head = review.review?.head;
   const lastSeen = looks.toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
   const seenHere = looked > 0 && lastSeen?.head === head;
@@ -246,6 +267,7 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const author = foreign && opening && !opening.mine ? opening.author : undefined;
   return {
     id,
+    names,
     about: said
       ? { discussion: said.id }
       : findingId !== undefined
@@ -270,10 +292,15 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     status,
     where,
     since,
+    ...(check ? { check } : {}),
+    stale: check !== undefined && check.head !== head,
+    checking: isChecking(kept, names),
+    turned,
+    ...(run ? { run } : {}),
     news,
-    unlooked: (replied && theirs > until) || (how?.changed === true && !seenHere),
+    unlooked: unlooked || (how?.changed === true && !seenHere),
     // One deleted on the code host is known to nobody but its draft.
-    unmarked: (said !== undefined || !foreign) && (news || !seenHere),
+    unmarked: (said !== undefined || !foreign) && (news || unlooked || !seenHere),
   };
 }
 
@@ -298,11 +325,19 @@ export function firstLine(text: string): string {
     .trim();
 }
 
-/** What the user has not dealt with: the next word in it is theirs. */
+/**
+ * What the user has not dealt with: the next word in it is theirs. What was said to the author
+ * comes back to them once a check says that nothing is left to wait for.
+ */
 export function isLeft(thread: ReviewThread): boolean {
-  const { status, where, discussion, finding, news } = thread;
-  if (status !== "open" || thread.drafts.length > 0) return false;
-  if (where === "host") return thread.sent.length === 0 && discussion?.discussion.notes.at(-1)?.mine === false;
+  const { status, where, discussion, finding, news, check, turned } = thread;
+  if (status !== "open") return false;
+  if (thread.drafts.length > 0) return turned;
+  if (where === "host") {
+    if (thread.sent.length > 0) return turned;
+    const settled = check?.verdict != null && check.verdict !== "relevant" && closingOf(thread) !== null;
+    return turned || settled || discussion?.discussion.notes.at(-1)?.mine === false;
+  }
   return (finding !== undefined && !thread.gone) || news;
 }
 

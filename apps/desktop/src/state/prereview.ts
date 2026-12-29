@@ -69,13 +69,20 @@ export const severities: readonly Severity[] = ["high", "medium", "low"];
 
 const NONE: readonly Finding[] = [];
 
+/** What the latest pre-review found, and what was found in the commits after it. */
+export function findingsOf(prereview: ThreadPrereview | null | undefined): readonly Finding[] {
+  const found = prereview?.report?.findings ?? NONE;
+  const added = prereview?.added ?? NONE;
+  return added.length === 0 ? found : [...found, ...added];
+}
+
 /** Skipped, as the user is told of it. */
 export function isDismissed(prereview: ThreadPrereview | null | undefined, id: string): boolean {
   return Boolean(prereview?.dismissed?.some((finding) => finding.id === id));
 }
 
 export function dismissedFindings(prereview: ThreadPrereview | null | undefined): readonly Finding[] {
-  return prereview?.report?.findings?.filter((finding) => isDismissed(prereview, finding.id)) ?? NONE;
+  return findingsOf(prereview).filter((finding) => isDismissed(prereview, finding.id));
 }
 
 /** Agents name code in titles as in Markdown, and a title is a line of plain text. */

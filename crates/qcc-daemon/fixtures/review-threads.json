@@ -1,0 +1,761 @@
+{
+ "review": {
+  "id": "thr_00000000000000000000000000000001",
+  "provider": "echo",
+  "cwd": "/r",
+  "status": "idle",
+  "created_at": 1,
+  "updated_at": 1,
+  "last_seq": 1,
+  "title": "Question 1",
+  "last_turn_status": "completed",
+  "last_turn_at": 1,
+  "review": {
+   "plugin": "echo",
+   "id": "3",
+   "label": "!3",
+   "title": "T",
+   "url": "https://example.com",
+   "repository": "r",
+   "author": "tomas",
+   "source_branch": "s",
+   "target_branch": "main",
+   "head": "bbb"
+  },
+  "prereview": {
+   "runs": 2,
+   "report": {
+    "head": "aaa",
+    "at": 5,
+    "findings": [
+     {
+      "id": "2-1",
+      "title": "Finding 2-1",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     },
+     {
+      "id": "2-2",
+      "title": "Finding 2-2",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     },
+     {
+      "id": "2-3",
+      "title": "Finding 2-3",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     },
+     {
+      "id": "2-4",
+      "title": "Finding 2-4",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      },
+      "discussion": "d4"
+     },
+     {
+      "id": "2-5",
+      "title": "Finding 2-5",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "added": [
+    {
+     "id": "c1-1",
+     "title": "Finding c1-1",
+     "severity": "high",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     }
+    }
+   ],
+   "additions": 1,
+   "dismissed": [
+    {
+     "id": "2-2",
+     "title": "Finding 2-2",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     }
+    },
+    {
+     "id": "1-3",
+     "title": "Finding 1-3",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "review_comments": [
+   {
+    "id": "c1",
+    "subject": {
+     "kind": "finding",
+     "finding": {
+      "id": "2-1",
+      "title": "Finding 2-1",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     }
+    },
+    "wanted": true,
+    "text": "Comment c1",
+    "state": {
+     "kind": "sent",
+     "at": 10,
+     "target": {
+      "kind": "change"
+     },
+     "posted": {
+      "id": "n1",
+      "url": "https://example.com",
+      "discussion": "d1"
+     }
+    }
+   },
+   {
+    "id": "c2",
+    "subject": {
+     "kind": "question",
+     "thread": "thr_0000000000000000000000000000000b"
+    },
+    "wanted": true,
+    "text": "Comment c2",
+    "state": {
+     "kind": "sent",
+     "at": 10,
+     "target": {
+      "kind": "change"
+     },
+     "posted": {
+      "id": "n2",
+      "url": "https://example.com",
+      "discussion": "d2"
+     }
+    }
+   },
+   {
+    "id": "c3",
+    "subject": {
+     "kind": "own",
+     "head": "bbb",
+     "place": {
+      "path": "b.ts",
+      "lines": [
+       {
+        "new": 3,
+        "text": "z"
+       }
+      ]
+     }
+    },
+    "wanted": true,
+    "text": "Comment c3",
+    "state": {
+     "kind": "draft"
+    }
+   },
+   {
+    "id": "c4",
+    "subject": {
+     "kind": "own",
+     "head": "bbb"
+    },
+    "wanted": true,
+    "text": "Comment c4",
+    "state": {
+     "kind": "sent",
+     "at": 10,
+     "target": {
+      "kind": "change"
+     },
+     "posted": {
+      "id": "n6",
+      "url": "https://example.com",
+      "discussion": "deleted"
+     }
+    }
+   },
+   {
+    "id": "c5",
+    "subject": {
+     "kind": "discussion",
+     "discussion": "d3"
+    },
+    "wanted": true,
+    "text": "Comment c5",
+    "state": {
+     "kind": "draft"
+    }
+   },
+   {
+    "id": "c6",
+    "subject": {
+     "kind": "finding",
+     "finding": {
+      "id": "1-1",
+      "title": "Finding 1-1",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     }
+    },
+    "wanted": true,
+    "text": "Comment c6",
+    "state": {
+     "kind": "sent",
+     "at": 10,
+     "target": {
+      "kind": "change"
+     },
+     "posted": {
+      "id": "n7",
+      "url": "https://example.com",
+      "discussion": "d6"
+     }
+    }
+   },
+   {
+    "id": "c7",
+    "subject": {
+     "kind": "own",
+     "head": "bbb"
+    },
+    "wanted": false,
+    "text": "Comment c7",
+    "state": {
+     "kind": "draft"
+    }
+   },
+   {
+    "id": "c8",
+    "subject": {
+     "kind": "finding",
+     "finding": {
+      "id": "2-5",
+      "title": "Finding 2-5",
+      "severity": "medium",
+      "kind": "bug",
+      "seen": true,
+      "place": {
+       "path": "a.ts",
+       "lines": [
+        {
+         "new": 1,
+         "text": "x"
+        }
+       ]
+      }
+     }
+    },
+    "wanted": false,
+    "text": "Comment c8",
+    "state": {
+     "kind": "draft"
+    }
+   }
+  ]
+ },
+ "questions": [
+  {
+   "id": "thr_0000000000000000000000000000000a",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 10,
+   "updated_at": 10,
+   "last_seq": 10,
+   "title": "Question 10",
+   "last_turn_status": "completed",
+   "last_turn_at": 10,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "finding": {
+     "id": "2-1",
+     "title": "Finding 2-1"
+    }
+   }
+  },
+  {
+   "id": "thr_0000000000000000000000000000000b",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 11,
+   "updated_at": 11,
+   "last_seq": 11,
+   "title": "Question 11",
+   "last_turn_status": "completed",
+   "last_turn_at": 11,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb"
+   }
+  },
+  {
+   "id": "thr_0000000000000000000000000000000c",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 12,
+   "updated_at": 12,
+   "last_seq": 12,
+   "title": "Question 12",
+   "last_turn_status": "completed",
+   "last_turn_at": 12,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "done": true
+   }
+  },
+  {
+   "id": "thr_0000000000000000000000000000000d",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 13,
+   "updated_at": 13,
+   "last_seq": 13,
+   "title": "Question 13",
+   "last_turn_status": "completed",
+   "last_turn_at": 13,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "finding": {
+     "id": "1-2",
+     "title": "Finding 1-2"
+    }
+   }
+  },
+  {
+   "id": "thr_0000000000000000000000000000000e",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 14,
+   "updated_at": 14,
+   "last_seq": 14,
+   "title": "Question 14",
+   "last_turn_status": "completed",
+   "last_turn_at": 14,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "done": true,
+    "finding": {
+     "id": "1-3",
+     "title": "Finding 1-3"
+    }
+   }
+  },
+  {
+   "id": "thr_0000000000000000000000000000000f",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 15,
+   "updated_at": 15,
+   "last_seq": 15,
+   "title": "Question 15",
+   "last_turn_status": "completed",
+   "last_turn_at": 15,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "discussion": "d3"
+   }
+  },
+  {
+   "id": "thr_00000000000000000000000000000010",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 16,
+   "updated_at": 16,
+   "last_seq": 16,
+   "title": "Question 16",
+   "last_turn_status": "completed",
+   "last_turn_at": 16,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "about_comment": "c3"
+   }
+  },
+  {
+   "id": "thr_00000000000000000000000000000011",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "idle",
+   "created_at": 17,
+   "updated_at": 17,
+   "last_seq": 17,
+   "title": "Question 17",
+   "last_turn_status": "completed",
+   "last_turn_at": 17,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "discussion": "forgotten"
+   }
+  },
+  {
+   "id": "thr_00000000000000000000000000000012",
+   "provider": "echo",
+   "cwd": "/r",
+   "status": "active",
+   "created_at": 18,
+   "updated_at": 18,
+   "last_seq": 18,
+   "title": "Question 18",
+   "last_turn_status": "completed",
+   "last_turn_at": 18,
+   "parent": "thr_00000000000000000000000000000001",
+   "hidden": true,
+   "question": {
+    "head": "bbb",
+    "done": true
+   }
+  }
+ ],
+ "kept": {
+  "read_at": 1000000,
+  "head": "bbb",
+  "discussions": [
+   {
+    "discussion": {
+     "id": "d1",
+     "notes": [
+      {
+       "id": "n1",
+       "author": "me",
+       "mine": true,
+       "text": "me: n1",
+       "at": 10,
+       "url": "https://example.com"
+      },
+      {
+       "id": "n1b",
+       "author": "tomas",
+       "mine": false,
+       "text": "tomas: n1b",
+       "at": 20,
+       "url": "https://example.com"
+      }
+     ],
+     "may_resolve": true,
+     "may_reply": true,
+     "resolution": {
+      "resolved": false
+     }
+    }
+   },
+   {
+    "discussion": {
+     "id": "d2",
+     "notes": [
+      {
+       "id": "n2",
+       "author": "me",
+       "mine": true,
+       "text": "me: n2",
+       "at": 10,
+       "url": "https://example.com"
+      }
+     ],
+     "may_resolve": true,
+     "may_reply": true,
+     "resolution": {
+      "resolved": true
+     }
+    }
+   },
+   {
+    "discussion": {
+     "id": "d3",
+     "notes": [
+      {
+       "id": "n3",
+       "author": "priya",
+       "mine": false,
+       "text": "priya: n3",
+       "at": 10,
+       "url": "https://example.com"
+      }
+     ],
+     "may_resolve": true,
+     "may_reply": true,
+     "resolution": {
+      "resolved": false
+     }
+    }
+   },
+   {
+    "discussion": {
+     "id": "d4",
+     "notes": [
+      {
+       "id": "n4",
+       "author": "priya",
+       "mine": false,
+       "text": "priya: n4",
+       "at": 10,
+       "url": "https://example.com"
+      }
+     ],
+     "may_resolve": true,
+     "may_reply": true,
+     "resolution": {
+      "resolved": true
+     }
+    }
+   },
+   {
+    "discussion": {
+     "id": "d5",
+     "notes": [
+      {
+       "id": "n5",
+       "author": "priya",
+       "mine": false,
+       "text": "priya: n5",
+       "at": 10,
+       "url": "https://example.com"
+      }
+     ],
+     "may_resolve": false,
+     "may_reply": true
+    }
+   },
+   {
+    "discussion": {
+     "id": "d6",
+     "notes": [
+      {
+       "id": "n7",
+       "author": "me",
+       "mine": true,
+       "text": "me: n7",
+       "at": 10,
+       "url": "https://example.com"
+      }
+     ],
+     "may_resolve": true,
+     "may_reply": true,
+     "resolution": {
+      "resolved": false
+     }
+    }
+   }
+  ]
+ },
+ "threads": [
+  {
+   "names": [
+    "finding:2-1",
+    "question:thr_0000000000000000000000000000000a",
+    "discussion:d1"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "finding:2-2"
+   ],
+   "status": "closed"
+  },
+  {
+   "names": [
+    "finding:2-3"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "finding:2-4",
+    "discussion:d4"
+   ],
+   "status": "closed"
+  },
+  {
+   "names": [
+    "finding:2-5"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "finding:c1-1"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "question:thr_0000000000000000000000000000000b",
+    "discussion:d2"
+   ],
+   "status": "closed"
+  },
+  {
+   "names": [
+    "question:thr_0000000000000000000000000000000c"
+   ],
+   "status": "closed"
+  },
+  {
+   "names": [
+    "finding:1-2",
+    "question:thr_0000000000000000000000000000000d"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "comment:c3",
+    "question:thr_00000000000000000000000000000010"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "question:thr_00000000000000000000000000000011"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "question:thr_00000000000000000000000000000012"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "finding:1-1",
+    "discussion:d6"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "discussion:d3",
+    "question:thr_0000000000000000000000000000000f"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "discussion:d5"
+   ],
+   "status": "note"
+  }
+ ]
+}

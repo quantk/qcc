@@ -307,3 +307,48 @@ impl<'a> ReviewThread<'a> {
         self.names.iter().filter_map(|name| kept.get(name)).max_by_key(|one| at(one))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        review: Thread,
+        questions: Vec<Thread>,
+        kept: KeptDiscussions,
+        threads: Vec<Expected>,
+    }
+
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+    struct Expected {
+        names: Vec<String>,
+        status: String,
+    }
+
+    #[test]
+    fn threads_are_put_together_as_the_app_does_it() {
+        let text = include_str!("../fixtures/review-threads.json");
+        let Fixture { review, questions, kept, mut threads } =
+            serde_json::from_str(text).expect("a fixture");
+        let questions: Vec<&Thread> = questions.iter().collect();
+        let here = review_threads(&review, &questions, &kept);
+        let mut here: Vec<Expected> = here
+            .into_iter()
+            .filter_map(|thread| {
+                let status = match thread.standing {
+                    Standing::Open => "open",
+                    Standing::Closed => "closed",
+                    Standing::Note => "note",
+                    Standing::Gone => return None,
+                };
+                Some(Expected { names: thread.names, status: status.into() })
+            })
+            .collect();
+        here.sort();
+        threads.sort();
+        assert_eq!(here, threads);
+    }
+}

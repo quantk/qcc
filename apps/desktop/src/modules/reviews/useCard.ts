@@ -16,8 +16,10 @@ export function useCard(props: {
   comment: () => void;
   commentMark: CommentMark;
   ask: () => void;
+  /** None while an agent is at it. */
+  check?: () => void;
 }) {
-  const { id, here, focusing, closing, close, comment, commentMark, ask } = props;
+  const { id, here, focusing, closing, close, comment, commentMark, ask, check } = props;
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!here || focusing?.current !== id) return;
@@ -35,6 +37,10 @@ export function useCard(props: {
       case "comment":
         if (commentMark.blocked) return;
         comment();
+        break;
+      case "check":
+        if (!check) return;
+        check();
         break;
       default:
         // The two keys differ as the words do: one closes it for everybody.

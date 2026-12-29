@@ -3,10 +3,10 @@
 
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { ChangedFile, ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
+import type { ChangedFile, CodePlace, ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
 import { askDraft, isTyped, moveAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import { type ChangesState, EMPTY, type ThreadChangesReader, shownDiffs } from "../../state/changes";
-import { type LineRange, placeOf } from "../../state/codePlace";
+import { type LineRange, findPlace, placeOf, quotedAt } from "../../state/codePlace";
 import type { DiffFile } from "../../state/diff";
 import { shownFile } from "../../state/diffRows";
 import { filterOf } from "../../state/findingFilter";
@@ -16,6 +16,7 @@ import { type Destination, commentMark, destinationOf } from "../../state/review
 import { questionsOf } from "../../state/reviewQuestions";
 import { talkState, toClose } from "../../state/reviewTalks";
 import { type PlaceFilter, type ReviewThread, isLeft, isShown, opensByItself, ownThread, reviewThreads } from "../../state/reviewThreads";
+import { placeInWhole, standingInView } from "../../state/sinceReview";
 import { store, useApp } from "../../state/store";
 import { type Gone, type ThreadStop, goneTo, nextLeft, threadStops } from "../../state/threadNav";
 import type { DiffAddon } from "../../ui/kit";
@@ -76,11 +77,20 @@ export type Threads = {
 };
 
 /** Without the files of the change there is only the list. */
-type Code = { reader: ThreadChangesReader; state: ChangesState; diff: RefObject<DiffHandle | null> };
+type Code = {
+  /** The whole change, which everything said of it is about. */
+  reader: ThreadChangesReader;
+  state: ChangesState;
+  diff: RefObject<DiffHandle | null>;
+  /** The diff shows only this part of it. */
+  since: { reader: ThreadChangesReader; state: ChangesState } | null;
+  /** Has the diff show the whole change, and does the rest once it is there. */
+  showWhole: (then: () => void) => void;
+};
 
 export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPane; show: (pane: ReviewPane) => void }): Threads {
   const { thread, code, pane, show } = props;
-  const { state, reader, diff } = code ?? { state: EMPTY };
+  const { state, reader, diff, since = null } = code ?? { state: EMPTY };
   const files = state.changes?.files ?? NO_FILES;
   const { service } = useService(thread);
   const kept = useDiscussions(thread);
@@ -154,12 +164,38 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
 
   const paths = useMemo(() => files.map(({ path }) => path), [files]);
   const fileOf = useCallback((path: string) => shownFile(shownDiffs(state).get(path)), [state]);
-  const { list, order } = useMemo(() => {
+  const shown = since?.state ?? state;
+  const shownFileOf = useCallback((path: string) => shownFile(shownDiffs(shown).get(path)), [shown]);
+  const { list, order: wholeOrder } = useMemo(() => {
     const byId = new Map(placed.map((one) => [one.thread.id, one]));
     const order = threadStops(paths, placed.map(({ thread, place, standing }) => ({ id: thread.id, place: place && placeLines(place), standing })), fileOf);
     return { order, list: order.map(({ id }) => byId.get(id)!) };
   }, [placed, paths, fileOf]);
-  const inDiff = useMemo(() => list.filter(({ thread, standing }) => standing.at !== "lead" && isHere(thread)), [list, isHere]);
+  const reported = prereview?.report;
+  /** The commit the numbers of its lines are of, as far as it is known. */
+  const headOf = useCallback(
+    ({ finding, asked, gone, own, questions }: ReviewThread): string | undefined => {
+      const id = finding?.id ?? asked?.id;
+      if (id !== undefined) return !gone && reported?.findings?.some((one) => one.id === id) ? reported.head : undefined;
+      return own?.subject.kind === "own" ? own.subject.head : questions[0]?.question?.head;
+    },
+    [reported],
+  );
+  /** Those there are in the diff as it is shown, where they stand in that. */
+  const there = useMemo(() => {
+    if (!since) return list.filter(({ standing }) => standing.at !== "lead");
+    return list.flatMap((one): PlacedThread[] => {
+      const { thread, path, standing: whole } = one;
+      const standing = standingInView(since.state, path, placeNow(files, thread.place), whole, headOf(thread) === shownHead);
+      return standing ? [{ ...one, standing }] : [];
+    });
+  }, [since, list, files, headOf, shownHead]);
+  const order = useMemo(() => {
+    if (!since) return wholeOrder;
+    const paths = since.state.changes?.files.map(({ path }) => path) ?? [];
+    return threadStops(paths, there.map(({ thread, path, standing }) => ({ id: thread.id, place: thread.place ?? (path === null ? null : { path }), standing })), shownFileOf);
+  }, [since, there, wholeOrder, shownFileOf]);
+  const inDiff = useMemo(() => there.filter(({ thread }) => isHere(thread)), [there, isHere]);
   const stops = useMemo(() => {
     const open = new Set(inDiff.filter(({ thread }) => thread.status === "open").map(({ thread }) => thread.id));
     return order.filter(({ id }) => open.has(id));
@@ -174,19 +210,39 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   const draftPlace = useMemo(() => placeNow(files, draft?.place), [files, draft?.place]);
   const draftStanding = useMemo(() => (asking ? noteStanding(state, draftPlace) : null), [asking, state, draftPlace]);
   const draftPath = draftPlace?.path ?? null;
+  // Lines picked in the part that is shown may read as others do in it, or be nowhere in the whole.
+  const [picked, setPicked] = useState<{ place: CodePlace; seen: CodePlace } | null>(null);
+  const draftShown = useMemo((): Standing | null => {
+    if (!draftStanding || draftPath === null) return null;
+    if (!since) return draftStanding.at === "lead" ? null : draftStanding;
+    const file = picked && picked.place === draft?.place ? shownFileOf(draftPath) : undefined;
+    const range = file && findPlace(file, picked!.seen);
+    if (range) return { at: "lines", range, lines: quotedAt(file, range) };
+    return standingInView(since.state, draftPath, draftPlace ?? null, draftStanding, true);
+  }, [draftStanding, draftPath, draftPlace, draft?.place, since, picked, shownFileOf]);
 
   useEffect(() => {
-    const folded = [...inDiff, ...(draftStanding ? [{ standing: draftStanding, path: draftPath }] : [])];
+    const folded = [...list.filter(({ thread, path }) => isHere(thread) && (!since || shownFileOf(path ?? ""))), ...(draftStanding ? [{ standing: draftStanding, path: draftPath }] : [])];
     for (const { standing, path } of folded) {
       if (standing.at !== "folded" || path === null) continue;
       if (standing.hidden) reader?.reveal(path, standing.hidden);
       else reader?.wantWhole(path);
     }
-  }, [inDiff, draftStanding, draftPath, reader]);
+  }, [list, isHere, since, shownFileOf, draftStanding, draftPath, reader]);
+
+  // Lines picked in a part of the change are looked up in the whole of it, and threads the other
+  // way round.
+  useEffect(() => {
+    if (!since) return;
+    const parts = since.state.changes?.files.map(({ path }) => path) ?? [];
+    reader?.want(parts);
+    const said = new Set(list.map(({ path }) => path));
+    since.reader.want(parts.filter((path) => said.has(path)));
+  }, [since, list, reader, state]);
 
   // The list says where they are now, and where a comment goes, whether the diff got to those
   // files or not.
-  const moved = prereview?.report != null && prereview.report.head !== shownHead;
+  const moved = (prereview?.report != null && prereview.report.head !== shownHead) || (prereview?.added?.length ?? 0) > 0;
   useEffect(() => {
     const wanted = ({ thread, standing }: PlacedThread) =>
       standing.at === "unread" && (thread.drafts.length > 0 || (moved && thread.finding !== undefined && thread.status === "open"));
@@ -270,8 +326,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     const kept = subject.kind === "finding" ? subject.finding.place : subject.place;
     const place = one ? placeNow(files, one.thread.place) : kept;
     const finding = one?.thread.finding ?? one?.thread.asked;
-    const asked = subject.kind === "own" ? subject.head : one?.thread.questions[0]?.question?.head;
-    const head = finding ? (one?.thread.gone ? undefined : prereview?.report?.head) : asked;
+    const head = one ? headOf(one.thread) : subject.kind === "own" ? subject.head : undefined;
     return destinationOf({
       label,
       state,
@@ -283,6 +338,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     });
   };
 
+  const labelled = useMemo(() => all.some(({ check, checking }) => check?.verdict != null || checking), [all]);
   const cardIn = (where: ReviewPane, one: PlacedThread): ReactNode => {
     const { thread: item, standing } = one;
     const { id } = item;
@@ -304,6 +360,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
         focusing={focusing}
         touched={() => touched(id)}
         listed={where === "review"}
+        labelled={labelled}
         memory={memory}
       />
     );
@@ -330,10 +387,13 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
 
   const pick = useCallback(
     (file: DiffFile, range: LineRange, focus: boolean, text?: string) => {
-      const place = placeOf(file, range, text);
-      if (place) moveAskDraft(thread.id, place, focus);
+      const seen = placeOf(file, range, text);
+      const place = since ? placeInWhole(file, range, fileOf(file.path), text) : seen;
+      if (!seen || !place) return;
+      setPicked({ place, seen });
+      moveAskDraft(thread.id, place, focus);
     },
-    [thread.id],
+    [thread.id, since, fileOf],
   );
   const byButton = useCallback((file: DiffFile, index: number) => pick(file, { from: index, to: index }, true), [pick]);
 
@@ -354,13 +414,13 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     }
     const below = new Map([...lines].map(([path, here]) => [path, new Set(here.keys())]));
     const above = new Set(heads.keys());
-    if (draftPath !== null && draftStanding?.at === "lines") {
-      const { from, to } = draftStanding.range;
+    if (draftPath !== null && draftShown?.at === "lines") {
+      const { from, to } = draftShown.range;
       below.set(draftPath, new Set(below.get(draftPath)).add(to));
       mark(marked, draftPath, from, to);
-    } else if (draftPath !== null && (draftStanding?.at === "head" || draftStanding?.at === "folded")) above.add(draftPath);
+    } else if (draftPath !== null && (draftShown?.at === "head" || draftShown?.at === "folded")) above.add(draftPath);
     return { heads, lines, above, below, marked };
-  }, [inDiff, isOpen, draftStanding, draftPath]);
+  }, [inDiff, isOpen, draftShown, draftPath]);
 
   const locate = useCallback(
     (path: string, id: string) => {
@@ -393,14 +453,14 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
       const kind = file.lines[index]?.kind;
       return kind === "add" || kind === "del" || kind === "context";
     },
-    head: ({ path }) => drawn(standing.heads.get(path), path === draftPath && (draftStanding?.at === "head" || draftStanding?.at === "folded")),
-    below: ({ path }, index) => drawn(standing.lines.get(path)?.get(index), path === draftPath && draftStanding?.at === "lines" && draftStanding.range.to === index),
+    head: ({ path }) => drawn(standing.heads.get(path), path === draftPath && (draftShown?.at === "head" || draftShown?.at === "folded")),
+    below: ({ path }, index) => drawn(standing.lines.get(path)?.get(index), path === draftPath && draftShown?.at === "lines" && draftShown.range.to === index),
   };
 
   const select: LineSelect = {
     label: "Ask or comment on this line",
     onSelect: ({ path, from, to, by, text }) => {
-      const file = fileOf(path);
+      const file = shownFileOf(path);
       if (file) pick(file, { from, to }, by === "numbers", text);
     },
     onClear: () => {
@@ -442,9 +502,17 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     focusing.current = card;
     const stop = order.find((stop) => stop.id === card);
     if (stop) setGone(goneTo(stop));
-    if (where === "diff" && one.path !== null && one.standing.at !== "lead") {
-      show("diff");
-      return diff?.current?.show(one.path, card);
+    const { path } = one;
+    if (where === "diff" && path !== null) {
+      const bring = () => diff?.current?.show(path, card);
+      if (there.some(({ thread }) => thread === one.thread)) {
+        show("diff");
+        return bring();
+      }
+      if (since && one.standing.at !== "lead") {
+        show("diff");
+        return code?.showWhole(bring);
+      }
     }
     setView({ tab: one.thread.status === "closed" ? "closed" : "open", filter: "all" });
     show("review");
@@ -470,7 +538,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     card: (one) => cardIn("review", one),
     view,
     setView,
-    asking: draftStanding?.at === "lead" ? field : null,
+    asking: draftStanding?.at === "lead" && !draftShown ? field : null,
     notes: { addon, heads: standing.above, below: standing.below, marked: standing.marked, locate, flash },
     select,
     go,

@@ -15,17 +15,19 @@ import {
   severities,
   severityLabel,
 } from "../../state/prereview";
+import { readUpTo } from "../../state/reviewChecks";
 import { workLine } from "../../state/reviewQuestions";
 import { type PlaceFilter, NOTHING_KEPT, firstLine, isIn } from "../../state/reviewThreads";
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { type Timeline, emptyTimeline } from "../../state/timeline";
 import { Card, EmptyLine, InteractionPrompt, Markdown, SectionHeading, StopButton, openFile } from "../../ui/kit";
-import { plural, relativeTime, sentence } from "../../util/format";
+import { plural, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
-import { Choices } from "./parts";
+import { CheckAll, CheckAllNote } from "./Checks";
+import { Choices, ago, shortCommit } from "./parts";
 import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
 import { FindingFilterControl } from "./ThreadsBar";
@@ -56,6 +58,7 @@ export function ReviewPage(
   const [memory] = useState(() => new Map<string, unknown>());
   const run = useRun(thread);
   const report = thread.prereview?.report;
+  const read = readUpTo(thread, useApp((state) => state.discussions[thread.id]) ?? NOTHING_KEPT);
 
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -79,12 +82,13 @@ export function ReviewPage(
           {view.tab === "open" && (
             <>
               {phase === "none" && !report ? !readOnly && <NotRun run={run} /> : <State thread={thread} phase={phase} work={work} run={run} memory={memory} />}
-              {report && report.head !== review.head && <Moved run={run} idle={!isUnderWay(phase)} />}
+              {report && read !== review.head && <Moved run={run} idle={!isUnderWay(phase)} />}
               {report && <About thread={thread} report={report} settled={phase === "reported"} run={run} jump={jump} work={work} memory={memory} />}
               {!report && phase !== "none" && !isUnderWay(phase) && work.steps.length > 0 && <Did thread={thread} work={work} memory={memory} />}
             </>
           )}
           <Bar {...props} />
+          <CheckAllNote thread={thread} />
           <DiscussionsNote thread={thread} />
           {asking}
           <List {...props} />
@@ -115,7 +119,8 @@ function Moved({ run, idle }: { run: Run; idle: boolean }) {
     <div className="flex flex-wrap items-center gap-2 rounded-control border bg-muted/40 px-3 py-2 text-compact text-muted-foreground" role="status">
       <InfoIcon aria-hidden className="size-3.5 flex-none" />
       <span className="min-w-0 flex-1 basis-60">
-        The change has newer commits than the one the pre-review is about. Findings moved along with their lines; the new code was not looked at.
+        The change has newer commits than the one the agent looked at. Findings moved along with their lines; the new code was not looked at. Check all
+        looks through what is new, Run again through the whole change.
       </span>
       {idle && <RunAgain run={run} />}
     </div>
@@ -143,7 +148,7 @@ function Bar({ thread, list, view, setView }: { thread: Thread } & ListProps) {
             value: "closed",
             label: "Closed",
             count: closed.length,
-            news: closed.some(({ thread }) => thread.unlooked) ? "Something came of closed threads since you looked" : undefined,
+            news: closed.some(({ thread }) => thread.unlooked) ? "Something came of closed threads since you looked, or one of them is relevant after all" : undefined,
           },
         ]}
         pick={(tab) => setView({ ...view, tab })}
@@ -160,11 +165,8 @@ function Bar({ thread, list, view, setView }: { thread: Thread } & ListProps) {
           pick={(filter) => setView({ ...view, filter })}
         />
       )}
-      {!readOnly && (
-        <span className="ml-auto">
-          <FindingFilterControl thread={thread} />
-        </span>
-      )}
+      {!readOnly && <FindingFilterControl thread={thread} short />}
+      <CheckAll thread={thread} open={open.length} />
     </div>
   );
 }
@@ -198,11 +200,6 @@ function DiscussionsNote({ thread }: { thread: Thread }) {
       )}
     </div>
   );
-}
-
-function ago(at: number, now: number): string {
-  const time = relativeTime(at, now);
-  return time === "now" ? "just now" : /^\d+[mhd]$/.test(time) ? `${time} ago` : time;
 }
 
 function List({ thread, list, isShown, card, view }: { thread: Thread } & ListProps) {
@@ -268,7 +265,7 @@ function About(props: { thread: Thread; report: PrereviewReport; settled: boolea
         {settled && work.steps.length > 0 && <Did thread={thread} work={work} memory={memory} />}
         <div className="flex flex-wrap items-center gap-2 text-compact text-muted-foreground">
           <span className="min-w-0 flex-1">
-            {settled ? "Pre-review" : "The pre-review before"} of <code>{report.head.slice(0, 8)}</code>, {ago(report.at, now)}
+            {settled ? "Pre-review" : "The pre-review before"} of <code>{shortCommit(report.head)}</code>, {ago(report.at, now)}
           </span>
           {settled && <RunAgain run={run} />}
         </div>

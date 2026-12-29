@@ -6,7 +6,7 @@ const press = (key: string, how: Partial<KeyboardEvent> = {}) =>
   cardAction({ key, code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...how });
 
 describe("the keys of a card", () => {
-  it("are one to ask, one to comment, one to skip and one to resolve, in any layout", () => {
+  it("are one to ask, one to comment, one to skip, one to resolve and one to check, in any layout", () => {
     expect(press("a")).toBe("ask");
     expect(press("s")).toBe("skip");
     expect(press("c")).toBe("comment");
@@ -15,6 +15,8 @@ describe("the keys of a card", () => {
     expect(press("ф", { code: "KeyA" })).toBe("ask");
     expect(press("r")).toBe("resolve");
     expect(press("к", { code: "KeyR" })).toBe("resolve");
+    expect(press("v")).toBe("check");
+    expect(press("м", { code: "KeyV" })).toBe("check");
     for (const key of ["e", "d", "p", "n", "Enter", " "]) expect(press(key)).toBeNull();
   });
 

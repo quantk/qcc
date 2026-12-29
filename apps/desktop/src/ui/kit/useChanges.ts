@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import type { ChangeScope, Thread } from "../../api/protocol.gen";
-import { ChangesReaders, ThreadChangesReader, totals } from "../../state/changes";
+import { type ChangesApi, ChangesReaders, type ChangesState, EMPTY, ThreadChangesReader, totals } from "../../state/changes";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
 import { errorMessage } from "../../util/format";
@@ -14,20 +14,37 @@ const SETTLE_MS = 800;
 /** A view that opens within this of the last read shows what that read found. */
 const FRESH_MS = 2000;
 
-const readers = new ChangesReaders(
-  (threadId) =>
-    new ThreadChangesReader(
-      threadId,
-      {
-        changes: (id, scope) =>
-          store()
-            .api.call("thread.changes", { thread_id: id, renames: true, ...(scope.kind === "all" ? {} : { scope }) })
-            .then(({ changes }) => changes),
-        diff: (params) => store().api.call("thread.diff", params),
-      },
-      errorMessage,
-    ),
-);
+const api: ChangesApi = {
+  changes: (id, scope) =>
+    store()
+      .api.call("thread.changes", { thread_id: id, renames: true, ...(scope.kind === "all" ? {} : { scope }) })
+      .then(({ changes }) => changes),
+  diff: (params) => store().api.call("thread.diff", params),
+};
+
+const readers = new ChangesReaders((threadId) => new ThreadChangesReader(threadId, api, errorMessage));
+
+/** Of what is new since a commit, by the thread and the commit. */
+const sinceReaders = new ChangesReaders((key) => {
+  const [threadId, revision] = key.split(" ") as [string, string];
+  const reader = new ThreadChangesReader(threadId, api, errorMessage);
+  reader.setScope({ kind: "since", revision });
+  return reader;
+});
+
+const never = () => () => {};
+const nothing = () => EMPTY;
+
+/** The part of the change that is new since that commit, read as long as there is one. */
+export function useChangesSince(thread: Thread, revision: string | null): { reader: ThreadChangesReader; state: ChangesState } | null {
+  const key = revision && `${thread.id} ${revision}`;
+  const reader = key ? sinceReaders.get(key) : null;
+  useEffect(() => (key ? sinceReaders.hold(key)[1] : undefined), [key]);
+  const state = useSyncExternalStore(reader?.subscribe ?? never, reader?.getState ?? nothing);
+  const head = thread.review?.head ?? "";
+  useEffect(() => reader?.follow(head, SETTLE_MS), [reader, head]);
+  return useMemo(() => reader && { reader, state }, [reader, state]);
+}
 
 function useReader(threadId: string): ThreadChangesReader {
   const reader = readers.get(threadId);

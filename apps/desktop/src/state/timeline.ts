@@ -346,6 +346,8 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     case "review/viewed":
     case "review/ended":
     case "review/question":
+    case "review/findings_added":
+    case "review/approved":
     case "task/stopping":
     case "task/stop-failed":
     case "thread/created":

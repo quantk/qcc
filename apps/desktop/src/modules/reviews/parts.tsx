@@ -6,6 +6,7 @@ import { approvalsLine } from "../../state/reviews";
 import { store } from "../../state/store";
 import { StatusDot } from "../../ui/kit";
 import { openExternal } from "../../ui/kit/openExternal";
+import { relativeTime } from "../../util/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -73,6 +74,11 @@ export function OpenOutside({ url, name }: { url: string; name?: string }) {
       <ExternalLinkIcon />
     </Button>
   );
+}
+
+export function ago(at: number, now: number): string {
+  const time = relativeTime(at, now);
+  return time === "now" ? "just now" : /^\d+[mhd]$/.test(time) ? `${time} ago` : time;
 }
 
 /** As the user knows a commit. */

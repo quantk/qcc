@@ -1,7 +1,7 @@
 // A file that moved is one file of the change with two paths. What is said about it may have been
 // said when it was called otherwise, so its place is found by either of them.
 
-import type { ChangedFile, CodePlace, ReviewComment, Thread } from "../api/protocol.gen";
+import type { ChangedFile, CodePlace, Finding, ReviewComment, Thread } from "../api/protocol.gen";
 
 type Moved = { path: string; old_path?: string | null };
 
@@ -101,6 +101,7 @@ export function reviewNow(files: readonly ChangedFile[], thread: Thread): Thread
 }
 
 const NO_COMMENTS: readonly ReviewComment[] = [];
+const NO_FINDINGS: readonly Finding[] = [];
 
 function commentNow(files: readonly ChangedFile[], comment: ReviewComment): ReviewComment {
   const { subject } = comment;
@@ -114,14 +115,17 @@ function commentNow(files: readonly ChangedFile[], comment: ReviewComment): Revi
 
 function withFindingsNow(files: readonly ChangedFile[], thread: Thread): Thread {
   const { prereview } = thread;
-  const report = prereview?.report;
-  if (!prereview || !report?.findings) return thread;
-  const findings = mapSame(report.findings, (finding) => {
-    const place = placeNow(files, finding.place);
-    return place === finding.place ? finding : { ...finding, place };
-  });
-  if (findings === report.findings) return thread;
-  return { ...thread, prereview: { ...prereview, report: { ...report, findings: [...findings] } } };
+  if (!prereview) return thread;
+  const { report, added = NO_FINDINGS } = prereview;
+  const was = report?.findings ?? NO_FINDINGS;
+  const now = (findings: readonly Finding[]) =>
+    mapSame(findings, (finding) => {
+      const place = placeNow(files, finding.place);
+      return place === finding.place ? finding : { ...finding, place };
+    });
+  const [found, more] = [now(was), now(added)];
+  if (found === was && more === added) return thread;
+  return { ...thread, prereview: { ...prereview, report: report && { ...report, findings: [...found] }, added: [...more] } };
 }
 
 /** Questions about the files as they are called now. */

@@ -16,6 +16,7 @@ import { Markdown, StatusDot } from "../../ui/kit";
 import { baseName, relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { NoteCard, NoteHead } from "../changes/review";
+import { CheckButton, CheckLabel, CheckSaid, CheckedAt, checkThread } from "./Checks";
 import { CloseButton, CommentButton, DraftMenu, TalkMenu } from "./cardActions";
 import { CommentBadge, CommentDraft, OutsideLink } from "./CommentDraft";
 import { SeenMark, SeverityBadge } from "./findings";
@@ -50,13 +51,15 @@ export type CardProps = {
   touched?: () => void;
   /** Among the other threads rather than under its lines: it names its place, and its folded rows line up. */
   listed?: boolean;
+  /** Some of the listed have a label, so the others leave the room for it. */
+  labelled?: boolean;
   /** What is unfolded in it, which outlives its row scrolling away. */
   memory: Map<string, unknown>;
 };
 
 export function ThreadCard(props: CardProps) {
-  const { review, thread, standing, service, opened, open, mark, comment, close, show, goneTo, focusing, touched, listed = false } = props;
-  const { id, finding, questions, drafts, status, since, news, title, author } = thread;
+  const { review, thread, standing, service, opened, open, mark, comment, close, show, goneTo, focusing, touched, listed = false, labelled = false } = props;
+  const { id, finding, questions, drafts, status, since, news, title, author, check } = thread;
   const readOnly = useReadOnly();
   const closing = closingOf(thread);
   const here = goneTo === id || questions.some((question) => question.id === goneTo);
@@ -64,7 +67,8 @@ export function ThreadCard(props: CardProps) {
     open(true);
     updateTalkDraft(talkKey(review.id, id), { focus: true });
   };
-  const { card, onKeyDown } = useCard({ id, here, focusing, closing, close, comment, commentMark: mark, ask });
+  const checkIt = () => void checkThread(review.id, thread);
+  const { card, onKeyDown } = useCard({ id, here, focusing, closing, close, comment, commentMark: mark, ask, check: thread.checking ? undefined : checkIt });
   useSeen(review, thread, opened);
   const arrived = goneTo === id;
   useEffect(() => {
@@ -81,8 +85,9 @@ export function ThreadCard(props: CardProps) {
   const Chevron = opened ? ChevronDownIcon : ChevronRightIcon;
   const closeButton = (opened || !listed || closed) && <CloseButton key="close" closing={closing} close={close} service={service} named={opened} />;
   const commentButton = (opened || !listed) && !closed && <CommentButton key="comment" mark={mark} press={comment} named={opened} />;
+  const checkButton = <CheckButton key="check" review={review.id} thread={thread} press={checkIt} named={opened} />;
   return (
-    <NoteCard ref={card} id={id} settled={!opened && closed && since.length === 0} flashed={here} onPointerDown={touched} onKeyDown={readOnly ? undefined : onKeyDown}>
+    <NoteCard ref={card} id={id} settled={!opened && closed && since.length === 0 && check?.verdict !== "relevant"} flashed={here} onPointerDown={touched} onKeyDown={readOnly ? undefined : onKeyDown}>
       <NoteHead sticks={opened}>
         <div className={cn("flex min-w-0 flex-1 items-center gap-2 @max-[559px]/review:flex-wrap", listed && "min-h-8", opened && "flex-wrap")}>
           <Button variant="ghost" size="icon-xs" className="flex-none" aria-expanded={opened} title={opened ? "Fold the thread" : "Show the thread"} aria-label={opened ? "Fold the thread" : "Show the thread"} onClick={() => open(!opened)}>
@@ -106,13 +111,18 @@ export function ThreadCard(props: CardProps) {
             {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
             <PlaceMarks {...props} />
             {listed && <PlaceName thread={thread} standing={standing} show={show} />}
+            <span className={cn("flex flex-none justify-end empty:hidden", labelled && !opened && "@min-[760px]/review:min-w-24 @min-[760px]/review:empty:flex")}>
+              <CheckLabel thread={thread} />
+            </span>
             {since.map((what) => (
               <Badge key={what} variant="outline" className="text-warning">
                 {what === "changed" ? "Code changed since" : "New reply"}
               </Badge>
             ))}
             {closed && <span className="flex-none">{thread.discussion?.discussion.resolution?.resolved ? "Resolved" : "Skipped"}</span>}
+            {!closed && checkButton}
             {closing?.how === "resolve" ? [closeButton, commentButton] : [commentButton, closeButton]}
+            {closed && checkButton}
             {opened && ownDraft && <DraftMenu review={review.id} comment={ownDraft} />}
           </span>
         </div>
@@ -201,7 +211,7 @@ function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardP
 
 function Opened(props: CardProps) {
   const { review, thread, standing, goneTo, memory } = props;
-  const { finding, questions, place, where, drafts, discussion, asked, own, gone } = thread;
+  const { finding, questions, place, where, drafts, discussion, asked, own, gone, check, run, stale } = thread;
   const readOnly = useReadOnly();
   const mayAsk = !readOnly && (questions.length > 0 || !gone || discussion !== undefined);
   const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
@@ -225,18 +235,20 @@ function Opened(props: CardProps) {
       {asked && !finding && <p className="text-compact text-muted-foreground">The pre-review no longer has this finding.</p>}
       {place && place.lines.length > 0 && standing.at !== "lines" && <Quote place={place} />}
       {where === "host" ? <Everyone {...props} /> : drafts.map((draft) => <CommentDraft key={draft.id} review={review} comment={draft} to={props.to(draft)} />)}
-      {(questions.length > 0 || mayAsk) && (
+      {(questions.length > 0 || mayAsk || check || run) && (
         <Layer
           icon={<LockIcon aria-hidden />}
           title="Only here: you and the agent"
           actions={
             <>
+              {check && <CheckedAt check={check} stale={stale} />}
               <StopTalk questions={questions} />
               <TalkMenu questions={questions} />
             </>
           }
         >
           <Conversation review={review} questions={questions} goneTo={goneTo} memory={memory} />
+          <CheckSaid review={review} thread={thread} />
           {mayAsk && <TalkField review={review} fieldKey={talkKey(review.id, thread.id)} about={about} place={place} latest={questions.at(-1)} />}
         </Layer>
       )}

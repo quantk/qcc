@@ -6,7 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import type { Thread } from "../../api/protocol.gen";
 import { type Level, levelsOf, noneShown, withAll, withLevel } from "../../state/findingFilter";
 import { type DiffView, type ThreadStop, type Gone, positionIn } from "../../state/threadNav";
-import { severityLabel } from "../../state/prereview";
+import { findingsOf, severityLabel } from "../../state/prereview";
 import { store } from "../../state/store";
 import { plural } from "../../util/format";
 import { type Direction, STEP_KEYS, StepButton, useStepKeys } from "../changes/stepKeys";
@@ -20,8 +20,8 @@ let stepNow: ((direction: Direction) => void) | null = null;
 export const canStep = (): boolean => stepNow !== null;
 export const stepThread = (direction: Direction): void => stepNow?.(direction);
 
-/** Each level there is, on or off, and all of them at once. */
-export function FindingFilterControl({ thread }: { thread: Thread }) {
+/** Each level there is, on or off, and all of them at once. `short`: known by their icons. */
+export function FindingFilterControl({ thread, short = false }: { thread: Thread; short?: boolean }) {
   const levels = levelsOf(thread.prereview);
   if (levels.length === 0) return null;
   const none = noneShown(levels);
@@ -30,7 +30,7 @@ export function FindingFilterControl({ thread }: { thread: Thread }) {
     <div role="group" aria-label="Findings shown" className="flex flex-none items-center gap-1">
       <ToggleGroup multiple variant="outline" size="sm" spacing={0} value={levels.flatMap(({ severity, shown }) => (shown ? [severity] : []))}>
         {levels.map((level) => (
-          <LevelToggle key={level.severity} thread={thread} level={level} />
+          <LevelToggle key={level.severity} thread={thread} level={level} short={short} />
         ))}
       </ToggleGroup>
       {levels.length > 1 && (
@@ -48,7 +48,7 @@ export function FindingFilterControl({ thread }: { thread: Thread }) {
   );
 }
 
-function LevelToggle({ thread, level }: { thread: Thread; level: Level }) {
+function LevelToggle({ thread, level, short }: { thread: Thread; level: Level; short: boolean }) {
   const { severity, count, shown } = level;
   const name = severityLabel[severity];
   const what = `${plural(count, "finding")} of ${name.toLowerCase()} severity`;
@@ -61,7 +61,7 @@ function LevelToggle({ thread, level }: { thread: Thread; level: Level }) {
       onClick={() => void store().setFindingFilter(thread.id, (now) => withLevel(now, severity))}
     >
       <SeverityIcon severity={severity} className={shown ? undefined : "text-muted-foreground"} />
-      <span className="@max-[559px]/review:hidden">{name}</span>
+      {!short && <span className="@max-[559px]/review:hidden">{name}</span>}
       {count}
     </ToggleGroupItem>
   );
@@ -73,6 +73,8 @@ export function ThreadsBar(props: {
   /** Nothing in it waits for the user's word. */
   isSettled: (id: string) => boolean;
   elsewhere: number;
+  /** The diff shows only what is new. */
+  partial: boolean;
   gone: Gone | null;
   isOpen: (id: string) => boolean;
   view: DiffView;
@@ -80,7 +82,7 @@ export function ThreadsBar(props: {
   go: (stop: ThreadStop, focus: boolean) => void;
   openReview: () => void;
 }): ReactNode {
-  const { thread, stops, isSettled, elsewhere, gone, isOpen, view, go, openReview } = props;
+  const { thread, stops, isSettled, elsewhere, partial, gone, isOpen, view, go, openReview } = props;
   const bar = useRef<HTMLDivElement>(null);
   const position = useRef(() => positionIn(stops, view, gone, isOpen));
   position.current = () => positionIn(stops, view, gone, isOpen);
@@ -93,7 +95,7 @@ export function ThreadsBar(props: {
     },
     [stops, go],
   );
-  const shown = stops.length > 0 || elsewhere > 0 || (thread.prereview?.report?.findings?.length ?? 0) > 0;
+  const shown = stops.length > 0 || elsewhere > 0 || findingsOf(thread.prereview).length > 0;
   useStepKeys(bar, shown, step);
   const steps = shown && stops.length > 0;
   useEffect(() => {
@@ -115,7 +117,7 @@ export function ThreadsBar(props: {
           <Button
             variant="link"
             className="h-auto min-w-0 p-0 text-meta font-normal text-muted-foreground"
-            title={`${plural(elsewhere, "thread")} about no lines of this change: read them on the Review page`}
+            title={`${plural(elsewhere, "thread")} ${partial ? "not in what is new" : "about no lines of this change"}: read them on the Review page`}
             onClick={openReview}
           >
             <span className="truncate">

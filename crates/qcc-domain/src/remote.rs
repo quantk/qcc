@@ -45,6 +45,51 @@ pub fn parse(url: &str) -> Option<Remote> {
     Some(Remote { scheme, host, port, path: project_path(path)? })
 }
 
+const MAX_ADDRESS_CHARS: usize = 1000;
+
+/// `url` as an address to clone from, though a stranger named it: a server over `https`
+/// or `ssh`, with nothing in it that git, ssh or a shell could take for something else.
+/// One that holds a password is refused too: it would stay in the clone's configuration.
+pub fn clone_address(url: &str) -> Result<Remote, &'static str> {
+    let remote = parse(url).ok_or("it is not an address of a server")?;
+    let authority = match url.split_once("://") {
+        // Exactly these: `parse` takes others for ssh as well.
+        Some((scheme, rest)) if ["ssh", "https"].contains(&scheme) => {
+            rest.split('/').next().unwrap_or(rest)
+        }
+        Some(_) => return Err("only https and ssh are used"),
+        None => url.split(':').next().unwrap_or(url),
+    };
+    let plain = |text: &str| {
+        !text.is_empty()
+            && !text.starts_with(['-', '.'])
+            && text.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    match authority.rsplit_once('@') {
+        Some(_) if remote.scheme == "https" => return Err("it holds a name or a password"),
+        Some((user, _)) if !plain(user) => return Err("its user is not a plain name"),
+        _ => {}
+    }
+    if !plain(&remote.host) {
+        return Err("its host is not a plain name");
+    }
+    let segment = |segment: &str| {
+        !segment.is_empty()
+            && !segment.starts_with('-')
+            && !segment.chars().all(|c| c == '.')
+            && segment.chars().all(|c| c.is_ascii_alphanumeric() || "._-+~".contains(c))
+    };
+    if url.len() > MAX_ADDRESS_CHARS || !remote.path.split('/').all(segment) {
+        return Err("its path is not a plain one");
+    }
+    // What `parse` lets go of (spaces around, slashes at the end) git would not.
+    let plain_end = |c: char| c.is_ascii_alphanumeric() || "._-+~".contains(c);
+    if !url.starts_with(|c: char| c.is_ascii_alphanumeric()) || !url.ends_with(plain_end) {
+        return Err("it has something around it");
+    }
+    Ok(remote)
+}
+
 /// `[user@]host:path`, git's shorthand for ssh. A colon after the first slash
 /// makes it a local path.
 fn scp_like(url: &str) -> Option<Remote> {
@@ -98,6 +143,49 @@ mod tests {
 
     fn remote(scheme: &str, host: &str, port: Option<u16>, path: &str) -> Option<Remote> {
         Some(Remote { scheme: scheme.into(), host: host.into(), port, path: path.into() })
+    }
+
+    #[test]
+    fn only_a_plain_https_or_ssh_address_is_cloned() {
+        for url in [
+            "https://gitlab.com/shop/shop-api.git",
+            "https://gitlab.example.com:8443/a/b/c.d_e-f",
+            "ssh://git@gitlab.example.com:2222/a/b.git",
+            "git@gitlab.com:shop/shop-api.git",
+        ] {
+            assert_eq!(clone_address(url), parse(url).ok_or(""), "{url}");
+        }
+        for url in [
+            "",
+            "--upload-pack=touch /tmp/x",
+            "-oProxyCommand=x@host:a/b",
+            "git@-oProxyCommand=x:a/b",
+            "ssh://-oProxyCommand=x/a/b",
+            "ssh://git@-oProxyCommand=x/a/b",
+            "ext::sh -c touch% /tmp/x",
+            "ext://sh/a",
+            "file:///srv/repo.git",
+            "/srv/repo.git",
+            "../repo",
+            "http://gitlab.com/a/b.git",
+            "git://gitlab.com/a/b.git",
+            "git+ssh://git@gitlab.com/a/b.git",
+            "HTTPS://gitlab.com/a/b.git",
+            "https://oauth2:glpat-xyz@gitlab.com/a/b.git",
+            "https://glpat-xyz@gitlab.com/a/b.git",
+            "ssh://git:password@gitlab.com/a/b.git",
+            "https://gitlab.com/a/../b.git",
+            "https://gitlab.com/a/-b.git",
+            "https://gitlab.com/a//b.git",
+            "https://gitlab.com/a/b.git?x=$(id)",
+            "https://gitlab.com/a/b;id",
+            "git@gitlab.com:a/b c",
+            "git@gitlab.com:a/b\n",
+            " https://gitlab.com/a/b",
+            "https://gitlab.com/",
+        ] {
+            assert!(clone_address(url).is_err(), "{url:?}");
+        }
     }
 
     #[test]

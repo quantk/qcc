@@ -5,7 +5,8 @@ use qcc_domain::remote;
 use qcc_plugin_sdk::types::EnvironmentFetch;
 
 use super::{
-    Answer, Cmd, Exit, GIT_TIMEOUT_MS, OUTPUT_LIMIT, Record, Step, git, git_worktree, join,
+    Answer, Cmd, Exit, GIT_TIMEOUT_MS, OUTPUT_LIMIT, Record, Step, allow_bare, git, git_worktree,
+    join,
 };
 
 /// A large repository over a slow line.
@@ -23,6 +24,7 @@ mod tag {
     pub const UNDO_WORKTREE: u32 = 4;
     pub const UNDO_REFS: u32 = 5;
     pub const MOVE: u32 = 6;
+    pub const BARE: u32 = 7;
 }
 
 /// Gets the two refs under names of the thread's own, checks that the commit asked for
@@ -33,6 +35,7 @@ mod tag {
 const FETCH_SCRIPT: &str = r#"
 set -euo pipefail
 top=$1; remote=$2; head=$3; base=$4; commit=$5; refs=$6
+no_prompts "$top"
 fail() {
   git -C "$top" update-ref -d "$refs/head" 2>/dev/null || true
   git -C "$top" update-ref -d "$refs/base" 2>/dev/null || true
@@ -49,6 +52,11 @@ if ! start=$(git -C "$top" merge-base "$commit" "$refs/base"); then
     fail "$top is a shallow clone without the commit the change started from; run \`git fetch --unshallow\` there and try again"
   fi
   fail "the change and ${base#refs/heads/} have no commit in common"
+fi
+# Nobody else moves the branches of a clone made for reviews. After the fetch, not by it:
+# two reviews opened at once would fail over the lock of the branch.
+if [ "$(git -C "$top" rev-parse --is-bare-repository)" = true ] && [ "$base" != "${base#refs/heads/}" ]; then
+  git -C "$top" update-ref "refs/remotes/$remote/${base#refs/heads/}" "$refs/base" 2>/dev/null || true
 fi
 echo "base=$start"
 "#;
@@ -117,24 +125,39 @@ fn refs_of(thread: &str) -> String {
     format!("refs/qcc/reviews/{thread}")
 }
 
-fn bash(tag: u32, script: &str, args: &[&str], timeout_ms: u64) -> Cmd {
-    let mut all = vec!["-c".to_owned(), script.to_owned(), "qcc".to_owned()];
+/// Tells the ssh of the repository `$1` not to ask either; one that is not OpenSSH has
+/// options of its own and is left as it is.
+const NO_PROMPTS: &str = r#"
+no_prompts() {
+  local ssh; ssh=$(git -C "$1" config core.sshCommand) || ssh=ssh
+  case ${ssh%% *} in ssh|*/ssh) export GIT_SSH_COMMAND="$ssh -o BatchMode=yes" ;; esac
+}
+"#;
+
+/// Runs `script` with nobody there to type a password.
+pub(super) fn bash(tag: u32, script: &str, args: &[&str], timeout_ms: u64) -> Cmd {
+    let mut all = vec!["-c".to_owned(), format!("{NO_PROMPTS}{script}"), "qcc".to_owned()];
     all.extend(args.iter().map(|arg| (*arg).to_owned()));
-    Cmd {
+    let env = [
+        ("LC_ALL", "C"),
+        ("GIT_TERMINAL_PROMPT", "0"),
+        // Empty also turns `core.askPass` off, which would open a window.
+        ("GIT_ASKPASS", ""),
+        ("SSH_ASKPASS_REQUIRE", "never"),
+        ("GCM_INTERACTIVE", "never"),
+    ];
+    allow_bare(Cmd {
         tag,
         program: "bash",
         args: all,
         cwd: None,
-        // Nobody is there to type a password.
-        env: vec![
-            ("LC_ALL".to_owned(), "C".to_owned()),
-            ("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()),
-        ],
+        env: env.map(|(name, value)| (name.to_owned(), value.to_owned())).to_vec(),
         limit: OUTPUT_LIMIT,
         timeout_ms,
         lock: None,
         workload: false,
-    }
+        stoppable: false,
+    })
 }
 
 /// Forgets the refs that kept the commits of a thread's change.
@@ -172,7 +195,8 @@ fn check_names(fetch: &EnvironmentFetch) -> Result<(), String> {
 }
 
 fn list_remotes(toplevel: &str) -> Cmd {
-    git(tag::REMOTES, toplevel, &["config", "-z", "--get-regexp", r"^remote\..*\.url$"])
+    let args = ["config", "-z", "--get-regexp", r"^remote\..*\.url$"];
+    allow_bare(git(tag::REMOTES, toplevel, &args))
 }
 
 /// Gets the commits of `fetch` under `refs` from the remote that has them, once
@@ -201,7 +225,7 @@ fn fetched_base(exit: &Exit) -> Result<String, String> {
 
 /// What a script says of its own is for the user as it is; the rest needs to be told
 /// what was being done.
-fn refusal(exit: &Exit, doing: &str) -> String {
+pub(super) fn refusal(exit: &Exit, doing: &str) -> String {
     if exit.code == Some(3) && !exit.timed_out {
         exit.reason()
     } else {
@@ -219,6 +243,16 @@ pub struct Fetched {
     fetch: EnvironmentFetch,
     record: Record,
     failure: Option<String>,
+}
+
+/// The name of the worktree of a repository: that of its folder, without the `.git` a
+/// bare one has.
+fn worktree_name(toplevel: &str) -> &str {
+    let name = toplevel.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    match name.strip_suffix(".git").unwrap_or(name) {
+        "" => "repo",
+        name => name,
+    }
 }
 
 impl Fetched {
@@ -244,23 +278,30 @@ impl Fetched {
         Step::Run(vec![git(tag::TOPLEVEL, &self.source, &["rev-parse", "--show-toplevel"])])
     }
 
+    fn found(&mut self, toplevel: String) -> Step {
+        let dir = join(&self.root, &self.thread);
+        self.record.worktree = join(&dir, worktree_name(&toplevel));
+        self.record.cwd = self.record.worktree.clone();
+        self.record.toplevel = toplevel;
+        Step::Run(vec![list_remotes(&self.record.toplevel)])
+    }
+
     pub(super) fn on_exit(&mut self, tag: u32, exit: Exit) -> Step {
         match tag {
             tag::TOPLEVEL => {
                 let toplevel = exit.text().trim_end_matches('\n').to_owned();
-                if !exit.ok() || toplevel.is_empty() {
-                    return Step::Finish(Err(format!(
-                        "{} is not in a git checkout: {}",
-                        self.source,
-                        exit.reason()
-                    )));
+                if exit.ok() && !toplevel.is_empty() {
+                    return self.found(toplevel);
                 }
-                let name = toplevel.trim_end_matches('/').rsplit('/').next().unwrap_or("repo");
-                self.record.worktree = join(&join(&self.root, &self.thread), name);
-                self.record.cwd = self.record.worktree.clone();
-                self.record.toplevel = toplevel;
-                Step::Run(vec![list_remotes(&self.record.toplevel)])
+                self.failure =
+                    Some(format!("{} is not in a git checkout: {}", self.source, exit.reason()));
+                let args = ["rev-parse", "--is-bare-repository", "--absolute-git-dir"];
+                Step::Run(vec![allow_bare(git(tag::BARE, &self.source, &args))])
             }
+            tag::BARE => match exit.text().trim_end_matches('\n').strip_prefix("true\n") {
+                Some(toplevel) if exit.ok() => self.found(toplevel.to_owned()),
+                _ => Step::Finish(Err(self.failure.take().unwrap_or_default())),
+            },
             tag::REMOTES => {
                 let refs = refs_of(&self.thread);
                 match get_commits(&exit, &self.record.toplevel, &self.fetch, &refs) {
@@ -362,9 +403,9 @@ impl Update {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::{Path, PathBuf};
-    use std::process::Command;
+    use std::process::{Command, Stdio};
 
     use super::super::{Answer, Cmd, Exit, Job, Remove, Step};
     use super::*;
@@ -413,7 +454,7 @@ echo "$head $start"
     const STATE: &str = "git status --porcelain; git symbolic-ref HEAD; cat a.txt; ls .git/FETCH_HEAD 2>&1; \
                          git for-each-ref refs/heads refs/remotes refs/tags";
 
-    fn isolated(command: &mut Command) -> &mut Command {
+    pub(in crate::jobs) fn isolated(command: &mut Command) -> &mut Command {
         command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -423,7 +464,7 @@ echo "$head $start"
             .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
     }
 
-    fn sh(dir: &Path, script: &str) -> String {
+    pub(in crate::jobs) fn sh(dir: &Path, script: &str) -> String {
         let output = isolated(Command::new("bash").args(["-c", script]).current_dir(dir))
             .output()
             .expect("bash runs");
@@ -473,13 +514,23 @@ echo "$head $start"
         }
     }
 
-    fn execute(cmd: &Cmd) -> Exit {
+    pub(in crate::jobs) fn execute(cmd: &Cmd) -> Exit {
+        execute_with(cmd, &[])
+    }
+
+    pub(in crate::jobs) fn execute_with(cmd: &Cmd, env: &[(&str, &Path)]) -> Exit {
         let mut command = Command::new(cmd.program);
         command.args(&cmd.args).envs(cmd.env.iter().cloned());
         if let Some(cwd) = &cmd.cwd {
             command.current_dir(cwd);
         }
-        let output = isolated(&mut command).output().expect("the command runs");
+        isolated(&mut command).envs(env.iter().copied());
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().expect("the command runs");
+        // Open until it ends, which is what keeps a stoppable one going.
+        let stdin = child.stdin.take();
+        let output = child.wait_with_output().expect("the command runs");
+        drop(stdin);
         Exit {
             code: output.status.code(),
             stdout: output.stdout,
@@ -488,7 +539,14 @@ echo "$head $start"
         }
     }
 
-    fn drive(mut job: Job) -> Result<Answer, String> {
+    pub(in crate::jobs) fn drive(job: Job) -> Result<Answer, String> {
+        drive_with(job, execute)
+    }
+
+    pub(in crate::jobs) fn drive_with(
+        mut job: Job,
+        execute: impl Fn(&Cmd) -> Exit,
+    ) -> Result<Answer, String> {
         let mut step = job.start();
         loop {
             match step {

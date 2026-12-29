@@ -21,6 +21,7 @@ pub(super) fn request(request: ReviewRequest) -> wit::ReviewRequest {
         }),
         ReviewRequest::Get { id } => wit::ReviewRequest::Get(id),
         ReviewRequest::Find { url } => wit::ReviewRequest::Find(url),
+        ReviewRequest::States { ids } => wit::ReviewRequest::States(ids),
     }
 }
 
@@ -85,6 +86,14 @@ fn summary(summary: wit::ReviewSummary) -> ReviewSummary {
     }
 }
 
+pub(super) fn state(state: wit::ReviewState) -> ReviewState {
+    match state {
+        wit::ReviewState::Open => ReviewState::Open,
+        wit::ReviewState::Merged => ReviewState::Merged,
+        wit::ReviewState::Closed => ReviewState::Closed,
+    }
+}
+
 pub(super) fn detail(detail: wit::ReviewDetail) -> ReviewDetail {
     ReviewDetail {
         summary: summary(detail.summary),
@@ -92,11 +101,7 @@ pub(super) fn detail(detail: wit::ReviewDetail) -> ReviewDetail {
         source_branch: detail.source_branch,
         target_branch: detail.target_branch,
         head: detail.head,
-        state: match detail.state {
-            wit::ReviewState::Open => ReviewState::Open,
-            wit::ReviewState::Merged => ReviewState::Merged,
-            wit::ReviewState::Closed => ReviewState::Closed,
-        },
+        state: state(detail.state),
         conflicts: detail.conflicts,
         approvals: detail.approvals.map(|approvals| ReviewApprovals {
             given: approvals.given,
@@ -121,6 +126,7 @@ pub(super) fn detail(detail: wit::ReviewDetail) -> ReviewDetail {
             base_ref: detail.fetch.base_ref,
             commit: detail.fetch.commit,
         },
+        addresses: detail.addresses,
     }
 }
 

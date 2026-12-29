@@ -386,6 +386,7 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
             custom_placement: e.custom_placement,
             checkpoints: e.checkpoints,
             fetches: e.fetches,
+            clones: e.clones,
         }),
         wit::Contribution::ReviewSource(source) => Contribution::ReviewSource(ReviewSourceInfo {
             name: source.name,
@@ -846,6 +847,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
             Outcome::ReviewDetail(Box::new(review::detail(detail)))
         }
         wit::Outcome::ReviewFound(id) => Outcome::ReviewFound(id),
+        wit::Outcome::ReviewStates(states) => Outcome::ReviewStates(
+            states.into_iter().map(|(id, state)| (id, review::state(state))).collect(),
+        ),
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,
     }
@@ -1188,6 +1192,15 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                             fetch: review::fetch_to_wit(fetch),
                             paths,
                         })
+                    }
+                    EnvironmentRequest::Clone { dir, addresses } => {
+                        wit::EnvironmentRequest::Clone(wit::EnvironmentClone { dir, addresses })
+                    }
+                    EnvironmentRequest::StopClone { dir } => {
+                        wit::EnvironmentRequest::StopClone(dir)
+                    }
+                    EnvironmentRequest::CheckClone { dir } => {
+                        wit::EnvironmentRequest::CheckClone(dir)
                     }
                 },
             })

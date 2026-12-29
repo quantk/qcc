@@ -196,6 +196,10 @@ pub struct ReviewDetail {
     pub files_cut: bool,
     /// How to get the commits.
     pub fetch: EnvironmentFetch,
+    /// Where the repository can be cloned from, as the server says. Checked before use
+    /// ([`crate::remote::clone_address`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
 }
 
 /// Commits an environment gets from a remote before it makes its directory, which

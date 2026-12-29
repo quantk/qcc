@@ -58,6 +58,19 @@ fn work(request: &HttpRequest) -> Result<HttpReply, String> {
                 "references": { "full": "shop/shop-api!7" },
             }]))
         }
+        "/projects/shop%2Fshop-api" => ok(&json!({
+            "path_with_namespace": "shop/shop-api",
+            "ssh_url_to_repo": "git@git.example.com:shop/shop-api.git",
+            "http_url_to_repo": "https://gitlab.example.com/shop/shop-api.git",
+        })),
+        path if path.starts_with("/projects/shop%2Fshop-api/merge_requests?iids[]=") => {
+            assert_eq!(path.matches("iids[]=").count(), 3, "all of a project at once: {path}");
+            ok(&json!([
+                { "iid": 128, "state": "opened", "references": { "full": "shop/shop-api!128" } },
+                { "iid": 90, "state": "merged", "references": { "full": "shop/shop-api!90" } },
+                { "iid": 555, "state": "closed", "references": { "full": "shop/shop-api!555" } },
+            ]))
+        }
         path if path.starts_with("/projects/shop%2Fshop-api/merge_requests?") => {
             reply(200, fixture("inbox_to_review.json"))
         }
@@ -247,7 +260,14 @@ fn one_merge_request_with_its_files_and_the_way_to_its_commits() {
         ]
     );
     assert_eq!(detail.summary.additions, None, "one file is not counted, so there is no sum");
-    assert_eq!(detail.fetch.remotes, ["gitlab.example.com/shop/shop-api"]);
+    assert_eq!(
+        detail.fetch.remotes,
+        ["gitlab.example.com/shop/shop-api", "git.example.com/shop/shop-api"]
+    );
+    assert_eq!(
+        detail.addresses,
+        ["git@git.example.com:shop/shop-api.git", "https://gitlab.example.com/shop/shop-api.git"]
+    );
     assert_eq!(detail.fetch.head_ref, "refs/merge-requests/128/head");
     assert_eq!(detail.fetch.base_ref, "refs/heads/main");
     assert_eq!(detail.fetch.commit, HEAD);
@@ -256,6 +276,50 @@ fn one_merge_request_with_its_files_and_the_way_to_its_commits() {
     assert!(error.contains("No token for gitlab.com"), "{error}");
     let error = get(&bench, "https://elsewhere.example/a/b!1").unwrap_err();
     assert!(error.contains("on no GitLab named"), "{error}");
+}
+
+fn states(bench: &Bench, ids: &[&str]) -> Vec<(String, ReviewState)> {
+    let ids = ids.iter().map(|id| format!("{WORK}/{id}")).collect();
+    match bench.call(PluginRequest::Review(ReviewRequest::States { ids })).unwrap() {
+        Outcome::ReviewStates(states) => states,
+        other => panic!("not states: {other:?}"),
+    }
+}
+
+#[test]
+fn only_what_the_server_says_of_a_merge_request_is_told_and_a_project_is_asked_once() {
+    let bench = bench(Arc::new(work));
+    let asked = ["shop/shop-api!128", "shop/shop-api!90", "shop/shop-api!7", "shop/secret!1"];
+    assert_eq!(
+        states(&bench, &asked),
+        [
+            (format!("{WORK}/shop/shop-api!128"), ReviewState::Open),
+            (format!("{WORK}/shop/shop-api!90"), ReviewState::Merged),
+        ]
+    );
+    assert_eq!(bench.take_requests().len(), 2);
+}
+
+#[test]
+fn a_server_that_does_not_answer_says_nothing_of_its_merge_requests() {
+    for answer in [reply(502, "bad gateway"), reply(200, "<html>"), reply(401, "{}")] {
+        let bench = bench(Arc::new(move |_: &HttpRequest| answer.clone()));
+        assert_eq!(states(&bench, &["shop/shop-api!128"]), []);
+    }
+    let bench = bench(Arc::new(|_: &HttpRequest| Err("no route to host".into())));
+    assert_eq!(states(&bench, &["shop/shop-api!128"]), []);
+}
+
+#[test]
+fn a_project_that_does_not_say_where_it_is_cloned_from_is_where_gitlab_has_it() {
+    let bench = bench(Arc::new(|request: &HttpRequest| {
+        if request.url.ends_with("/projects/shop%2Fshop-api") {
+            return reply(403, "{}");
+        }
+        work(request)
+    }));
+    let detail = get(&bench, &format!("{WORK}/shop/shop-api!128")).unwrap();
+    assert_eq!(detail.addresses, ["https://gitlab.example.com/shop/shop-api.git"]);
 }
 
 #[test]

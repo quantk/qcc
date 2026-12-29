@@ -427,6 +427,8 @@ const INHERITED_ENV: &[&str] = &[
     "XDG_RUNTIME_DIR",
     "SSL_CERT_FILE",
     "NIX_SSL_CERT_FILE",
+    // git reaches a server with the keys the user has loaded.
+    "SSH_AUTH_SOCK",
 ];
 
 /// Where the user says a program lives, by the name plugins run it by. Shared by

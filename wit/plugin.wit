@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.25.0;
+package qcc:plugin@0.26.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -631,9 +631,15 @@ interface types {
     /// if it also inspects directories, in a directory of its own.
     checkpoints: bool,
     /// It gets commits from a remote, makes its directory from them (`fetch` of
-    /// `environment-prepare`) and takes the directory on to newer ones (`update`). A review of someone else's change is opened in the
-    /// first environment that declared this.
+    /// `environment-prepare`) and takes the directory on to newer ones (`update`). A
+    /// review of someone else's change is opened in the first environment that declared
+    /// this.
     fetches: bool,
+    /// It copies a whole repository from its server (`clone`), to make directories from
+    /// (as `source-dir` of `environment-prepare`) when the user has none of it, and tells
+    /// whether such a copy can go (`check-clone`). Without this only repositories the
+    /// user has can be reviewed. Means something only along with `fetches`.
+    clones: bool,
   }
 
   /// The plugin lists changes that wait for the user's review on a code host and
@@ -1295,6 +1301,18 @@ interface types {
     unchanged: list<string>,
   }
 
+  record environment-clone {
+    /// An empty directory the daemon made for the copy, and deletes again unless the
+    /// request succeeds. It names the clone in `stop-clone` and `check-clone`, and is the
+    /// `source-dir` of what is made from it.
+    dir: string,
+    /// Where the repository can be got from, by `https` or `ssh`, in the order to try
+    /// them. A server named them; the daemon let through only those that are an address
+    /// of one of the `remotes` of the `environment-fetch` that follows, and none that
+    /// holds a password.
+    addresses: list<string>,
+  }
+
   record environment-query {
     thread: thread-id,
     cwd: string,
@@ -1358,6 +1376,19 @@ interface types {
     /// sent to an environment that declared `fetches`, for a directory it made with
     /// `fetch`, and only while no agent works in `cwd`.
     update(environment-update),
+    /// Copy a repository with its whole history. Use the access the user has set up for
+    /// it and ask for nothing: nobody is there to answer. No code of it is run. Answered
+    /// with `done`, however long that takes; the error is shown to the user. This request
+    /// and the next two are only sent to an environment that declared `clones`.
+    clone(environment-clone),
+    /// Stop the `clone` into this directory, whose request then fails. Answered with
+    /// `done` at once, also when nothing is being cloned there.
+    stop-clone(string),
+    /// Whether the clone in this directory may be deleted: refused, saying why, when it
+    /// holds anything its server does not have, when something else is made from it, and
+    /// when that cannot be told. The daemon deletes it, and asks right before. Answered
+    /// with `done`.
+    check-clone(string),
   }
 
   record environment-call {
@@ -1609,6 +1640,10 @@ interface types {
     /// The review a link pasted by the user points to. Answered with `review-found`,
     /// whether the server has such a review or not: `get` tells that.
     find(string),
+    /// Whether these, by their ids, are still open. Asked now and then about the reviews
+    /// the user has started, to clean up after those that are over: spare the server.
+    /// Answered with `review-states`.
+    states(list<string>),
   }
 
   record review-query {
@@ -1747,6 +1782,11 @@ interface types {
     files-cut: bool,
     /// How an environment gets the commits.
     fetch: environment-fetch,
+    /// Where the repository can be cloned from, by `ssh` or `https`, for a user who has
+    /// no folder of it; the daemon picks. Never put a token in: cloning uses the access
+    /// git has on the user's computer. An address on another host than the server's (one
+    /// for ssh) is one of the `remotes` of `fetch` too.
+    addresses: list<string>,
   }
 
   variant event {
@@ -1886,6 +1926,9 @@ interface types {
     /// The `id` of the review the link points to; absent when it is not a link to a
     /// review on one of the plugin's servers.
     review-found(option<string>),
+    /// The ids asked about and how they stand. Leave out those the server did not tell
+    /// of for sure: a review is deleted once it is over.
+    review-states(list<tuple<string, review-state>>),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

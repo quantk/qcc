@@ -135,6 +135,8 @@ pub enum ReviewRequest {
     Get { id: String },
     /// Answered with [`Outcome::ReviewFound`].
     Find { url: String },
+    /// Answered with [`Outcome::ReviewStates`].
+    States { ids: Vec<String> },
 }
 
 /// One way of a plugin to turn speech into text.
@@ -329,6 +331,21 @@ pub enum EnvironmentRequest {
         fetch: EnvironmentFetch,
         /// Files to tell whether their changes are still the same.
         paths: Vec<String>,
+    },
+    /// This and the next two only for an environment that declared `clones`. Answered
+    /// with [`Outcome::Done`].
+    Clone {
+        /// Empty, and made for it.
+        dir: String,
+        addresses: Vec<String>,
+    },
+    /// Fails the [`Self::Clone`] into `dir`.
+    StopClone {
+        dir: String,
+    },
+    /// Refused when the clone in `dir` holds something that would be lost with it.
+    CheckClone {
+        dir: String,
     },
 }
 
@@ -728,4 +745,6 @@ pub enum Outcome {
     ReviewDetail(Box<ReviewDetail>),
     /// The id of the review a link points to, if it is a link to one.
     ReviewFound(Option<String>),
+    /// How the reviews asked about stand, by id; those not told of for sure are missing.
+    ReviewStates(Vec<(String, qcc_domain::ReviewState)>),
 }

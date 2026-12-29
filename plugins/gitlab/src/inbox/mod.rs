@@ -13,10 +13,10 @@
 mod api;
 mod standing;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use qcc_forge::{Instance, Tracker, tracker};
+use qcc_forge::{Instance, Tracker, remote, tracker};
 use qcc_plugin_sdk::http::{self, Request};
 use qcc_plugin_sdk::prelude::*;
 
@@ -48,6 +48,8 @@ pub struct Inbox {
     lists: HashMap<Scope, (Instant, ReviewList)>,
     /// What the discussions of a merge request said, by its id: good until it changes.
     readings: HashMap<String, Known>,
+    /// Where each project is cloned from, by its URL: servers hardly ever change that.
+    addresses: HashMap<String, Vec<String>>,
 }
 
 /// The repositories asked about, or `None` for what involves the user.
@@ -80,6 +82,10 @@ enum Step {
     Files(u32),
     /// The files of a server that has no pages of them.
     AllFiles,
+    /// Where the project of the only item is cloned from.
+    Addresses,
+    /// How merge requests of this project stand.
+    States(String, Vec<u64>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +116,7 @@ struct Job {
 enum Asked {
     List(Scope),
     One(Box<One>),
+    States(Vec<(String, ReviewState)>),
 }
 
 /// What only the request for one merge request brings.
@@ -118,6 +125,7 @@ struct One {
     approvals: Option<requests::Approvals>,
     files: Vec<review_api::File>,
     files_cut: bool,
+    addresses: Vec<String>,
     failure: Option<String>,
 }
 
@@ -217,6 +225,17 @@ fn remote_keys(instance: &Instance, project: &str) -> Vec<String> {
     keys
 }
 
+/// `addresses` that lead to `project`, as the server itself tells them: they say which
+/// host serves git, which may be another one than the API's.
+fn own_addresses(instance: &Instance, project: &str, addresses: Vec<String>) -> Vec<String> {
+    let paths = [project.to_owned(), format!("{}/{project}", instance.prefix)];
+    let is_own = |address: &String| {
+        remote::parse(address)
+            .is_some_and(|remote| paths.iter().any(|path| path.eq_ignore_ascii_case(&remote.path)))
+    };
+    addresses.into_iter().filter(is_own).collect()
+}
+
 impl Server {
     fn new(instance: Instance, listings: Vec<Listing>) -> Self {
         Self {
@@ -239,7 +258,8 @@ impl Server {
             Step::List(listing) => self.lost.push(listing.clone()),
             Step::Reviewers(at) | Step::Discussions(at, _) => self.items[*at].unread = true,
             Step::Extras(..) => return,
-            Step::One | Step::Approvals | Step::Files(_) | Step::AllFiles => {}
+            Step::Addresses => return,
+            Step::One | Step::Approvals | Step::Files(_) | Step::AllFiles | Step::States(..) => {}
         }
         self.problem.get_or_insert(problem);
     }
@@ -281,6 +301,8 @@ impl Server {
                 let (project, iid) = place(&0)?;
                 review_api::changes_url(base, project, iid)
             }
+            Step::Addresses => crate::client::project_url(base, place(&0)?.0),
+            Step::States(project, iids) => api::states_url(base, project, iids),
         })
     }
 
@@ -437,6 +459,7 @@ impl Inbox {
         // Only where to look, until the merge request itself comes.
         let place = api::parse_one(format!("{{\"iid\": {iid}}}").as_bytes(), project)?;
         server.items.push(Item { request: Some(place), ..Item::default() });
+        let addresses = self.addresses.get(&format!("{}/{project}", instance.url)).cloned();
         let first = [
             Step::One,
             Step::User,
@@ -445,8 +468,10 @@ impl Inbox {
             Step::Discussions(0, 1),
             Step::Files(1),
         ];
-        let first = first.into_iter().map(|step| (0, step)).collect();
-        Ok(Reply::Later(self.begin(panel, vec![server], Asked::One(Box::default()), first)))
+        let first = first.into_iter().chain(addresses.is_none().then_some(Step::Addresses));
+        let first = first.map(|step| (0, step)).collect();
+        let one = One { addresses: addresses.unwrap_or_default(), ..One::default() };
+        Ok(Reply::Later(self.begin(panel, vec![server], Asked::One(Box::new(one)), first)))
     }
 
     /// The merge request a link points to, on whichever server it is; anything else is
@@ -457,7 +482,43 @@ impl Inbox {
         Some(id_of(instance, &found.project, found.iid))
     }
 
+    /// One request per project, however many of its merge requests are asked about.
+    pub fn states(
+        &mut self,
+        panel: &mut Tracker<MergeRequests>,
+        ids: &[String],
+    ) -> Result<Reply<Vec<(String, ReviewState)>>, String> {
+        let instances = panel
+            .instances()
+            .map_err(|error| format!("The instances setting is wrong: {error}"))?;
+        let mut servers = Vec::new();
+        let mut first = Vec::new();
+        for instance in &instances {
+            let mut projects: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
+            for id in ids {
+                if let Some((of, project, iid)) = by_id(&instances, id)
+                    && of.url == instance.url
+                {
+                    projects.entry(project).or_default().push(iid);
+                }
+            }
+            for (project, iids) in &projects {
+                for iids in iids.chunks(api::STATES_AT_ONCE) {
+                    first.push((servers.len(), Step::States((*project).to_owned(), iids.to_vec())));
+                }
+            }
+            if !projects.is_empty() {
+                servers.push(Server::new(instance.clone(), Vec::new()));
+            }
+        }
+        if servers.is_empty() {
+            return Ok(Reply::Now(Vec::new()));
+        }
+        Ok(Reply::Later(self.begin(panel, servers, Asked::States(Vec::new()), first)))
+    }
+
     pub fn forget(&mut self) {
+        self.addresses.clear();
         self.lists.clear();
         self.readings.clear();
     }
@@ -627,7 +688,7 @@ impl Inbox {
 
     /// What an answer says goes into the job; gives back what to ask next.
     fn took(&mut self, call: &Call, reply: &HttpReply) -> Result<Vec<Step>, String> {
-        let Self { jobs, readings, .. } = self;
+        let Self { jobs, readings, addresses, .. } = self;
         let Some(job) = jobs.get_mut(&call.job) else { return Ok(Vec::new()) };
         let server = &mut job.servers[call.server];
         let more = tracker::header(&reply.headers, "x-next-page")
@@ -668,6 +729,28 @@ impl Inbox {
                 let project = item.request.as_ref().map(|place| place.project.clone());
                 item.request =
                     Some(api::parse_one(&reply.body, project.as_deref().unwrap_or_default())?);
+                Ok(Vec::new())
+            }
+            Step::Addresses => {
+                let Asked::One(one) = &mut job.asked else { return Ok(Vec::new()) };
+                let Some(request) = server.items.first().and_then(|item| item.request.as_ref())
+                else {
+                    return Ok(Vec::new());
+                };
+                let told = api::parse_addresses(&reply.body)?;
+                one.addresses = own_addresses(&server.instance, &request.project, told);
+                let project = format!("{}/{}", server.instance.url, request.project);
+                addresses.insert(project, one.addresses.clone());
+                Ok(Vec::new())
+            }
+            Step::States(project, iids) => {
+                let Asked::States(states) = &mut job.asked else { return Ok(Vec::new()) };
+                let listed = api::parse_list(&reply.body, Some(project))?;
+                states.extend(
+                    listed.iter().filter(|request| iids.contains(&request.iid)).map(|request| {
+                        (id_of(&server.instance, project, request.iid), request.state)
+                    }),
+                );
                 Ok(Vec::new())
             }
             Step::Approvals | Step::Files(_) | Step::AllFiles => {
@@ -726,6 +809,7 @@ impl Inbox {
         }
         let answer = match job.asked {
             Asked::List(scope) => Ok(Outcome::ReviewList(self.listed(scope, job.servers))),
+            Asked::States(states) => Ok(Outcome::ReviewStates(states)),
             Asked::One(one) => match job.servers.into_iter().next() {
                 Some(server) => detail(&server, *one).map(Outcome::ReviewDetail),
                 None => Err("nothing was asked".to_owned()),
@@ -846,6 +930,18 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
         summary.additions = files.iter().map(|file| file.additions).sum();
         summary.deletions = files.iter().map(|file| file.deletions).sum();
     }
+    let mut remotes = remote_keys(&server.instance, &request.project);
+    for remote in one.addresses.iter().filter_map(|address| remote::parse(address)) {
+        if !remotes.contains(&remote.key()) {
+            remotes.push(remote.key());
+        }
+    }
+    let addresses = if one.addresses.is_empty() {
+        // Not told: it is where every GitLab has it.
+        vec![format!("{}/{}.git", server.instance.url, request.project)]
+    } else {
+        one.addresses
+    };
     let open = item.discussions.iter().filter(|discussion| discussion.is_open()).count();
     Ok(ReviewDetail {
         summary,
@@ -863,11 +959,12 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
         files,
         files_cut: one.files_cut,
         fetch: EnvironmentFetch {
-            remotes: remote_keys(&server.instance, &request.project),
+            remotes,
             head_ref: format!("refs/merge-requests/{}/head", request.iid),
             base_ref: format!("refs/heads/{}", request.target_branch),
             commit: head,
         },
+        addresses,
     })
 }
 
@@ -921,6 +1018,14 @@ mod tests {
         let instances = instances();
         assert_eq!(projects_on(&instances[0], &keys), ["shop/shop-api"]);
         assert_eq!(projects_on(&instances[1], &keys), ["a/b"]);
+        let told = [
+            "git@git.example.org:a/b.git",
+            "https://example.org/gitlab/a/b.git",
+            "git@git.example.org:a/other.git",
+            "/srv/a/b.git",
+        ];
+        let own = own_addresses(&instances[1], "a/b", told.map(String::from).into());
+        assert_eq!(own, told[..2]);
         assert_eq!(remote_keys(&instances[0], "Shop/Shop-API"), ["gitlab.com/shop/shop-api"]);
         assert_eq!(
             remote_keys(&instances[1], "a/b"),

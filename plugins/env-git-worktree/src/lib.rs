@@ -32,11 +32,19 @@ struct Running {
     timer: Option<u64>,
     timed_out: bool,
     lock: Option<String>,
+    /// See [`Cmd::stoppable`].
+    stoppable: bool,
+}
+
+/// Its exit is still to come.
+fn stop(process: u64, stoppable: bool) {
+    let _ = if stoppable { process::close_stdin(process) } else { process::kill(process) };
 }
 
 struct Worktrees {
     /// Checkpoints are saved before turns.
     checkpoints: bool,
+    /// Each with the thread it is for, or the directory of a clone.
     jobs: HashMap<u64, (String, Job)>,
     running: HashMap<u64, Running>,
     /// Timeout timer -> the process it stops.
@@ -172,13 +180,15 @@ impl Worktrees {
             cwd: cmd.cwd,
             workload,
         })?;
-        // Nothing here reads standard input; a script that tries gets end of file.
-        let _ = process::close_stdin(process);
+        if !cmd.stoppable {
+            // It reads no standard input; a script that tries gets end of file.
+            let _ = process::close_stdin(process);
+        }
         // A command without its timeout could hang the job forever.
         let timer = match timers::start(cmd.timeout_ms) {
             Ok(timer) => timer,
             Err(error) => {
-                let _ = process::kill(process);
+                stop(process, cmd.stoppable);
                 return Err(format!("cannot time {}: {error}", cmd.program));
             }
         };
@@ -197,6 +207,7 @@ impl Worktrees {
                 timer,
                 timed_out: false,
                 lock,
+                stoppable: cmd.stoppable,
             },
         );
         Ok(())
@@ -208,8 +219,8 @@ impl Worktrees {
         let orphans: Vec<u64> =
             self.running.iter().filter(|(_, run)| run.job == token).map(|(id, _)| *id).collect();
         for process in orphans {
-            let _ = process::kill(process);
             let Some(run) = self.running.remove(&process) else { continue };
+            stop(process, run.stoppable);
             if let Some(timer) = run.timer {
                 timers::cancel(timer);
                 self.timers.remove(&timer);
@@ -245,6 +256,7 @@ impl Worktrees {
                 Answer::Changes(changes) => Outcome::EnvironmentChanges(changes),
                 Answer::Delivered(summary) => Outcome::EnvironmentDelivered(summary),
                 Answer::Checkpoint(commit) => Outcome::CheckpointSaved(commit),
+                Answer::Done => Outcome::Done,
                 Answer::Restored(files) => Outcome::FilesRestored(files),
                 Answer::Updated { record, unchanged } => {
                     kv::put(&key(&thread), &record.to_json())?;
@@ -257,7 +269,7 @@ impl Worktrees {
             })
         });
         if let Err(error) = &outcome {
-            log::warn(format!("thread {thread}: {error}"));
+            log::warn(format!("{thread}: {error}"));
         }
         let answer = outcome.as_ref().map_err(String::as_str);
         if let Err(error) = completions::complete(token, answer) {
@@ -276,6 +288,7 @@ impl Environment for Worktrees {
             custom_placement: true,
             checkpoints: true,
             fetches: true,
+            clones: true,
         }
     }
 
@@ -366,6 +379,28 @@ impl Environment for Worktrees {
         let job = jobs::Update::new(request.thread.clone(), record, request.fetch, request.paths)?;
         self.begin(request.thread, Job::Update(job))
     }
+
+    fn clone_repository(&mut self, request: EnvironmentClone) -> Result<Reply<()>, String> {
+        let job = jobs::Clone::new(request.dir.clone(), request.addresses);
+        self.begin(request.dir, Job::Clone(job))
+    }
+
+    fn stop_clone(&mut self, dir: String) {
+        for (token, (_, job)) in &mut self.jobs {
+            let Job::Clone(clone) = job else { continue };
+            if clone.dir != dir {
+                continue;
+            }
+            clone.stopped = true;
+            for (process, run) in self.running.iter().filter(|(_, run)| run.job == *token) {
+                stop(*process, run.stoppable);
+            }
+        }
+    }
+
+    fn check_clone(&mut self, dir: String) -> Result<Reply<()>, String> {
+        self.begin(dir.clone(), Job::CheckClone(jobs::CheckClone::new(dir)))
+    }
 }
 
 impl Plugin for Worktrees {
@@ -405,7 +440,7 @@ impl Plugin for Worktrees {
                 if data.len() > room && !run.truncated {
                     // The rest would only be thrown away.
                     run.truncated = true;
-                    let _ = process::kill(process);
+                    stop(process, run.stoppable);
                 }
             }
             ProcessEvent::Stderr { process, data } => {
@@ -444,7 +479,7 @@ impl Plugin for Worktrees {
         if let Some(run) = self.running.get_mut(&process) {
             run.timed_out = true;
             run.timer = None;
-            let _ = process::kill(process);
+            stop(process, run.stoppable);
         }
     }
 }

@@ -161,6 +161,10 @@ impl Reviews for Gitlab {
     fn find(&mut self, url: String) -> Result<Reply<Option<String>>, String> {
         Ok(Reply::Now(Inbox::find(&self.merge_requests.instances()?, &url)))
     }
+
+    fn states(&mut self, ids: Vec<String>) -> Result<Reply<Vec<(String, ReviewState)>>, String> {
+        self.inbox.states(&mut self.merge_requests, &ids)
+    }
 }
 
 impl Commands for Gitlab {

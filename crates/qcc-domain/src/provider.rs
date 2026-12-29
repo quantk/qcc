@@ -223,6 +223,9 @@ pub struct EnvironmentInfo {
     /// It can get commits from a remote and make its directory from them.
     #[serde(default)]
     pub fetches: bool,
+    /// It can copy a repository from its server for directories to be made from.
+    #[serde(default)]
+    pub clones: bool,
 }
 
 /// Where a plugin's view appears in the app.

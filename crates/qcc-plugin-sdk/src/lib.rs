@@ -105,16 +105,16 @@ pub use bindings::qcc::plugin::{
 use types::{
     AgentCommand, AgentFolder, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo,
     CommandResult, Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint,
-    EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery,
-    EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate,
+    EnvironmentClone, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare,
+    EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate,
     EnvironmentUpdated, Event, HttpResponse, InteractionAnswer, InteractionOption,
     McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport, OpenRecording, OptionKind,
     Outcome, ProviderInfo, ProviderModels, ProviderRequest, Recognizer, RecordingAudio,
-    ReviewDetail, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo, SessionContext,
-    SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
-    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
-    TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
-    UiRequest, UiViewInfo,
+    ReviewDetail, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo, ReviewState,
+    SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread,
+    SkillInfo, SkillRef, TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
+    TokenUsage, TranscribeRequest, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus,
+    UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -336,6 +336,27 @@ pub trait Environment {
         let _ = request;
         Err("this environment cannot take a directory on to a newer commit".into())
     }
+
+    /// Copy a repository with its whole history into the empty directory, by the access
+    /// the user has set up, asking for nothing and running no code of it. This and the
+    /// next two are only asked of an environment whose info declares `clones`. Answer a
+    /// deferred call with [`Outcome::Done`].
+    fn clone_repository(&mut self, request: EnvironmentClone) -> Result<Reply<()>, String> {
+        let _ = request;
+        Err("this environment cannot clone a repository".into())
+    }
+
+    /// Fail the `clone_repository` into `dir`, if one is under way.
+    fn stop_clone(&mut self, dir: String) {
+        let _ = dir;
+    }
+
+    /// Refuse, saying why, when the clone in `dir` holds anything that would be lost with
+    /// it, or that cannot be told. Answer a deferred call with [`Outcome::Done`].
+    fn check_clone(&mut self, dir: String) -> Result<Reply<()>, String> {
+        let _ = dir;
+        Err("this environment cannot tell whether a clone may be deleted".into())
+    }
 }
 
 /// Something that happened to a process the plugin spawned.
@@ -468,6 +489,10 @@ pub trait Reviews {
 
     /// The id of the review a pasted link points to. Deferred: [`Outcome::ReviewFound`].
     fn find(&mut self, url: String) -> Result<Reply<Option<String>>, String>;
+
+    /// How the reviews with these ids stand; leave out those the server did not tell of
+    /// for sure. Deferred: [`Outcome::ReviewStates`].
+    fn states(&mut self, ids: Vec<String>) -> Result<Reply<Vec<(String, ReviewState)>>, String>;
 }
 
 /// Shell commands a read-only session may run: they only look. Every bridge that
@@ -922,6 +947,16 @@ pub mod __private {
                     EnvironmentRequest::Update(request) => {
                         environment.update(request).map(|r| reply(r, Outcome::EnvironmentUpdated))
                     }
+                    EnvironmentRequest::Clone(request) => {
+                        environment.clone_repository(request).map(|r| reply(r, done))
+                    }
+                    EnvironmentRequest::StopClone(dir) => {
+                        environment.stop_clone(dir);
+                        Ok(Outcome::Done)
+                    }
+                    EnvironmentRequest::CheckClone(dir) => {
+                        environment.check_clone(dir).map(|r| reply(r, done))
+                    }
                 }
             }
             Event::Ui(request) => {
@@ -1017,6 +1052,9 @@ pub mod __private {
                     }
                     ReviewRequest::Find(url) => {
                         reviews.find(url).map(|r| reply(r, Outcome::ReviewFound))
+                    }
+                    ReviewRequest::States(ids) => {
+                        reviews.states(ids).map(|r| reply(r, Outcome::ReviewStates))
                     }
                 }
             }

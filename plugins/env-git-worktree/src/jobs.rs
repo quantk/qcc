@@ -1,6 +1,7 @@
 //! Jobs as state machines over finished commands. Nothing here touches the host: a
 //! job says which commands to run and is told how each one ended.
 
+mod clone;
 mod fetched;
 
 use std::collections::HashMap;
@@ -10,6 +11,7 @@ use qcc_plugin_sdk::types::{
 };
 use serde_json::{Value, json};
 
+pub use clone::{CheckClone, Clone};
 pub use fetched::{Fetched, Update, matching_remote};
 
 /// A setup or teardown script may install dependencies; give it time.
@@ -51,8 +53,25 @@ pub struct Cmd {
     /// does not guard that list, and a `worktree add` can read the record another one
     /// is still writing.
     pub lock: Option<String>,
-    /// The project's own script: it may build things, so it runs as a workload.
+    /// The project's own script, or a repository of any size: what may take much memory
+    /// runs as a workload.
     pub workload: bool,
+    /// It ends by itself, with all it started, once its standard input is closed; killing
+    /// it would leave some of that running.
+    pub stoppable: bool,
+}
+
+/// `git -C` takes a bare repository only when told to by a user who has
+/// `safe.bareRepository=explicit`. For commands on a repository worktrees are made from.
+const BARE_ALLOWED: [(&str, &str); 3] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "safe.bareRepository"),
+    ("GIT_CONFIG_VALUE_0", "all"),
+];
+
+fn allow_bare(mut cmd: Cmd) -> Cmd {
+    cmd.env.extend(BARE_ALLOWED.map(|(name, value)| (name.to_owned(), value.to_owned())));
+    cmd
 }
 
 fn git(tag: u32, dir: &str, args: &[&str]) -> Cmd {
@@ -69,11 +88,12 @@ fn git(tag: u32, dir: &str, args: &[&str]) -> Cmd {
         env: vec![("LC_ALL".to_owned(), "C".to_owned())],
         lock: None,
         workload: false,
+        stoppable: false,
     }
 }
 
 fn git_worktree(tag: u32, dir: &str, args: &[&str]) -> Cmd {
-    Cmd { lock: Some(dir.to_owned()), ..git(tag, dir, args) }
+    allow_bare(Cmd { lock: Some(dir.to_owned()), ..git(tag, dir, args) })
 }
 
 /// Run `script` from the root of `dir` if the checkout has it.
@@ -93,6 +113,7 @@ fn script(tag: u32, dir: &str, script: &str, env: Vec<(String, String)>) -> Cmd 
         timeout_ms: SCRIPT_TIMEOUT_MS,
         lock: None,
         workload: true,
+        stoppable: false,
     }
 }
 
@@ -107,6 +128,7 @@ fn rmdir(tag: u32, dir: &str) -> Cmd {
         timeout_ms: GIT_TIMEOUT_MS,
         lock: None,
         workload: false,
+        stoppable: false,
     }
 }
 
@@ -241,6 +263,7 @@ pub enum Answer {
     Delivered(String),
     Checkpoint(String),
     Restored(Vec<ChangedFile>),
+    Done,
     Updated {
         record: Record,
         /// The files asked about whose changes are as they were.
@@ -267,6 +290,8 @@ pub enum Job {
     Checkpoint(Checkpoint),
     Restore(Restore),
     Update(Update),
+    Clone(Clone),
+    CheckClone(CheckClone),
 }
 
 impl Job {
@@ -282,6 +307,8 @@ impl Job {
             Self::Checkpoint(job) => job.start(),
             Self::Restore(job) => job.start(),
             Self::Update(job) => job.start(),
+            Self::Clone(job) => job.start(),
+            Self::CheckClone(job) => job.start(),
         }
     }
 
@@ -297,6 +324,8 @@ impl Job {
             Self::Checkpoint(job) => job.on_exit(tag, exit),
             Self::Restore(job) => job.on_exit(tag, exit),
             Self::Update(job) => job.on_exit(tag, exit),
+            Self::Clone(job) => job.on_exit(exit),
+            Self::CheckClone(job) => job.on_exit(&exit),
         }
     }
 }
@@ -636,6 +665,7 @@ impl Prepare {
                     timeout_ms: GIT_TIMEOUT_MS,
                     lock: None,
                     workload: false,
+                    stoppable: false,
                 }])
             }
             PROBE => {
@@ -713,6 +743,7 @@ impl Prepare {
                         timeout_ms: GIT_TIMEOUT_MS,
                         lock: None,
                         workload: false,
+                        stoppable: false,
                     }]);
                 }
                 Step::Run(vec![self.include()])
@@ -796,6 +827,7 @@ impl Prepare {
             timeout_ms: SCRIPT_TIMEOUT_MS,
             lock: None,
             workload: false,
+            stoppable: false,
         }
     }
 
@@ -883,7 +915,9 @@ impl Remove {
         if self.force {
             return self.teardown();
         }
-        Step::Run(vec![git(remove::STATUS, &self.record.worktree, &["status", "--porcelain"])])
+        // Said outright, or `status.showUntrackedFiles=no` would hide files from it.
+        let args = ["status", "--porcelain", "--untracked-files=normal"];
+        Step::Run(vec![git(remove::STATUS, &self.record.worktree, &args)])
     }
 
     /// `-d`, not `-D`: git keeps a branch with commits that are nowhere else.
@@ -1358,6 +1392,7 @@ impl Checkpoint {
             timeout_ms: GIT_TIMEOUT_MS,
             lock: None,
             workload: false,
+            stoppable: false,
         }])
     }
 
@@ -1442,6 +1477,7 @@ impl Restore {
             timeout_ms: GIT_TIMEOUT_MS,
             lock: None,
             workload: false,
+            stoppable: false,
         }])
     }
 
@@ -1565,6 +1601,7 @@ impl Deliver {
             timeout_ms: GIT_TIMEOUT_MS,
             lock: None,
             workload: false,
+            stoppable: false,
         }])
     }
 
@@ -2130,7 +2167,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
     fn remove_refuses_to_lose_uncommitted_work_unless_forced() {
         let mut job = Remove::new("thr_1".into(), record(), false);
         let status = run(job.start());
-        assert_eq!(&status[0].args[2..], ["status", "--porcelain"]);
+        assert_eq!(&status[0].args[2..], ["status", "--porcelain", "--untracked-files=normal"]);
         let Step::Finish(Err(message)) = job.on_exit(remove::STATUS, out(" M a.rs\n?? b.rs\n"))
         else {
             panic!("dirty worktree was removed");

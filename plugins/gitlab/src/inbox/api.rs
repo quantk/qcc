@@ -156,6 +156,18 @@ pub fn parse_one(body: &[u8], project: &str) -> Result<MergeRequest, String> {
     raw.read(Some(project)).ok_or_else(|| unexpected("a merge request", "it names no project"))
 }
 
+/// Where a project is cloned from, ssh first.
+pub fn parse_addresses(body: &[u8]) -> Result<Vec<String>, String> {
+    #[derive(Deserialize)]
+    struct Raw {
+        ssh_url_to_repo: Option<String>,
+        http_url_to_repo: Option<String>,
+    }
+    let raw: Raw = serde_json::from_slice(body).map_err(|error| unexpected("a project", error))?;
+    let told = [raw.ssh_url_to_repo, raw.http_url_to_repo].into_iter().flatten();
+    Ok(told.filter(|address| !address.is_empty()).collect())
+}
+
 /// What GitLab keeps of the reviewer `me`: when they were asked and where they stand.
 /// `None` when they are not among the reviewers.
 pub fn parse_reviewer(body: &[u8], me: &str) -> Result<Option<Attention>, String> {
@@ -310,6 +322,16 @@ pub fn authored_url(base: &str, me: &str) -> String {
 
 pub fn in_project_url(base: &str, project: &str) -> String {
     open_url(&project_url(base, project), "")
+}
+
+/// Merge requests asked about by one request, so that its address stays short enough.
+pub const STATES_AT_ONCE: usize = 50;
+
+/// These merge requests of a project, whatever their state.
+pub fn states_url(base: &str, project: &str, iids: &[u64]) -> String {
+    let iids: String = iids.iter().map(|iid| format!("iids[]={iid}&")).collect();
+    let prefix = project_url(base, project);
+    format!("{prefix}/merge_requests?{iids}state=all&scope=all&per_page={PER_PAGE}")
 }
 
 pub fn reviewers_url(base: &str, project: &str, iid: u64) -> String {

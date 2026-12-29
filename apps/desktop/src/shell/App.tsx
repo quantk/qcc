@@ -9,6 +9,7 @@ import { sidebarColumn } from "../state/sidebar";
 import { store, useApp } from "../state/store";
 import { useSlot } from "../ui/blocks";
 import { matchesShortcut, ui, useUi } from "../ui/registry";
+import { leaveReviews, useSidebarMode } from "../ui/sidebarMode";
 import { isAppBlock } from "../ui/views";
 import { ZONE_FRAME } from "../ui/zones";
 import { CommandPalette } from "./CommandPalette";
@@ -59,10 +60,11 @@ export function App() {
   const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW);
   const listShown = useListShown(selected === null);
+  const inReviews = useSidebarMode() === "reviews";
   const footViews = useMemo(() => foot.filter(isAppBlock), [foot]);
   const tabs = useMemo(() => phoneTabs(footViews.map((view) => view.id)), [footViews]);
   const screen: PhoneScreen = listShown.shown
-    ? { kind: "list" }
+    ? { kind: "list", reviews: inReviews }
     : selected
       ? { kind: "thread", id: selected }
       : { kind: "view", id: shownView?.id ?? "" };
@@ -70,7 +72,10 @@ export function App() {
   const [resets, setResets] = useState(0);
   useBackToList(narrow && screen.kind === "thread", listShown.show);
   const pressTab = (press: TabPress) => {
-    if (press.kind === "list") listShown.show();
+    if (press.kind === "list") {
+      if (inReviews) leaveReviews();
+      else listShown.show();
+    }
     else if (press.kind === "list-top") document.querySelector(".thread-list")?.scrollTo({ top: 0, behavior: "smooth" });
     else if (press.kind === "open") store().openView(press.id);
     else if (press.kind === "reset") setResets((count) => count + 1);
@@ -134,7 +139,7 @@ export function App() {
             <>
               <div className="flex items-center border-b px-1 py-1">
                 <Button variant="ghost" size="sm" onClick={leaveThread(listShown.show)}>
-                  <ArrowLeftIcon /> Threads
+                  <ArrowLeftIcon /> {inReviews ? "Started reviews" : "Threads"}
                 </Button>
               </div>
               {content}
@@ -189,17 +194,21 @@ export function App() {
 
 /**
  * On a narrow screen: whether the thread list fills it. Going anywhere (a thread, a
- * screen, back and forward) shows where it went; the back button shows the list again.
+ * screen, back and forward) shows where it went; the back button, or what asks for the list,
+ * shows the list again.
  */
 function useListShown(initially: boolean): { shown: boolean; show: () => void } {
   const visits = useApp((state) => state.visits);
+  const listAsked = useApp((state) => state.listAsked);
   const [shown, setShown] = useState(initially);
-  const seen = useRef(visits);
+  const seen = useRef({ visits, listAsked });
   useEffect(() => {
-    if (seen.current === visits) return;
-    seen.current = visits;
-    setShown(false);
-  }, [visits]);
+    const { current } = seen;
+    seen.current = { visits, listAsked };
+    // Going somewhere and asking for the list there at once ends at the list.
+    if (current.listAsked !== listAsked) setShown(true);
+    else if (current.visits !== visits) setShown(false);
+  }, [visits, listAsked]);
   const show = useCallback(() => setShown(true), []);
   return { shown, show };
 }

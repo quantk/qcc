@@ -13,6 +13,7 @@ import type { ClosedTab, OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
 import type { Timing } from "../state/durations";
 import type { ThreadGroup } from "../state/selectors";
+import type { StatusTone } from "../state/status";
 import type { ItemEntry, Timeline } from "../state/timeline";
 
 export type ThreadContext = {
@@ -156,6 +157,8 @@ export type ViewBadge = {
   tone?: "default" | "attention";
   /** Added to the tooltip. */
   label: string;
+  /** Something besides what is counted: a dot of its own in the other corner, told of on a line of its own. */
+  mark?: { tone: StatusTone; label: string };
 };
 
 /** Shown on a thread's row in the sidebar; keep it small. */

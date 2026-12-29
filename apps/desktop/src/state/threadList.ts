@@ -1,5 +1,7 @@
 // What the sidebar's thread list shows: a search over every thread (the archived too),
-// threads and groups pinned to the top, and what is running or waiting across all projects. The choices are this window's, kept in local storage.
+// threads and groups pinned to the top, and what is running or waiting across all projects. The
+// choices are this window's, kept in local storage. Whether it lists the threads or the reviews is
+// `startedReviews.ts`.
 
 import { useSyncExternalStore } from "react";
 
@@ -9,6 +11,7 @@ import { readJson, saveJson } from "../util/storage";
 import { visibleRows } from "./groups";
 import {
   type ArchivedShown,
+  REVIEW_GROUPS,
   type ThreadGroup,
   type TreeRow,
   attentionOf,
@@ -18,6 +21,7 @@ import {
   threadTitle,
   threadTree,
 } from "./selectors";
+import { type SidebarMode, isOfReview, threadsIn } from "./startedReviews";
 
 /** Words of the query may come in any order; each must be found in the title, the folder or the worktree. */
 export function matchesQuery(thread: Thread, query: string): boolean {
@@ -75,11 +79,29 @@ export type Listed = {
   selected: string | null;
 };
 
+export function sidebarGroups(
+  { threads, projects, archivedShown }: Pick<Listed, "threads" | "projects" | "archivedShown">,
+  mode: SidebarMode,
+  pinned: ReadonlySet<string>,
+): ThreadGroup[] {
+  const scope = mode === "reviews" ? REVIEW_GROUPS : "";
+  return pinnedFirst(threadGroups(threadsIn(mode, threads), threads, projects, archivedShown, scope), pinned);
+}
+
+export type Found = { reviews: boolean; threads: Thread[] };
+
+/** Every thread is searched in either mode; what the sidebar lists in this one comes first. */
+export function findThreads(threads: Listed["threads"], mode: SidebarMode, query: string): Found[] {
+  const found = searchThreads(threadsIn("all", threads), query);
+  if (mode === "all") return found.length > 0 ? [{ reviews: false, threads: found }] : [];
+  const ofReviews = (reviews: boolean) => ({ reviews, threads: found.filter((thread) => isOfReview(thread, threads) === reviews) });
+  return [ofReviews(mode === "reviews"), ofReviews(mode !== "reviews")].filter((section) => section.threads.length > 0);
+}
+
 /** The threads as the sidebar lists them from top to bottom, whether it is drawn or not. */
-export function listedThreads(state: Listed, { pins, query }: Pick<ListPrefs, "pins" | "query">): Thread[] {
-  const all = Object.values(state.threads).filter((thread) => !thread.hidden);
-  if (query !== null && query.trim() !== "") return searchThreads(all, query);
-  return pinnedFirst(threadGroups(all, state.threads, state.projects, state.archivedShown), pins.groups)
+export function listedThreads(state: Listed, mode: SidebarMode, { pins, query }: Pick<ListPrefs, "pins" | "query">): Thread[] {
+  if (query !== null && query.trim() !== "") return findThreads(state.threads, mode, query).flatMap((section) => section.threads);
+  return sidebarGroups(state, mode, pins.groups)
     .flatMap((group) => groupRows(group, { ...state, folded: state.foldedGroups.has(group.key), pins }))
     .map((row) => row.thread);
 }

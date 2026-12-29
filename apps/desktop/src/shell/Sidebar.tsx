@@ -10,22 +10,23 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import type { Thread } from "../api/protocol.gen";
-
-import { startsBranch, threadGroups, type ThreadGroup } from "../state/selectors";
+import { startsBranch, type ThreadGroup } from "../state/selectors";
 import { groupSummary } from "../state/groups";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
+import { type SidebarMode, threadsIn } from "../state/startedReviews";
 import { store, useApp } from "../state/store";
 import {
+  type Found,
+  findThreads,
   groupPlace,
   groupRows,
   listPrefs,
-  pinnedFirst,
-  searchThreads,
+  sidebarGroups,
   useListPrefs,
 } from "../state/threadList";
 import { useUi } from "../ui/registry";
+import { leaveReviews } from "../ui/sidebarMode";
 import { ZONE_FRAME } from "../ui/zones";
 import { ResizeHandle } from "../ui/kit";
 import { plural } from "../util/format";
@@ -43,8 +44,8 @@ import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-/** Collapsing unmounts the list; this is where it was scrolled. */
-let listScroll = 0;
+/** Collapsing unmounts the list, and the reviews take the place of the threads; this is where each was scrolled. */
+const listScroll: Record<SidebarMode, number> = { threads: 0, reviews: 0, all: 0 };
 
 export function Sidebar() {
   const newThread = useUi((snapshot) => snapshot.commands.find((command) => command.id === "thread.new"));
@@ -61,27 +62,28 @@ export function Sidebar() {
   const connected = useApp((state) => state.daemon.status === "connected");
   const width = useApp((state) => state.sidebarWidth);
   const narrow = useMediaQuery(NARROW);
-  const { top, bottom, current } = useScreens();
+  const { top, bottom, current, mode } = useScreens();
+  const reviews = mode === "reviews";
   const list = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     // A phone's list, drawn again on the way back to it, starts at its top.
-    if (!narrow && list.current) list.current.scrollTop = listScroll;
-  }, [narrow]);
+    if (!narrow && list.current) list.current.scrollTop = listScroll[mode];
+  }, [narrow, mode]);
   const archivedShown = useApp((state) => state.archivedShown);
   const pins = useListPrefs((prefs) => prefs.pins);
   const query = useListPrefs((prefs) => prefs.query);
   const now = useNow(30_000);
   const { drag, start, wasDragged } = useThreadDrag();
 
-  // A plugin's own threads are reached through the plugin, not listed.
-  const all = useMemo(() => Object.values(threads).filter((thread) => !thread.hidden), [threads]);
-  const archivedCount = all.filter((thread) => thread.archived).length;
+  const archivedCount = useMemo(() => threadsIn(mode, threads).filter((thread) => thread.archived).length, [mode, threads]);
+  const allArchived = reviews ? (archivedShown.allReviews ?? false) : archivedShown.all;
+  const showAllArchived = (shown: boolean) => store().showAllArchived(shown, reviews);
   const groups = useMemo(
-    () => pinnedFirst(threadGroups(all, threads, projects, archivedShown), pins.groups),
-    [all, threads, projects, archivedShown, pins.groups],
+    () => sidebarGroups({ threads, projects, archivedShown }, mode, pins.groups),
+    [mode, threads, projects, archivedShown, pins.groups],
   );
   const searching = query !== null && query.trim() !== "";
-  const found = useMemo(() => (searching ? searchThreads(all, query) : []), [searching, all, query]);
+  const found = useMemo(() => (searching ? findThreads(threads, mode, query) : []), [searching, threads, mode, query]);
 
   const foldedGroups = useApp((state) => state.foldedGroups);
   const allFolded = groups.length > 0 && groups.every((group) => foldedGroups.has(group.key));
@@ -171,20 +173,25 @@ export function Sidebar() {
             ))}
           </nav>
         )}
-        {(!narrow || query !== null) && <SearchField query={query ?? ""} shortcut={findShortcut} />}
+        {(!narrow || query !== null) && <SearchField query={query ?? ""} shortcut={findShortcut} reviews={reviews} />}
         <nav
           ref={list}
           className="thread-list"
-          aria-label="Threads"
-          onScroll={(event) => (listScroll = event.currentTarget.scrollTop)}
+          aria-label={reviews ? "Started reviews" : "Threads"}
+          onScroll={(event) => (listScroll[mode] = event.currentTarget.scrollTop)}
         >
           {searching ? (
             <SearchResults found={found} query={query} pins={pins.threads} now={now} />
           ) : (
             <>
-              <div className="flex items-center gap-0.5 pr-1 pl-3">
-                <span className="flex-1 text-meta text-muted-foreground">
-                  {projects.length === 0 ? "Threads by folder" : "Projects"}
+              <div className={cn("flex items-center gap-0.5 pr-1", reviews ? "pl-1" : "pl-3")}>
+                {reviews && (
+                  <Button variant="ghost" size="xs" title="Back to the threads, where you were before the reviews" onClick={leaveReviews}>
+                    <ArrowLeftIcon /> Threads
+                  </Button>
+                )}
+                <span className={cn("min-w-0 flex-1 truncate text-meta text-muted-foreground", reviews && "pr-1 text-right")}>
+                  {reviews ? "Started reviews" : projects.length === 0 ? "Threads by folder" : "Projects"}
                 </span>
                 {groups.length > 1 && (
                   <Button
@@ -198,7 +205,7 @@ export function Sidebar() {
                     {allFolded ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
                   </Button>
                 )}
-                {newProject && (
+                {newProject && !reviews && (
                   <Button
                     variant="ghost"
                     size="xs"
@@ -211,7 +218,11 @@ export function Sidebar() {
                 )}
               </div>
               {groups.length === 0 && (
-                <p className="hint">No threads yet.</p>
+                <p className="hint">
+                  {reviews
+                    ? "No review is started. Pick a change on the Reviews screen and press Start review, or open it without a pre-review: it is listed here until you archive it."
+                    : "No threads yet."}
+                </p>
               )}
               {groups.map((group) => {
                 const folded = foldedGroups.has(group.key);
@@ -222,7 +233,7 @@ export function Sidebar() {
                     key={group.key}
                     group={group}
                     folded={folded}
-                    summary={folded ? groupSummary(group.threads, seen) : null}
+                    summary={folded ? groupSummary(group.threads, seen, threads) : null}
                     actions={groupActions}
                     connected={connected}
                     dropOnTop={
@@ -247,12 +258,12 @@ export function Sidebar() {
             <button
               type="button"
               className="mt-2 flex min-h-touch w-full items-center gap-item rounded-control border-0 bg-transparent px-3 text-left text-meta text-muted-foreground hover:bg-card"
-              aria-pressed={archivedShown.all}
-              onClick={() => store().showAllArchived(!archivedShown.all)}
+              aria-pressed={allArchived}
+              onClick={() => showAllArchived(!allArchived)}
             >
               <ArchiveIcon aria-hidden className="size-4 text-faint" />
               <span className="flex-1">
-                {archivedShown.all ? "Hide archived" : "Archived"} · {archivedCount}
+                {allArchived ? "Hide archived" : "Archived"} · {archivedCount}
               </span>
             </button>
           )}
@@ -276,16 +287,16 @@ export function Sidebar() {
                     <Toggle
                       size="sm"
                       className="gap-1 px-2 text-muted-foreground tabular-nums aria-pressed:bg-card aria-pressed:text-foreground"
-                      aria-label={`Show archived threads (${archivedCount})`}
-                      pressed={archivedShown.all}
-                      onPressedChange={store().showAllArchived}
+                      aria-label={`Show archived ${reviews ? "reviews" : "threads"} (${archivedCount})`}
+                      pressed={allArchived}
+                      onPressedChange={showAllArchived}
                     />
                   }
                 >
                   <ArchiveIcon />
                   {archivedCount}
                 </TooltipTrigger>
-                <TooltipContent side="top">{archivedShown.all ? "Hide" : "Show"} archived threads</TooltipContent>
+                <TooltipContent side="top">{allArchived ? "Hide" : "Show"} archived {reviews ? "reviews" : "threads"}</TooltipContent>
               </Tooltip>
             )}
           </div>
@@ -306,8 +317,9 @@ export function Sidebar() {
   );
 }
 
-/** Searches every thread, the archived ones too, by title, folder and worktree. */
-function SearchField({ query, shortcut }: { query: string; shortcut: string | undefined }) {
+/** Searches every thread and review, the archived ones too, by title, folder and worktree. */
+function SearchField({ query, shortcut, reviews }: { query: string; shortcut: string | undefined; reviews: boolean }) {
+  const what = reviews ? "Find a review" : "Find a thread";
   const input = useRef<HTMLInputElement>(null);
   const focus = useListPrefs((prefs) => prefs.focusSearch);
   useEffect(() => {
@@ -327,9 +339,9 @@ function SearchField({ query, shortcut }: { query: string; shortcut: string | un
         </InputGroupAddon>
         <InputGroupInput
           ref={input}
-          placeholder="Find a thread"
-          aria-label="Find a thread by title, folder or branch, archived ones too"
-          title={shortcut ? `Find a thread (${shortcut})` : undefined}
+          placeholder={what}
+          aria-label={`${what} by title, folder or branch, archived ones too`}
+          title={shortcut ? `${what} (${shortcut})` : undefined}
           value={query}
           onChange={(event) => listPrefs.setQuery(event.target.value)}
           onKeyDown={onKeyDown}
@@ -346,36 +358,43 @@ function SearchField({ query, shortcut }: { query: string; shortcut: string | un
   );
 }
 
-/** Flat, most relevant first; each row names its project, since no heading does. */
+/** Flat, most relevant first, the threads and the reviews apart; each row names its project, since no heading does. */
 function SearchResults({
   found,
   query,
   pins,
   now,
 }: {
-  found: readonly Thread[];
+  found: readonly Found[];
   query: string;
   pins: ReadonlySet<string>;
   now: number;
 }) {
   return (
     <section aria-label="Found threads">
-      <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
-        {found.length === 0
-          ? `No thread matches “${query.trim()}”.`
-          : plural(found.length, "thread")}
-      </p>
-      {found.map((thread) => (
-        <ThreadRow
-          key={thread.id}
-          row={{ thread, depth: 0, children: 0, collapsed: false, hidden: 0, hiddenAttention: null }}
-          place={null}
-          groupKey={null}
-          pinned={pins.has(thread.id)}
-          now={now}
-          drag={null}
-          wasDragged={() => false}
-        />
+      {found.length === 0 && (
+        <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
+          No thread matches “{query.trim()}”.
+        </p>
+      )}
+      {found.map(({ reviews, threads }) => (
+        <div key={reviews ? "reviews" : "threads"} className="not-first:mt-2">
+          <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
+            {plural(threads.length, reviews ? "review" : "thread")}
+          </p>
+          {threads.map((thread) => (
+            <ThreadRow
+              key={thread.id}
+              row={{ thread, depth: 0, children: 0, collapsed: false, hidden: 0, hiddenAttention: null }}
+              place={null}
+              groupKey={null}
+              pinned={pins.has(thread.id)}
+              now={now}
+              drag={null}
+              wasDragged={() => false}
+            />
+          ))}
+        </div>
       ))}
     </section>
   );

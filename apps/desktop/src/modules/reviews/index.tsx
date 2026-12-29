@@ -4,19 +4,27 @@ import { GitPullRequestArrowIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { badgeLabel, entriesOf, myMove } from "../../state/reviews";
+import { REVIEWS_VIEW, reviewsMark } from "../../state/startedReviews";
+import { useApp } from "../../state/store";
 import type { UiModule, ViewBadge } from "../../ui/registry";
-import { Badge } from "@/components/ui/badge";
-import { ReviewScreen, REVIEWS_VIEW } from "./ReviewScreen";
+import { useSidebarMode } from "../../ui/sidebarMode";
+import { ReviewBadge } from "./ReviewBadge";
+import { ReviewScreen } from "./ReviewScreen";
 import { ReviewsView } from "./ReviewsView";
 import { useReviews, watchReviews } from "./reader";
 
 function useReviewsBadge(): ViewBadge | null {
   const { result } = useReviews().lists.involvingMe;
+  const threads = useApp((state) => state.threads);
+  const seen = useApp((state) => state.seen);
+  const mode = useSidebarMode();
   return useMemo(() => {
     const move = myMove(entriesOf(result));
     const count = move.waiting + move.changed;
-    return count > 0 ? { count, label: badgeLabel(move) } : null;
-  }, [result]);
+    // Listed with the threads, they show it on their own rows.
+    const mark = mode === "all" ? null : reviewsMark(threads, seen);
+    return count > 0 || mark ? { count, label: badgeLabel(move), ...(mark && { mark }) } : null;
+  }, [result, threads, seen, mode]);
 }
 
 export const reviewsModule: UiModule = {
@@ -42,7 +50,7 @@ export const reviewsModule: UiModule = {
       id: "review",
       order: 5,
       when: (thread) => Boolean(thread.review),
-      render: () => <Badge variant="outline">review</Badge>,
+      render: ReviewBadge,
     });
     return watchReviews();
   },

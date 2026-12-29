@@ -1,4 +1,4 @@
-import { GitPullRequestArrowIcon, KeyRoundIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowRightIcon, GitPullRequestArrowIcon, KeyRoundIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import type { ReviewRef } from "../../api/protocol.gen";
@@ -20,6 +20,7 @@ import {
   threadOf,
   troublesOf,
 } from "../../state/reviews";
+import { threadsIn } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
 import { Card, DiffStat, EmptyLine, EmptyState, ScreenHeader, SectionHeading } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
@@ -54,6 +55,8 @@ export function ReviewsView() {
   const now = useNow(30_000);
   const connected = useApp((state) => state.daemon.status === "connected");
   const sources = useApp(reviewSources);
+  const threads = useApp((state) => state.threads);
+  const started = useMemo(() => threadsIn("reviews", threads).filter((thread) => thread.review && !thread.archived).length, [threads]);
   const scope = tab === "all" ? "inProjects" : "involvingMe";
   const list = lists[scope];
   useEffect(() => {
@@ -86,6 +89,14 @@ export function ReviewsView() {
         title="Reviews"
         actions={
           <span className="flex items-center gap-2 text-meta text-muted-foreground">
+            {/* Elsewhere they stand beside this screen. */}
+            {started > 0 && (
+              <Button variant="outline" size="sm" className="hidden narrow:inline-flex" onClick={store().showList}>
+                Started
+                <span className="text-count text-muted-foreground tabular-nums">{started}</span>
+                <ArrowRightIcon />
+              </Button>
+            )}
             {list.at !== null && <span>updated {updatedAgo(list.at, now)}</span>}
             <Button
               variant="ghost"

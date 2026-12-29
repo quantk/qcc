@@ -164,7 +164,7 @@ describe("going through the list", () => {
   };
   const prefs = { pins: { threads: new Set<string>(), groups: new Set<string>() }, query: null };
   const ids = (change: Partial<typeof state> = {}, query: string | null = null) =>
-    listedThreads({ ...state, ...change }, { ...prefs, query }).map((each) => each.id);
+    listedThreads({ ...state, ...change }, "threads", { ...prefs, query }).map((each) => each.id);
 
   it("has the threads the sidebar shows, in its order", () => {
     expect(ids()).toEqual(["a", "b", "b1", "c", "d"]);
@@ -175,7 +175,7 @@ describe("going through the list", () => {
   });
 
   it("steps down and up to the edges", () => {
-    const listed = listedThreads(state, prefs);
+    const listed = listedThreads(state, "threads", prefs);
     expect(threadFrom(listed, "a", 1)?.id).toBe("b");
     expect(threadFrom(listed, "a", 3)?.id).toBe("c");
     expect(threadFrom(listed, "a", -1)?.id).toBe("a");
@@ -186,7 +186,7 @@ describe("going through the list", () => {
   });
 
   it("goes round those that wait, listed or not", () => {
-    const listed = listedThreads(state, prefs);
+    const listed = listedThreads(state, "threads", prefs);
     const next = (selected: string | null, shown = listed) => nextWaiting(list, shown, selected)?.id;
     expect(next("a")).toBe("b");
     expect(next("b")).toBe("d");

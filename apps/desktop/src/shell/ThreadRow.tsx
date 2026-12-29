@@ -2,7 +2,6 @@ import { ChevronRightIcon, GitForkIcon, PinIcon } from "lucide-react";
 import type { PointerEvent, ReactElement } from "react";
 
 import type { Thread } from "../api/protocol.gen";
-import { isUnread } from "../state/reads";
 import {
   agentMark,
   attentionLabel,
@@ -12,7 +11,8 @@ import {
   type RowStatus,
   type TreeRow,
 } from "../state/selectors";
-import { attentionTone, threadTone, threadToneLabel } from "../state/status";
+import { hasNews, reviewLine, rowTone } from "../state/startedReviews";
+import { attentionTone } from "../state/status";
 import { store, useApp } from "../state/store";
 import { type GroupPlace, showsProjectLabel } from "../state/threadList";
 import { ThreadBadges } from "../ui/badges";
@@ -73,12 +73,17 @@ export function ThreadRow({
   const seen = useApp((state) => state.seen);
   const selected = useApp((state) => state.selected) === thread.id;
   const plugins = useApp((state) => state.allPlugins);
-  const unread = isUnread(thread, seen);
+  const threads = useApp((state) => state.threads);
+  const size = useApp((state) => state.reviewSizes[thread.id]);
+  const unread = hasNews(thread, threads, seen);
+  const { tone, label } = rowTone(thread, threads, seen);
   const mark = agentMark(plugins, thread.provider);
   const indent = Math.min(depth, MAX_INDENT);
   const over = drag?.over?.target === thread.id ? drag.over : null;
   const landing = over && drag?.drop && "parent" in drag.drop ? over.zone : null;
-  const status = rowStatus(thread, unread);
+  const status: RowStatus | null = thread.review
+    ? { text: reviewLine(thread, threads, size), tone: tone === "waiting" || tone === "failed" ? tone : "quiet" }
+    : rowStatus(thread, unread);
   const parent = children > 0;
   const child = depth > 0;
   // A child always names where it works: its agent is often in another repository than its parent's.
@@ -134,7 +139,7 @@ export function ThreadRow({
           />
         }
       >
-        <StatusDot tone={threadTone(thread, seen)} title={threadToneLabel(thread, seen)} />
+        <StatusDot tone={tone} title={label} />
         <RowTitle thread={thread} status={status} mark={mark} now={now}>
           <span
             className={cn(

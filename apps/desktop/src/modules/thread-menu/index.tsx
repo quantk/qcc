@@ -1,7 +1,8 @@
 // Other modules add their own entries the same way (moving to a project lives with projects).
 
-import { isUnread } from "../../state/reads";
+import type { Thread } from "../../api/protocol.gen";
 import { findProvider, folderOf } from "../../state/selectors";
+import { hasNews, withQuestions } from "../../state/startedReviews";
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
 import { archiveThread } from "./ArchiveDialog";
@@ -13,6 +14,11 @@ function copy(text: string, what: string) {
     .writeText(text)
     .then(() => store().notify(`Copied the ${what}`))
     .catch(() => store().notify(`Could not copy the ${what}: ${text}`));
+}
+
+function unread(thread: Thread): boolean {
+  const { threads, seen } = store().getState();
+  return hasNews(thread, threads, seen);
 }
 
 export const threadMenuModule: UiModule = {
@@ -28,12 +34,13 @@ export const threadMenuModule: UiModule = {
     });
     ui.threadMenuItem({
       id: "read",
-      title: (thread) => (isUnread(thread, store().getState().seen) ? "Mark as read" : "Mark as unread"),
+      title: (thread) => (unread(thread) ? "Mark as read" : "Mark as unread"),
       order: 30,
       group: "read",
-      when: (thread) => !thread.archived && !thread.parent && Boolean(thread.last_turn_at),
+      when: (thread) =>
+        !thread.archived && !thread.parent && withQuestions(thread, store().getState().threads).some((each) => each.last_turn_at),
       run: (thread) => {
-        if (isUnread(thread, store().getState().seen)) store().markRead(thread.id);
+        if (unread(thread)) store().markRead(thread.id);
         else store().markUnread(thread.id);
       },
     });

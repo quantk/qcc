@@ -9,6 +9,7 @@ import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
 import { tabsOf } from "../../state/openTabs";
 import { openFindings, prereviewStatus } from "../../state/prereview";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
+import { REVIEWS_VIEW } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
 import { DiffStat, EmptyState, PanelToggle, useChanges } from "../../ui/kit";
@@ -26,8 +27,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-
-export const REVIEWS_VIEW = "reviews";
 
 /** Coming back to a review finds what was looked at in it. */
 const left = new Map<ThreadId, ReviewPane>();
@@ -109,16 +108,17 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
   const moved = now && now.state === "open" && now.head !== review.head && thread.environment?.state === "ready";
   return (
     <>
-      <header className="flex min-h-header flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2">
-        <Button variant="ghost" size="sm" onClick={() => store().openView(REVIEWS_VIEW)}>
+      {/* One line down to where the tree goes. The widths leave room for one more button with a label. */}
+      <header className="flex min-h-header flex-none items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2 @max-[759px]/review:flex-wrap">
+        <Button variant="ghost" size="sm" className="flex-none" onClick={() => store().openView(REVIEWS_VIEW)}>
           <ArrowLeftIcon /> Reviews
         </Button>
         <div className="min-w-0 flex-1 basis-60">
           <h1 className="truncate text-sm font-semibold" title={review.title}>
             {review.title}
           </h1>
-          <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-meta text-muted-foreground">
-            <span className="truncate">{[review.label, review.repository, review.author].join(" · ")}</span>
+          <p className="flex min-w-0 items-center gap-x-1.5 text-meta text-muted-foreground">
+            <span className="truncate" title={review.repository}>{[review.label, review.repository, review.author].join(" · ")}</span>
             {now?.summary.checks && (
               <>
                 <span aria-hidden>·</span>
@@ -266,6 +266,10 @@ function Change(props: {
     if (wide) diff.current?.top();
   }, [wide]);
   const files = changes?.files ?? [];
+  const count = changes?.files.length;
+  useEffect(() => {
+    if (count !== undefined) store().noteReviewSize(thread.id, { head: review.head, files: count });
+  }, [thread.id, review.head, count]);
   const mark = useCallback(
     (path: string, on: boolean) => {
       diff.current?.fold(path, on);

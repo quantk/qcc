@@ -3,7 +3,7 @@
 // phone's bar has room for: then the last tab is "More", a list of the rest.
 
 /** What fills a phone's one column. */
-export type PhoneScreen = { kind: "list" } | { kind: "thread"; id: string } | { kind: "view"; id: string };
+export type PhoneScreen = { kind: "list"; reviews?: boolean } | { kind: "thread"; id: string } | { kind: "view"; id: string };
 
 export const THREADS_TAB = "threads";
 export const MORE_TAB = "more";
@@ -25,9 +25,9 @@ export function phoneTabs(views: readonly string[], max = MAX_TABS): PhoneTabs {
   return { shown: views.slice(0, room), more: views.slice(room) };
 }
 
-/** The tab lit for what is on screen; none inside a thread or on a screen without a tab (Metrics). */
+/** The tab lit for what is on screen; none inside a thread, over the started reviews or on a screen without a tab (Metrics). */
 export function activeTab(screen: PhoneScreen, tabs: PhoneTabs): string | null {
-  if (screen.kind === "list") return THREADS_TAB;
+  if (screen.kind === "list") return screen.reviews ? null : THREADS_TAB;
   if (screen.kind === "thread") return null;
   if (tabs.shown.includes(screen.id)) return screen.id;
   if (tabs.more.includes(screen.id)) return MORE_TAB;

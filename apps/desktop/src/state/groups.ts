@@ -1,6 +1,7 @@
 import type { Project, Thread } from "../api/protocol.gen";
-import { type Seen, isUnread } from "./reads";
-import { type TreeRow, attentionOf, threadGroups } from "./selectors";
+import type { Seen } from "./reads";
+import { ALL_ARCHIVED, REVIEW_GROUPS, type TreeRow, threadGroups } from "./selectors";
+import { hasNews, rowTone, threadsIn } from "./startedReviews";
 
 export type GroupSummary = {
   threads: number;
@@ -11,14 +12,15 @@ export type GroupSummary = {
   unread: number;
 };
 
-export function groupSummary(threads: readonly Thread[], seen: Seen): GroupSummary {
+/** `all`: to count a review by its questions too. */
+export function groupSummary(threads: readonly Thread[], seen: Seen, all: Readonly<Record<string, Thread>> = {}): GroupSummary {
   const summary: GroupSummary = { threads: threads.length, waiting: 0, active: 0, failed: 0, unread: 0 };
   for (const thread of threads) {
-    const attention = attentionOf(thread);
-    if (attention === "waiting") summary.waiting++;
-    else if (attention === "active") summary.active++;
-    else if (attention === "failed") summary.failed++;
-    else if (attention === "idle" && isUnread(thread, seen)) summary.unread++;
+    const { tone } = rowTone(thread, all, seen);
+    if (tone === "waiting") summary.waiting++;
+    else if (tone === "running") summary.active++;
+    else if (tone === "failed") summary.failed++;
+    else if (hasNews(thread, all, seen)) summary.unread++;
   }
   return summary;
 }
@@ -53,7 +55,12 @@ export function withFolded(folded: ReadonlySet<string>, keys: readonly string[],
 
 /** Archived and plugin threads count too, so a fold is not forgotten while its threads are out of view. */
 export function groupKeys(threads: Readonly<Record<string, Thread>>, projects: readonly Project[]): Set<string> {
-  return new Set(threadGroups(Object.values(threads), threads, projects).map((group) => group.key));
+  return new Set(
+    [
+      ...threadGroups(Object.values(threads), threads, projects),
+      ...threadGroups(threadsIn("reviews", threads), threads, projects, ALL_ARCHIVED, REVIEW_GROUPS),
+    ].map((group) => group.key),
+  );
 }
 
 export function pruneFolded(folded: ReadonlySet<string>, existing: ReadonlySet<string>): Set<string> {

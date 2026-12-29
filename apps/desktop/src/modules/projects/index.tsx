@@ -4,7 +4,7 @@ import { ArchiveIcon, FolderPlusIcon, Settings2Icon } from "lucide-react";
 
 import type { ThreadId } from "../../api/protocol.gen";
 import { baseName, plural } from "../../util/format";
-import { showsArchived } from "../../state/selectors";
+import { showsAllArchived, showsArchived } from "../../state/selectors";
 import { store } from "../../state/store";
 import { type UiModule, ui } from "../../ui/registry";
 import { MoveThreadDialog } from "./MoveThreadDialog";
@@ -46,7 +46,7 @@ export const projectsModule: UiModule = {
       id: "group-archived",
       order: 5,
       // With every group's archived threads shown, the global toggle is the one to use.
-      when: (group) => group.archived > 0 && !store().getState().archivedShown.all,
+      when: (group) => group.archived > 0 && !showsAllArchived(store().getState().archivedShown, group.key),
       pressed: (group) => showsArchived(store().getState().archivedShown, group.key),
       label: (group) =>
         `${showsArchived(store().getState().archivedShown, group.key) ? "Hide" : "Show"} ${plural(group.archived, "archived thread")} here`,

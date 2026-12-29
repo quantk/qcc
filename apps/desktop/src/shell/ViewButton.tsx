@@ -1,7 +1,7 @@
 import { AppWindowIcon } from "lucide-react";
 
 import { store } from "../state/store";
-import { CountBadge } from "../ui/badges";
+import { CornerMark, CountBadge, badgeLines } from "../ui/badges";
 import { BlockMenu } from "../ui/blocks";
 import { type AppBlock, type ViewBadge, useUi } from "../ui/registry";
 import { openViewCommand } from "../ui/views";
@@ -41,6 +41,7 @@ function ViewButtonBody({
 }) {
   const shortcut = useUi((snapshot) => snapshot.commands.find((command) => command.id === openViewCommand(view.id))?.shortcut);
   const Icon = view.icon ?? AppWindowIcon;
+  const lines = badgeLines(badge);
   return (
     <BlockMenu block={view} render={<span className="contents" />}>
       <Tooltip>
@@ -49,7 +50,7 @@ function ViewButtonBody({
             <Button
               variant="ghost"
               size="icon"
-              aria-label={badge ? `${view.title}: ${badge.label}` : view.title}
+              aria-label={lines.length > 0 ? `${view.title}: ${lines.join(". ")}` : view.title}
               aria-current={current ? "page" : undefined}
               className={cn(
                 "relative text-muted-foreground hover:bg-card hover:text-foreground",
@@ -61,13 +62,18 @@ function ViewButtonBody({
         >
           <Icon />
           {badge && badge.count > 0 && <CountBadge count={badge.count} attention={badge.tone === "attention"} />}
+          {badge?.mark && <CornerMark tone={badge.mark.tone} />}
         </TooltipTrigger>
         <TooltipContent side={side} className="flex-col items-start gap-0.5">
           <span className="flex items-center gap-2">
             {view.title}
             {shortcut && <Kbd>{shortcut}</Kbd>}
           </span>
-          {badge && <span className="opacity-70">{badge.label}</span>}
+          {lines.map((line) => (
+            <span key={line} className="opacity-70">
+              {line}
+            </span>
+          ))}
         </TooltipContent>
       </Tooltip>
     </BlockMenu>

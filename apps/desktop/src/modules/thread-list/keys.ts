@@ -5,12 +5,13 @@ import { store } from "../../state/store";
 import { goToWaitingCard } from "../../state/timelineCursor";
 import { listPrefs, listedThreads, nextWaiting, threadFrom } from "../../state/threadList";
 import type { UiRegistry } from "../../ui/registry";
+import { sidebarModeNow } from "../../ui/sidebarMode";
 import { currentZone, focusRow, listRows, selectedRow } from "../vim/dom";
 import { toMain } from "../vim/keys";
 
 const HALF_PAGE = 8;
 
-const listed = () => listedThreads(store().getState(), listPrefs.get());
+const listed = () => listedThreads(store().getState(), sidebarModeNow(), listPrefs.get());
 
 function step(by: number): void {
   const { selected } = store().getState();

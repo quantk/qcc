@@ -3,6 +3,7 @@ import { type ComponentType, useState } from "react";
 
 import { MORE_TAB, THREADS_TAB, type PhoneTabs as Tabs, type TabPress, tabPress } from "../state/phoneTabs";
 import { store } from "../state/store";
+import { CornerMark, badgeLines } from "../ui/badges";
 import type { AppBlock, ViewBadge } from "../ui/registry";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -95,12 +96,13 @@ type TabProps = {
 };
 
 function Tab({ title, icon: Icon, active, onPress, badge }: TabProps) {
+  const lines = badgeLines(badge ?? null);
   const count = badge && badge.count > 0 ? (badge.count > 99 ? "99+" : String(badge.count)) : null;
   return (
     <button
       type="button"
       aria-current={active ? "page" : undefined}
-      aria-label={badge ? `${title}: ${badge.label}` : title}
+      aria-label={lines.length > 0 ? `${title}: ${lines.join(". ")}` : title}
       className={cn(
         "flex min-h-touch min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-none border-0 bg-transparent px-0.5 pt-1.5 pb-1 text-count leading-tight",
         "transition-colors duration-(--motion-fast)",
@@ -121,6 +123,7 @@ function Tab({ title, icon: Icon, active, onPress, badge }: TabProps) {
             {count}
           </span>
         )}
+        {badge?.mark && <CornerMark tone={badge.mark.tone} />}
       </span>
       <span className={cn("max-w-full truncate", active && "font-medium")}>{title}</span>
     </button>

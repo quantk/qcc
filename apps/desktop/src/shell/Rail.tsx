@@ -1,7 +1,8 @@
-import { PlusIcon, SearchIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, SearchIcon } from "lucide-react";
 
 import { useApp } from "../state/store";
 import { useUi } from "../ui/registry";
+import { leaveReviews } from "../ui/sidebarMode";
 import { SidebarToggle } from "./SidebarToggle";
 import { useScreens } from "./useScreens";
 import { ViewButton } from "./ViewButton";
@@ -16,7 +17,7 @@ export function Rail() {
   const railItems = useUi((snapshot) => snapshot.rail);
   const footItems = useUi((snapshot) => snapshot.sidebarFoot);
   const connected = useApp((state) => state.daemon.status === "connected");
-  const { top, bottom, current } = useScreens();
+  const { top, bottom, current, mode } = useScreens();
 
   return (
     <TooltipProvider delay={300}>
@@ -66,6 +67,25 @@ export function Rail() {
               <ViewButton key={view.id} view={view} current={view.id === current} side="right" />
             ))}
           </nav>
+        )}
+        {/* Last, so no icon moves when it comes. */}
+        {mode === "reviews" && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:bg-card hover:text-foreground"
+                  onClick={leaveReviews}
+                  aria-label="Back to the threads"
+                />
+              }
+            >
+              <ArrowLeftIcon />
+            </TooltipTrigger>
+            <TooltipContent side="right">Back to the threads</TooltipContent>
+          </Tooltip>
         )}
         <span className="flex-1" />
         {footItems.map((item) => item.rail && <item.rail key={item.id} />)}

@@ -79,11 +79,13 @@ import { type History, type Place, type TabPlace, amend, settle, startHistory, s
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
 import { REVIEW_AGENT, type ReviewAgent } from "./reviewQuestions";
+import { REVIEWS_VIEW, type ReviewSize, isOfReview, withQuestions } from "./startedReviews";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
 import {
   type ArchivedShown,
+  REVIEW_GROUPS,
   findProvider,
   toggleGroupArchived,
   projectGroupKey,
@@ -104,6 +106,7 @@ const SEEN = "qcc.seen";
 const COLLAPSED = "qcc.collapsed-families";
 const FOLDED_GROUPS = "qcc.collapsed-groups";
 const ARCHIVED_GROUPS = "qcc.archived-groups";
+const REVIEW_SIZES = "qcc.review-sizes";
 const SIDE_PANEL = "qcc.side-panel";
 const PANEL_TABS = "qcc.panel-tabs";
 /** Of the versions that had these tabs over the conversation. */
@@ -184,6 +187,16 @@ function readStringSet(key: string): ReadonlySet<string> {
   return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
 }
 
+function readReviewSizes(): Readonly<Record<ThreadId, ReviewSize>> {
+  const saved = readJson(REVIEW_SIZES);
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+  return Object.fromEntries(
+    Object.entries(saved as Record<string, Partial<ReviewSize> | null>).filter(
+      (entry): entry is [string, ReviewSize] => typeof entry[1]?.head === "string" && typeof entry[1].files === "number",
+    ),
+  );
+}
+
 /** Asked once per provider and connection. */
 export type ProviderList<T> = { loading: boolean; items: readonly T[]; error: string | null };
 export type ModelList = ProviderList<ModelInfo>;
@@ -234,6 +247,8 @@ export type AppState = {
    * column shows what was gone to, even the thread it showed before the list.
    */
   visits: number;
+  /** Counts the times something asked for the thread list, which a phone shows as a screen of its own. */
+  listAsked: number;
   /** Threads whose children the sidebar folds under them. */
   collapsed: ReadonlySet<ThreadId>;
   /** `ThreadGroup.key`s of folded sidebar groups. */
@@ -241,6 +256,8 @@ export type AppState = {
   /** Whether the sidebar lists archived threads: in every group (for this window only), or in
    *  the groups picked by `ThreadGroup.key` (remembered). */
   archivedShown: ArchivedShown;
+  /** The number of files of each review opened in this window. */
+  reviewSizes: Readonly<Record<ThreadId, ReviewSize>>;
   sidePanel: SidePanel;
   /** The tabs of each thread's side panel. */
   threadTabs: tabs.TabsByThread;
@@ -313,9 +330,11 @@ export class AppStore {
     seen: readSeen() ?? {},
     history: startHistory,
     visits: 0,
+    listAsked: 0,
     collapsed: readStringSet(COLLAPSED),
     foldedGroups: readStringSet(FOLDED_GROUPS),
     archivedShown: { all: false, groups: readStringSet(ARCHIVED_GROUPS) },
+    reviewSizes: readReviewSizes(),
     sidePanel: readSidePanel(this.startingView.sidePanelWidth),
     threadTabs: readPanelTabs(this.startingView.blockLayout),
     sidebarWidth: this.startingView.sidebarWidth,
@@ -538,7 +557,7 @@ export class AppStore {
 
   seeSelected = () => {
     const thread = this.state.selected ? this.state.threads[this.state.selected] : undefined;
-    if (thread && windowInView()) this.setSeen(markSeen(this.state.seen, thread));
+    if (thread && windowInView()) this.markRead(thread.id);
   };
 
   private setSeen(seen: Seen) {
@@ -549,12 +568,16 @@ export class AppStore {
 
   markUnread = (threadId: ThreadId) => {
     const thread = this.state.threads[threadId];
-    if (thread) this.setSeen(markUnseen(this.state.seen, thread));
+    if (!thread) return;
+    const latest = withQuestions(thread, this.state.threads).reduce((last, each) =>
+      (each.last_turn_at ?? 0) > (last.last_turn_at ?? 0) ? each : last,
+    );
+    this.setSeen(markUnseen(this.state.seen, latest));
   };
 
   markRead = (threadId: ThreadId) => {
     const thread = this.state.threads[threadId];
-    if (thread) this.setSeen(markSeen(this.state.seen, thread));
+    if (thread) this.setSeen(withQuestions(thread, this.state.threads).reduce(markSeen, this.state.seen));
   };
 
   private fold(threadId: ThreadId, events: readonly ThreadEvent[]) {
@@ -1108,8 +1131,17 @@ export class AppStore {
     this.set({ foldedGroups: folded });
   };
 
-  showAllArchived = (all: boolean) => {
-    this.set({ archivedShown: { ...this.state.archivedShown, all } });
+  showAllArchived = (shown: boolean, ofReviews = false) => {
+    this.set({ archivedShown: { ...this.state.archivedShown, [ofReviews ? "allReviews" : "all"]: shown } });
+  };
+
+  noteReviewSize = (threadId: ThreadId, size: ReviewSize) => {
+    const known = this.state.reviewSizes[threadId];
+    if (known?.head === size.head && known.files === size.files) return;
+    const live = Object.entries(this.state.reviewSizes).filter(([id]) => this.state.threads[id] && !this.state.threads[id].archived);
+    const reviewSizes = { ...Object.fromEntries(live), [threadId]: size };
+    saveJson(REVIEW_SIZES, reviewSizes);
+    this.set({ reviewSizes });
   };
 
   toggleArchivedInGroup = (key: string) => {
@@ -1133,12 +1165,28 @@ export class AppStore {
     this.go({ thread: null, view }, true);
   };
 
-  /** The tab a place showed is opened again if it was closed since. */
+  /** On a phone; beside the list there is nothing to do. */
+  showList = () => this.set({ listAsked: this.state.listAsked + 1 });
+
   navigate = (by: -1 | 1) => {
     const next = step(amend(this.state.history, this.here()), by);
     if (!next) return;
     this.set({ history: next.history });
-    const { place } = next;
+    this.goBackTo(next.place, false);
+  };
+
+  /** To the last place visited that is `wanted`, as a new step; whether there is one. */
+  revisit = (wanted: (place: Place) => boolean): boolean => {
+    const { places, index } = settle(this.state.history, this.here());
+    const place = places.slice(0, index + 1).findLast(wanted);
+    if (!place) return false;
+    this.set({ history: { places, index } });
+    this.goBackTo(place, true);
+    return true;
+  };
+
+  /** The tab a place showed is opened again if it was closed since. */
+  private goBackTo(place: Place, record: boolean) {
     if (place.thread !== null && place.tab !== undefined) {
       const { thread, tab, centre = null, panel } = place;
       const { threadTabs } = this.state;
@@ -1155,8 +1203,8 @@ export class AppStore {
         this.showPanel(panel);
       }
     }
-    this.go(place, false);
-  };
+    this.go(place, record);
+  }
 
   private go(place: Place, record: boolean) {
     this.set({ visits: this.state.visits + 1 });
@@ -1666,7 +1714,8 @@ export class AppStore {
     if (result) {
       this.mergeThreads([result.thread]);
       // Moved into a folded project it would vanish; unfold it so it is seen landing.
-      if (project && this.state.foldedGroups.has(projectGroupKey(project))) this.foldGroups([projectGroupKey(project)], false);
+      const key = project && (isOfReview(result.thread, this.state.threads) ? REVIEW_GROUPS : "") + projectGroupKey(project);
+      if (key && this.state.foldedGroups.has(key)) this.foldGroups([key], false);
     }
   }
 
@@ -1674,6 +1723,7 @@ export class AppStore {
    * Archives the whole subtree. Threads that stayed (refused, or kept for a refusal
    * under them) come back with the reason for the user to confirm with `force`.
    * `stopTerminals`: the user was told of what runs in their terminals and would end.
+   * From a review that goes while it is open, the window goes to the other reviews.
    */
   async archive(threadId: ThreadId, force: boolean, stopTerminals = false): Promise<Stayed[] | null> {
     const progress = this.nextSubscription++;
@@ -1687,7 +1737,14 @@ export class AppStore {
         progress,
         ...(stopTerminals && { stop_terminals: true }),
       });
-      this.mergeThreads([result.thread, ...(result.archived ?? [])]);
+      const changed = [result.thread, ...(result.archived ?? [])];
+      this.mergeThreads(changed);
+      const gone = changed.filter((thread) => thread.archived);
+      if (gone.some((thread) => thread.review) && gone.some((thread) => thread.id === this.state.selected)) {
+        const fromList = this.state.shown === null;
+        this.openView(REVIEWS_VIEW);
+        if (fromList) this.showList();
+      }
       return stayedAfter(result, this.state.threads);
     } catch (error) {
       this.fail(error);

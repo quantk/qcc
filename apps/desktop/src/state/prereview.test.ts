@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { Finding, PrereviewState, Thread, ThreadPrereview } from "../api/protocol.gen";
 import {
-  arrangeNotes,
   dismissedFindings,
   emptyVerdict,
   fileFindings,
-  findingsInDiff,
   kindLabel,
   openFindings,
   prereviewPhase,
@@ -74,7 +72,7 @@ describe("prereviewStatus", () => {
 });
 
 describe("findings", () => {
-  it("are shown until they are put aside or hidden", () => {
+  it("are open until they are put aside", () => {
     const [a, b, outside, nowhere] = [
       finding("a"),
       finding("b"),
@@ -84,8 +82,6 @@ describe("findings", () => {
     const all = prereview([a, b, outside, nowhere], { dismissed: [b, finding("old")] });
     expect(openFindings(all).map(({ id }) => id)).toEqual(["a", "outside", "nowhere"]);
     expect(dismissedFindings(all).map(({ id }) => id)).toEqual(["b"]);
-    expect(findingsInDiff(all).map(({ id }) => id)).toEqual(["a"]);
-    expect(findingsInDiff({ ...all, hidden: true })).toEqual([]);
     expect(openFindings(null)).toEqual([]);
   });
 
@@ -97,9 +93,9 @@ describe("findings", () => {
       finding("3", { place: elsewhere }),
       finding("4", { place: null }),
     ]);
-    expect([...files]).toEqual([
-      ["a.rs", { count: 2, severity: "high" }],
-      ["b.rs", { count: 1, severity: "medium" }],
+    expect([...files].map(([path, { count, worst }]) => [path, count, worst.id])).toEqual([
+      ["a.rs", 2, "2"],
+      ["b.rs", 1, "3"],
     ]);
   });
 
@@ -112,27 +108,6 @@ describe("findings", () => {
   it("say how far nothing goes", () => {
     expect(emptyVerdict({ head: "a", at: 1, unchecked: ["the tests"] })).toContain("below");
     expect(emptyVerdict({ head: "a", at: 1 })).toContain("did not say");
-  });
-});
-
-describe("arrangeNotes", () => {
-  const question = (id: string, about?: string) =>
-    ({ id, question: { head: "abc", ...(about ? { finding: { id: about, title: about } } : {}) } }) as Thread;
-  const names = (...args: Parameters<typeof arrangeNotes>) =>
-    arrangeNotes(...args).map((note) =>
-      note.kind === "finding" ? note.finding.id : note.kind === "question" ? note.question.id : "field",
-    );
-
-  it("puts a question under its finding, and one whose finding is not shown with the others", () => {
-    const questions = [question("q1"), question("q2", "b"), question("q3", "gone"), question("q4", "b")];
-    expect(names([finding("a"), finding("b")], questions, null)).toEqual(["a", "b", "q2", "q4", "q1", "q3"]);
-  });
-
-  it("opens the field where the answer will stand", () => {
-    const findings = [finding("a"), finding("b")];
-    expect(names(findings, [question("q", "a")], { finding: "a" })).toEqual(["a", "q", "field", "b"]);
-    expect(names(findings, [], {})).toEqual(["a", "b", "field"]);
-    expect(names([], [], { finding: "a" })).toEqual(["field"]);
   });
 });
 

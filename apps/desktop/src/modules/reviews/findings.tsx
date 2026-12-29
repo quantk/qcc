@@ -1,14 +1,16 @@
 // What the pre-review pointed out: the marks it is known by, and its row under the lines of the diff.
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CircleHelpIcon, InfoIcon, MessageCircleQuestionIcon, OctagonAlertIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { CheckIcon, CircleHelpIcon, InfoIcon, MessageCircleQuestionIcon, OctagonAlertIcon, RotateCcwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 
-import type { Finding, Severity } from "../../api/protocol.gen";
+import type { Finding, Severity, Thread } from "../../api/protocol.gen";
 import { linesLabel } from "../../state/codePlace";
+import { isLive, talkState } from "../../state/findingTalks";
 import { kindLabel, plainTitle, severityLabel } from "../../state/prereview";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { Markdown } from "../../ui/kit";
 import { NoteCard, NoteHead } from "../changes/review";
 import { Quote } from "./QuestionCard";
+import { FindingTalk, FoldButton, StateBadge } from "./talk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,11 +21,12 @@ const SEVERITY = {
   low: { icon: InfoIcon, tone: "text-muted-foreground" },
 } as const;
 
-export function SeverityIcon({ severity, label, className }: { severity: Severity; label: string; className?: string }) {
+/** Without a `label` it is named by what it stands in. */
+export function SeverityIcon({ severity, label, className }: { severity: Severity; label?: string; className?: string }) {
   const { icon: Icon, tone } = SEVERITY[severity];
   return (
     <span className="flex-none" title={label}>
-      <Icon aria-label={label} className={cn("size-3.5", tone, className)} />
+      <Icon aria-label={label} aria-hidden={!label} className={cn("size-3.5", tone, className)} />
     </span>
   );
 }
@@ -49,64 +52,86 @@ export function SeenMark({ finding }: { finding: Finding }) {
   );
 }
 
+/** What was found, and under it what the user asked about it: one card, one conversation. */
 export function FindingCard(props: {
+  review: Thread;
   finding: Finding;
+  questions: readonly Thread[];
   standing: Standing;
-  flashed: boolean;
+  dismissed: boolean;
+  goneTo: string | null;
   opened: boolean;
   open: (opened: boolean) => void;
   ask: () => void;
-  dismiss: () => void;
+  dismiss: (dismissed: boolean) => void;
+  onDone: () => void;
+  memory: Map<string, unknown>;
 }) {
-  const { finding, standing, flashed, opened, open } = props;
+  const { review, finding, questions, standing, dismissed, goneTo, opened, open, ask, dismiss, onDone, memory } = props;
   const { place } = finding;
   const moved = place && standing.at !== "lines";
   const lines = place && linesLabel(place.lines);
+  const state = talkState(questions);
+  const title = plainTitle(finding);
+  const here = goneTo === finding.id || questions.some(({ id }) => id === goneTo);
   return (
-    <NoteCard id={finding.id} flashed={flashed}>
+    <NoteCard id={finding.id} settled={!opened && state === "done"} flashed={here}>
       <NoteHead>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-expanded={opened}
-          title={opened ? "Fold the finding" : "Show what the agent says"}
-          aria-label={opened ? "Fold the finding" : "Show what the agent says"}
-          onClick={() => open(!opened)}
-        >
-          {opened ? <ChevronDownIcon /> : <ChevronRightIcon />}
-        </Button>
+        <FoldButton opened={opened} open={open} what="the finding" />
         <SeverityBadge severity={finding.severity} />
+        {dismissed && (
+          <Badge variant="secondary" title="It stays here until you are done with what you asked about it">
+            Dismissed
+          </Badge>
+        )}
         {isOutdated(standing) && (
           <Badge variant="outline" title="The change moved on since the pre-review: these lines are no longer in it">
             Outdated
           </Badge>
         )}
-        <button
-          type="button"
-          className="min-w-24 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-foreground"
-          title={plainTitle(finding)}
-          onClick={() => open(!opened)}
-        >
-          {plainTitle(finding)}
-        </button>
-        <span className="min-w-0 truncate @max-[899px]/review:hidden">
-          {["Pre-review", kindLabel(finding), ...(finding.seen ? [] : ["a guess"])].filter(Boolean).join(" · ")}
-        </span>
-        <Button variant="ghost" size="xs" title="Ask the agent about this finding" onClick={props.ask}>
-          <MessageCircleQuestionIcon /> Ask
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          title="Dismiss: it goes from the code, and can be brought back on the Pre-review screen"
-          aria-label="Dismiss the finding"
-          onClick={props.dismiss}
-        >
-          <XIcon />
-        </Button>
+        {opened ? (
+          <span className="min-w-0 flex-1 truncate">{origin(finding)}</span>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-foreground"
+              title={title}
+              onClick={() => open(true)}
+            >
+              {title}
+            </button>
+            {state ? <StateBadge state={state} /> : <span className="min-w-0 truncate @max-[899px]/review:hidden">{origin(finding)}</span>}
+          </>
+        )}
+        {dismissed ? (
+          <Button variant="ghost" size="xs" title="Take the finding back" onClick={() => dismiss(false)}>
+            <RotateCcwIcon /> Bring back
+          </Button>
+        ) : (
+          <>
+            <Button variant="ghost" size="xs" title="Ask the agent about this finding" onClick={ask}>
+              <MessageCircleQuestionIcon /> Ask
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title={
+                isLive(state)
+                  ? "Dismiss the finding: it goes from the code once the conversation about it is over"
+                  : "Dismiss the finding: it goes from the code, and can be brought back on the Pre-review screen"
+              }
+              aria-label="Dismiss the finding"
+              onClick={() => dismiss(true)}
+            >
+              <XIcon />
+            </Button>
+          </>
+        )}
       </NoteHead>
       {opened && (
-        <div className="flex min-w-0 flex-col gap-1.5 pb-0.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <p className="font-medium wrap-anywhere">{title}</p>
           {finding.text && <Markdown text={finding.text} />}
           {place && moved && (
             <>
@@ -117,8 +142,21 @@ export function FindingCard(props: {
           <span className="text-meta text-muted-foreground">
             <SeenMark finding={finding} />
           </span>
+          <FindingTalk
+            review={review}
+            finding={finding}
+            questions={questions}
+            field
+            goneTo={goneTo}
+            memory={memory}
+            onDone={onDone}
+            onDelete={() => open(true)}
+          />
         </div>
       )}
     </NoteCard>
   );
 }
+
+const origin = (finding: Finding): string =>
+  ["Pre-review", kindLabel(finding), ...(finding.seen ? [] : ["a guess"])].filter(Boolean).join(" · ");

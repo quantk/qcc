@@ -4,13 +4,14 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CodePlace, Finding, Thread, ThreadId } from "../../api/protocol.gen";
-import { askDraft, moveAskDraft, setAskDraft, useAskDraft } from "../../state/askDrafts";
+import { askDraft, moveAskDraft, setAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import type { ChangesState, ThreadChangesReader } from "../../state/changes";
 import { shownDiffs } from "../../state/changes";
 import { type LineRange, placeOf } from "../../state/codePlace";
 import type { DiffFile } from "../../state/diff";
 import { shownFile } from "../../state/diffRows";
-import { type Noted, arrangeNotes, askedOf, findingsInDiff, isDismissed, isElsewhere, openFindings, plainTitle } from "../../state/prereview";
+import { type Noted, type Talks, arrangeNotes, isShown, opensByItself, pressingQuestion, settledQuestions, talkState, talksOf } from "../../state/findingTalks";
+import { isDismissed, isElsewhere } from "../../state/prereview";
 import { type Standing, noteStanding } from "../../state/questionPlaces";
 import { questionsOf } from "../../state/reviewQuestions";
 import { store, useApp } from "../../state/store";
@@ -21,6 +22,7 @@ import type { LineSelect } from "../changes/useLineSelect";
 import { AskField, focusAskField } from "./AskField";
 import { FindingCard } from "./findings";
 import { QuestionCard } from "./QuestionCard";
+import { FindingTalk } from "./talk";
 
 const FLASH_MS = 1600;
 /** Lines kept in view over a question gone to, when it is about more of them. */
@@ -28,10 +30,7 @@ const LINES_OVER = 8;
 
 const pathOf = (note: Note): string => note.place?.path ?? "";
 
-/** The field, among the notes of the diff. */
-const DRAFT = "draft";
-
-type Note = Noted & { id: string; standing: Standing; place: CodePlace | null | undefined };
+type Note = Noted & { standing: Standing; place: CodePlace | null | undefined };
 
 /** The two things to look at in a review. */
 export type ReviewPane = "prereview" | "diff";
@@ -44,14 +43,25 @@ export type Notes = {
   questions: readonly Thread[];
   standings: ReadonlyMap<ThreadId, Standing>;
   go: (question: Thread) => void;
+  links: FindingLinks;
+};
+
+/** What the Pre-review screen does with a finding. */
+export type FindingLinks = {
+  /** Shows the finding under its lines in the diff. */
   goToFinding: (finding: Finding) => void;
   askAbout: (finding: Finding) => void;
+  dismiss: (finding: Finding, dismissed: boolean) => void;
   /** Where the finding is in the change as it is now. */
   standingIn: (finding: Finding) => Standing;
-  /** Questions about a finding that has no place in the diff, and their field. */
-  under: (finding: Finding) => ReactNode;
-  /** The question gone to on the Pre-review screen, anew each time. */
-  target: { id: string } | null;
+  /** What the user asked about each. */
+  talks: Talks;
+  /** To the conversation about the finding, wherever it stands. */
+  goToTalk: (finding: Finding) => void;
+  /** The conversation itself, of a finding the diff has no place for. */
+  talkIn: (finding: Finding) => ReactNode;
+  /** The finding or question gone to a moment ago. */
+  goneTo: string | null;
 };
 
 export function useNotes(props: {
@@ -65,8 +75,8 @@ export function useNotes(props: {
   const threads = useApp((app) => app.threads);
   const questions = useMemo(() => questionsOf(threads, thread.id), [threads, thread.id]);
   const draft = useAskDraft(thread.id);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [target, setTarget] = useState<{ id: string } | null>(null);
+  // What the user folded or unfolded; the rest is as it comes.
+  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [memory] = useState(() => new Map<string, unknown>());
   const [flashed, setFlashed] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -78,47 +88,45 @@ export function useNotes(props: {
   }, []);
 
   const { prereview } = thread;
-  // One gone to is shown even while the findings are hidden.
+  // One gone to is shown even while the findings are hidden, or after it was dismissed.
   const [peeked, setPeeked] = useState<string | null>(null);
   const hidden = prereview?.hidden ?? false;
   useEffect(() => setPeeked(null), [hidden]);
-  const inDiff = useMemo(() => {
-    if (!hidden) return findingsInDiff(prereview);
-    return openFindings(prereview).filter((finding) => finding.id === peeked && !isElsewhere(finding));
-  }, [prereview, hidden, peeked]);
-  const elsewhere = useMemo(() => new Set(openFindings(prereview).filter(isElsewhere).map(({ id }) => id)), [prereview]);
+  const talks = useMemo(() => talksOf(questions), [questions]);
+  const reported = useMemo(() => new Map(prereview?.report?.findings?.map((finding) => [finding.id, finding])), [prereview]);
 
   // A place never changes for a question, or for a finding of one result; their threads do with
   // every word an agent says.
   const known = useRef<{ state: ChangesState; standings: Map<string, Standing> }>({ state, standings: new Map() });
   const found = prereview?.report?.at;
   const asking = draft !== null;
-  const { place: draftPlace, finding: draftFinding } = draft ?? {};
-  const all = useMemo(() => {
+  const draftPlace = draft?.place;
+  const { notes, standings } = useMemo(() => {
     if (known.current.state !== state) known.current = { state, standings: new Map() };
-    const { standings } = known.current;
     const once = (key: string, find: () => Standing) => {
-      const standing = standings.get(key) ?? find();
-      standings.set(key, standing);
+      const standing = known.current.standings.get(key) ?? find();
+      known.current.standings.set(key, standing);
       return standing;
     };
-    return arrangeNotes(inDiff, questions, asking ? { finding: draftFinding?.id } : null).map((noted): Note => {
+    const ofFinding = (finding: Finding) => once(`${finding.id} ${found}`, () => noteStanding(state, finding.place, finding));
+    const ofQuestion = ({ id, question }: Thread) => {
+      const about = question?.finding && reported.get(question.finding.id);
+      return about ? ofFinding(about) : once(id, () => noteStanding(state, question?.place, question?.finding));
+    };
+    const notes = arrangeNotes({ prereview, questions, peeked, asking }).map((noted): Note => {
       switch (noted.kind) {
-        case "finding": {
-          const { id, place } = noted.finding;
-          return { ...noted, id, place, standing: once(`${id} ${found}`, () => noteStanding(state, place)) };
-        }
+        case "finding":
+          return { ...noted, place: noted.finding.place, standing: ofFinding(noted.finding) };
         case "question": {
-          const { id, question } = noted.question;
-          return { ...noted, id, place: question?.place, standing: once(id, () => noteStanding(state, question?.place, question?.finding)) };
+          const first = noted.questions[0]!;
+          return { ...noted, place: first.question?.place, standing: ofQuestion(first) };
         }
         case "draft":
-          return { ...noted, id: DRAFT, place: draftPlace, standing: noteStanding(state, draftPlace, draftFinding) };
+          return { ...noted, place: draftPlace, standing: noteStanding(state, draftPlace) };
       }
     });
-  }, [inDiff, questions, state, found, asking, draftPlace, draftFinding]);
-  const aboutOf = useCallback((note: Note) => aboutFinding(note, draftFinding?.id), [draftFinding]);
-  const notes = useMemo(() => all.filter((note) => !elsewhere.has(aboutOf(note) ?? "")), [all, elsewhere, aboutOf]);
+    return { notes, standings: new Map(questions.map((question) => [question.id, ofQuestion(question)] as const)) };
+  }, [prereview, reported, questions, peeked, state, found, asking, draftPlace]);
 
   useEffect(() => {
     for (const note of notes) {
@@ -136,40 +144,63 @@ export function useNotes(props: {
     if (unread.length > 0) reader.want([...new Set(unread.map(pathOf))]);
   }, [moved, notes, reader]);
 
-  const open = useCallback((id: string, on: boolean) => {
-    setOpened((before) => {
-      const next = new Set(before);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
+  const open = useCallback((id: string, on: boolean) => setUnfolded((before) => new Map(before).set(id, on)), []);
+  const isOpen = useCallback((id: string, about: readonly Thread[]) => unfolded.get(id) ?? opensByItself(talkState(about)), [unfolded]);
 
   const askAbout = (finding: Finding) => {
-    moveAskDraft(thread.id, finding.place ?? null, true, askedOf(finding));
-    if (!isElsewhere(finding)) goToFinding(finding, false);
+    open(finding.id, true);
+    updateTalkDraft(talkKey(thread.id, finding.id), { focus: true });
+  };
+  const leave = (finding: Finding) => {
+    open(finding.id, false);
+    setPeeked((before) => (before === finding.id ? null : before));
+  };
+  const dismiss = async (finding: Finding, dismissed: boolean) => {
+    if (dismissed) {
+      leave(finding);
+      // Whoever puts the finding aside has read what was said about it.
+      await Promise.all(settledQuestions(talks.get(finding.id) ?? []).map(({ id }) => store().setQuestionDone(id, true)));
+    }
+    await store().setFindingDismissed(thread.id, finding.id, dismissed);
   };
 
   const one = (note: Note): ReactNode => {
     const { id, standing } = note;
-    const shared = { standing, flashed: flashed === id, opened: opened.has(id), open: (on: boolean) => open(id, on) };
     switch (note.kind) {
-      case "finding":
+      case "finding": {
+        const { finding } = note;
         return (
           <FindingCard
             key={id}
-            {...shared}
-            finding={note.finding}
-            ask={() => moveAskDraft(thread.id, note.finding.place ?? null, true, askedOf(note.finding))}
-            dismiss={() => void store().setFindingDismissed(thread.id, id, true)}
+            review={thread}
+            finding={finding}
+            questions={note.questions}
+            standing={standing}
+            dismissed={isDismissed(prereview, id)}
+            goneTo={flashed}
+            opened={isOpen(id, note.questions)}
+            open={(on) => open(id, on)}
+            ask={() => askAbout(finding)}
+            dismiss={(dismissed) => void dismiss(finding, dismissed)}
+            onDone={() => leave(finding)}
+            memory={memory}
           />
         );
-      case "question": {
-        const asked = note.question.question?.finding;
-        const above = asked && (elsewhere.has(asked.id) || inDiff.some((finding) => finding.id === asked.id));
-        const about = asked && !above ? `${plainTitle(asked)}${isDismissed(prereview, asked.id) ? " (dismissed)" : ""}` : undefined;
-        return <QuestionCard key={id} {...shared} question={note.question} about={about} memory={memory} />;
       }
+      case "question":
+        return (
+          <QuestionCard
+            key={id}
+            review={thread}
+            questions={note.questions}
+            gone={note.gone}
+            standing={standing}
+            goneTo={flashed}
+            opened={isOpen(id, note.questions)}
+            open={(on) => open(id, on)}
+            memory={memory}
+          />
+        );
       case "draft":
         return draft && <AskField key={id} thread={thread} draft={draft} />;
     }
@@ -200,17 +231,16 @@ export function useNotes(props: {
       if (note.standing.at !== "lines") continue;
       const { from, to } = note.standing.range;
       into(below, path).add(to);
-      if (note.kind === "question" && note.question.question?.done) continue;
-      if (note.kind === "finding" && !opened.has(note.id)) continue;
+      if (note.kind !== "draft" && !isOpen(note.id, note.questions)) continue;
       const lines = into(marked, path);
       for (let index = from; index <= to; index++) lines.add(index);
     }
     return { heads, below, marked };
-  }, [notes, opened]);
+  }, [notes, isOpen]);
 
   const locate = useCallback(
     (path: string, id: string) => {
-      const standing = notes.find((note) => note.id === id && pathOf(note) === path)?.standing;
+      const standing = notes.find((note) => holds(note, id) && pathOf(note) === path)?.standing;
       switch (standing?.at) {
         case "lines":
           return Math.max(standing.range.from, standing.range.to - LINES_OVER);
@@ -276,37 +306,66 @@ export function useNotes(props: {
     }
   };
   const go = (question: Thread) => {
-    if (question.question?.done) open(question.id, true);
-    if (elsewhere.has(question.question?.finding?.id ?? "")) {
-      show("prereview");
-      setTarget({ id: question.id });
-      return flash(question.id);
+    const { finding: asked, place } = question.question ?? {};
+    const finding = asked && reported.get(asked.id);
+    if (asked && !(finding && isShown(prereview, finding, talks, null))) setPeeked(asked.id);
+    if (finding) {
+      open(finding.id, true);
+      if (isElsewhere(finding)) {
+        show("prereview");
+        return flash(question.id);
+      }
+      return goTo(question.id, finding.place?.path, standings.get(question.id));
     }
-    goTo(question.id, question.question?.place?.path, notes.find((note) => note.id === question.id)?.standing);
+    const card = notes.find((note) => holds(note, question.id));
+    open(card?.id ?? talks.get(asked?.id ?? "")?.[0]?.id ?? question.id, true);
+    goTo(question.id, place?.path, standings.get(question.id));
   };
-  function goToFinding(finding: Finding, unfold = true) {
-    if (unfold) open(finding.id, true);
-    if (hidden) setPeeked(finding.id);
-    goTo(finding.id, finding.place?.path, noteStanding(state, finding.place));
-  }
+  const goToFinding = (finding: Finding) => {
+    open(finding.id, true);
+    if (!isShown(prereview, finding, talks, null)) setPeeked(finding.id);
+    goTo(finding.id, finding.place?.path, noteStanding(state, finding.place, finding));
+  };
 
   return {
     notes: { addon, ...placed, locate, flash },
     select,
     lead: drawn(notes.filter(({ standing }) => standing.at === "lead")),
     questions,
-    standings: new Map(all.flatMap(({ kind, id, standing }) => (kind === "question" ? [[id, standing] as const] : []))),
+    standings,
     go,
-    goToFinding,
-    askAbout,
-    standingIn: (finding) => noteStanding(state, finding.place, askedOf(finding)),
-    under: (finding) => drawn(all.filter((note) => note.kind !== "finding" && aboutOf(note) === finding.id)),
-    target,
+    links: {
+      goToFinding,
+      askAbout: (finding) => {
+        askAbout(finding);
+        if (!isElsewhere(finding)) goToFinding(finding);
+      },
+      dismiss: (finding, dismissed) => void dismiss(finding, dismissed),
+      standingIn: (finding) => noteStanding(state, finding.place, finding),
+      talks,
+      goToTalk: (finding) => {
+        const question = pressingQuestion(talks.get(finding.id) ?? []);
+        if (question) go(question);
+      },
+      talkIn: (finding) => {
+        const about = talks.get(finding.id) ?? [];
+        if (!isElsewhere(finding) || (isDismissed(prereview, finding.id) && !isShown(prereview, finding, talks, peeked))) return null;
+        return (
+          <FindingTalk
+            review={thread}
+            finding={finding}
+            questions={about}
+            fold={{ opened: isOpen(finding.id, about), open: (on) => open(finding.id, on) }}
+            goneTo={flashed}
+            memory={memory}
+            onDone={() => leave(finding)}
+          />
+        );
+      },
+      goneTo: flashed,
+    },
   };
 }
 
-/** Of a question, or of the field one is typed in. */
-function aboutFinding(note: Note, asked: string | undefined): string | undefined {
-  if (note.kind === "question") return note.question.question?.finding?.id;
-  return note.kind === "draft" ? asked : undefined;
-}
+/** The note is of that id, or has the question of that id in it. */
+const holds = (note: Note, id: string): boolean => note.id === id || (note.kind !== "draft" && note.questions.some((question) => question.id === id));

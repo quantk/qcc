@@ -197,17 +197,19 @@ The result has:
 With a finding you can:
 
 - **Open** it in the code. There each one is a line under the lines it is about; the arrow unfolds it;
-- **Ask** about it. The agent is told which finding you mean, and the answer stays under it;
+- **Ask** about it. The agent is told which finding you mean, and the answer stays in the card of the
+  finding ([below](#a-conversation-about-a-finding));
 - **dismiss** it (the cross). It goes from the code and moves to the end of the page, where **Bring
   back** returns it.
 
-A file in the tree has the mark of its most serious finding. **Hide findings** in the header clears
-the code and the tree of them, to read with your own eyes first; it is remembered for the review.
-Nothing of this is sent to the author.
+A file in the tree has the mark of its most serious finding; a click on the mark goes to it. **Hide
+findings** in the header clears the code and the tree of them, to read with your own eyes first; those
+you asked about stay. It is remembered for the review. Nothing of this is sent to the author.
 
 A finding about lines that are not there is kept, without a place in the code, and says which lines the
 agent named. One about a file the change does not edit opens that file. Both are only on the
-Pre-review page, with the questions about them.
+Pre-review page, with what you asked about them. Of a finding that is in the code, the page says that
+you asked about it and how that goes; a click leads there.
 
 **Run again** replaces the result with a new one. What you dismissed stays dismissed if the agent
 finds it again: it is told what was found before, and qcc compares the lines, the kind and the words
@@ -287,7 +289,23 @@ Ask on while others are being answered; none waits for another. In an answer you
 - **delete** it.
 
 **Your questions** under the tree lists them all with how each is going; a click goes to the place.
-Files with questions have a mark in the tree.
+Files with questions have a mark in the tree, which leads to the one that needs you most.
+
+### A conversation about a finding
+
+What you ask about a finding stays in its card: the finding, then your questions with the answers,
+then one field. **Ask** puts the cursor into that field; the first question begins the conversation,
+the next ones go on with it. Folded, the card says in its line how the conversation stands: the agent
+works, needs your answer, answered, failed.
+
+- **Got it** is about the conversation: you are done with it, and the card folds. The finding stays.
+- **The cross** is about the finding: it is dismissed, and a conversation that is over goes with it.
+  While the agent works or waits for you, the card stays in the code, marked **Dismissed**, until you
+  press **Got it**. **Bring back** returns the finding with its conversation.
+- **The bin** deletes the conversation and leaves the finding.
+
+If a later pre-review no longer has the finding, the conversation stays under its lines as a card of
+its own and says which finding it was about.
 
 ### Which agent answers
 

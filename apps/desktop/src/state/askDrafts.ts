@@ -3,13 +3,11 @@
 
 import { useSyncExternalStore } from "react";
 
-import type { AskedFinding, CodePlace, ThreadId } from "../api/protocol.gen";
+import type { CodePlace, ThreadId } from "../api/protocol.gen";
 
 export type AskDraft = {
   /** Null: about the whole change. */
   place: CodePlace | null;
-  /** What the pre-review found there, when the question is about that. */
-  finding?: AskedFinding;
   text: string;
   /** Selecting text keeps it selected, to be copied, so the field waits to be typed in. */
   focus: boolean;
@@ -17,8 +15,21 @@ export type AskDraft = {
   error?: string;
 };
 
+/** What is typed in the field at the end of a conversation. */
+export type TalkDraft = {
+  text: string;
+  /** It was asked for by a button elsewhere, and is to take the keys once it is drawn. */
+  focus?: boolean;
+  /** The user came to it, so it says what can be asked and how. */
+  entered?: boolean;
+  sending?: boolean;
+  error?: string;
+};
+
+const NOTHING_TYPED: TalkDraft = { text: "" };
+
 let drafts: ReadonlyMap<ThreadId, AskDraft> = new Map();
-let further: ReadonlyMap<ThreadId, string> = new Map();
+let talks: ReadonlyMap<string, TalkDraft> = new Map();
 const listeners = new Set<() => void>();
 
 function changed() {
@@ -48,21 +59,28 @@ export function setAskDraft(review: ThreadId, draft: AskDraft | null): void {
 }
 
 /** Opens the field elsewhere with what was typed in it already. */
-export function moveAskDraft(review: ThreadId, place: CodePlace | null, focus: boolean, finding?: AskedFinding): void {
+export function moveAskDraft(review: ThreadId, place: CodePlace | null, focus: boolean): void {
   const before = drafts.get(review);
   if (before?.sending) return;
-  setAskDraft(review, { place, text: before?.text ?? "", focus, ...(finding ? { finding } : {}) });
+  setAskDraft(review, { place, text: before?.text ?? "", focus });
 }
 
-/** What is typed under an answer, by the question's thread. */
-export function useFurther(question: ThreadId): string {
-  return useSyncExternalStore(subscribe, () => further.get(question)) ?? "";
+/** Kept by the finding, so that the field stays the same as its first question becomes a conversation. */
+export const talkKey = (review: ThreadId, about: string): string => `${review}/${about}`;
+
+export function useTalkDraft(key: string): TalkDraft {
+  return useSyncExternalStore(subscribe, () => talks.get(key)) ?? NOTHING_TYPED;
 }
 
-export function setFurther(question: ThreadId, text: string): void {
-  const next = new Map(further);
-  if (text) next.set(question, text);
-  else next.delete(question);
-  further = next;
+export function talkDraft(key: string): TalkDraft {
+  return talks.get(key) ?? NOTHING_TYPED;
+}
+
+export function updateTalkDraft(key: string, change: Partial<TalkDraft>): void {
+  const draft = { ...talkDraft(key), ...change };
+  const next = new Map(talks);
+  if (draft.text || draft.focus || draft.entered || draft.sending || draft.error) next.set(key, draft);
+  else next.delete(key);
+  talks = next;
   changed();
 }

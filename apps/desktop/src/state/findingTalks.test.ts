@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+
+import type { Finding, Thread, ThreadPrereview } from "../api/protocol.gen";
+import {
+  arrangeNotes,
+  isShown,
+  opensByItself,
+  pressingQuestion,
+  settledQuestions,
+  shownInDiff,
+  talkState,
+  talksOf,
+} from "./findingTalks";
+
+function finding(id: string, fields: Partial<Finding> = {}): Finding {
+  const place = { path: "a.rs", lines: [{ new: 1, text: "x" }] };
+  return { id, title: id, severity: "medium", kind: "bug", seen: true, place, ...fields };
+}
+
+const prereview = (findings: Finding[], fields: Partial<ThreadPrereview> = {}): ThreadPrereview => ({
+  runs: 1,
+  report: { head: "abc", at: 1, findings },
+  ...fields,
+});
+
+const ANSWERED = { status: "idle", last_turn_status: "completed" } as const;
+const WORKING = { status: "active" } as const;
+const WAITING: Partial<Thread> = { status: "active", pending_interactions: [{} as never] };
+const FAILED = { status: "idle", last_turn_status: "failed" } as const;
+const LIMITED = { ...FAILED, pending_resume: { at: 1, window: "5h" } } as const;
+
+function question(id: string, about?: string, how: Partial<Thread> = ANSWERED, done = false): Thread {
+  return { id, ...how, question: { head: "abc", done, ...(about ? { finding: { id: about, title: about } } : {}) } } as Thread;
+}
+
+const [a, b] = [finding("a"), finding("b")];
+
+function notes(review: ThreadPrereview | null, questions: Thread[], fields: { peeked?: string; asking?: boolean } = {}): string[] {
+  const { peeked = null, asking = false } = fields;
+  return arrangeNotes({ prereview: review, questions, peeked, asking }).map((note) => {
+    if (note.kind === "draft") return "field";
+    const ids = note.questions.map(({ id }) => id).join("+");
+    if (note.kind === "finding") return ids ? `${note.id}: ${ids}` : note.id;
+    return note.gone ? `gone ${note.gone.id}: ${ids}` : ids;
+  });
+}
+
+describe("a conversation about a finding", () => {
+  it("is all that was asked about it, in the order it was asked", () => {
+    const questions = [question("q1"), question("q2", "b"), question("q3", "a"), question("q4", "b")];
+    expect([...talksOf(questions)].map(([id, talk]) => [id, talk.map((one) => one.id)])).toEqual([
+      ["b", ["q2", "q4"]],
+      ["a", ["q3"]],
+    ]);
+  });
+
+  it("stands as the question that needs the user most, the later of two alike", () => {
+    expect(talkState([])).toBeNull();
+    const [done, answered, working] = [question("1", "a", ANSWERED, true), question("2", "a"), question("3", "a", WORKING)];
+    expect(talkState([done])).toBe("done");
+    expect(talkState([done, answered])).toBe("answered");
+    expect(talkState([working, answered])).toBe("working");
+    expect(talkState([working, question("4", "a", WAITING), question("5", "a", FAILED)])).toBe("waiting");
+    expect(pressingQuestion([answered, question("6", "a"), done])?.id).toBe("6");
+    expect(pressingQuestion([])).toBeUndefined();
+  });
+
+  it("is unfolded until the user is done with it", () => {
+    expect(opensByItself(null)).toBe(false);
+    expect(opensByItself("done")).toBe(false);
+    for (const state of ["waiting", "working", "answered", "failed"] as const) expect(opensByItself(state)).toBe(true);
+  });
+
+  it("can be done with where the agent is through", () => {
+    const all = [
+      question("answered", "a"),
+      question("failed", "a", FAILED),
+      question("done", "a", ANSWERED, true),
+      question("working", "a", WORKING),
+      question("waiting", "a", WAITING),
+      question("limited", "a", LIMITED),
+    ];
+    expect(settledQuestions(all).map(({ id }) => id)).toEqual(["answered", "failed"]);
+  });
+});
+
+describe("a finding", () => {
+  const shown = (review: ThreadPrereview, questions: Thread[], peeked: string | null = null) =>
+    shownInDiff(review, talksOf(questions), peeked).map(({ id }) => id);
+
+  it("is hidden with the others unless something was asked about it, or it was gone to", () => {
+    const hidden = prereview([a, b], { hidden: true });
+    expect(shown(hidden, [])).toEqual([]);
+    expect(shown(hidden, [question("q", "b")])).toEqual(["b"]);
+    expect(shown(hidden, [question("q", "b", ANSWERED, true)])).toEqual(["b"]);
+    expect(shown(hidden, [], "a")).toEqual(["a"]);
+  });
+
+  it("put aside, stays until the user is done with the conversation, and comes back with it", () => {
+    const aside = prereview([a, b], { dismissed: [a] });
+    expect(shown(aside, [])).toEqual(["b"]);
+    for (const how of [WORKING, WAITING, LIMITED, ANSWERED, FAILED]) expect(shown(aside, [question("q", "a", how)])).toEqual(["a", "b"]);
+    const done = [question("q", "a", ANSWERED, true)];
+    expect(shown(aside, done)).toEqual(["b"]);
+    expect(shown(aside, done, "a")).toEqual(["a", "b"]);
+    expect(notes(prereview([a, b]), done)).toEqual(["a: q", "b"]);
+  });
+
+  it("without lines in the diff is left to the Pre-review screen, by the same rules", () => {
+    const outside = finding("outside", { outside: true });
+    const review = prereview([finding("nowhere", { place: null }), outside, a], { dismissed: [outside] });
+    expect(shown(review, [question("q", "nowhere")])).toEqual(["a"]);
+    expect(isShown(review, outside, talksOf([]), null)).toBe(false);
+    expect(isShown(review, outside, talksOf([question("q", "outside", WAITING)]), null)).toBe(true);
+    expect(notes(review, [question("q1", "nowhere"), question("q2", "outside")])).toEqual(["a"]);
+  });
+});
+
+describe("arrangeNotes", () => {
+  it("keeps what was asked about a finding in its card, and the rest apart", () => {
+    const questions = [question("q1"), question("q2", "b"), question("q3"), question("q4", "b")];
+    expect(notes(prereview([a, b]), questions, { asking: true })).toEqual(["a", "b: q2+q4", "q1", "q3", "field"]);
+    expect(notes(null, [question("q1")])).toEqual(["q1"]);
+  });
+
+  it("keeps the conversation about a finding that a later run does not have", () => {
+    const questions = [question("q1", "old"), question("q2"), question("q3", "old", ANSWERED, true)];
+    expect(notes(prereview([a]), questions)).toEqual(["a", "gone old: q1+q3", "q2"]);
+    expect(notes(prereview([a], { hidden: true }), questions)).toEqual(["gone old: q1+q3", "q2"]);
+  });
+
+  it("does not bring back one put aside and done with once the finding is no more", () => {
+    const review = prereview([a], { dismissed: [finding("old")] });
+    expect(notes(review, [question("q", "old", ANSWERED, true)])).toEqual(["a"]);
+    expect(notes(review, [question("q", "old", ANSWERED, true)], { peeked: "old" })).toEqual(["a", "gone old: q"]);
+    expect(notes(review, [question("q", "old", WAITING)])).toEqual(["a", "gone old: q"]);
+  });
+});

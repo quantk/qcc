@@ -75,7 +75,7 @@ function toneOf(thread: Thread, seen: Seen): RowTone {
   }
   const tone = threadTone(thread, seen);
   if (!thread.question) return { tone, label: threadToneLabel(thread, seen) };
-  return tone === "ready" && thread.question.done
+  return (tone === "ready" || tone === "failed") && thread.question.done
     ? { tone: "muted", label: "Done" }
     : { tone, label: `A question: ${threadToneLabel(thread, seen).toLowerCase()}` };
 }

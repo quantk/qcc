@@ -2,10 +2,11 @@
 // how far the agent looked.
 
 import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CodeIcon, InfoIcon, MessageCircleQuestionIcon, RotateCcwIcon, RotateCwIcon, ScanSearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Finding, PrereviewReport, Thread, ThreadReview, Touched } from "../../api/protocol.gen";
 import { linesLabel } from "../../state/codePlace";
+import { talkState } from "../../state/findingTalks";
 import {
   type PrereviewPhase,
   type PrereviewWork,
@@ -19,8 +20,8 @@ import {
   prereviewPhase,
   prereviewWork,
 } from "../../state/prereview";
-import { type Standing, isOutdated } from "../../state/questionPlaces";
-import { workLine } from "../../state/reviewQuestions";
+import { isOutdated } from "../../state/questionPlaces";
+import { questionLabel, workLine } from "../../state/reviewQuestions";
 import { failureText } from "../../state/selectors";
 import { store } from "../../state/store";
 import { type Timeline, emptyTimeline } from "../../state/timeline";
@@ -33,18 +34,14 @@ import { SeenMark, SeverityBadge, SeverityIcon } from "./findings";
 import { Quote } from "./QuestionCard";
 import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
+import { AskedIcon } from "./talk";
+import type { FindingLinks } from "./useNotes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 
-type Links = {
-  /** Shows the finding under its lines in the diff. */
-  goToFinding: (finding: Finding) => void;
-  askAbout: (finding: Finding) => void;
-  /** Where the finding is in the change as it is now. */
-  standingIn: (finding: Finding) => Standing;
-  /** Questions about a finding the diff has no place for. */
-  under: (finding: Finding) => ReactNode;
+type Links = FindingLinks & {
   /** To a file in the diff. */
   jump: (path: string) => void;
 };
@@ -56,13 +53,11 @@ export function Prereview(
     timeline: Timeline | undefined;
     /** How far it was scrolled when it was last left. */
     scrolled: RefObject<number>;
-    /** The question to bring into view. */
-    target: { id: string } | null;
     lead?: ReactNode;
     children?: ReactNode;
   } & Links,
 ) {
-  const { thread, review, timeline = emptyTimeline, scrolled, target, lead, children } = props;
+  const { thread, review, timeline = emptyTimeline, scrolled, lead, children } = props;
   const readOnly = useReadOnly();
   const phase = prereviewPhase(thread);
   const work = useMemo(() => prereviewWork(timeline), [timeline]);
@@ -74,9 +69,6 @@ export function Prereview(
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = scrolled.current;
   }, [scrolled]);
-  useEffect(() => {
-    if (target) panel.current?.querySelector(`[data-comment-id="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: "center" });
-  }, [target]);
 
   return (
     <div
@@ -309,16 +301,20 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
           <SectionHeading count={dismissed.length}>Dismissed</SectionHeading>
           <ul className="flex flex-col text-compact text-muted-foreground">
             {dismissed.map((finding) => (
-              <li key={finding.id} className="flex min-w-0 items-center gap-2 py-0.5">
-                <SeverityIcon severity={finding.severity} label={`Severity: ${finding.severity}`} />
-                <span className="min-w-0 truncate" title={plainTitle(finding)}>
-                  {plainTitle(finding)}
-                </span>
-                {!readOnly && (
-                  <Button variant="ghost" size="xs" onClick={() => void store().setFindingDismissed(thread.id, finding.id, false)}>
-                    <RotateCcwIcon /> Bring back
-                  </Button>
-                )}
+              <li key={finding.id} className="flex min-w-0 flex-col gap-1.5 py-0.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <SeverityIcon severity={finding.severity} label={`Severity: ${finding.severity}`} />
+                  <span className="min-w-0 truncate" title={plainTitle(finding)}>
+                    {plainTitle(finding)}
+                  </span>
+                  <TalkLink finding={finding} {...props} />
+                  {!readOnly && (
+                    <Button variant="ghost" size="xs" onClick={() => props.dismiss(finding, false)}>
+                      <RotateCcwIcon /> Bring back
+                    </Button>
+                  )}
+                </div>
+                {props.talkIn(finding)}
               </li>
             ))}
           </ul>
@@ -386,8 +382,19 @@ function Touches({ thread, touches, jump }: { thread: Thread; touches: readonly 
   );
 }
 
+/** That the user asked about the finding, and how it goes; leads to the conversation where that is elsewhere. */
+function TalkLink({ finding, talks, goToTalk, talkIn }: { finding: Finding } & Links) {
+  const state = talkState(talks.get(finding.id) ?? []);
+  if (!state || talkIn(finding)) return null;
+  return (
+    <Button variant="link" className="h-auto flex-none p-0 text-meta font-normal text-foreground" title="Go to what you asked about it" onClick={() => goToTalk(finding)}>
+      <AskedIcon state={state} /> You asked: {questionLabel[state].toLowerCase()}
+    </Button>
+  );
+}
+
 function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
-  const { thread, finding, goToFinding, askAbout, standingIn, under } = props;
+  const { thread, finding, goToFinding, askAbout, dismiss, standingIn, talks, talkIn, goneTo } = props;
   const { place, outside, said } = finding;
   const readOnly = useReadOnly();
   const standing = standingIn(finding);
@@ -396,8 +403,9 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
     if (!isElsewhere(finding)) goToFinding(finding);
     else if (place) openFile(thread.id, { path: place.path, line: first ?? undefined, lines: place.lines.length });
   };
+  const here = goneTo !== null && talks.get(finding.id)?.some(({ id }) => id === goneTo);
   return (
-    <article className="flex flex-col gap-2 px-4 py-3 text-sm" aria-label={plainTitle(finding)}>
+    <article className={cn("flex flex-col gap-2 px-4 py-3 text-sm ring-primary first:rounded-t-card last:rounded-b-card transition-shadow duration-300 ring-inset", here ? "ring-2" : "ring-0")} aria-label={plainTitle(finding)}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -431,6 +439,7 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
               </span>
             )}
             <SeenMark finding={finding} />
+            <TalkLink {...props} />
           </div>
         </div>
         {!readOnly && (
@@ -448,7 +457,7 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
               size="icon-sm"
               title="Dismiss: it goes to the end of this page, and stays dismissed in later runs"
               aria-label="Dismiss the finding"
-              onClick={() => void store().setFindingDismissed(thread.id, finding.id, true)}
+              onClick={() => dismiss(finding, true)}
             >
               <XIcon />
             </Button>
@@ -456,7 +465,7 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
         )}
       </div>
       {readOnly && place && place.lines.length > 0 && <Quote place={place} />}
-      {isElsewhere(finding) && under(finding)}
+      {talkIn(finding)}
     </article>
   );
 }

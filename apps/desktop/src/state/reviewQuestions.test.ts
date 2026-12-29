@@ -64,6 +64,7 @@ describe("questionState", () => {
     expect(state({})).toBe("answered");
     expect(state({ question: { head: "abc", done: true } })).toBe("done");
     expect(state({ question: { head: "abc", done: true }, status: "active" })).toBe("working");
+    expect(state({ question: { head: "abc", done: true }, last_turn_status: "failed" })).toBe("done");
   });
 
   it("marks a file by the question that needs the user most", () => {
@@ -74,9 +75,9 @@ describe("questionState", () => {
       thread("3", { question: { ...about("b.rs"), done: true } }),
       thread("4"),
     ]);
-    expect([...files]).toEqual([
-      ["a.rs", { count: 2, state: "failed" }],
-      ["b.rs", { count: 1, state: "done" }],
+    expect([...files].map(([path, { count, state, first }]) => [path, count, state, first.id])).toEqual([
+      ["a.rs", 2, "failed", "2"],
+      ["b.rs", 1, "done", "3"],
     ]);
   });
 });

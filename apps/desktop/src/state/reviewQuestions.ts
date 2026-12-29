@@ -29,7 +29,7 @@ export function questionState(thread: Thread): QuestionState {
   if (attention === "waiting") return "waiting";
   if (attention === "active") return "working";
   if (waitsForReset(thread)) return "limited";
-  if (attention === "failed") return "failed";
+  if (attention === "failed") return thread.question?.done ? "done" : "failed";
   // Asked, and the agent is still starting.
   if ((thread.queued_inputs ?? 0) > 0 || !thread.last_turn_status) return "working";
   if (thread.question?.done) return "done";
@@ -58,18 +58,23 @@ export const questionTone: Record<QuestionState, StatusTone> = {
 
 const PRESSING: readonly QuestionState[] = ["waiting", "failed", "limited", "working", "answered", "stopped", "done"];
 
-/** How many questions each file has, and the state of the most pressing one. */
-export function fileQuestions(questions: readonly Thread[]): Map<string, { count: number; state: QuestionState }> {
-  const files = new Map<string, { count: number; state: QuestionState }>();
+/** The one the user should know of first; null of none. */
+export function mostPressing(states: readonly QuestionState[]): QuestionState | null {
+  return PRESSING.find((state) => states.includes(state)) ?? null;
+}
+
+/** How many questions each file has, and the most pressing one with its state. */
+export function fileQuestions(questions: readonly Thread[]): Map<string, { count: number; state: QuestionState; first: Thread }> {
+  const files = new Map<string, { count: number; state: QuestionState; first: Thread }>();
   for (const thread of questions) {
     const path = thread.question?.place?.path;
     if (!path) continue;
     const state = questionState(thread);
     const known = files.get(path);
-    if (!known) files.set(path, { count: 1, state });
+    if (!known) files.set(path, { count: 1, state, first: thread });
     else {
       known.count += 1;
-      if (PRESSING.indexOf(state) < PRESSING.indexOf(known.state)) known.state = state;
+      if (PRESSING.indexOf(state) < PRESSING.indexOf(known.state)) Object.assign(known, { state, first: thread });
     }
   }
   return files;

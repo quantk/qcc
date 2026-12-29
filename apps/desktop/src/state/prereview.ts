@@ -1,7 +1,7 @@
 // What the agent of a review found in the change before the user read it. The projection of the
 // review's thread keeps the result, and tells how a run of it is going.
 
-import type { AskedFinding, Finding, PrereviewReport, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
+import type { Finding, PrereviewReport, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
 import { plural } from "../util/format";
 import { waitsForReset } from "./resume";
 import { attentionOf } from "./selectors";
@@ -86,36 +86,24 @@ export function dismissedFindings(prereview: ThreadPrereview | null | undefined)
   return prereview?.report?.findings?.filter((finding) => isDismissed(prereview, finding.id)) ?? NONE;
 }
 
-/** Those with lines in the diff, which are shown there unless the user hid them. */
-export function findingsInDiff(prereview: ThreadPrereview | null | undefined): readonly Finding[] {
-  if (prereview?.hidden) return NONE;
-  const open = openFindings(prereview);
-  return open.some(isElsewhere) ? open.filter((finding) => !isElsewhere(finding)) : open;
-}
-
 /** About no lines of the diff: it stands on the Pre-review screen alone. */
 export const isElsewhere = (finding: Finding): boolean => !finding.place || Boolean(finding.outside);
 
-/** How many findings each file has, and how serious the worst is. */
-export function fileFindings(findings: readonly Finding[]): Map<string, { count: number; severity: Severity }> {
-  const files = new Map<string, { count: number; severity: Severity }>();
-  for (const { place, severity } of findings) {
+/** How many findings each file has, and the most serious of them. */
+export function fileFindings(findings: readonly Finding[]): Map<string, { count: number; worst: Finding }> {
+  const files = new Map<string, { count: number; worst: Finding }>();
+  for (const finding of findings) {
+    const { place, severity } = finding;
     if (!place) continue;
     const known = files.get(place.path);
-    if (!known) files.set(place.path, { count: 1, severity });
+    if (!known) files.set(place.path, { count: 1, worst: finding });
     else {
       known.count += 1;
-      if (ORDER.indexOf(severity) < ORDER.indexOf(known.severity)) known.severity = severity;
+      if (ORDER.indexOf(severity) < ORDER.indexOf(known.worst.severity)) known.worst = finding;
     }
   }
   return files;
 }
-
-export const askedOf = (finding: Finding): AskedFinding => ({
-  id: finding.id,
-  title: finding.title,
-  ...(finding.outside ? { outside: true } : {}),
-});
 
 /** Agents name code in titles as in Markdown, and a title is a line of plain text. */
 export const plainTitle = ({ title }: { title: string }): string => title.replaceAll("`", "");
@@ -131,34 +119,6 @@ export function emptyVerdict(report: PrereviewReport): string {
   return report.unchecked?.length
     ? "The agent found nothing to point out in what it checked. What it left out is below."
     : "The agent found nothing to point out. It did not say what it left unchecked.";
-}
-
-export type Noted = { kind: "finding"; finding: Finding } | { kind: "question"; question: Thread } | { kind: "draft" };
-
-/**
- * What stands in the diff, in order: each finding with its questions and answers under it, then
- * the questions about anything else. `asking`: the field is open, about that finding or about lines.
- */
-export function arrangeNotes(
-  findings: readonly Finding[],
-  questions: readonly Thread[],
-  asking: { finding?: string } | null,
-): Noted[] {
-  const notes: Noted[] = [];
-  const shown = new Set(findings.map((finding) => finding.id));
-  const add = (about: string | null) => {
-    const belongs = (id: string | undefined) => (id !== undefined && shown.has(id) ? id : null) === about;
-    for (const question of questions) {
-      if (belongs(question.question?.finding?.id)) notes.push({ kind: "question", question });
-    }
-    if (asking && belongs(asking.finding)) notes.push({ kind: "draft" });
-  };
-  for (const finding of findings) {
-    notes.push({ kind: "finding", finding });
-    add(finding.id);
-  }
-  add(null);
-  return notes;
 }
 
 export type PrereviewWork = {

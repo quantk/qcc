@@ -6,8 +6,9 @@ import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, us
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
 import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
+import { arrangeNotes, opensByItself, talkState, talksOf } from "../../state/findingTalks";
 import { tabsOf } from "../../state/openTabs";
-import { openFindings, plainTitle, prereviewStatus } from "../../state/prereview";
+import { openFindings, prereviewStatus } from "../../state/prereview";
 import type { Standing } from "../../state/questionPlaces";
 import { questionsOf } from "../../state/reviewQuestions";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
@@ -25,6 +26,7 @@ import { QuestionCard } from "./QuestionCard";
 import { ReadOnlyContext } from "./readOnly";
 import { ReviewFiles } from "./ReviewFiles";
 import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
+import { FindingTalk } from "./talk";
 import { type ReviewPane, useNotes } from "./useNotes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,6 +107,13 @@ function Cloning({ thread, review, waits }: { thread: Thread; review: ThreadRevi
 function FilesGone({ thread, review, timeline }: { thread: Thread; review: ThreadReview; timeline: Timeline | undefined }) {
   const threads = useApp((state) => state.threads);
   const questions = useMemo(() => questionsOf(threads, thread.id), [threads, thread.id]);
+  const talks = useMemo(() => talksOf(questions), [questions]);
+  // Nothing is out of the way here: there is no code to clear.
+  const rest = useMemo(
+    () => arrangeNotes({ prereview: { ...thread.prereview, dismissed: [], hidden: false, runs: 0 }, questions, peeked: null, asking: false }).flatMap((note) => (note.kind === "question" ? [note] : [])),
+    [thread.prereview, questions],
+  );
+  const kept = useKept();
   const scrolled = useRef(0);
   const { ended } = review;
   const why = ended ? `${review.label} was ${ended.state}, and its worktree was deleted.` : "Its worktree was deleted when the review was archived.";
@@ -116,8 +125,15 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
           review={review}
           timeline={timeline}
           scrolled={scrolled}
-          target={null}
           {...NO_LINKS}
+          talks={talks}
+          talkIn={(finding) => {
+            const about = talks.get(finding.id) ?? [];
+            const { opened, open, memory } = kept(finding.id, about);
+            return about.length > 0 ? (
+              <FindingTalk review={thread} finding={finding} questions={about} fold={{ opened, open }} goneTo={null} memory={memory} onDone={() => {}} />
+            ) : null;
+          }}
           lead={
             <p className="flex items-start gap-2 rounded-control border bg-muted/40 px-3 py-2 text-compact text-muted-foreground" role="status">
               <FolderXIcon aria-hidden className="mt-0.5 size-3.5 flex-none" />
@@ -128,9 +144,11 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
           }
         >
           <section className="flex flex-col gap-2">
-            <SectionHeading count={questions.length > 0 ? questions.length : undefined}>Your questions</SectionHeading>
-            {questions.length === 0 && <EmptyLine>You asked none.</EmptyLine>}
-            <KeptQuestions questions={questions} />
+            <SectionHeading count={rest.length > 0 ? rest.length : undefined}>{talks.size > 0 ? "Your other questions" : "Your questions"}</SectionHeading>
+            {rest.length === 0 && <EmptyLine>{talks.size > 0 ? "What you asked about the findings stands with them." : "You asked none."}</EmptyLine>}
+            {rest.map(({ id, ...note }) => (
+              <QuestionCard key={id} review={thread} {...note} standing={nowhere} goneTo={null} {...kept(id, note.questions)} />
+            ))}
           </section>
         </Prereview>
       </div>
@@ -140,23 +158,25 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
 
 const nowhere: Standing = { at: "lead", outdated: false };
 /** There is no diff to go to. */
-const NO_LINKS = { goToFinding: () => {}, askAbout: () => {}, standingIn: () => nowhere, under: () => null, jump: () => {} };
+const NO_LINKS = {
+  goToFinding: () => {},
+  askAbout: () => {},
+  dismiss: () => {},
+  standingIn: () => nowhere,
+  goToTalk: () => {},
+  goneTo: null,
+  jump: () => {},
+};
 
-function KeptQuestions({ questions }: { questions: readonly Thread[] }) {
-  const [opened, setOpened] = useState<ReadonlySet<ThreadId>>(new Set());
+/** What is unfolded of the conversations. */
+function useKept() {
+  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [memory] = useState(() => new Map<string, unknown>());
-  return questions.map((question) => (
-    <QuestionCard
-      key={question.id}
-      question={question}
-      standing={nowhere}
-      about={question.question?.finding ? plainTitle(question.question.finding) : undefined}
-      flashed={false}
-      opened={opened.has(question.id)}
-      open={(on) => setOpened((before) => new Set(on ? [...before, question.id] : [...before].filter((id) => id !== question.id)))}
-      memory={memory}
-    />
-  ));
+  return (id: string, questions: readonly Thread[]) => ({
+    opened: unfolded.get(id) ?? opensByItself(talkState(questions)),
+    open: (on: boolean) => setUnfolded((before) => new Map(before).set(id, on)),
+    memory,
+  });
 }
 
 function Middle({ children }: { children: ReactNode }) {
@@ -248,7 +268,7 @@ function HideFindings({ thread }: { thread: Thread }) {
       variant="outline"
       size="sm"
       aria-pressed={hidden}
-      title={hidden ? "Show the findings in the code and the file list again" : "Hide the findings from the code and the file list"}
+      title={hidden ? "Show the findings in the code and the file list again" : "Hide the findings from the code and the file list, but for those you asked about"}
       onClick={() => void store().setFindingsHidden(thread.id, !hidden)}
     >
       {hidden ? <EyeIcon /> : <EyeOffIcon />}
@@ -355,7 +375,7 @@ function Change(props: {
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const scrolled = useRef(0);
-  const { notes, select, lead, questions, standings, go, ...links } = useNotes({ thread, reader, state, diff, show });
+  const { notes, select, lead, questions, standings, go, links } = useNotes({ thread, reader, state, diff, show });
   // The field for the whole change opens over the diff, wherever that was scrolled to.
   const wide = useAskDraft(thread.id)?.place === null;
   useEffect(() => {
@@ -421,6 +441,10 @@ function Change(props: {
       goTo={(question) => {
         leave();
         go(question);
+      }}
+      goToFinding={(finding) => {
+        leave();
+        links.goToFinding(finding);
       }}
     />
   );

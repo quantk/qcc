@@ -223,7 +223,7 @@ describe("the mark on the button", () => {
 });
 
 describe("the stage in a row", () => {
-  const findings = [{ id: "a" }, { id: "b" }] as Finding[];
+  const findings = [{ id: "a", title: "a" }, { id: "b", title: "b" }] as Finding[];
   const reported = { run: { started_at: 1, state: { kind: "reported" } }, report: { findings } } as unknown as Thread["prereview"];
   const stage = (of: Thread, size?: { head: string; files: number }, ...rest: Thread[]) => reviewStage(of, byId(of, ...rest), size);
 
@@ -232,7 +232,7 @@ describe("the stage in a row", () => {
     expect(stage(working, undefined, question("q", "128", waiting))).toEqual({ kind: "asks" });
     expect(stage(working)).toEqual({ kind: "looking" });
     expect(stage(review("128", { prereview: reported }, ["a.py"]), { head: "h1", files: 4 })).toEqual({ kind: "viewed", viewed: 1, files: 4 });
-    expect(stage(review("128", { prereview: reported }))).toEqual({ kind: "findings", count: 2 });
+    expect(stage(review("128", { prereview: reported }))).toEqual({ kind: "left", count: 2 });
     expect(stage(review("128"))).toBeNull();
     expect(stage(thread("work"))).toBeNull();
   });
@@ -245,7 +245,7 @@ describe("the stage in a row", () => {
   it("is told in full in the tooltip", () => {
     const of = review("128", { prereview: reported }, ["a.py"]);
     expect(reviewLine(of, byId(of, question("q", "128", waiting)), { head: "h1", files: 4 })).toBe(
-      "Pre-review: 2 findings · 1 of 4 files viewed · 1 question waits for your answer",
+      "Pre-review: Reported · 2 threads wait for your word · 1 of 4 files viewed · 1 question waits for your answer",
     );
     expect(reviewLine(review("9"), {}, undefined)).toBe("Not read yet");
   });

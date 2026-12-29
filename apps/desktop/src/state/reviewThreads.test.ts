@@ -148,6 +148,7 @@ describe("a thread", () => {
     const questions = [question("q1", { discussion: "d1" })];
     const comments = [comment("c1", aboutDiscussion("d1"), { text: "" }), comment("c2", aboutDiscussion("d1"), sentAs("n9", "d1"))];
     const alone = only({ discussions: [theirs], questions, comments });
+    expect([alone.author, alone.title]).toEqual(["priya", "priya says n1"]);
     expect([alone.id, alone.questions.length, alone.drafts.map(({ id }) => id), alone.sent.map(({ id }) => id)]).toEqual(["discussion:d1", 1, ["c1"], ["c2"]]);
     expect(messagesThere(alone)).toBe(2);
     const joined = only({ prereview: prereview([finding("1-1", { discussion: "d1" })]), discussions: [theirs], questions, comments });
@@ -218,6 +219,8 @@ describe("a closed thread", () => {
     expect(statusOf({ prereview: skipped, discussions: [discussion("d1", notes, PLAIN)] })).toBe("closed");
     expect(statusOf({ questions: [question("q", { done: true })] })).toBe("closed");
     expect(statusOf({ discussions: [discussion("d1", notes, PLAIN)] })).toBe("note");
+    const about = { discussion: "d1", done: true };
+    expect(statusOf({ discussions: [discussion("d1", notes, PLAIN)], questions: [question("q", about)] })).toBe("note");
   });
 
   it("offers what the code host lets the user do, and nothing of the private kind beside it", () => {
@@ -226,7 +229,7 @@ describe("a closed thread", () => {
     expect(close({ discussions: [discussion("d1", notes)] })).toEqual({ how: "resolve", closed: false });
     expect(close({ discussions: [discussion("d1", notes, RESOLVED)] })).toEqual({ how: "resolve", closed: true });
     expect(close({ discussions: [discussion("d1", notes, { may_resolve: false })] })).toBeNull();
-    expect(close({ discussions: [discussion("d1", notes, PLAIN)] })).toBeNull();
+    expect(close({ discussions: [discussion("d1", notes, PLAIN)], questions: [question("q", { discussion: "d1" })] })).toBeNull();
     const report = prereview([finding("1-1")]);
     expect(close({ prereview: report })).toEqual({ how: "skip", closed: false });
     expect(close({ prereview: report, comments: [comment("c", aboutFinding("1-1"), sentAs("n1"))] })).toBeNull();

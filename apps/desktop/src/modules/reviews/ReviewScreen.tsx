@@ -162,7 +162,7 @@ function Middle({ children }: { children: ReactNode }) {
 }
 
 /** What the server says of it now; the change itself stays at its commit until it is updated. */
-function useNowOnServer({ plugin, id, head }: ThreadReview) {
+function useNowOnServer(threadId: ThreadId, { plugin, id, head }: ThreadReview) {
   const connected = useApp((state) => state.daemon.status === "connected");
   const asked = useRef<string | null>(null);
   useEffect(() => {
@@ -172,7 +172,16 @@ function useNowOnServer({ plugin, id, head }: ThreadReview) {
     asked.current = head;
     void reviews.open({ plugin, id }, null, again);
   }, [connected, plugin, id, head]);
-  return (useReviews().details.get(reviewKey({ plugin, id })) ?? NO_DETAIL).result?.review;
+  const now = (useReviews().details.get(reviewKey({ plugin, id })) ?? NO_DETAIL).result?.review;
+  // The discussions are read more often than this, and tell when there are new commits.
+  const latest = useApp((state) => state.discussions[threadId]?.head);
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!connected || !latest || !now || latest === now.head || latest === told.current) return;
+    told.current = latest;
+    void reviews.open({ plugin, id }, null, true);
+  }, [connected, plugin, id, latest, now]);
+  return now;
 }
 
 function Head(props: {
@@ -187,7 +196,7 @@ function Head(props: {
   const { thread } = context;
   const threadId: ThreadId = thread.id;
   const panel = useApp((state) => (tabsOf(state.threadTabs, threadId).open.length > 0 ? store().panelShown() : null));
-  const now = useNowOnServer(review);
+  const now = useNowOnServer(threadId, review);
   const source = useApp((state) => state.allPlugins.find((info) => info.id === review.plugin)?.review_source);
   const service = source?.name;
   const moved = now && now.state === "open" && now.head !== review.head && thread.environment?.state === "ready";

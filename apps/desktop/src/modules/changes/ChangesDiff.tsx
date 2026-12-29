@@ -94,6 +94,8 @@ const NOTE_TOP = { "--note-top": `${FILE_HEADER}px` } as CSSProperties;
 
 /** Clearance for the file header stuck over the view: a header plus a line. */
 const UNDER_HEADER = FILE_HEADER + LINE_HEIGHT;
+/** How long the cards may take to fold and unfold after one was gone to. */
+const SETTLES_MS = 400;
 
 export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
 
@@ -370,6 +372,7 @@ export function ChangesDiff({
   // the stuck header.
   const seeking = useRef<{ id: string; path: string } | null>(null);
   const [seekSeq, setSeekSeq] = useState(0);
+  const settling = useRef<{ key: string; room: number; top: number; until: number } | null>(null);
   const show = useCallback(
     (path: string, id: string) => {
       seeking.current = { id, path };
@@ -411,11 +414,29 @@ export function ChangesDiff({
     if (at < 0 || start === undefined) return;
     anchor.current = { key, offset: room, header, headerOffset: 0 };
     element.scrollTop = start - room;
+    settling.current = { key, room, top: element.scrollTop, until: performance.now() + SETTLES_MS };
     if ((read && place !== "settling") || failed) {
       seeking.current = null;
       if (read) review.flash(want.id);
     }
   }, [rows, state, virtualizer, fileOf, review, seekSeq]);
+  // The card left behind folds as this one is gone to, which is measured only after the scroll.
+  const height = virtualizer.getTotalSize();
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    const landing = settling.current;
+    if (!element || !landing) return;
+    // Scrolled since by the user.
+    if (performance.now() > landing.until || Math.abs(element.scrollTop - landing.top) >= 1) {
+      settling.current = null;
+      return;
+    }
+    const at = rowsRef.current.findIndex((row) => row.key === landing.key);
+    const start = virtualizer.measurementsCache[at + 1]?.start;
+    if (at < 0 || start === undefined) return;
+    element.scrollTop = start - landing.room;
+    landing.top = element.scrollTop;
+  }, [height, virtualizer]);
 
   // Going to a hit: open its file, then scroll its row into view and its text into sight sideways.
   const seekingHit = useRef<SearchHit | null>(null);

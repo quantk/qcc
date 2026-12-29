@@ -75,6 +75,7 @@ export function ThreadRow({
   const plugins = useApp((state) => state.allPlugins);
   const threads = useApp((state) => state.threads);
   const size = useApp((state) => state.reviewSizes[thread.id]);
+  const kept = useApp((state) => state.discussions[thread.id]);
   const unread = hasNews(thread, threads, seen);
   const { tone, label } = rowTone(thread, threads, seen);
   const mark = agentMark(plugins, thread.provider);
@@ -82,7 +83,7 @@ export function ThreadRow({
   const over = drag?.over?.target === thread.id ? drag.over : null;
   const landing = over && drag?.drop && "parent" in drag.drop ? over.zone : null;
   const status: RowStatus | null = thread.review
-    ? { text: reviewLine(thread, threads, size), tone: tone === "waiting" || tone === "failed" ? tone : "quiet" }
+    ? { text: reviewLine(thread, threads, size, kept), tone: tone === "waiting" || tone === "failed" ? tone : "quiet" }
     : rowStatus(thread, unread);
   const parent = children > 0;
   const child = depth > 0;

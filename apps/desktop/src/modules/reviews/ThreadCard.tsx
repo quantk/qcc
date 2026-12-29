@@ -156,7 +156,7 @@ function WhereLabel({ thread, service, className }: { thread: ReviewThread; serv
 function PlaceMarks({ thread, standing }: CardProps) {
   return (
     <>
-      {isOutdated(standing) && (
+      {isOutdated(standing) && !thread.since.includes("changed") && (
         <Badge variant="outline" title="The change moved on: these lines are no longer in it">
           Outdated
         </Badge>

@@ -4,7 +4,6 @@ import type { Finding, PrereviewState, Thread, ThreadPrereview } from "../api/pr
 import {
   dismissedFindings,
   kindLabel,
-  openFindings,
   prereviewPhase,
   prereviewStatus,
   prereviewWork,
@@ -55,25 +54,16 @@ describe("prereviewPhase", () => {
 });
 
 describe("prereviewStatus", () => {
-  it("counts what is left to look at", () => {
-    const [a, b] = [finding("a"), finding("b")];
-    const reported = (findings: Finding[], dismissed: Finding[] = [], commented: string[] = []) => {
-      const review_comments = commented.map((id) => ({ id, subject: { kind: "finding", finding: { id } }, wanted: true, state: { kind: "draft" } }));
-      const run = { number: 1, head: "abc", started_at: 1, state: { kind: "reported" as const } };
-      return prereviewStatus({ status: "idle", prereview: prereview(findings, { run, dismissed }), review_comments } as unknown as Thread);
-    };
-    expect(reported([a, b])).toBe("2 findings");
-    expect(reported([a, b], [a])).toBe("1 finding");
-    expect(reported([a], [a])).toBe("all skipped");
-    expect(reported([a, b], [], ["a"])).toBe("1 finding");
-    expect(reported([a, b], [b], ["a"])).toBe("none left");
-    expect(reported([])).toBe("no findings");
+  it("is how it goes, or that it found nothing", () => {
+    const reported = (findings: Finding[]) => prereviewStatus(review({ kind: "reported" }, { prereview: { ...prereview(findings), run: { number: 1, head: "abc", started_at: 1, state: { kind: "reported" } } } }));
+    expect(reported([finding("a")])).toBe("Reported");
+    expect(reported([])).toBe("No findings");
     expect(prereviewStatus({ status: "idle" } as Thread)).toBe("Not run");
   });
 });
 
 describe("findings", () => {
-  it("are open until they are put aside", () => {
+  it("of the latest result are told apart from those put aside before", () => {
     const [a, b, outside, nowhere] = [
       finding("a"),
       finding("b"),
@@ -81,9 +71,8 @@ describe("findings", () => {
       finding("nowhere", { place: null }),
     ];
     const all = prereview([a, b, outside, nowhere], { dismissed: [b, finding("old")] });
-    expect(openFindings(all).map(({ id }) => id)).toEqual(["a", "outside", "nowhere"]);
     expect(dismissedFindings(all).map(({ id }) => id)).toEqual(["b"]);
-    expect(openFindings(null)).toEqual([]);
+    expect(dismissedFindings(null)).toEqual([]);
   });
 
   it("are named by their kind", () => {

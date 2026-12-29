@@ -2,9 +2,7 @@
 // review's thread keeps the result, and tells how a run of it is going.
 
 import type { Finding, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
-import { plural } from "../util/format";
 import { waitsForReset } from "./resume";
-import { isCommented } from "./reviewComments";
 import { attentionOf } from "./selectors";
 import type { Entry, ItemEntry, Timeline } from "./timeline";
 
@@ -58,14 +56,10 @@ const phaseLabel: Record<PrereviewPhase, string> = {
   reported: "Reported",
 };
 
-/** In a word or two: how it goes, or how much it left to look at. */
+/** In a word or two. */
 export function prereviewStatus(thread: Thread): string {
   const phase = prereviewPhase(thread);
-  if (phase !== "reported") return phaseLabel[phase];
-  const left = leftFindings(thread).length;
-  if (left > 0) return plural(left, "finding");
-  if (!thread.prereview?.report?.findings?.length) return "no findings";
-  return openFindings(thread.prereview).length > 0 ? "none left" : "all skipped";
+  return phase === "reported" && !thread.prereview?.report?.findings?.length ? "No findings" : phaseLabel[phase];
 }
 
 export const severityLabel: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
@@ -78,17 +72,6 @@ const NONE: readonly Finding[] = [];
 /** Skipped, as the user is told of it. */
 export function isDismissed(prereview: ThreadPrereview | null | undefined, id: string): boolean {
   return Boolean(prereview?.dismissed?.some((finding) => finding.id === id));
-}
-
-/** Those of the latest result the user did not skip, the most serious first. */
-export function openFindings(prereview: ThreadPrereview | null | undefined): readonly Finding[] {
-  const findings = prereview?.report?.findings;
-  return findings?.filter((finding) => !isDismissed(prereview, finding.id)) ?? NONE;
-}
-
-/** What the user said nothing of yet: neither skipped nor commented on. */
-export function leftFindings(thread: Thread): readonly Finding[] {
-  return openFindings(thread.prereview).filter(({ id }) => !isCommented(thread, id));
 }
 
 export function dismissedFindings(prereview: ThreadPrereview | null | undefined): readonly Finding[] {

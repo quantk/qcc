@@ -48,6 +48,8 @@ export type ReviewThread = {
   sent: readonly ReviewComment[];
   place: CodePlace | null;
   title: string;
+  /** It is a discussion that was not begun by a finding or a question of the user. */
+  foreign: boolean;
   /** Who began it, if that is not the user or their agent. */
   author?: string;
   status: ThreadStatus;
@@ -168,7 +170,7 @@ function isLeftOver({ key, gone, questions, comments, discussion }: Group, { pre
 
 function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): ReviewThread {
   const { key, finding, asked, gone, questions, discussion } = group;
-  const id = key.startsWith("discussion:") ? key : key.slice(key.indexOf(":") + 1);
+  const id = key.startsWith(discussionKey("")) ? key : key.slice(key.indexOf(":") + 1);
   const said = discussion?.discussion;
   const notes = said?.notes ?? [];
   const sent = group.comments.filter(({ state }) => state.kind === "sent" && !notes.some(({ id }) => id === state.posted.id));
@@ -177,14 +179,15 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const where = isPublic ? "host" : drafts.length > 0 ? "draft" : "here";
 
   const findingId = finding?.id ?? asked?.id;
-  const own = findingId === undefined ? questions[0] && questionKey(questions[0].id) : findingKey(findingId);
+  const foreign = key.startsWith(discussionKey(""));
+  const own = foreign ? undefined : key;
   const canClose = said?.resolution != null;
   const closed = canClose
     ? said.resolution?.resolved === true
     : findingId !== undefined
       ? isDismissed(review.prereview, findingId)
-      : talkState(questions) === "done";
-  const status = closed ? "closed" : said && !canClose && !own ? "note" : "open";
+      : !foreign && talkState(questions) === "done";
+  const status = closed ? "closed" : said && !canClose && foreign ? "note" : "open";
 
   const looks = [said && discussionKey(said.id), own].flatMap((name) => (name && kept.seen?.[name] ? [kept.seen[name]] : []));
   const looked = Math.max(0, ...looks.map(({ at = 0 }) => at));
@@ -210,10 +213,10 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     discussion?.code ??
     null;
   const opening = notes[0];
-  const foreign = !own && opening && !opening.mine ? opening.author : undefined;
+  const author = foreign && opening && !opening.mine ? opening.author : undefined;
   return {
     id,
-    about: said ? { discussion: said.id } : findingId !== undefined ? { finding: findingId } : { question: id },
+    about: said ? { discussion: said.id } : findingId !== undefined ? { finding: findingId } : foreign ? { discussion: key.slice(discussionKey("").length) } : { question: id },
     finding,
     asked,
     gone,
@@ -223,13 +226,15 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     sent,
     place,
     title: titleOf(group),
-    ...(foreign ? { author: foreign } : {}),
+    foreign,
+    ...(author ? { author } : {}),
     status,
     where,
     since,
     news,
     unlooked: (replied && theirs > until) || (how?.changed === true && !seenHere),
-    unmarked: news || !seenHere,
+    // One deleted on the code host is known to nobody but its draft.
+    unmarked: (said !== undefined || !foreign) && (news || !seenHere),
   };
 }
 
@@ -301,7 +306,7 @@ export function closingOf(thread: ReviewThread): Closing | null {
   const closed = status === "closed";
   if (discussion?.discussion.resolution) return discussion.discussion.may_resolve ? { how: "resolve", closed } : null;
   if (!closed && where === "host" && !discussion) return null;
-  if (!finding && !thread.asked && questions.length === 0) return null;
+  if (thread.foreign || (!finding && !thread.asked && questions.length === 0)) return null;
   const state = talkState(questions);
   return { how: "skip", closed, ...(closed || state === null || !NOT_YET[state] ? {} : { blocked: NOT_YET[state] }) };
 }

@@ -2,12 +2,14 @@
 // what the sidebar lists for where the user is, and how a review stands with the questions asked in
 // it, which are hidden threads and have no rows of their own.
 
-import type { Thread, ThreadId } from "../api/protocol.gen";
+import type { KeptDiscussions, Thread, ThreadId } from "../api/protocol.gen";
 import { plural } from "../util/format";
 import type { Place } from "./history";
-import { isUnderWay, leftFindings, prereviewPhase, prereviewStatus } from "./prereview";
+import { isUnderWay, prereviewPhase, prereviewStatus } from "./prereview";
 import { type Seen, hasUnseenResult, isUnread } from "./reads";
 import { questionsOf, writersOf } from "./reviewQuestions";
+import { leftWords } from "./reviewSending";
+import { NOTHING_KEPT, isLeft, reviewThreads } from "./reviewThreads";
 import { reviewOf } from "./selectors";
 import { type StatusTone, threadTone, threadToneLabel } from "./status";
 
@@ -114,12 +116,16 @@ export type ReviewStage =
   | { kind: "asks" }
   | { kind: "looking" }
   | { kind: "viewed"; viewed: number; files: number | null }
-  | { kind: "findings"; count: number };
+  | { kind: "left"; count: number };
 
 const asksUser = (thread: Thread): boolean => (thread.pending_interactions ?? []).length > 0;
 
+/** How many threads of it wait for the user's word. */
+const leftIn = (review: Thread, threads: Threads, kept: KeptDiscussions = NOTHING_KEPT): number =>
+  reviewThreads({ review, questions: questionsOf(threads, review.id), kept }).filter(isLeft).length;
+
 /** Where a review stands, in what a row has room for. */
-export function reviewStage(thread: Thread, threads: Threads, size: ReviewSize | undefined): ReviewStage | null {
+export function reviewStage(thread: Thread, threads: Threads, size: ReviewSize | undefined, kept?: KeptDiscussions): ReviewStage | null {
   if (!thread.review || thread.archived) return null;
   if ([...withQuestions(thread, threads), ...writersOf(threads, thread)].some(asksUser)) return { kind: "asks" };
   if (isUnderWay(prereviewPhase(thread))) return { kind: "looking" };
@@ -127,18 +133,20 @@ export function reviewStage(thread: Thread, threads: Threads, size: ReviewSize |
   const marked = thread.review.viewed?.length ?? 0;
   const viewed = files === null ? marked : Math.min(marked, files);
   if (viewed > 0) return { kind: "viewed", viewed, files };
-  const count = leftFindings(thread).length;
-  return count > 0 ? { kind: "findings", count } : null;
+  const count = leftIn(thread, threads, kept);
+  return count > 0 ? { kind: "left", count } : null;
 }
 
 /** The same in full, for the tooltip of the row. */
-export function reviewLine(thread: Thread, threads: Threads, size: ReviewSize | undefined): string {
+export function reviewLine(thread: Thread, threads: Threads, size: ReviewSize | undefined, kept?: KeptDiscussions): string {
   const viewed = thread.review?.viewed?.length ?? 0;
   const files = size && size.head === thread.review?.head ? size.files : null;
   const waiting = questionsOf(threads, thread.id).filter(asksUser).length;
   const writers = writersOf(threads, thread).filter(asksUser).length;
+  const left = leftIn(thread, threads, kept);
   const parts = [
     prereviewPhase(thread) !== "none" && `Pre-review: ${prereviewStatus(thread)}`,
+    left > 0 && leftWords(left),
     viewed > 0 && (files === null ? `${plural(viewed, "file")} viewed` : `${Math.min(viewed, files)} of ${plural(files, "file")} viewed`),
     waiting > 0 && `${plural(waiting, "question")} ${waiting === 1 ? "waits" : "wait"} for your answer`,
     writers > 0 && `${plural(writers, "comment")} ${writers === 1 ? "waits" : "wait"} for your answer`,

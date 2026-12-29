@@ -9,12 +9,6 @@ import { fileNow } from "./renames";
 import { type QuestionState, questionState } from "./reviewQuestions";
 import type { ReviewThread } from "./reviewThreads";
 
-type Commented = Pick<Thread, "review_comments">;
-
-export function commentedFinding({ review_comments: comments }: Commented, finding: string): ReviewComment | undefined {
-  return comments?.find(({ subject }) => subject.kind === "finding" && subject.finding.id === finding);
-}
-
 /** The user wants it said, or it is said. One put aside is as if there were none. */
 export function isDecided(comment: Pick<ReviewComment, "wanted" | "state"> | undefined): boolean {
   return comment !== undefined && (comment.wanted || comment.state.kind !== "draft");
@@ -24,8 +18,6 @@ export function isDecided(comment: Pick<ReviewComment, "wanted" | "state"> | und
 export function isOnMind(comment: ReviewComment | undefined): boolean {
   return isDecided(comment) && comment?.state.kind !== "sent";
 }
-
-export const isCommented = (review: Commented, finding: string): boolean => isDecided(commentedFinding(review, finding));
 
 /** An answer in a discussion begins empty: the user writes it, or has the agent do that. */
 export const isAnswer = ({ subject }: ReviewComment): boolean => subject.kind === "discussion";

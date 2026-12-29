@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Fri, 11 Dec 2026 13:15:00 +0000
+Subject: [PATCH] Keep a safety stock for late deliveries
+
+---
+ src/handlers/items.ts            | 1 +
+ src/models/item.ts               | 2 ++
+ src/repositories/items.ts        | 3 ++-
+ src/services/reordering.ts       | 7 ++++---
+ test/handlers/items.test.ts      | 9 ++++++++-
+ test/services/reordering.test.ts | 6 ++++++
+ test/services/room.ts            | 1 +
+ 7 files changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/src/handlers/items.ts b/src/handlers/items.ts
+index 9740add682e57b3e425add1a7d47d86fe5156511..01a2ea53266e7b022931315957b7f346e935799f 100644
+--- a/src/handlers/items.ts
++++ b/src/handlers/items.ts
+@@ -22,6 +22,7 @@ export function itemRoutes(router: Router, room: Stockroom): void {
+         supplierId,
+         packSize: fields.quantity("packSize"),
+         reorderAt: fields.count("reorderAt"),
++        safetyStock: fields.count("safetyStock"),
+       });
+     });
+ }
+diff --git a/src/models/item.ts b/src/models/item.ts
+index 166484a7ebac525fa44c436a4e363afa4391aa2f..b5c8725e39f0cb497611eae2f8ee95aa812a9fb4 100644
+--- a/src/models/item.ts
++++ b/src/models/item.ts
+@@ -8,6 +8,8 @@ export interface Item {
+   packSize: number;
+   /** Order more when fewer pieces than this are left. */
+   reorderAt: number;
++  /** Pieces that stay on the shelf for a day when the delivery is late. */
++  safetyStock: number;
+ }
+ 
+ export type NewItem = Omit<Item, "id">;
+diff --git a/src/repositories/items.ts b/src/repositories/items.ts
+index afe4c387b391a6284dc674a2aa96da00080ee96e..cb9ab75c3beac0b5520e8f49e12c369b681f667e 100644
+--- a/src/repositories/items.ts
++++ b/src/repositories/items.ts
+@@ -3,7 +3,8 @@ import { Repository } from "./repository.ts";
+ 
+ export class Items extends Repository<Item> {
+   constructor(records?: readonly Item[]) {
+-    super("item", records);
++    // Files saved before there was a safety stock have none.
++    super("item", records?.map((item) => ({ ...item, safetyStock: item.safetyStock ?? 0 })));
+   }
+ 
+   ofSupplier(supplierId: string): Item[] {
+diff --git a/src/services/reordering.ts b/src/services/reordering.ts
+index b399e3ca5b79abec792fca7df290a9f640812eba..8dff134bd302df742e20be0e416abdf521059655 100644
+--- a/src/services/reordering.ts
++++ b/src/services/reordering.ts
+@@ -12,15 +12,16 @@ function incoming(room: Stockroom, itemId: string, packSize: number): number {
+     .reduce((sum, line) => sum + line.packs * packSize, 0);
+ }
+ 
+-/** One order per supplier for everything that runs low, up to twice the limit. */
++/** One order per supplier for everything that runs low, up to twice the limit and the safety stock. */
+ export function reorder(room: Stockroom, day: string): Order[] {
+   const orders: Order[] = [];
+   for (const supplier of room.suppliers.all()) {
+     const lines: OrderLine[] = [];
+     for (const item of room.items.ofSupplier(supplier.id)) {
+       const have = room.movements.stock(item.id) + incoming(room, item.id, item.packSize);
+-      if (have >= item.reorderAt) continue;
+-      lines.push({ itemId: item.id, packs: packsFor(item.reorderAt * 2 - have, item.packSize) });
++      if (have >= item.reorderAt + item.safetyStock) continue;
++      const wanted = item.reorderAt * 2 + item.safetyStock;
++      lines.push({ itemId: item.id, packs: packsFor(wanted - have, item.packSize) });
+     }
+     if (lines.length === 0) continue;
+     const expectedOn = addDays(day, supplier.leadDays);
+diff --git a/test/handlers/items.test.ts b/test/handlers/items.test.ts
+index 76eb7a4d614efc34943ec5b412b30899834e36f0..3072cfb7b433ea876a1c23f146ba3dead085b71b 100644
+--- a/test/handlers/items.test.ts
++++ b/test/handlers/items.test.ts
+@@ -13,7 +13,14 @@ test("an item comes with its stock", () => {
+   const router = new Router();
+   itemRoutes(router, room);
+   const supplier = room.suppliers.add({ name: "Nordfast", email: "orders@nordfast.invalid", leadDays: 4 });
+-  const bolt = { name: "Bolt M8", partNumber: "NF-8", supplierId: supplier.id, packSize: 50, reorderAt: 100 };
++  const bolt = {
++    name: "Bolt M8",
++    partNumber: "NF-8",
++    supplierId: supplier.id,
++    packSize: 50,
++    reorderAt: 100,
++    safetyStock: 20,
++  };
+   assert.deepEqual(router.answer("POST", url("/items"), bolt), { ...bolt, id: "item-1" });
+   assert.deepEqual(router.answer("GET", url("/items/item-1"), undefined), { ...bolt, id: "item-1", stock: 0 });
+ });
+diff --git a/test/services/reordering.test.ts b/test/services/reordering.test.ts
+index eb2e2e752723a4cba2d811a1229ac3b286895a3a..2d658286ce5b8d48499f3db4ae2f382a3b48d7f5 100644
+--- a/test/services/reordering.test.ts
++++ b/test/services/reordering.test.ts
+@@ -18,3 +18,9 @@ test("what is on its way is not ordered twice", () => {
+   assert.equal(reorder(room, DAY).length, 1);
+   assert.equal(reorder(room, DAY).length, 0);
+ });
++
++test("the safety stock is ordered on top", () => {
++  const { room, bolt, shelves } = workshop({ safetyStock: 60 });
++  receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 120, day: DAY, by: "mara" });
++  assert.deepEqual(reorder(room, DAY)[0]?.lines, [{ itemId: bolt.id, packs: 3 }]);
++});
+diff --git a/test/services/room.ts b/test/services/room.ts
+index 942fe06d1ef07035d0c40b53bb3ecd11b875b44d..aa9e0f4c5a231698225b72d2febd798286622414 100644
+--- a/test/services/room.ts
++++ b/test/services/room.ts
+@@ -13,6 +13,7 @@ export function workshop(changes: Partial<Item> = {}): { room: Stockroom; bolt:
+     supplierId: supplier.id,
+     packSize: 50,
+     reorderAt: 100,
++    safetyStock: 0,
+     ...changes,
+   });
+   const shelves = ["A-01-1", "B-04-2"].map((code) => room.locations.add({ code, note: "" }).id);

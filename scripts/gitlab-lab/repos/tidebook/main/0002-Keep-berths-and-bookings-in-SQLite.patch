@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Thu, 8 Oct 2026 14:40:00 +0000
+Subject: [PATCH 2/7] Keep berths and bookings in SQLite
+
+---
+ tests/test_store.py |  36 +++++++++++++
+ tidebook/store.py   | 127 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 163 insertions(+)
+ create mode 100644 tests/test_store.py
+ create mode 100644 tidebook/store.py
+
+diff --git a/tests/test_store.py b/tests/test_store.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..356961489a8bc557286daf580895a6152d2187f4
+--- /dev/null
++++ b/tests/test_store.py
+@@ -0,0 +1,36 @@
++import unittest
++from datetime import date
++
++from tidebook.model import Berth, Status
++from tidebook.store import Store
++
++
++class Overlapping(unittest.TestCase):
++    def setUp(self):
++        self.store = Store(":memory:")
++        self.addCleanup(self.store.close)
++        self.store.add_berth(Berth("A1", 1200))
++        self.stay = self.store.add_booking(
++            "A1", "Sea Otter", 950, date(2026, 6, 3), date(2026, 6, 6), 100
++        )
++
++    def test_the_day_of_leaving_is_free(self):
++        self.assertEqual(
++            self.store.overlapping("A1", date(2026, 6, 6), date(2026, 6, 8)), []
++        )
++        self.assertEqual(
++            self.store.overlapping("A1", date(2026, 6, 5), date(2026, 6, 8)), [self.stay]
++        )
++
++    def test_a_cancelled_stay_does_not_count(self):
++        self.store.set_status(self.stay.id, Status.CANCELLED)
++        self.assertEqual(
++            self.store.overlapping("A1", date(2026, 6, 3), date(2026, 6, 6)), []
++        )
++
++    def test_a_failed_transaction_leaves_nothing(self):
++        with self.assertRaises(RuntimeError):
++            with self.store.transaction():
++                self.store.set_status(self.stay.id, Status.CANCELLED)
++                raise RuntimeError("no")
++        self.assertEqual(self.store.booking(self.stay.id).status, Status.ACTIVE)
+diff --git a/tidebook/store.py b/tidebook/store.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba6ca35c8d1ee3849d729cbf59062dd9cce052f7
+--- /dev/null
++++ b/tidebook/store.py
+@@ -0,0 +1,127 @@
++"""The SQLite file. The only module that knows SQL."""
++
++from __future__ import annotations
++
++import sqlite3
++from collections.abc import Iterator
++from contextlib import contextmanager
++from datetime import date
++
++from tidebook.model import Berth, Booking, Status
++
++SCHEMA = """
++CREATE TABLE IF NOT EXISTS berths (
++    code TEXT PRIMARY KEY,
++    length_cm INTEGER NOT NULL
++);
++CREATE TABLE IF NOT EXISTS bookings (
++    id INTEGER PRIMARY KEY AUTOINCREMENT,
++    berth TEXT NOT NULL REFERENCES berths(code),
++    boat TEXT NOT NULL,
++    boat_length_cm INTEGER NOT NULL,
++    arrives TEXT NOT NULL,
++    leaves TEXT NOT NULL,
++    price_cents INTEGER NOT NULL,
++    status TEXT NOT NULL
++);
++CREATE INDEX IF NOT EXISTS bookings_by_berth ON bookings (berth, arrives);
++"""
++
++COLUMNS = "id, berth, boat, boat_length_cm, arrives, leaves, price_cents, status"
++
++
++def _booking(row: tuple) -> Booking:
++    id_, berth, boat, length, arrives, leaves, price, status = row
++    return Booking(
++        id=id_,
++        berth=berth,
++        boat=boat,
++        boat_length_cm=length,
++        arrives=date.fromisoformat(arrives),
++        leaves=date.fromisoformat(leaves),
++        price_cents=price,
++        status=Status(status),
++    )
++
++
++class Store:
++    def __init__(self, path: str) -> None:
++        # Transactions are begun by hand, see `transaction`.
++        self._db = sqlite3.connect(path, isolation_level=None)
++        self._db.execute("PRAGMA foreign_keys = ON")
++        self._db.executescript(SCHEMA)
++
++    def close(self) -> None:
++        self._db.close()
++
++    @contextmanager
++    def transaction(self) -> Iterator[None]:
++        """Takes the write lock at once, so that what is read inside stays true."""
++        self._db.execute("BEGIN IMMEDIATE")
++        try:
++            yield
++        except BaseException:
++            self._db.execute("ROLLBACK")
++            raise
++        self._db.execute("COMMIT")
++
++    def add_berth(self, berth: Berth) -> None:
++        self._db.execute("INSERT INTO berths VALUES (?, ?)", (berth.code, berth.length_cm))
++
++    def berth(self, code: str) -> Berth | None:
++        row = self._db.execute(
++            "SELECT code, length_cm FROM berths WHERE code = ?", (code,)
++        ).fetchone()
++        return Berth(*row) if row else None
++
++    def berths(self) -> list[Berth]:
++        rows = self._db.execute("SELECT code, length_cm FROM berths ORDER BY code")
++        return [Berth(*row) for row in rows]
++
++    def add_booking(
++        self,
++        berth: str,
++        boat: str,
++        boat_length_cm: int,
++        arrives: date,
++        leaves: date,
++        price_cents: int,
++    ) -> Booking:
++        cursor = self._db.execute(
++            "INSERT INTO bookings (berth, boat, boat_length_cm, arrives, leaves, price_cents, status)"
++            " VALUES (?, ?, ?, ?, ?, ?, ?)",
++            (
++                berth,
++                boat,
++                boat_length_cm,
++                arrives.isoformat(),
++                leaves.isoformat(),
++                price_cents,
++                Status.ACTIVE.value,
++            ),
++        )
++        return Booking(
++            cursor.lastrowid, berth, boat, boat_length_cm, arrives, leaves, price_cents
++        )
++
++    def booking(self, id_: int) -> Booking | None:
++        row = self._db.execute(
++            f"SELECT {COLUMNS} FROM bookings WHERE id = ?", (id_,)
++        ).fetchone()
++        return _booking(row) if row else None
++
++    def bookings(self) -> list[Booking]:
++        rows = self._db.execute(f"SELECT {COLUMNS} FROM bookings ORDER BY arrives, id")
++        return [_booking(row) for row in rows]
++
++    def overlapping(self, berth: str, arrives: date, leaves: date) -> list[Booking]:
++        """Active bookings of the berth that share a night with this stay."""
++        rows = self._db.execute(
++            f"SELECT {COLUMNS} FROM bookings"
++            " WHERE berth = ? AND status = ? AND arrives < ? AND leaves > ? ORDER BY arrives",
++            (berth, Status.ACTIVE.value, leaves.isoformat(), arrives.isoformat()),
++        )
++        return [_booking(row) for row in rows]
++
++    def set_status(self, id_: int, status: Status) -> None:
++        self._db.execute("UPDATE bookings SET status = ? WHERE id = ?", (status.value, id_))

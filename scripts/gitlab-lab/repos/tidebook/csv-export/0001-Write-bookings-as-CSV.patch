@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priya Nair <priya@lab.invalid>
+Date: Thu, 24 Dec 2026 18:22:00 +0000
+Subject: [PATCH 1/2] Write bookings as CSV
+
+---
+ tests/test_export.py | 18 ++++++++++++++++++
+ tidebook/export.py   | 30 ++++++++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+)
+ create mode 100644 tests/test_export.py
+ create mode 100644 tidebook/export.py
+
+diff --git a/tests/test_export.py b/tests/test_export.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fbcd77cfb2fc0f855b3cb6d882a874a97d00e7b5
+--- /dev/null
++++ b/tests/test_export.py
+@@ -0,0 +1,18 @@
++import io
++import unittest
++from datetime import date
++
++from tidebook.export import write_csv
++from tidebook.model import Booking
++
++
++class WriteCsv(unittest.TestCase):
++    def test_a_comma_in_the_name_of_a_boat_is_quoted(self):
++        out = io.StringIO()
++        booking = Booking(3, "A1", "Otter, Sea", 950, date(2026, 6, 1), date(2026, 6, 3), 7200)
++        write_csv([booking], out)
++        self.assertEqual(
++            out.getvalue(),
++            "id,berth,boat,arrives,leaves,nights,price,status\n"
++            '3,A1,"Otter, Sea",2026-06-01,2026-06-03,2,72.00,active\n',
++        )
+diff --git a/tidebook/export.py b/tidebook/export.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad009c201d6345a92a486721955552fc050e1469
+--- /dev/null
++++ b/tidebook/export.py
+@@ -0,0 +1,30 @@
++"""Bookings for a spreadsheet."""
++
++from __future__ import annotations
++
++import csv
++from collections.abc import Iterable
++from typing import TextIO
++
++from tidebook.model import Booking
++from tidebook.money import show
++
++HEADER = ["id", "berth", "boat", "arrives", "leaves", "nights", "price", "status"]
++
++
++def write_csv(bookings: Iterable[Booking], out: TextIO) -> None:
++    rows = csv.writer(out, lineterminator="\n")
++    rows.writerow(HEADER)
++    for booking in bookings:
++        rows.writerow(
++            [
++                booking.id,
++                booking.berth,
++                booking.boat,
++                booking.arrives.isoformat(),
++                booking.leaves.isoformat(),
++                booking.nights,
++                show(booking.price_cents),
++                booking.status.value,
++            ]
++        )

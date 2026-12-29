@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Thu, 15 Oct 2026 11:30:00 +0000
+Subject: [PATCH 4/7] A command line for the harbour office
+
+---
+ tests/test_cli.py | 33 +++++++++++++++++++++
+ tidebook/cli.py   | 73 +++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 106 insertions(+)
+ create mode 100644 tests/test_cli.py
+ create mode 100644 tidebook/cli.py
+
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..bfbd9fad6d55a99f1afe16b27fd07d53fece15f9
+--- /dev/null
++++ b/tests/test_cli.py
+@@ -0,0 +1,33 @@
++import contextlib
++import io
++import tempfile
++import unittest
++from pathlib import Path
++
++from tidebook.cli import main
++
++
++class Cli(unittest.TestCase):
++    def setUp(self):
++        folder = tempfile.TemporaryDirectory()
++        self.addCleanup(folder.cleanup)
++        self.db = str(Path(folder.name) / "harbour.db")
++
++    def tidebook(self, *args):
++        out, err = io.StringIO(), io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++            code = main(["--db", self.db, *args])
++        return code, out.getvalue(), err.getvalue()
++
++    def test_a_stay_from_booking_to_list(self):
++        self.tidebook("add-berth", "A1", "--length", "12")
++        code, out, _ = self.tidebook(
++            "book", "A1", "Sea Otter", "2026-06-01", "2026-06-03", "--length", "9.5"
++        )
++        self.assertEqual((code, out), (0, "booking 1: 2 nights, 72.00\n"))
++        _, out, _ = self.tidebook("list")
++        self.assertIn("Sea Otter", out)
++
++    def test_a_refusal_is_a_message_and_a_code(self):
++        code, out, err = self.tidebook("cancel", "7")
++        self.assertEqual((code, out, err), (1, "", "tidebook: there is no booking 7\n"))
+diff --git a/tidebook/cli.py b/tidebook/cli.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..970deb10d990a094b297c09dcbe71b5ef4979776
+--- /dev/null
++++ b/tidebook/cli.py
+@@ -0,0 +1,73 @@
++"""The command line of the harbour office: reads arguments, prints answers."""
++
++from __future__ import annotations
++
++import argparse
++import sys
++from datetime import date
++
++from tidebook.money import show
++from tidebook.service import Harbour, Refused
++from tidebook.store import Store
++
++
++def _metres(text: str) -> int:
++    """`9.5` as 950 cm."""
++    return round(float(text) * 100)
++
++
++def _parser() -> argparse.ArgumentParser:
++    parser = argparse.ArgumentParser(prog="tidebook")
++    parser.add_argument("--db", default="harbour.db", help="the SQLite file")
++    commands = parser.add_subparsers(dest="command", required=True)
++
++    berth = commands.add_parser("add-berth")
++    berth.add_argument("code")
++    berth.add_argument("--length", type=_metres, required=True, metavar="METRES")
++
++    book = commands.add_parser("book")
++    book.add_argument("berth")
++    book.add_argument("boat")
++    book.add_argument("arrives", type=date.fromisoformat)
++    book.add_argument("leaves", type=date.fromisoformat)
++    book.add_argument("--length", type=_metres, required=True, metavar="METRES")
++
++    cancel = commands.add_parser("cancel")
++    cancel.add_argument("id", type=int)
++
++    commands.add_parser("list")
++    return parser
++
++
++def run(harbour: Harbour, args: argparse.Namespace) -> None:
++    match args.command:
++        case "add-berth":
++            berth = harbour.add_berth(args.code, args.length)
++            print(f"berth {berth.code}")
++        case "book":
++            booking = harbour.book(
++                args.berth, args.boat, args.length, args.arrives, args.leaves
++            )
++            print(f"booking {booking.id}: {booking.nights} nights, {show(booking.price_cents)}")
++        case "cancel":
++            booking = harbour.cancel(args.id)
++            print(f"booking {booking.id} of {booking.boat} is cancelled")
++        case "list":
++            for booking in harbour.bookings():
++                print(
++                    f"{booking.id:>4}  {booking.berth:<4} {booking.arrives} {booking.leaves}"
++                    f"  {show(booking.price_cents):>9}  {booking.status.value:<9} {booking.boat}"
++                )
++
++
++def main(argv: list[str] | None = None) -> int:
++    args = _parser().parse_args(argv)
++    store = Store(args.db)
++    try:
++        run(Harbour(store), args)
++    except Refused as refusal:
++        print(f"tidebook: {refusal}", file=sys.stderr)
++        return 1
++    finally:
++        store.close()
++    return 0

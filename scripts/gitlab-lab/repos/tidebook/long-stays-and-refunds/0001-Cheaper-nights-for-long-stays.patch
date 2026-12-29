@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Mon, 21 Dec 2026 13:05:00 +0000
+Subject: [PATCH 1/2] Cheaper nights for long stays
+
+---
+ tests/test_pricing.py |  7 +++++++
+ tidebook/pricing.py   | 13 ++++++++++++-
+ 2 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+index 970caeb2721008d1b107b66eb83bfcae65b32922..eead97bf4029afec38a55c29e4b6e013bcd1f284 100644
+--- a/tests/test_pricing.py
++++ b/tests/test_pricing.py
+@@ -19,6 +19,13 @@ class StayPrice(unittest.TestCase):
+             pricing.stay_price(1000, date(2026, 5, 31), date(2026, 6, 2)), low + high
+         )
+ 
++    def test_long_stays_are_cheaper(self):
++        night = pricing.night_price(1000, date(2026, 3, 1))
++        ten = pricing.stay_price(1000, date(2026, 3, 1), date(2026, 3, 11))
++        self.assertEqual(ten, night * 10 * 90 // 100)
++        month = pricing.stay_price(1000, date(2026, 3, 1), date(2026, 3, 31))
++        self.assertEqual(month, night * 30 * 75 // 100)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tidebook/pricing.py b/tidebook/pricing.py
+index a615c16b79100f687cea4f9eeeb9bd53e2e1f06e..4f332aa0ccdd95d7626fb217ca51df00f643c8bd 100644
+--- a/tidebook/pricing.py
++++ b/tidebook/pricing.py
+@@ -10,6 +10,8 @@ from tidebook.money import percent_of
+ RATE_CENTS = 240
+ HIGH_SEASON_PERCENT = 150
+ HIGH_SEASON_MONTHS = (6, 7, 8)
++# A discount on the whole stay, from this many nights on; the longest that fits counts.
++LONG_STAY_PERCENT = {7: 10, 28: 25}
+ 
+ 
+ def night_price(length_cm: int, night: date) -> int:
+@@ -23,4 +25,13 @@ def night_price(length_cm: int, night: date) -> int:
+ def stay_price(length_cm: int, arrives: date, leaves: date) -> int:
+     """Every night at the price of its own month: a stay may cross into the season."""
+     nights = (leaves - arrives).days
+-    return sum(night_price(length_cm, arrives + timedelta(days=n)) for n in range(nights))
++    full = sum(night_price(length_cm, arrives + timedelta(days=n)) for n in range(nights))
++    return full - percent_of(full, long_stay_percent(nights))
++
++
++def long_stay_percent(nights: int) -> int:
++    percent = 0
++    for least, discount in LONG_STAY_PERCENT.items():
++        if nights > least:
++            percent = discount
++    return percent

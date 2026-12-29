@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Mon, 16 Nov 2026 08:20:00 +0000
+Subject: [PATCH 5/5] Rules for whoever changes this
+
+---
+ AGENTS.md | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+ create mode 100644 AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3e0ff178e40a209f2bd7bcc96d8fb4f9da04a26
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,10 @@
++# Working on Gangway
++
++- Packages depend one way: `api` and `deliver` know `queue`; `queue` knows nobody. Only `cmd/gangway`
++  puts them together and reads the environment.
++- An event that was answered `202` is not dropped in silence: losing one is logged with its id.
++- Time is passed in (`Take(now)`, `Step(ctx, now)`), so that tests do not sleep.
++- The secret and the bodies of events never go to the log.
++- Only the standard library.
++
++`gofmt -l .`, `go vet ./...` and `go test -race ./...` have to be clean.

@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Petrenko <ivan@lab.invalid>
+Date: Mon, 14 Dec 2026 09:10:00 +0000
+Subject: [PATCH] A total under the occupancy report
+
+---
+ tests/test_reports.py | 7 ++++++-
+ tidebook/cli.py       | 3 ++-
+ tidebook/reports.py   | 5 +++++
+ 3 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+index 31b69c58625712024a45725f1461f32ff118e628..fa7d54a5cde22ed23349f4ef74d4911a2fe9e9d6 100644
+--- a/tests/test_reports.py
++++ b/tests/test_reports.py
+@@ -2,7 +2,7 @@ import unittest
+ from datetime import date
+ 
+ from tidebook.model import Berth, Booking, Status
+-from tidebook.reports import month, occupancy
++from tidebook.reports import Occupancy, month, occupancy, total
+ 
+ 
+ def stay(berth, arrives, leaves, status=Status.ACTIVE):
+@@ -24,3 +24,8 @@ class OccupancyTest(unittest.TestCase):
+         )
+         self.assertEqual([(row.berth, row.taken, row.nights) for row in report],
+                          [("A1", 5, 30), ("A2", 0, 30)])
++
++    def test_the_total_is_of_all_berths(self):
++        whole = total([Occupancy("A1", 5, 30), Occupancy("A2", 10, 30)])
++        self.assertEqual((whole.taken, whole.nights, whole.percent), (15, 60, 25))
++        self.assertEqual(total([]).percent, 0)
+diff --git a/tidebook/cli.py b/tidebook/cli.py
+index 45289915fdadf3bce0482cc46ec1933c026ae7af..9152d07c0a15ab7831d7619a6c47c8b38e9b377c 100644
+--- a/tidebook/cli.py
++++ b/tidebook/cli.py
+@@ -64,7 +64,8 @@ def run(harbour: Harbour, args: argparse.Namespace) -> None:
+                 )
+         case "occupancy":
+             since, until = reports.month(args.month)
+-            for row in reports.occupancy(harbour.berths(), harbour.bookings(), since, until):
++            rows = reports.occupancy(harbour.berths(), harbour.bookings(), since, until)
++            for row in [*rows, reports.total(rows)]:
+                 print(f"{row.berth:<4} {row.taken:>3}/{row.nights}  {row.percent:>3}%")
+ 
+ 
+diff --git a/tidebook/reports.py b/tidebook/reports.py
+index 91ed1ec238dc47f93bc16e285d4f60df6ef28d61..d45e2678f25224e89e5386da1557bc25d501ddce 100644
+--- a/tidebook/reports.py
++++ b/tidebook/reports.py
+@@ -34,6 +34,11 @@ def occupancy(
+     return [Occupancy(berth.code, taken[berth.code], nights) for berth in berths]
+ 
+ 
++def total(rows: list[Occupancy]) -> Occupancy:
++    """The whole harbour as one row."""
++    return Occupancy("all", sum(row.taken for row in rows), sum(row.nights for row in rows))
++
++
+ def month(day: date) -> tuple[date, date]:
+     first = day.replace(day=1)
+     return first, (first + timedelta(days=32)).replace(day=1)

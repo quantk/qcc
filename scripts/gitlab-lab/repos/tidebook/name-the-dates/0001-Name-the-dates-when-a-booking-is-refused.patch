@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Wed, 23 Dec 2026 08:30:00 +0000
+Subject: [PATCH] Name the dates when a booking is refused
+
+---
+ tests/test_service.py | 11 +++++++----
+ tidebook/service.py   |  7 +++++--
+ 2 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/tests/test_service.py b/tests/test_service.py
+index 01f7ef844032d0838d715babc1a7f4c8647b209d..2f4f1e242fa2590cbbf13e6009f5e59f57469156 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -26,9 +26,11 @@ class AddBerth(HarbourTest):
+ 
+ 
+ class Book(HarbourTest):
+-    def test_a_taken_berth_is_refused_with_the_name_of_the_boat(self):
++    def test_a_taken_berth_is_refused_with_the_boat_and_its_dates(self):
+         self.book()
+-        with self.assertRaisesRegex(Refused, "taken by Sea Otter"):
++        with self.assertRaisesRegex(
++            Refused, "taken by Sea Otter from 2026-06-01 to 2026-06-05"
++        ):
+             self.book(boat="Heron", arrives=date(2026, 6, 4), leaves=date(2026, 6, 9))
+ 
+     def test_a_boat_longer_than_the_berth_is_refused(self):
+@@ -36,8 +38,9 @@ class Book(HarbourTest):
+             self.harbour.book("A1", "Leviathan", 1201, date(2026, 6, 1), date(2026, 6, 2))
+ 
+     def test_a_stay_has_a_night(self):
+-        with self.assertRaisesRegex(Refused, "at least one night"):
+-            self.book(arrives=date(2026, 6, 1), leaves=date(2026, 6, 1))
++        for leaves in (date(2026, 6, 1), date(2026, 5, 31)):
++            with self.assertRaisesRegex(Refused, f"not 2026-06-01 to {leaves}"):
++                self.book(arrives=date(2026, 6, 1), leaves=leaves)
+ 
+ 
+ class Cancel(HarbourTest):
+diff --git a/tidebook/service.py b/tidebook/service.py
+index d13a5ee291f8f635610a8bd07ec7073cbfbdbd56..6adf3bd4b2bb9b9e45c3e853dca978c22954f720 100644
+--- a/tidebook/service.py
++++ b/tidebook/service.py
+@@ -31,7 +31,7 @@ class Harbour:
+         self, berth: str, boat: str, boat_length_cm: int, arrives: date, leaves: date
+     ) -> Booking:
+         if leaves <= arrives:
+-            raise Refused("a stay is at least one night")
++            raise Refused(f"a stay is at least one night, not {arrives} to {leaves}")
+         with self._store.transaction():
+             place = self._store.berth(berth)
+             if place is None:
+@@ -40,7 +40,10 @@ class Harbour:
+                 raise Refused(f"{boat} does not fit berth {berth}")
+             taken = self._store.overlapping(berth, arrives, leaves)
+             if taken:
+-                raise Refused(f"berth {berth} is taken by {taken[0].boat}")
++                other = taken[0]
++                raise Refused(
++                    f"berth {berth} is taken by {other.boat} from {other.arrives} to {other.leaves}"
++                )
+             price = pricing.stay_price(boat_length_cm, arrives, leaves)
+             return self._store.add_booking(
+                 berth, boat, boat_length_cm, arrives, leaves, price

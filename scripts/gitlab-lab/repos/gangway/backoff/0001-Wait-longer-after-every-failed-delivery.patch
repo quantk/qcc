@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Fri, 18 Dec 2026 14:25:00 +0000
+Subject: [PATCH] Wait longer after every failed delivery
+
+---
+ README.md                        |  3 +++
+ internal/deliver/deliver.go      | 16 ++++++++++++++--
+ internal/deliver/deliver_test.go | 15 ++++++++++++++-
+ 3 files changed, 31 insertions(+), 3 deletions(-)
+
+diff --git a/README.md b/README.md
+index 174d663c1ae74558acb01f10487466b947e98763..e4dee7a5dff972fd2eecd278d836f7c8e6305244 100644
+--- a/README.md
++++ b/README.md
+@@ -10,3 +10,6 @@ go test ./...
+ 
+ An event is accepted (`202`) once it is in the queue. The queue is in memory: what is not delivered when
+ the process ends is lost, and partners send it again.
++
++A failed delivery is tried again after 5 seconds, then after twice as long each time, up to 10 minutes.
++After 8 failures the event is given up and its id is logged.
+diff --git a/internal/deliver/deliver.go b/internal/deliver/deliver.go
+index d4d111d273ff171bfc81da11fd89c0df9f531267..0c90c2f94ee729a45b99da543ee67422e74cadfa 100644
+--- a/internal/deliver/deliver.go
++++ b/internal/deliver/deliver.go
+@@ -6,6 +6,7 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"log/slog"
++	"math/rand/v2"
+ 	"net/http"
+ 	"time"
+ 
+@@ -15,10 +16,21 @@ import (
+ const (
+ 	// MaxAttempts is after how many failures an event is given up.
+ 	MaxAttempts = 8
+-	retryAfter  = 5 * time.Second
++	firstDelay  = 5 * time.Second
++	maxDelay    = 10 * time.Minute
+ 	idle        = 200 * time.Millisecond
+ )
+ 
++// delay is how long to wait after the given number of failures: twice as long each time,
++// with up to a fifth added so that events that failed together do not come back together.
++func delay(attempts int) time.Duration {
++	wait := firstDelay << (attempts - 1)
++	if wait > maxDelay {
++		wait = maxDelay
++	}
++	return wait + rand.N(wait/5)
++}
++
+ // Worker delivers events one at a time.
+ type Worker struct {
+ 	Queue  *queue.Queue
+@@ -55,7 +67,7 @@ func (w *Worker) Step(ctx context.Context, now time.Time) bool {
+ 		w.Log.Error("event given up", "id", event.ID, "attempts", event.Attempts, "error", err)
+ 		return true
+ 	}
+-	event.NotBefore = now.Add(retryAfter)
++	event.NotBefore = now.Add(delay(event.Attempts))
+ 	if err := w.Queue.Add(event); err != nil {
+ 		w.Log.Error("event lost", "id", event.ID, "error", err)
+ 	}
+diff --git a/internal/deliver/deliver_test.go b/internal/deliver/deliver_test.go
+index 1be3f2d85323d266ce322b9cd98012632016c426..93bd423a8bb39f400d751bf0c5ed4c3d5f2b6058 100644
+--- a/internal/deliver/deliver_test.go
++++ b/internal/deliver/deliver_test.go
+@@ -40,11 +40,24 @@ func TestAFailedEventIsTriedAgainLater(t *testing.T) {
+ 	if w.Step(t.Context(), now) {
+ 		t.Error("tried again at once")
+ 	}
+-	if !w.Step(t.Context(), now.Add(retryAfter)) {
++	if !w.Step(t.Context(), now.Add(2*firstDelay)) {
+ 		t.Error("not tried again")
+ 	}
+ }
+ 
++func TestTheDelayGrowsUpToALimit(t *testing.T) {
++	for attempts, least := range map[int]time.Duration{
++		1: 5 * time.Second,
++		2: 10 * time.Second,
++		5: 80 * time.Second,
++		8: 10 * time.Minute,
++	} {
++		if got := delay(attempts); got < least || got > least+least/5 {
++			t.Errorf("delay(%d) = %v, want about %v", attempts, got, least)
++		}
++	}
++}
++
+ func TestAnEventIsGivenUp(t *testing.T) {
+ 	w, now := worker(t, http.StatusBadGateway), time.Now()
+ 	_ = w.Queue.Add(queue.Event{ID: "e1", Attempts: MaxAttempts - 1})

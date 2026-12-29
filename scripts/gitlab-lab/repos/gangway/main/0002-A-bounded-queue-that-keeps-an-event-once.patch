@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Tue, 3 Nov 2026 12:45:00 +0000
+Subject: [PATCH 2/5] A bounded queue that keeps an event once
+
+---
+ internal/queue/queue.go      | 70 ++++++++++++++++++++++++++++++++++++
+ internal/queue/queue_test.go | 40 +++++++++++++++++++++
+ 2 files changed, 110 insertions(+)
+ create mode 100644 internal/queue/queue.go
+ create mode 100644 internal/queue/queue_test.go
+
+diff --git a/internal/queue/queue.go b/internal/queue/queue.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6efd205f067b5f9b414c203233d29a5f65a3f4f6
+--- /dev/null
++++ b/internal/queue/queue.go
+@@ -0,0 +1,70 @@
++// Package queue keeps events until they are delivered.
++package queue
++
++import (
++	"errors"
++	"sync"
++	"time"
++)
++
++// ErrFull means the event was not taken: the sender has to try again later.
++var ErrFull = errors.New("the queue is full")
++
++// Event is what a partner sent, and how its delivery goes.
++type Event struct {
++	ID       string
++	Body     []byte
++	Attempts int
++	// NotBefore is when to try next.
++	NotBefore time.Time
++}
++
++// Queue is safe for use by many goroutines.
++type Queue struct {
++	mu     sync.Mutex
++	events []Event
++	known  map[string]bool
++	limit  int
++}
++
++// New returns a queue that holds up to limit events.
++func New(limit int) *Queue {
++	return &Queue{known: make(map[string]bool), limit: limit}
++}
++
++// Add takes an event. One that is waiting already is taken as the same.
++func (q *Queue) Add(event Event) error {
++	q.mu.Lock()
++	defer q.mu.Unlock()
++	if q.known[event.ID] {
++		return nil
++	}
++	if len(q.events) >= q.limit {
++		return ErrFull
++	}
++	q.known[event.ID] = true
++	q.events = append(q.events, event)
++	return nil
++}
++
++// Take removes and returns the first event that may be tried at now.
++func (q *Queue) Take(now time.Time) (Event, bool) {
++	q.mu.Lock()
++	defer q.mu.Unlock()
++	for i, event := range q.events {
++		if event.NotBefore.After(now) {
++			continue
++		}
++		q.events = append(q.events[:i], q.events[i+1:]...)
++		delete(q.known, event.ID)
++		return event, true
++	}
++	return Event{}, false
++}
++
++// Len is how many events wait.
++func (q *Queue) Len() int {
++	q.mu.Lock()
++	defer q.mu.Unlock()
++	return len(q.events)
++}
+diff --git a/internal/queue/queue_test.go b/internal/queue/queue_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..1449582f3ea84846d9a68df4c632a89b236089a2
+--- /dev/null
++++ b/internal/queue/queue_test.go
+@@ -0,0 +1,40 @@
++package queue
++
++import (
++	"errors"
++	"testing"
++	"time"
++)
++
++func TestTheSameEventIsKeptOnce(t *testing.T) {
++	q := New(2)
++	for range 3 {
++		if err := q.Add(Event{ID: "e1"}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if q.Len() != 1 {
++		t.Errorf("Len = %d, want 1", q.Len())
++	}
++}
++
++func TestAFullQueueRefuses(t *testing.T) {
++	q := New(1)
++	_ = q.Add(Event{ID: "e1"})
++	if err := q.Add(Event{ID: "e2"}); !errors.Is(err, ErrFull) {
++		t.Errorf("Add = %v, want ErrFull", err)
++	}
++}
++
++func TestAnEventIsNotTakenBeforeItsTime(t *testing.T) {
++	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
++	q := New(2)
++	_ = q.Add(Event{ID: "later", NotBefore: now.Add(time.Second)})
++	_ = q.Add(Event{ID: "now"})
++	if event, ok := q.Take(now); !ok || event.ID != "now" {
++		t.Errorf("Take = %q, %v; want now", event.ID, ok)
++	}
++	if _, ok := q.Take(now); ok {
++		t.Error("an event was taken before its time")
++	}
++}

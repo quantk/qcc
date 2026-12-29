@@ -1,0 +1,279 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Thu, 24 Sep 2026 10:35:00 +0000
+Subject: [PATCH 3/7] Receive, pick, count and reorder
+
+---
+ src/services/counting.ts         | 18 ++++++++++++++++++
+ src/services/picking.ts          | 24 ++++++++++++++++++++++++
+ src/services/receiving.ts        | 32 ++++++++++++++++++++++++++++++++
+ src/services/reordering.ts       | 30 ++++++++++++++++++++++++++++++
+ test/services/counting.test.ts   | 12 ++++++++++++
+ test/services/picking.test.ts    | 28 ++++++++++++++++++++++++++++
+ test/services/receiving.test.ts  | 15 +++++++++++++++
+ test/services/reordering.test.ts | 20 ++++++++++++++++++++
+ test/services/room.ts            | 20 ++++++++++++++++++++
+ 9 files changed, 199 insertions(+)
+ create mode 100644 src/services/counting.ts
+ create mode 100644 src/services/picking.ts
+ create mode 100644 src/services/receiving.ts
+ create mode 100644 src/services/reordering.ts
+ create mode 100644 test/services/counting.test.ts
+ create mode 100644 test/services/picking.test.ts
+ create mode 100644 test/services/receiving.test.ts
+ create mode 100644 test/services/reordering.test.ts
+ create mode 100644 test/services/room.ts
+
+diff --git a/src/services/counting.ts b/src/services/counting.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd5b49335377f5c3f72154a864400977a1135d84
+--- /dev/null
++++ b/src/services/counting.ts
+@@ -0,0 +1,18 @@
++import { notFound } from "../http/errors.ts";
++import type { Movement } from "../models/movement.ts";
++import type { Stockroom } from "../stockroom.ts";
++
++/** Someone counted a shelf: the difference is written down, if there is one. */
++export function count(
++  room: Stockroom,
++  itemId: string,
++  locationId: string,
++  counted: number,
++  day: string,
++  by: string,
++): Movement | null {
++  if (!room.items.get(itemId)) throw notFound(itemId);
++  if (!room.locations.get(locationId)) throw notFound(locationId);
++  const change = counted - room.movements.stock(itemId, locationId);
++  return change === 0 ? null : room.movements.add({ kind: "counted", itemId, locationId, change, day, by });
++}
+diff --git a/src/services/picking.ts b/src/services/picking.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b390b7e2edf5a1dacd9bd5509429b95400b1bc16
+--- /dev/null
++++ b/src/services/picking.ts
+@@ -0,0 +1,24 @@
++import { invalid, notFound } from "../http/errors.ts";
++import type { Movement } from "../models/movement.ts";
++import type { Stockroom } from "../stockroom.ts";
++
++/** Takes pieces from the shelves that have the fewest, so that shelves get empty. */
++export function pick(room: Stockroom, itemId: string, quantity: number, day: string, by: string): Movement[] {
++  if (!room.items.get(itemId)) throw notFound(itemId);
++  const stock = room.movements.stock(itemId);
++  if (stock < quantity) throw invalid(`only ${stock} of ${itemId} are left`);
++  const shelves = room.locations
++    .all()
++    .map((location) => ({ location, there: room.movements.stock(itemId, location.id) }))
++    .filter(({ there }) => there > 0)
++    .sort((a, b) => a.there - b.there);
++  const moves: Movement[] = [];
++  let left = quantity;
++  for (const { location, there } of shelves) {
++    if (left === 0) break;
++    const taken = Math.min(there, left);
++    left -= taken;
++    moves.push(room.movements.add({ kind: "taken", itemId, locationId: location.id, change: -taken, day, by }));
++  }
++  return moves;
++}
+diff --git a/src/services/receiving.ts b/src/services/receiving.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6c3a8e2ee4806b3e263660ebab1d474b681b4ab
+--- /dev/null
++++ b/src/services/receiving.ts
+@@ -0,0 +1,32 @@
++import { invalid, notFound } from "../http/errors.ts";
++import type { Movement } from "../models/movement.ts";
++import type { Stockroom } from "../stockroom.ts";
++
++export interface Receipt {
++  itemId: string;
++  locationId: string;
++  quantity: number;
++  day: string;
++  by: string;
++}
++
++export function receive(room: Stockroom, receipt: Receipt): Movement {
++  const { itemId, locationId, quantity, day, by } = receipt;
++  if (!room.items.get(itemId)) throw notFound(itemId);
++  if (!room.locations.get(locationId)) throw notFound(locationId);
++  return room.movements.add({ kind: "received", itemId, locationId, change: quantity, day, by });
++}
++
++/** Puts everything an order brought on one shelf and closes the order. */
++export function receiveOrder(room: Stockroom, orderId: string, locationId: string, day: string, by: string): Movement[] {
++  const order = room.orders.get(orderId);
++  if (!order) throw notFound(orderId);
++  if (order.state !== "open") throw invalid(`${orderId} was received already`);
++  const moves = order.lines.map(({ itemId, packs }) => {
++    const item = room.items.get(itemId);
++    if (!item) throw notFound(itemId);
++    return receive(room, { itemId, locationId, quantity: packs * item.packSize, day, by });
++  });
++  room.orders.replace({ ...order, state: "received" });
++  return moves;
++}
+diff --git a/src/services/reordering.ts b/src/services/reordering.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b399e3ca5b79abec792fca7df290a9f640812eba
+--- /dev/null
++++ b/src/services/reordering.ts
+@@ -0,0 +1,30 @@
++import type { Order, OrderLine } from "../models/order.ts";
++import type { Stockroom } from "../stockroom.ts";
++import { addDays } from "../util/dates.ts";
++import { packsFor } from "../util/quantity.ts";
++
++/** Pieces on their way to us. */
++function incoming(room: Stockroom, itemId: string, packSize: number): number {
++  return room.orders
++    .open()
++    .flatMap((order) => order.lines)
++    .filter((line) => line.itemId === itemId)
++    .reduce((sum, line) => sum + line.packs * packSize, 0);
++}
++
++/** One order per supplier for everything that runs low, up to twice the limit. */
++export function reorder(room: Stockroom, day: string): Order[] {
++  const orders: Order[] = [];
++  for (const supplier of room.suppliers.all()) {
++    const lines: OrderLine[] = [];
++    for (const item of room.items.ofSupplier(supplier.id)) {
++      const have = room.movements.stock(item.id) + incoming(room, item.id, item.packSize);
++      if (have >= item.reorderAt) continue;
++      lines.push({ itemId: item.id, packs: packsFor(item.reorderAt * 2 - have, item.packSize) });
++    }
++    if (lines.length === 0) continue;
++    const expectedOn = addDays(day, supplier.leadDays);
++    orders.push(room.orders.add({ supplierId: supplier.id, lines, orderedOn: day, expectedOn, state: "open" }));
++  }
++  return orders;
++}
+diff --git a/test/services/counting.test.ts b/test/services/counting.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..614e163b0b570fa8435679e15abcdf9514dbdb9c
+--- /dev/null
++++ b/test/services/counting.test.ts
+@@ -0,0 +1,12 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { count } from "../../src/services/counting.ts";
++import { DAY, workshop } from "./room.ts";
++
++test("only a difference is written down", () => {
++  const { room, bolt, shelves } = workshop();
++  assert.equal(count(room, bolt.id, shelves[0], 12, DAY, "ivan")?.change, 12);
++  assert.equal(count(room, bolt.id, shelves[0], 12, DAY, "ivan"), null);
++  assert.equal(count(room, bolt.id, shelves[0], 9, DAY, "ivan")?.change, -3);
++});
+diff --git a/test/services/picking.test.ts b/test/services/picking.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0767beb20319be0547a228c458fce3d3eae37ef8
+--- /dev/null
++++ b/test/services/picking.test.ts
+@@ -0,0 +1,28 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { pick } from "../../src/services/picking.ts";
++import { receive } from "../../src/services/receiving.ts";
++import { DAY, workshop } from "./room.ts";
++
++test("the shelf with the fewest pieces is emptied first", () => {
++  const { room, bolt, shelves } = workshop();
++  receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 40, day: DAY, by: "mara" });
++  receive(room, { itemId: bolt.id, locationId: shelves[1], quantity: 10, day: DAY, by: "mara" });
++  const moves = pick(room, bolt.id, 15, DAY, "tomas");
++  assert.deepEqual(
++    moves.map((move) => [move.locationId, move.change]),
++    [
++      [shelves[1], -10],
++      [shelves[0], -5],
++    ],
++  );
++  assert.equal(room.movements.stock(bolt.id), 35);
++});
++
++test("nothing is taken when there is not enough", () => {
++  const { room, bolt, shelves } = workshop();
++  receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 4, day: DAY, by: "mara" });
++  assert.throws(() => pick(room, bolt.id, 5, DAY, "tomas"), /only 4/);
++  assert.equal(room.movements.stock(bolt.id), 4);
++});
+diff --git a/test/services/receiving.test.ts b/test/services/receiving.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..46667acfe6df2d025af204ad229ce70e3ac81f90
+--- /dev/null
++++ b/test/services/receiving.test.ts
+@@ -0,0 +1,15 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { receiveOrder } from "../../src/services/receiving.ts";
++import { reorder } from "../../src/services/reordering.ts";
++import { DAY, workshop } from "./room.ts";
++
++test("an order is received once, in pieces", () => {
++  const { room, bolt, shelves } = workshop();
++  const [order] = reorder(room, DAY);
++  assert.ok(order);
++  receiveOrder(room, order.id, shelves[0], DAY, "mara");
++  assert.equal(room.movements.stock(bolt.id), 200);
++  assert.throws(() => receiveOrder(room, order.id, shelves[0], DAY, "mara"), /already/);
++});
+diff --git a/test/services/reordering.test.ts b/test/services/reordering.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb2e2e752723a4cba2d811a1229ac3b286895a3a
+--- /dev/null
++++ b/test/services/reordering.test.ts
+@@ -0,0 +1,20 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { receive } from "../../src/services/receiving.ts";
++import { reorder } from "../../src/services/reordering.ts";
++import { DAY, workshop } from "./room.ts";
++
++test("what runs low is ordered in whole packs, up to twice the limit", () => {
++  const { room, bolt, shelves } = workshop();
++  receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 70, day: DAY, by: "mara" });
++  const [order] = reorder(room, DAY);
++  assert.deepEqual(order?.lines, [{ itemId: bolt.id, packs: 3 }]);
++  assert.equal(order?.expectedOn, "2026-10-05");
++});
++
++test("what is on its way is not ordered twice", () => {
++  const { room } = workshop();
++  assert.equal(reorder(room, DAY).length, 1);
++  assert.equal(reorder(room, DAY).length, 0);
++});
+diff --git a/test/services/room.ts b/test/services/room.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..942fe06d1ef07035d0c40b53bb3ecd11b875b44d
+--- /dev/null
++++ b/test/services/room.ts
+@@ -0,0 +1,20 @@
++import type { Item } from "../../src/models/item.ts";
++import { emptyStockroom, type Stockroom } from "../../src/stockroom.ts";
++
++export const DAY = "2026-10-01";
++
++/** A stockroom with one item and two shelves. */
++export function workshop(changes: Partial<Item> = {}): { room: Stockroom; bolt: Item; shelves: [string, string] } {
++  const room = emptyStockroom();
++  const supplier = room.suppliers.add({ name: "Nordfast", email: "orders@nordfast.invalid", leadDays: 4 });
++  const bolt = room.items.add({
++    name: "Bolt M8",
++    partNumber: "NF-8",
++    supplierId: supplier.id,
++    packSize: 50,
++    reorderAt: 100,
++    ...changes,
++  });
++  const shelves = ["A-01-1", "B-04-2"].map((code) => room.locations.add({ code, note: "" }).id);
++  return { room, bolt, shelves: shelves as [string, string] };
++}

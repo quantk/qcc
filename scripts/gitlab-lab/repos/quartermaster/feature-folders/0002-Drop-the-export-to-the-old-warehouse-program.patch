@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 21 Dec 2026 08:32:00 +0000
+Subject: [PATCH 2/4] Drop the export to the old warehouse program
+
+It was turned off on 1 December.
+---
+ docs/legacy-export.md           |  4 ----
+ src/app.ts                      |  2 --
+ src/legacy/soapEnvelope.ts      |  9 ---------
+ src/legacy/stockExport.ts       | 11 -----------
+ src/legacy/xml.ts               |  9 ---------
+ test/legacy/stockExport.test.ts | 10 ----------
+ 6 files changed, 45 deletions(-)
+ delete mode 100644 docs/legacy-export.md
+ delete mode 100644 src/legacy/soapEnvelope.ts
+ delete mode 100644 src/legacy/stockExport.ts
+ delete mode 100644 src/legacy/xml.ts
+ delete mode 100644 test/legacy/stockExport.test.ts
+
+diff --git a/docs/legacy-export.md b/docs/legacy-export.md
+deleted file mode 100644
+index 6613650006ebada67a11210d34d76dd86396572e..0000000000000000000000000000000000000000
+--- a/docs/legacy-export.md
++++ /dev/null
+@@ -1,4 +0,0 @@
+-# The export to the old warehouse program
+-
+-`GET /legacy/stock.xml` is fetched every night by the old program. It goes when the program does; nothing
+-new should depend on it.
+diff --git a/src/app.ts b/src/app.ts
+index 1740ae6c8f2f5d625861267383e924ca5e5a4a95..e4203202da60585ae93d8c9d9275db4562cb0d8d 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -4,7 +4,6 @@ import { movementRoutes } from "./features/movements/routes.ts";
+ import { orderRoutes } from "./features/orders/routes.ts";
+ import { supplierRoutes } from "./features/suppliers/routes.ts";
+ import { Router } from "./http/router.ts";
+-import { stockExport } from "./legacy/stockExport.ts";
+ import type { Stockroom } from "./stockroom.ts";
+ 
+ export function routes(room: Stockroom, now: () => Date = () => new Date()): Router {
+@@ -14,6 +13,5 @@ export function routes(room: Stockroom, now: () => Date = () => new Date()): Rou
+   supplierRoutes(router, room);
+   movementRoutes(router, room, now);
+   orderRoutes(router, room, now);
+-  router.on("GET", "/legacy/stock.xml", () => stockExport(room));
+   return router;
+ }
+diff --git a/src/legacy/soapEnvelope.ts b/src/legacy/soapEnvelope.ts
+deleted file mode 100644
+index 2f614bbdf68d1661a9998a42f14d0912c939260b..0000000000000000000000000000000000000000
+--- a/src/legacy/soapEnvelope.ts
++++ /dev/null
+@@ -1,9 +0,0 @@
+-/** The envelope the old warehouse program expects around everything. */
+-export function envelope(action: string, body: string): string {
+-  return [
+-    '<?xml version="1.0" encoding="utf-8"?>',
+-    '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+-    `<soap:Body><${action} xmlns="urn:harbour:warehouse">${body}</${action}></soap:Body>`,
+-    "</soap:Envelope>",
+-  ].join("\n");
+-}
+diff --git a/src/legacy/stockExport.ts b/src/legacy/stockExport.ts
+deleted file mode 100644
+index 441139cb03f94d9c98a8c80d83e8403167960ec7..0000000000000000000000000000000000000000
+--- a/src/legacy/stockExport.ts
++++ /dev/null
+@@ -1,11 +0,0 @@
+-import type { Stockroom } from "../stockroom.ts";
+-import { envelope } from "./soapEnvelope.ts";
+-import { tag } from "./xml.ts";
+-
+-/** The nightly export to the old warehouse program, until it is turned off. */
+-export function stockExport(room: Stockroom): string {
+-  const lines = room.items
+-    .all()
+-    .map((item) => `<Line>${tag("Part", item.partNumber)}${tag("Quantity", room.movements.stock(item.id))}</Line>`);
+-  return envelope("ImportStock", lines.join(""));
+-}
+diff --git a/src/legacy/xml.ts b/src/legacy/xml.ts
+deleted file mode 100644
+index 14e2b5a1f57b5b1f8a985fc907fe8dd9138c5857..0000000000000000000000000000000000000000
+--- a/src/legacy/xml.ts
++++ /dev/null
+@@ -1,9 +0,0 @@
+-const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+-
+-export function escapeXml(text: string): string {
+-  return text.replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char);
+-}
+-
+-export function tag(name: string, value: string | number): string {
+-  return `<${name}>${escapeXml(String(value))}</${name}>`;
+-}
+diff --git a/test/legacy/stockExport.test.ts b/test/legacy/stockExport.test.ts
+deleted file mode 100644
+index 669baaf60acf1aed97f14f1af06d58c1dcb47728..0000000000000000000000000000000000000000
+--- a/test/legacy/stockExport.test.ts
++++ /dev/null
+@@ -1,10 +0,0 @@
+-import assert from "node:assert/strict";
+-import { test } from "node:test";
+-
+-import { stockExport } from "../../src/legacy/stockExport.ts";
+-import { workshop } from "../workshop.ts";
+-
+-test("names are escaped", () => {
+-  const { room } = workshop({ partNumber: "NF<8>" });
+-  assert.match(stockExport(room), /<Part>NF&lt;8&gt;<\/Part><Quantity>0<\/Quantity>/);
+-});

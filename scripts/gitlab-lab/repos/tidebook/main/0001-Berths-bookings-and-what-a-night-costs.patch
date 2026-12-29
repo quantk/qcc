@@ -1,0 +1,220 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 5 Oct 2026 08:12:00 +0000
+Subject: [PATCH 1/7] Berths, bookings and what a night costs
+
+---
+ .gitignore            |  5 +++++
+ README.md             | 14 ++++++++++++++
+ pyproject.toml        | 12 ++++++++++++
+ tests/__init__.py     |  0
+ tests/test_pricing.py | 24 ++++++++++++++++++++++++
+ tidebook/__init__.py  |  1 +
+ tidebook/__main__.py  |  5 +++++
+ tidebook/model.py     | 36 ++++++++++++++++++++++++++++++++++++
+ tidebook/money.py     | 12 ++++++++++++
+ tidebook/pricing.py   | 26 ++++++++++++++++++++++++++
+ 10 files changed, 135 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 README.md
+ create mode 100644 pyproject.toml
+ create mode 100644 tests/__init__.py
+ create mode 100644 tests/test_pricing.py
+ create mode 100644 tidebook/__init__.py
+ create mode 100644 tidebook/__main__.py
+ create mode 100644 tidebook/model.py
+ create mode 100644 tidebook/money.py
+ create mode 100644 tidebook/pricing.py
+
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..9cea21231f0879db4aa70484e542a708cf8e8e8f
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,5 @@
++__pycache__/
++*.db
++/build
++/dist
++*.egg-info
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d25558c8ce19541531db2d8ab301070121c693d
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,14 @@
++# Tidebook
++
++Berth bookings for a small marina: who lies where, for how many nights, and what it costs.
++One SQLite file, a command line for the harbour office, no dependencies outside the standard
++library.
++
++```sh
++python -m tidebook --db harbour.db add-berth A1 --length 12
++python -m tidebook --db harbour.db book A1 "Sea Otter" 2026-06-01 2026-06-05 --length 9.5
++python -m tidebook --db harbour.db list
++python -m unittest
++```
++
++How the pieces fit together is in [docs/architecture.md](docs/architecture.md).
+diff --git a/pyproject.toml b/pyproject.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..617d5bb453190ba532bacdc36c5025809dafd42b
+--- /dev/null
++++ b/pyproject.toml
+@@ -0,0 +1,12 @@
++[project]
++name = "tidebook"
++version = "0.4.0"
++description = "Berth bookings for a small marina"
++requires-python = ">=3.11"
++
++[project.scripts]
++tidebook = "tidebook.cli:main"
++
++[build-system]
++requires = ["setuptools>=69"]
++build-backend = "setuptools.build_meta"
+diff --git a/tests/__init__.py b/tests/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..970caeb2721008d1b107b66eb83bfcae65b32922
+--- /dev/null
++++ b/tests/test_pricing.py
+@@ -0,0 +1,24 @@
++import unittest
++from datetime import date
++
++from tidebook import pricing
++
++
++class StayPrice(unittest.TestCase):
++    def test_every_started_metre_counts(self):
++        self.assertEqual(
++            pricing.stay_price(901, date(2026, 3, 1), date(2026, 3, 2)),
++            10 * pricing.RATE_CENTS,
++        )
++
++    def test_a_stay_across_the_start_of_the_season_pays_both_prices(self):
++        low = pricing.night_price(1000, date(2026, 5, 31))
++        high = pricing.night_price(1000, date(2026, 6, 1))
++        self.assertEqual(high, 3600)
++        self.assertEqual(
++            pricing.stay_price(1000, date(2026, 5, 31), date(2026, 6, 2)), low + high
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tidebook/__init__.py b/tidebook/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..449a5a9cc451df36da32a9096f4a745482680d76
+--- /dev/null
++++ b/tidebook/__init__.py
+@@ -0,0 +1 @@
++"""Berth bookings for a small marina."""
+diff --git a/tidebook/__main__.py b/tidebook/__main__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8b4cd3345d6751a7cc37400e0f1d909e90754b3
+--- /dev/null
++++ b/tidebook/__main__.py
+@@ -0,0 +1,5 @@
++import sys
++
++from tidebook.cli import main
++
++sys.exit(main())
+diff --git a/tidebook/model.py b/tidebook/model.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..339ec763da13752ea9cb089a77b51e2c4c5a32e2
+--- /dev/null
++++ b/tidebook/model.py
+@@ -0,0 +1,36 @@
++"""What a marina is made of. No storage and no rules here."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from datetime import date
++from enum import Enum
++
++
++class Status(Enum):
++    ACTIVE = "active"
++    CANCELLED = "cancelled"
++
++
++@dataclass(frozen=True)
++class Berth:
++    code: str
++    # The longest boat that fits, in centimetres.
++    length_cm: int
++
++
++@dataclass(frozen=True)
++class Booking:
++    id: int
++    berth: str
++    boat: str
++    boat_length_cm: int
++    arrives: date
++    # The morning the berth is free again: the last night is the one before.
++    leaves: date
++    price_cents: int
++    status: Status = Status.ACTIVE
++
++    @property
++    def nights(self) -> int:
++        return (self.leaves - self.arrives).days
+diff --git a/tidebook/money.py b/tidebook/money.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..af4d0ad76f1255ffec3cd3f555a10b65deb30361
+--- /dev/null
++++ b/tidebook/money.py
+@@ -0,0 +1,12 @@
++"""Money is a whole number of cents everywhere. Only this module rounds."""
++
++
++def percent_of(cents: int, percent: int) -> int:
++    """`percent` of an amount, half a cent rounded up."""
++    return (cents * percent + 50) // 100
++
++
++def show(cents: int) -> str:
++    sign = "-" if cents < 0 else ""
++    whole, rest = divmod(abs(cents), 100)
++    return f"{sign}{whole}.{rest:02d}"
+diff --git a/tidebook/pricing.py b/tidebook/pricing.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a615c16b79100f687cea4f9eeeb9bd53e2e1f06e
+--- /dev/null
++++ b/tidebook/pricing.py
+@@ -0,0 +1,26 @@
++"""What a stay costs."""
++
++from __future__ import annotations
++
++from datetime import date, timedelta
++
++from tidebook.money import percent_of
++
++# Per started metre and night.
++RATE_CENTS = 240
++HIGH_SEASON_PERCENT = 150
++HIGH_SEASON_MONTHS = (6, 7, 8)
++
++
++def night_price(length_cm: int, night: date) -> int:
++    metres = -(-length_cm // 100)
++    price = metres * RATE_CENTS
++    if night.month in HIGH_SEASON_MONTHS:
++        price = percent_of(price, HIGH_SEASON_PERCENT)
++    return price
++
++
++def stay_price(length_cm: int, arrives: date, leaves: date) -> int:
++    """Every night at the price of its own month: a stay may cross into the season."""
++    nights = (leaves - arrives).days
++    return sum(night_price(length_cm, arrives + timedelta(days=n)) for n in range(nights))

@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Tue, 13 Oct 2026 09:40:00 +0000
+Subject: [PATCH 6/7] How this is put together
+
+---
+ AGENTS.md | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+ create mode 100644 AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e4e692613cc5fc399938f56865e63c274019512
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,11 @@
++# Working on Quartermaster
++
++- `models/` are plain types, `repositories/` keep them, `services/` hold the rules, `handlers/` turn a
++  request into a call of a service. A handler never writes to a repository when there is a rule about it.
++- Stock is the sum of movements. Do not store it, and do not edit a movement: add another.
++- Quantities are whole pieces. Packs are only for orders.
++- Services take the day as an argument; only `main.ts` and `app.ts` know the clock.
++- No dependencies at run time.
++- Node runs the sources as they are, so only erasable TypeScript: no enums, no parameter properties.
++
++`npm test` and `npm run typecheck` have to pass.

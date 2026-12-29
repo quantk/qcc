@@ -1,0 +1,161 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Mon, 28 Sep 2026 15:50:00 +0000
+Subject: [PATCH 4/7] The counter: receive, pick, count and order over HTTP
+
+---
+ src/app.ts                      | 17 ++++++++++++++
+ src/handlers/movements.ts       | 41 +++++++++++++++++++++++++++++++++
+ src/handlers/orders.ts          | 16 +++++++++++++
+ src/main.ts                     | 11 +++++++++
+ test/handlers/movements.test.ts | 28 ++++++++++++++++++++++
+ 5 files changed, 113 insertions(+)
+ create mode 100644 src/app.ts
+ create mode 100644 src/handlers/movements.ts
+ create mode 100644 src/handlers/orders.ts
+ create mode 100644 src/main.ts
+ create mode 100644 test/handlers/movements.test.ts
+
+diff --git a/src/app.ts b/src/app.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..274e6d5227180357d7aa9cd5d1c6e5f251af0361
+--- /dev/null
++++ b/src/app.ts
+@@ -0,0 +1,17 @@
++import { itemRoutes } from "./handlers/items.ts";
++import { locationRoutes } from "./handlers/locations.ts";
++import { movementRoutes } from "./handlers/movements.ts";
++import { orderRoutes } from "./handlers/orders.ts";
++import { supplierRoutes } from "./handlers/suppliers.ts";
++import { Router } from "./http/router.ts";
++import type { Stockroom } from "./stockroom.ts";
++
++export function routes(room: Stockroom, now: () => Date = () => new Date()): Router {
++  const router = new Router();
++  itemRoutes(router, room);
++  locationRoutes(router, room);
++  supplierRoutes(router, room);
++  movementRoutes(router, room, now);
++  orderRoutes(router, room, now);
++  return router;
++}
+diff --git a/src/handlers/movements.ts b/src/handlers/movements.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..90d3ce71a7c7b498b75519a9bb21d2fb1a83a136
+--- /dev/null
++++ b/src/handlers/movements.ts
+@@ -0,0 +1,41 @@
++import { Body } from "../http/body.ts";
++import type { Router } from "../http/router.ts";
++import { count } from "../services/counting.ts";
++import { pick } from "../services/picking.ts";
++import { receive } from "../services/receiving.ts";
++import type { Stockroom } from "../stockroom.ts";
++import { csv } from "../util/csv.ts";
++import { dayOf } from "../util/dates.ts";
++
++export function movementRoutes(router: Router, room: Stockroom, now: () => Date): void {
++  router
++    .on("GET", "/movements", ({ query }) => {
++      const item = query.get("item");
++      return room.movements.all().filter((move) => item === null || move.itemId === item);
++    })
++    .on("GET", "/movements.csv", () =>
++      csv(
++        ["day", "kind", "item", "location", "change", "by"],
++        room.movements.all().map((move) => [move.day, move.kind, move.itemId, move.locationId, move.change, move.by]),
++      ),
++    )
++    .on("POST", "/receive", ({ body }) => {
++      const fields = new Body(body);
++      return receive(room, {
++        itemId: fields.text("itemId"),
++        locationId: fields.text("locationId"),
++        quantity: fields.quantity("quantity"),
++        day: dayOf(now()),
++        by: fields.text("by"),
++      });
++    })
++    .on("POST", "/pick", ({ body }) => {
++      const fields = new Body(body);
++      return pick(room, fields.text("itemId"), fields.quantity("quantity"), dayOf(now()), fields.text("by"));
++    })
++    .on("POST", "/count", ({ body }) => {
++      const fields = new Body(body);
++      const [item, location] = [fields.text("itemId"), fields.text("locationId")];
++      return count(room, item, location, fields.count("counted"), dayOf(now()), fields.text("by"));
++    });
++}
+diff --git a/src/handlers/orders.ts b/src/handlers/orders.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e11a95812c64ca286d4d3fccec09dfabe736d751
+--- /dev/null
++++ b/src/handlers/orders.ts
+@@ -0,0 +1,16 @@
++import { Body } from "../http/body.ts";
++import type { Router } from "../http/router.ts";
++import { receiveOrder } from "../services/receiving.ts";
++import { reorder } from "../services/reordering.ts";
++import type { Stockroom } from "../stockroom.ts";
++import { dayOf } from "../util/dates.ts";
++
++export function orderRoutes(router: Router, room: Stockroom, now: () => Date): void {
++  router
++    .on("GET", "/orders", ({ query }) => (query.has("open") ? room.orders.open() : room.orders.all()))
++    .on("POST", "/orders", () => reorder(room, dayOf(now())))
++    .on("POST", "/orders/:id/receive", ({ params, body }) => {
++      const fields = new Body(body);
++      return receiveOrder(room, params.id ?? "", fields.text("locationId"), dayOf(now()), fields.text("by"));
++    });
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..678bb8b5ebe2cefb4dc1aa01582edd50ad3d3551
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,11 @@
++import { routes } from "./app.ts";
++import { serve } from "./http/server.ts";
++import { load, save } from "./stockroom.ts";
++
++const file = process.env.STOCK_FILE ?? "stock.json";
++const port = Number(process.env.PORT ?? 4100);
++
++const room = load(file);
++serve(routes(room), () => save(file, room)).listen(port, "127.0.0.1", () => {
++  console.log(`quartermaster: http://localhost:${port}, data in ${file}`);
++});
+diff --git a/test/handlers/movements.test.ts b/test/handlers/movements.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..66fbc575912c31b7802770af68104d7cee7d44c8
+--- /dev/null
++++ b/test/handlers/movements.test.ts
+@@ -0,0 +1,28 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { routes } from "../../src/app.ts";
++import { workshop } from "../services/room.ts";
++
++const at = (path: string) => new URL(path, "http://localhost");
++
++test("a day at the counter, and the list of it for a spreadsheet", () => {
++  const { room, bolt, shelves } = workshop();
++  const router = routes(room, () => new Date("2026-10-01T09:00:00Z"));
++  router.answer("POST", at("/receive"), { itemId: bolt.id, locationId: shelves[0], quantity: 50, by: "mara" });
++  router.answer("POST", at("/pick"), { itemId: bolt.id, quantity: 8, by: "tomas" });
++  assert.equal(
++    router.answer("GET", at("/movements.csv"), undefined),
++    "day,kind,item,location,change,by\n" +
++      "2026-10-01,received,item-1,location-1,50,mara\n" +
++      "2026-10-01,taken,item-1,location-1,-8,tomas\n",
++  );
++});
++
++test("half a bolt cannot be taken", () => {
++  const { room, bolt } = workshop();
++  assert.throws(
++    () => routes(room).answer("POST", at("/pick"), { itemId: bolt.id, quantity: 0.5, by: "tomas" }),
++    /whole number/,
++  );
++});

@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 21 Dec 2026 12:20:00 +0000
+Subject: [PATCH 4/4] A map of the racks, and where things are now
+
+---
+ AGENTS.md              |   7 +++++--
+ README.md              |   3 +++
+ docs/stockroom-map.png | Bin 0 -> 1817 bytes
+ 3 files changed, 8 insertions(+), 2 deletions(-)
+ create mode 100644 docs/stockroom-map.png
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8e4e692613cc5fc399938f56865e63c274019512..70a8952763048f604a97da76b6ddb2063228a9a1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,10 @@
+ # Working on Quartermaster
+ 
+-- `models/` are plain types, `repositories/` keep them, `services/` hold the rules, `handlers/` turn a
+-  request into a call of a service. A handler never writes to a repository when there is a rule about it.
++- `features/<name>/` has all of one feature: `model.ts` are plain types, `repository.ts` keeps them,
++  `routes.ts` turns a request into a call, and every rule has a file of its own (`movements/pick.ts`).
++  Routes never write to a repository when there is a rule about it.
++- What two features need is in `shared/`; `shared/` knows no feature.
++- `src/generated/` is written by `npm run generate` from `openapi.json`. Change that, not the output.
+ - Stock is the sum of movements. Do not store it, and do not edit a movement: add another.
+ - Quantities are whole pieces. Packs are only for orders.
+ - Services take the day as an argument; only `main.ts` and `app.ts` know the clock.
+diff --git a/README.md b/README.md
+index e0176ace05987e9e0bda128a85028ac3b140bc4f..1b2cfc78fdf94a233df80db80328e4649f3a67ec 100644
+--- a/README.md
++++ b/README.md
+@@ -7,6 +7,9 @@ more. An HTTP API with its data in memory, saved to one JSON file.
+ npm start            # http://localhost:4100, data in ./stock.json
+ npm test
+ npm run typecheck    # needs `npm install`
++npm run generate     # src/generated/client.ts from openapi.json
+ ```
+ 
++![Racks A to F](docs/stockroom-map.png)
++
+ Node 24 runs the TypeScript as it is: nothing is built.
+diff --git a/docs/stockroom-map.png b/docs/stockroom-map.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..1190eae22e7638b5851ad2291b907c33b9d28432
+GIT binary patch
+literal 1817
+zcmeAS@N?(olHy`uVBq!ia0y~yV0^&9z^KE)#K6EXWzKhA1_rhVo-U3d6}R5r-YB@(
+zK*TjrOHpA78#`aDXlVfZT1$me=Cor@ZXUnVpDoGR;Qv2wlbqanaRyPTKcWmACJaox
+z7a|vY|I2%zmqp590i!?$LnE8R0!Ego1&l0G42^6884NH97)_pnzi$~_IKFJkTmJM9
+zr{Vs+O{}^vZhzwD+HyS6kvqz9fi2(jx6#~D0U$=MBS`$=p0x>%_qn#@&)v?dt8szp
+zZDGWPrZ9mFX6yX>Q5TvZd@+%X{==2g2b;u1GVWXDBMkTzwt)A|p4x1%QE)4A9YHFL
+z_scH-sr@|mc9Xkz<c90gKCxj7SZ`HwZ((JPf-oGow>VhmH*Q-1Wr$@of)O{@76<Mv
+zpT#mD43I2$$&$}@zs#OJ-mrl6b>s#9P?lSj(HEMSbT6E{4QGIy*I0J%+-(GdN%w+W
+z`{!*7Kz7dE4rN^aZ@lO8H)m0Z@t?tVLTm<+W%rnJ9YG8vadeenC(pOE00#vt7N=B3
+z2P|N{^|;`k*cOoQK9|85Xik~C{qr~Hsnf)49vx3&(!BshZ}+g?0{IQf1&fP`fI{av
+zm<<w#xDo2u7c1_&*?}En%lAB&mHSs1Jcb>rWyH2D5M{Y_;N0!)AlHETtYF85ZCH@c
+zdTTo*z(6s40Tgm5Q6DA%j(V^JQq&_`QPSwZtZ;#WiMPRlnPZCsGdR5~TwvfZX#h*W
+zXz~<rLrsC`24y9XH6R*l1*(EC_ByZ2qR!11_<UPC;zH9t-Te#TA@I21-oC91AYO-r
+z#JSsCVqexe{JsWFLvrn`x*4pEW*a_#TMNn#V7_DHH;XyjMRhV98^5guCn0FW=Ch&(
+zswfLof|d2x@%-bNevkG<#~YMJf^q}vtx9Wf1i`ZaJUN0HphON=0B3+Q%dWY{3%{)W
+zoLB4k|40-lRUr(r&Ie^-#S4%KL{9pUB>epC9^DL3S_UyRK&h)PD+QES9jx=8!x9iE
+zB)GRAQYa+bffay~J(vN?4)7%W&6pkPBari=7J%Ik&tT{tf#hYBWPhuE()NUNo8T!L
+z!T{MJmeB}J(O?EFu|pIf(mq)Ht8L%D{k@PJRxJYxf-MUiq;FLIz6MIf{fC>xwlq1w
+zC7@CKw$LJ9JL1B2CJ+PS3s8}=R^b9$87y&ZSOAIo&)b?<Yqc-zD~0A=a2Xl^EAZ|~
+zAj<4UF<5~PFU(O3b&?gJR0-g!0A6Q6tRPpxgDwYW$+h!&rzl?F*y5mkLE(Y|h;g}*
+Zf2!AY!#(b`-V6*344$rjF6*2UngBI2u?7GD
+
+literal 0
+HcmV?d00001
+

@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Petrenko <ivan@lab.invalid>
+Date: Sat, 19 Dec 2026 09:12:00 +0000
+Subject: [PATCH 1/2] Nobody waits longer than half a year
+
+---
+ tests/test_service.py | 13 ++++++++++---
+ tidebook/service.py   | 12 ++++++++++--
+ 2 files changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/tests/test_service.py b/tests/test_service.py
+index b5ab64967a1692c63a407aad5bf885f716ae1736..3676ff4cefe0b19dae36ab4ed969610e0f7341fc 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -6,6 +6,9 @@ from tidebook.service import Harbour, Refused
+ from tidebook.store import Store
+ 
+ 
++TODAY = date(2026, 5, 20)
++
++
+ class HarbourTest(unittest.TestCase):
+     def setUp(self):
+         store = Store(":memory:")
+@@ -55,12 +58,16 @@ class Cancel(HarbourTest):
+ class WaitingList(HarbourTest):
+     def test_a_cancelled_berth_goes_to_the_first_who_fits(self):
+         booking = self.book()
+-        self.harbour.wait("Heron", 900, date(2026, 6, 2), date(2026, 6, 4))
+-        self.harbour.wait("Tern", 700, date(2026, 6, 2), date(2026, 6, 4))
++        self.harbour.wait("Heron", 900, date(2026, 6, 2), date(2026, 6, 4), TODAY)
++        self.harbour.wait("Tern", 700, date(2026, 6, 2), date(2026, 6, 4), TODAY)
+         self.harbour.cancel(booking.id)
+         active = [b.boat for b in self.harbour.bookings() if b.status is Status.ACTIVE]
+         self.assertEqual(active, ["Heron"])
+ 
+     def test_nobody_waits_for_a_free_berth(self):
+         with self.assertRaisesRegex(Refused, "A1 is free"):
+-            self.harbour.wait("Heron", 900, date(2026, 6, 2), date(2026, 6, 4))
++            self.harbour.wait("Heron", 900, date(2026, 6, 2), date(2026, 6, 4), TODAY)
++
++    def test_the_list_does_not_go_years_ahead(self):
++        with self.assertRaisesRegex(Refused, "180 days ahead"):
++            self.harbour.wait("Heron", 900, date(2027, 6, 2), date(2027, 6, 4), TODAY)
+diff --git a/tidebook/service.py b/tidebook/service.py
+index 896a4189e89f97e260bc37cb62e8fb0d8b24d35a..e16409d12117e6baca0a20eeca15ea3d3ebd6317 100644
+--- a/tidebook/service.py
++++ b/tidebook/service.py
+@@ -2,13 +2,17 @@
+ 
+ from __future__ import annotations
+ 
+-from datetime import date
++from datetime import date, timedelta
+ 
+ from tidebook import pricing
+ from tidebook.model import Berth, Booking, Status, Wish
+ from tidebook.store import Store
+ 
+ 
++# A wish for dates this far ahead is likelier to be forgotten than to come true.
++LONGEST_WAIT = timedelta(days=180)
++
++
+ class Refused(Exception):
+     """A rule says no; the message is for the person at the desk."""
+ 
+@@ -46,10 +50,14 @@ class Harbour:
+                 berth, boat, boat_length_cm, arrives, leaves, price
+             )
+ 
+-    def wait(self, boat: str, boat_length_cm: int, arrives: date, leaves: date) -> Wish:
++    def wait(
++        self, boat: str, boat_length_cm: int, arrives: date, leaves: date, today: date
++    ) -> Wish:
+         """Puts a boat on the waiting list. Only for dates when nothing is free."""
+         if leaves <= arrives:
+             raise Refused("a stay is at least one night")
++        if arrives - today > LONGEST_WAIT:
++            raise Refused(f"the waiting list goes {LONGEST_WAIT.days} days ahead")
+         with self._store.transaction():
+             for berth in self._store.berths():
+                 if berth.length_cm < boat_length_cm:

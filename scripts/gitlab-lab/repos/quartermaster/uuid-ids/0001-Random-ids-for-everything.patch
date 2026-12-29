@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Tue, 8 Dec 2026 17:20:00 +0000
+Subject: [PATCH] Random ids for everything
+
+---
+ src/repositories/repository.ts  |  8 ++++----
+ src/util/ids.ts                 | 13 +++++--------
+ test/handlers/items.test.ts     |  5 +++--
+ test/handlers/locations.test.ts |  2 +-
+ test/handlers/movements.test.ts |  4 ++--
+ test/util/ids.test.ts           |  8 ++++----
+ 6 files changed, 19 insertions(+), 21 deletions(-)
+
+diff --git a/src/repositories/repository.ts b/src/repositories/repository.ts
+index a97c34fab309d549ad52a8b43d24643f1d44b814..94864e5a84746e93b4470f45933a4314defe4366 100644
+--- a/src/repositories/repository.ts
++++ b/src/repositories/repository.ts
+@@ -1,17 +1,17 @@
+-import { idsAfter } from "../util/ids.ts";
++import { newId } from "../util/ids.ts";
+ 
+ /** Records of one kind, in the order they were added. */
+ export class Repository<T extends { id: string }> {
+   readonly #records = new Map<string, T>();
+-  readonly #nextId: () => string;
++  readonly #prefix: string;
+ 
+   constructor(prefix: string, records: readonly T[] = []) {
+     for (const record of records) this.#records.set(record.id, record);
+-    this.#nextId = idsAfter(prefix, this.#records.keys());
++    this.#prefix = prefix;
+   }
+ 
+   add(record: Omit<T, "id">): T {
+-    const added = { ...record, id: this.#nextId() } as T;
++    const added = { ...record, id: newId(this.#prefix) } as T;
+     this.#records.set(added.id, added);
+     return added;
+   }
+diff --git a/src/util/ids.ts b/src/util/ids.ts
+index 5baa4d07b2ed5b348d97d9bb8a4d8f59da5bad0e..4fbdb8f7248a31d51d62b121c1f1537c36c82621 100644
+--- a/src/util/ids.ts
++++ b/src/util/ids.ts
+@@ -1,9 +1,6 @@
+-/** `item-1`, `item-2`: short enough to read over the phone. */
+-export function idsAfter(prefix: string, taken: Iterable<string>): () => string {
+-  let last = 0;
+-  for (const id of taken) {
+-    const number = Number(id.slice(prefix.length + 1));
+-    if (id.startsWith(`${prefix}-`) && Number.isInteger(number)) last = Math.max(last, number);
+-  }
+-  return () => `${prefix}-${++last}`;
++import { randomUUID } from "node:crypto";
++
++/** Two copies of the stockroom may be merged without a clash. */
++export function newId(prefix: string): string {
++  return `${prefix}-${randomUUID()}`;
+ }
+diff --git a/test/handlers/items.test.ts b/test/handlers/items.test.ts
+index 76eb7a4d614efc34943ec5b412b30899834e36f0..7fc0a162abff07206b68d84cfa72c773a310b82c 100644
+--- a/test/handlers/items.test.ts
++++ b/test/handlers/items.test.ts
+@@ -14,8 +14,9 @@ test("an item comes with its stock", () => {
+   itemRoutes(router, room);
+   const supplier = room.suppliers.add({ name: "Nordfast", email: "orders@nordfast.invalid", leadDays: 4 });
+   const bolt = { name: "Bolt M8", partNumber: "NF-8", supplierId: supplier.id, packSize: 50, reorderAt: 100 };
+-  assert.deepEqual(router.answer("POST", url("/items"), bolt), { ...bolt, id: "item-1" });
+-  assert.deepEqual(router.answer("GET", url("/items/item-1"), undefined), { ...bolt, id: "item-1", stock: 0 });
++  const added = router.answer("POST", url("/items"), bolt) as { id: string };
++  assert.deepEqual(added, { ...bolt, id: added.id });
++  assert.deepEqual(router.answer("GET", url(`/items/${added.id}`), undefined), { ...added, stock: 0 });
+ });
+ 
+ test("a supplier nobody knows is refused", () => {
+diff --git a/test/handlers/locations.test.ts b/test/handlers/locations.test.ts
+index 606027b4500213be1471a19e96c3e14b4b94be6d..8f80a38513f90e6b5f71be45e49bce416aa5d124 100644
+--- a/test/handlers/locations.test.ts
++++ b/test/handlers/locations.test.ts
+@@ -10,6 +10,6 @@ test("a shelf has a code of the right form, and only once", () => {
+   locationRoutes(router, emptyStockroom());
+   const add = (code: string) => router.answer("POST", new URL("http://localhost/locations"), { code });
+   assert.throws(() => add("somewhere"), /like B-04-2/);
+-  assert.deepEqual(add("B-04-2"), { id: "location-1", code: "B-04-2", note: "" });
++  assert.partialDeepStrictEqual(add("B-04-2"), { code: "B-04-2", note: "" });
+   assert.throws(() => add("B-04-2"), /already/);
+ });
+diff --git a/test/handlers/movements.test.ts b/test/handlers/movements.test.ts
+index 66fbc575912c31b7802770af68104d7cee7d44c8..9031661adcfdf6c90f26b4e03f64d3cd175554fe 100644
+--- a/test/handlers/movements.test.ts
++++ b/test/handlers/movements.test.ts
+@@ -14,8 +14,8 @@ test("a day at the counter, and the list of it for a spreadsheet", () => {
+   assert.equal(
+     router.answer("GET", at("/movements.csv"), undefined),
+     "day,kind,item,location,change,by\n" +
+-      "2026-10-01,received,item-1,location-1,50,mara\n" +
+-      "2026-10-01,taken,item-1,location-1,-8,tomas\n",
++      `2026-10-01,received,${bolt.id},${shelves[0]},50,mara\n` +
++      `2026-10-01,taken,${bolt.id},${shelves[0]},-8,tomas\n`,
+   );
+ });
+ 
+diff --git a/test/util/ids.test.ts b/test/util/ids.test.ts
+index 7fb7dbac39487bc55c164f90f30c32133add0189..c82e1a9901e96a07d093145408d62a98f7c863a9 100644
+--- a/test/util/ids.test.ts
++++ b/test/util/ids.test.ts
+@@ -1,9 +1,9 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { idsAfter } from "../../src/util/ids.ts";
++import { newId } from "../../src/util/ids.ts";
+ 
+-test("numbers go on after the largest one taken", () => {
+-  const next = idsAfter("item", ["item-2", "item-10", "order-40"]);
+-  assert.deepEqual([next(), next()], ["item-11", "item-12"]);
++test("ids differ and say what they are of", () => {
++  assert.notEqual(newId("item"), newId("item"));
++  assert.match(newId("item"), /^item-[0-9a-f-]{36}$/);
+ });

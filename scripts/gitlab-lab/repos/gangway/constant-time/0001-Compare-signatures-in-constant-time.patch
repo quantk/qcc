@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Sun, 20 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Compare signatures in constant time
+
+---
+ internal/signature/signature.go | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/internal/signature/signature.go b/internal/signature/signature.go
+index 1bdbf9bc87d8095da3d2558795ff1de8db03cbcb..be7f41c942f42e109ca9ceaff6fa4197b73fd695 100644
+--- a/internal/signature/signature.go
++++ b/internal/signature/signature.go
+@@ -17,7 +17,8 @@ func Of(secret, body []byte) string {
+ 	return Prefix + hex.EncodeToString(mac.Sum(nil))
+ }
+ 
+-// Valid reports whether given is the signature of body.
++// Valid reports whether given is the signature of body. It takes as long for a wrong
++// signature as for the right one, so that the time tells nothing of how much of it fits.
+ func Valid(secret, body []byte, given string) bool {
+-	return Of(secret, body) == given
++	return hmac.Equal([]byte(Of(secret, body)), []byte(given))
+ }

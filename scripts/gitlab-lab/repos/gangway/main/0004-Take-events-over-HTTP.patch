@@ -1,0 +1,180 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Tue, 10 Nov 2026 16:30:00 +0000
+Subject: [PATCH 4/5] Take events over HTTP
+
+---
+ cmd/gangway/main.go      | 54 ++++++++++++++++++++++++++++++++++++++++
+ internal/api/api.go      | 51 +++++++++++++++++++++++++++++++++++++
+ internal/api/api_test.go | 43 ++++++++++++++++++++++++++++++++
+ 3 files changed, 148 insertions(+)
+ create mode 100644 cmd/gangway/main.go
+ create mode 100644 internal/api/api.go
+ create mode 100644 internal/api/api_test.go
+
+diff --git a/cmd/gangway/main.go b/cmd/gangway/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..14c9cd8597f93f5541e4beaa69cf07d6b64d84d1
+--- /dev/null
++++ b/cmd/gangway/main.go
+@@ -0,0 +1,54 @@
++// Gangway relays signed events of partners to a service.
++package main
++
++import (
++	"context"
++	"errors"
++	"flag"
++	"log/slog"
++	"net/http"
++	"os"
++	"os/signal"
++	"syscall"
++	"time"
++
++	"harbor.invalid/gangway/internal/api"
++	"harbor.invalid/gangway/internal/deliver"
++	"harbor.invalid/gangway/internal/queue"
++)
++
++func main() {
++	listen := flag.String("listen", ":8080", "address to take events on")
++	target := flag.String("target", "", "URL to deliver events to")
++	limit := flag.Int("queue", 10_000, "how many events may wait")
++	flag.Parse()
++
++	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
++	secret := os.Getenv("GANGWAY_SECRET")
++	if secret == "" || *target == "" {
++		log.Error("GANGWAY_SECRET and -target are needed")
++		os.Exit(2)
++	}
++	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
++	defer stop()
++
++	events := queue.New(*limit)
++	worker := deliver.Worker{
++		Queue: events, Target: *target, Client: &http.Client{Timeout: 10 * time.Second}, Log: log,
++	}
++	go worker.Run(ctx)
++
++	server := &http.Server{
++		Addr: *listen, Handler: api.Handler([]byte(secret), events), ReadHeaderTimeout: 5 * time.Second,
++	}
++	go func() {
++		<-ctx.Done()
++		quiet, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++		defer cancel()
++		_ = server.Shutdown(quiet)
++	}()
++	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
++		log.Error("cannot serve", "error", err)
++		os.Exit(1)
++	}
++}
+diff --git a/internal/api/api.go b/internal/api/api.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..af3e3a29b0684e7cb3d815eda62a8d5b261c5829
+--- /dev/null
++++ b/internal/api/api.go
+@@ -0,0 +1,51 @@
++// Package api takes events from partners.
++package api
++
++import (
++	"encoding/json"
++	"errors"
++	"io"
++	"net/http"
++
++	"harbor.invalid/gangway/internal/queue"
++	"harbor.invalid/gangway/internal/signature"
++)
++
++const (
++	maxBody         = 256 << 10
++	signatureHeader = "X-Gangway-Signature"
++)
++
++// Handler answers POST /events and GET /healthz.
++func Handler(secret []byte, events *queue.Queue) http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
++		w.WriteHeader(http.StatusNoContent)
++	})
++	mux.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
++		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
++		if err != nil {
++			http.Error(w, "the event is too large", http.StatusRequestEntityTooLarge)
++			return
++		}
++		if !signature.Valid(secret, body, r.Header.Get(signatureHeader)) {
++			http.Error(w, "wrong signature", http.StatusUnauthorized)
++			return
++		}
++		var event struct {
++			ID string `json:"id"`
++		}
++		if json.Unmarshal(body, &event) != nil || event.ID == "" {
++			http.Error(w, "an event is JSON with an id", http.StatusBadRequest)
++			return
++		}
++		err = events.Add(queue.Event{ID: event.ID, Body: body})
++		if errors.Is(err, queue.ErrFull) {
++			w.Header().Set("Retry-After", "30")
++			http.Error(w, "too many events are waiting", http.StatusServiceUnavailable)
++			return
++		}
++		w.WriteHeader(http.StatusAccepted)
++	})
++	return mux
++}
+diff --git a/internal/api/api_test.go b/internal/api/api_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e3b2c29278537432d832b7831d93c088e0e5cfb
+--- /dev/null
++++ b/internal/api/api_test.go
+@@ -0,0 +1,43 @@
++package api
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"harbor.invalid/gangway/internal/queue"
++	"harbor.invalid/gangway/internal/signature"
++)
++
++var secret = []byte("harbour")
++
++func post(handler http.Handler, body, signed string) int {
++	request := httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(body))
++	request.Header.Set(signatureHeader, signed)
++	answer := httptest.NewRecorder()
++	handler.ServeHTTP(answer, request)
++	return answer.Code
++}
++
++func TestEvents(t *testing.T) {
++	events := queue.New(1)
++	handler := Handler(secret, events)
++	send := func(body string) int { return post(handler, body, signature.Of(secret, []byte(body))) }
++
++	if code := post(handler, `{"id":"e1"}`, "sha256=00"); code != http.StatusUnauthorized {
++		t.Errorf("wrong signature: %d", code)
++	}
++	if code := send(`{"name":"no id"}`); code != http.StatusBadRequest {
++		t.Errorf("no id: %d", code)
++	}
++	if code := send(`{"id":"e1"}`); code != http.StatusAccepted {
++		t.Errorf("an event: %d", code)
++	}
++	if code := send(`{"id":"e2"}`); code != http.StatusServiceUnavailable {
++		t.Errorf("a full queue: %d", code)
++	}
++	if events.Len() != 1 {
++		t.Errorf("%d events wait, want 1", events.Len())
++	}
++}

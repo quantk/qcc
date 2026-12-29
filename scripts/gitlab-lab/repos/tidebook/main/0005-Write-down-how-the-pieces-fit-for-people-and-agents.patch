@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Tue, 20 Oct 2026 07:55:00 +0000
+Subject: [PATCH 5/7] Write down how the pieces fit, for people and agents
+
+---
+ AGENTS.md            | 13 +++++++++++++
+ docs/architecture.md | 18 ++++++++++++++++++
+ 2 files changed, 31 insertions(+)
+ create mode 100644 AGENTS.md
+ create mode 100644 docs/architecture.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7b249f10fc0e6b5c27e37ff61c6a7ee32cb0081
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,13 @@
++# Working on Tidebook
++
++Read `docs/architecture.md` first. What must stay true:
++
++- SQL lives in `tidebook/store.py` and nowhere else. Values are passed as parameters, never put into
++  the text of a query.
++- The command line talks to `Harbour` only. Rules, prices and dates are decided in `service.py` and
++  `pricing.py`.
++- Money is an `int` of cents. No floats; rounding is `money.percent_of`.
++- What reads and then writes does both inside one `store.transaction()`.
++- Every rule in `service.py` has a test that breaks when the rule does.
++
++Run the tests with `python -m unittest`. There are no dependencies, keep it so.
+diff --git a/docs/architecture.md b/docs/architecture.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c67071bd43a20c72c2a85458f6050e7855ebc2bb
+--- /dev/null
++++ b/docs/architecture.md
+@@ -0,0 +1,18 @@
++# Architecture
++
++```
++cli.py ──▶ service.py ──▶ store.py ──▶ SQLite
++                │
++                ├──▶ pricing.py ──▶ money.py
++                └──▶ model.py
++```
++
++- `cli.py` turns arguments into calls of `Harbour` and answers into text. It opens the store and hands
++  it over; it never asks it anything.
++- `service.py` holds the rules. A rule reads and writes inside one `store.transaction()`, which takes
++  the write lock at once: two desks may work on one file.
++- `store.py` is the only place with SQL. Values go into a query as parameters.
++- `pricing.py` is pure: the same stay always costs the same.
++- `money.py` is the only place that rounds.
++
++A booking keeps the price it was made with. Changing the rates never changes what was agreed.

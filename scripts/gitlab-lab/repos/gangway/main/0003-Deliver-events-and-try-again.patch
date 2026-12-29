@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 9 Nov 2026 10:15:00 +0000
+Subject: [PATCH 3/5] Deliver events, and try again
+
+---
+ internal/deliver/deliver.go      | 81 ++++++++++++++++++++++++++++++++
+ internal/deliver/deliver_test.go | 55 ++++++++++++++++++++++
+ 2 files changed, 136 insertions(+)
+ create mode 100644 internal/deliver/deliver.go
+ create mode 100644 internal/deliver/deliver_test.go
+
+diff --git a/internal/deliver/deliver.go b/internal/deliver/deliver.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4d111d273ff171bfc81da11fd89c0df9f531267
+--- /dev/null
++++ b/internal/deliver/deliver.go
+@@ -0,0 +1,81 @@
++// Package deliver takes events from the queue to the service that wants them.
++package deliver
++
++import (
++	"bytes"
++	"context"
++	"fmt"
++	"log/slog"
++	"net/http"
++	"time"
++
++	"harbor.invalid/gangway/internal/queue"
++)
++
++const (
++	// MaxAttempts is after how many failures an event is given up.
++	MaxAttempts = 8
++	retryAfter  = 5 * time.Second
++	idle        = 200 * time.Millisecond
++)
++
++// Worker delivers events one at a time.
++type Worker struct {
++	Queue  *queue.Queue
++	Target string
++	Client *http.Client
++	Log    *slog.Logger
++}
++
++// Run delivers until ctx ends.
++func (w *Worker) Run(ctx context.Context) {
++	for ctx.Err() == nil {
++		if w.Step(ctx, time.Now()) {
++			continue
++		}
++		select {
++		case <-ctx.Done():
++		case <-time.After(idle):
++		}
++	}
++}
++
++// Step tries one event and reports whether there was one.
++func (w *Worker) Step(ctx context.Context, now time.Time) bool {
++	event, ok := w.Queue.Take(now)
++	if !ok {
++		return false
++	}
++	err := w.send(ctx, event)
++	if err == nil {
++		return true
++	}
++	event.Attempts++
++	if event.Attempts >= MaxAttempts {
++		w.Log.Error("event given up", "id", event.ID, "attempts", event.Attempts, "error", err)
++		return true
++	}
++	event.NotBefore = now.Add(retryAfter)
++	if err := w.Queue.Add(event); err != nil {
++		w.Log.Error("event lost", "id", event.ID, "error", err)
++	}
++	return true
++}
++
++func (w *Worker) send(ctx context.Context, event queue.Event) error {
++	request, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Target, bytes.NewReader(event.Body))
++	if err != nil {
++		return err
++	}
++	request.Header.Set("Content-Type", "application/json")
++	request.Header.Set("X-Event-Id", event.ID)
++	response, err := w.Client.Do(request)
++	if err != nil {
++		return err
++	}
++	defer response.Body.Close()
++	if response.StatusCode >= 300 {
++		return fmt.Errorf("%s answered %s", w.Target, response.Status)
++	}
++	return nil
++}
+diff --git a/internal/deliver/deliver_test.go b/internal/deliver/deliver_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..1be3f2d85323d266ce322b9cd98012632016c426
+--- /dev/null
++++ b/internal/deliver/deliver_test.go
+@@ -0,0 +1,55 @@
++package deliver
++
++import (
++	"io"
++	"log/slog"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"harbor.invalid/gangway/internal/queue"
++)
++
++func worker(t *testing.T, status int) *Worker {
++	t.Helper()
++	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		w.WriteHeader(status)
++	}))
++	t.Cleanup(target.Close)
++	return &Worker{
++		Queue:  queue.New(4),
++		Target: target.URL,
++		Client: target.Client(),
++		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
++	}
++}
++
++func TestADeliveredEventIsGone(t *testing.T) {
++	w := worker(t, http.StatusOK)
++	_ = w.Queue.Add(queue.Event{ID: "e1"})
++	if !w.Step(t.Context(), time.Now()) || w.Queue.Len() != 0 {
++		t.Error("the event is still there")
++	}
++}
++
++func TestAFailedEventIsTriedAgainLater(t *testing.T) {
++	w, now := worker(t, http.StatusBadGateway), time.Now()
++	_ = w.Queue.Add(queue.Event{ID: "e1"})
++	w.Step(t.Context(), now)
++	if w.Step(t.Context(), now) {
++		t.Error("tried again at once")
++	}
++	if !w.Step(t.Context(), now.Add(retryAfter)) {
++		t.Error("not tried again")
++	}
++}
++
++func TestAnEventIsGivenUp(t *testing.T) {
++	w, now := worker(t, http.StatusBadGateway), time.Now()
++	_ = w.Queue.Add(queue.Event{ID: "e1", Attempts: MaxAttempts - 1})
++	w.Step(t.Context(), now)
++	if w.Queue.Len() != 0 {
++		t.Error("the event is still there")
++	}
++}

@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Wed, 18 Nov 2026 10:02:00 +0000
+Subject: [PATCH 7/7] Refuse a berth without a length
+
+---
+ tests/test_service.py | 8 ++++++++
+ tidebook/service.py   | 2 ++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/tests/test_service.py b/tests/test_service.py
+index 0181ebfc97ad30c6469c11744db7c0997972c17f..01f7ef844032d0838d715babc1a7f4c8647b209d 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -17,6 +17,14 @@ class HarbourTest(unittest.TestCase):
+         return self.harbour.book("A1", boat, 950, arrives, leaves)
+ 
+ 
++class AddBerth(HarbourTest):
++    def test_a_berth_has_a_length_and_a_code_of_its_own(self):
++        with self.assertRaisesRegex(Refused, "has a length"):
++            self.harbour.add_berth("A2", 0)
++        with self.assertRaisesRegex(Refused, "a berth A1 already"):
++            self.harbour.add_berth("A1", 800)
++
++
+ class Book(HarbourTest):
+     def test_a_taken_berth_is_refused_with_the_name_of_the_boat(self):
+         self.book()
+diff --git a/tidebook/service.py b/tidebook/service.py
+index 71923abc9b970a74318875cb11e3b648f6a68bfc..d13a5ee291f8f635610a8bd07ec7073cbfbdbd56 100644
+--- a/tidebook/service.py
++++ b/tidebook/service.py
+@@ -20,6 +20,8 @@ class Harbour:
+     def add_berth(self, code: str, length_cm: int) -> Berth:
+         berth = Berth(code, length_cm)
+         with self._store.transaction():
++            if length_cm <= 0:
++                raise Refused("a berth has a length")
+             if self._store.berth(code):
+                 raise Refused(f"there is a berth {code} already")
+             self._store.add_berth(berth)

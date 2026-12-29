@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Petrenko <ivan@lab.invalid>
+Date: Tue, 22 Dec 2026 16:05:00 +0000
+Subject: [PATCH] Print a label for a shelf
+
+---
+ src/services/labels.ts       | 21 +++++++++++++++++++++
+ test/services/labels.test.ts | 12 ++++++++++++
+ 2 files changed, 33 insertions(+)
+ create mode 100644 src/services/labels.ts
+ create mode 100644 test/services/labels.test.ts
+
+diff --git a/src/services/labels.ts b/src/services/labels.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..27859eed19cbe407e461ddb82c597c00e0d23334
+--- /dev/null
++++ b/src/services/labels.ts
+@@ -0,0 +1,21 @@
++import type { Item } from "../models/item.ts";
++
++/** Dots: the printer at the counter has 203 to the inch, the label is 50 by 25 mm. */
++const WIDTH = 400;
++const HEIGHT = 200;
++
++/** A label for a shelf in ZPL: the name, and the part number as a barcode. */
++export function shelfLabel(item: Item): string {
++  return [
++    "^XA",
++    `^PW${WIDTH}^LL${HEIGHT}`,
++    `^FO20,20^A0N,32,32^FD${text(item.name)}^FS`,
++    `^FO20,70^BY2^BCN,80,Y,N,N^FD${text(item.partNumber)}^FS`,
++    "^XZ",
++  ].join("\n");
++}
++
++/** `^` and `~` begin commands of the printer. */
++function text(value: string): string {
++  return value.replace(/[\^~]/g, " ");
++}
+diff --git a/test/services/labels.test.ts b/test/services/labels.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c329bce244dbde6eb467594fb22dba8d1a19435
+--- /dev/null
++++ b/test/services/labels.test.ts
+@@ -0,0 +1,12 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { shelfLabel } from "../../src/services/labels.ts";
++import { workshop } from "./room.ts";
++
++test("a name cannot carry commands to the printer", () => {
++  const { bolt } = workshop({ name: "Bolt ^XZ~JA M8" });
++  assert.match(shelfLabel(bolt), /\^FDBolt {2}XZ JA M8\^FS/);
++});
++
++test.todo("a name longer than the label");

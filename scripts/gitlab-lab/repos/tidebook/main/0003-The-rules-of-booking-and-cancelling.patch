@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 12 Oct 2026 09:05:00 +0000
+Subject: [PATCH 3/7] The rules of booking and cancelling
+
+---
+ tests/test_service.py | 44 +++++++++++++++++++++++++++++++
+ tidebook/service.py   | 61 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 105 insertions(+)
+ create mode 100644 tests/test_service.py
+ create mode 100644 tidebook/service.py
+
+diff --git a/tests/test_service.py b/tests/test_service.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0181ebfc97ad30c6469c11744db7c0997972c17f
+--- /dev/null
++++ b/tests/test_service.py
+@@ -0,0 +1,44 @@
++import unittest
++from datetime import date
++
++from tidebook.model import Status
++from tidebook.service import Harbour, Refused
++from tidebook.store import Store
++
++
++class HarbourTest(unittest.TestCase):
++    def setUp(self):
++        store = Store(":memory:")
++        self.addCleanup(store.close)
++        self.harbour = Harbour(store)
++        self.harbour.add_berth("A1", 1200)
++
++    def book(self, boat="Sea Otter", arrives=date(2026, 6, 1), leaves=date(2026, 6, 5)):
++        return self.harbour.book("A1", boat, 950, arrives, leaves)
++
++
++class Book(HarbourTest):
++    def test_a_taken_berth_is_refused_with_the_name_of_the_boat(self):
++        self.book()
++        with self.assertRaisesRegex(Refused, "taken by Sea Otter"):
++            self.book(boat="Heron", arrives=date(2026, 6, 4), leaves=date(2026, 6, 9))
++
++    def test_a_boat_longer_than_the_berth_is_refused(self):
++        with self.assertRaisesRegex(Refused, "does not fit"):
++            self.harbour.book("A1", "Leviathan", 1201, date(2026, 6, 1), date(2026, 6, 2))
++
++    def test_a_stay_has_a_night(self):
++        with self.assertRaisesRegex(Refused, "at least one night"):
++            self.book(arrives=date(2026, 6, 1), leaves=date(2026, 6, 1))
++
++
++class Cancel(HarbourTest):
++    def test_the_berth_is_free_again(self):
++        self.harbour.cancel(self.book().id)
++        self.assertEqual(self.book(boat="Heron").status, Status.ACTIVE)
++
++    def test_only_once(self):
++        booking = self.book()
++        self.harbour.cancel(booking.id)
++        with self.assertRaisesRegex(Refused, "cancelled already"):
++            self.harbour.cancel(booking.id)
+diff --git a/tidebook/service.py b/tidebook/service.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..71923abc9b970a74318875cb11e3b648f6a68bfc
+--- /dev/null
++++ b/tidebook/service.py
+@@ -0,0 +1,61 @@
++"""The rules of the harbour office. Everything that decides is here."""
++
++from __future__ import annotations
++
++from datetime import date
++
++from tidebook import pricing
++from tidebook.model import Berth, Booking, Status
++from tidebook.store import Store
++
++
++class Refused(Exception):
++    """A rule says no; the message is for the person at the desk."""
++
++
++class Harbour:
++    def __init__(self, store: Store) -> None:
++        self._store = store
++
++    def add_berth(self, code: str, length_cm: int) -> Berth:
++        berth = Berth(code, length_cm)
++        with self._store.transaction():
++            if self._store.berth(code):
++                raise Refused(f"there is a berth {code} already")
++            self._store.add_berth(berth)
++        return berth
++
++    def book(
++        self, berth: str, boat: str, boat_length_cm: int, arrives: date, leaves: date
++    ) -> Booking:
++        if leaves <= arrives:
++            raise Refused("a stay is at least one night")
++        with self._store.transaction():
++            place = self._store.berth(berth)
++            if place is None:
++                raise Refused(f"there is no berth {berth}")
++            if boat_length_cm > place.length_cm:
++                raise Refused(f"{boat} does not fit berth {berth}")
++            taken = self._store.overlapping(berth, arrives, leaves)
++            if taken:
++                raise Refused(f"berth {berth} is taken by {taken[0].boat}")
++            price = pricing.stay_price(boat_length_cm, arrives, leaves)
++            return self._store.add_booking(
++                berth, boat, boat_length_cm, arrives, leaves, price
++            )
++
++    def cancel(self, id_: int) -> Booking:
++        with self._store.transaction():
++            booking = self._store.booking(id_)
++            if booking is None:
++                raise Refused(f"there is no booking {id_}")
++            if booking.status is Status.CANCELLED:
++                raise Refused(f"booking {id_} is cancelled already")
++            self._store.set_status(id_, Status.CANCELLED)
++        return booking
++
++    def berths(self) -> list[Berth]:
++        return self._store.berths()
++
++    def bookings(self) -> list[Booking]:
++        return self._store.bookings()

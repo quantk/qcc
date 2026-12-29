@@ -1,0 +1,1023 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 21 Dec 2026 11:58:00 +0000
+Subject: [PATCH 3/4] A client for the web page, generated from the API's
+ description
+
+---
+ .gitattributes                |   1 +
+ openapi.json                  | 688 ++++++++++++++++++++++++++++++++++
+ package.json                  |   1 +
+ src/generated/client.ts       | 189 ++++++++++
+ test/generated/client.test.ts |  22 ++
+ tools/generate-client.mjs     |  61 +++
+ 6 files changed, 962 insertions(+)
+ create mode 100644 .gitattributes
+ create mode 100644 openapi.json
+ create mode 100644 src/generated/client.ts
+ create mode 100644 test/generated/client.test.ts
+ create mode 100644 tools/generate-client.mjs
+
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000000000000000000000000000000000000..0bb352ad542ec22e08cba94aa6b26d2348f468d7
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1 @@
++src/generated/** linguist-generated gitlab-generated
+diff --git a/openapi.json b/openapi.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f736d81ccf64b573b96d54eea37bb3ff9d2e0bb
+--- /dev/null
++++ b/openapi.json
+@@ -0,0 +1,688 @@
++{
++  "openapi": "3.1.0",
++  "info": {
++    "title": "Quartermaster",
++    "version": "1.8.0"
++  },
++  "paths": {
++    "/items": {
++      "get": {
++        "operationId": "listItems",
++        "summary": "Every item with its stock",
++        "responses": {
++          "200": {
++            "description": "Every item with its stock",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Item"
++                  }
++                }
++              }
++            }
++          }
++        }
++      },
++      "post": {
++        "operationId": "addItem",
++        "summary": "Add an item",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/NewItem"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Add an item",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Item"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/items/{id}": {
++      "get": {
++        "operationId": "getItem",
++        "summary": "One item with its stock",
++        "parameters": [
++          {
++            "name": "id",
++            "in": "path",
++            "required": true,
++            "schema": {
++              "type": "string"
++            }
++          }
++        ],
++        "responses": {
++          "200": {
++            "description": "One item with its stock",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Item"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/locations": {
++      "get": {
++        "operationId": "listLocations",
++        "summary": "Every shelf",
++        "responses": {
++          "200": {
++            "description": "Every shelf",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Location"
++                  }
++                }
++              }
++            }
++          }
++        }
++      },
++      "post": {
++        "operationId": "addLocation",
++        "summary": "Add a shelf",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/NewLocation"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Add a shelf",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Location"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/suppliers": {
++      "get": {
++        "operationId": "listSuppliers",
++        "summary": "Every supplier",
++        "responses": {
++          "200": {
++            "description": "Every supplier",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Supplier"
++                  }
++                }
++              }
++            }
++          }
++        }
++      },
++      "post": {
++        "operationId": "addSupplier",
++        "summary": "Add a supplier",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/NewSupplier"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Add a supplier",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Supplier"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/movements": {
++      "get": {
++        "operationId": "listMovements",
++        "summary": "What moved, the oldest first",
++        "responses": {
++          "200": {
++            "description": "What moved, the oldest first",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Movement"
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/receive": {
++      "post": {
++        "operationId": "receive",
++        "summary": "Put a delivery on a shelf",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/Receipt"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Put a delivery on a shelf",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Movement"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/pick": {
++      "post": {
++        "operationId": "pick",
++        "summary": "Take pieces from the shelves",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/Pick"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Take pieces from the shelves",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Movement"
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/count": {
++      "post": {
++        "operationId": "count",
++        "summary": "Write down what a shelf really has",
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/Count"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Write down what a shelf really has",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Movement"
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/orders": {
++      "get": {
++        "operationId": "listOrders",
++        "summary": "Every order",
++        "responses": {
++          "200": {
++            "description": "Every order",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Order"
++                  }
++                }
++              }
++            }
++          }
++        }
++      },
++      "post": {
++        "operationId": "reorder",
++        "summary": "Order what runs low",
++        "responses": {
++          "201": {
++            "description": "Order what runs low",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Order"
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "/orders/{id}/receive": {
++      "post": {
++        "operationId": "receiveOrder",
++        "summary": "Put what an order brought on a shelf",
++        "parameters": [
++          {
++            "name": "id",
++            "in": "path",
++            "required": true,
++            "schema": {
++              "type": "string"
++            }
++          }
++        ],
++        "requestBody": {
++          "required": true,
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/OrderReceipt"
++              }
++            }
++          }
++        },
++        "responses": {
++          "201": {
++            "description": "Put what an order brought on a shelf",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "type": "array",
++                  "items": {
++                    "$ref": "#/components/schemas/Movement"
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++    }
++  },
++  "components": {
++    "schemas": {
++      "Item": {
++        "type": "object",
++        "required": [
++          "id",
++          "name",
++          "partNumber",
++          "supplierId",
++          "packSize",
++          "reorderAt",
++          "stock"
++        ],
++        "properties": {
++          "id": {
++            "type": "string"
++          },
++          "name": {
++            "type": "string"
++          },
++          "partNumber": {
++            "type": "string",
++            "description": "What the supplier calls it."
++          },
++          "supplierId": {
++            "type": "string"
++          },
++          "packSize": {
++            "type": "integer",
++            "description": "Pieces in the pack it is ordered in."
++          },
++          "reorderAt": {
++            "type": "integer",
++            "description": "Order more when fewer pieces than this are left."
++          },
++          "stock": {
++            "type": "integer",
++            "description": "Pieces on all shelves."
++          }
++        }
++      },
++      "NewItem": {
++        "type": "object",
++        "required": [
++          "name",
++          "partNumber",
++          "supplierId",
++          "packSize",
++          "reorderAt"
++        ],
++        "properties": {
++          "name": {
++            "type": "string"
++          },
++          "partNumber": {
++            "type": "string"
++          },
++          "supplierId": {
++            "type": "string"
++          },
++          "packSize": {
++            "type": "integer"
++          },
++          "reorderAt": {
++            "type": "integer"
++          }
++        }
++      },
++      "Location": {
++        "type": "object",
++        "required": [
++          "id",
++          "code",
++          "note"
++        ],
++        "properties": {
++          "id": {
++            "type": "string"
++          },
++          "code": {
++            "type": "string",
++            "description": "Rack, bay and shelf: B-04-2."
++          },
++          "note": {
++            "type": "string"
++          }
++        }
++      },
++      "NewLocation": {
++        "type": "object",
++        "required": [
++          "code"
++        ],
++        "properties": {
++          "code": {
++            "type": "string"
++          },
++          "note": {
++            "type": "string"
++          }
++        }
++      },
++      "Supplier": {
++        "type": "object",
++        "required": [
++          "id",
++          "name",
++          "email",
++          "leadDays"
++        ],
++        "properties": {
++          "id": {
++            "type": "string"
++          },
++          "name": {
++            "type": "string"
++          },
++          "email": {
++            "type": "string"
++          },
++          "leadDays": {
++            "type": "integer",
++            "description": "Days from the order to the delivery."
++          }
++        }
++      },
++      "NewSupplier": {
++        "type": "object",
++        "required": [
++          "name",
++          "email",
++          "leadDays"
++        ],
++        "properties": {
++          "name": {
++            "type": "string"
++          },
++          "email": {
++            "type": "string"
++          },
++          "leadDays": {
++            "type": "integer"
++          }
++        }
++      },
++      "Movement": {
++        "type": "object",
++        "required": [
++          "id",
++          "kind",
++          "itemId",
++          "locationId",
++          "change",
++          "day",
++          "by"
++        ],
++        "properties": {
++          "id": {
++            "type": "string"
++          },
++          "kind": {
++            "type": "string",
++            "enum": [
++              "received",
++              "taken",
++              "counted"
++            ]
++          },
++          "itemId": {
++            "type": "string"
++          },
++          "locationId": {
++            "type": "string"
++          },
++          "change": {
++            "type": "integer",
++            "description": "Pieces; negative when they left the shelf."
++          },
++          "day": {
++            "type": "string"
++          },
++          "by": {
++            "type": "string"
++          }
++        }
++      },
++      "Receipt": {
++        "type": "object",
++        "required": [
++          "itemId",
++          "locationId",
++          "quantity",
++          "by"
++        ],
++        "properties": {
++          "itemId": {
++            "type": "string"
++          },
++          "locationId": {
++            "type": "string"
++          },
++          "quantity": {
++            "type": "integer"
++          },
++          "by": {
++            "type": "string"
++          }
++        }
++      },
++      "Pick": {
++        "type": "object",
++        "required": [
++          "itemId",
++          "quantity",
++          "by"
++        ],
++        "properties": {
++          "itemId": {
++            "type": "string"
++          },
++          "quantity": {
++            "type": "integer"
++          },
++          "by": {
++            "type": "string"
++          }
++        }
++      },
++      "Count": {
++        "type": "object",
++        "required": [
++          "itemId",
++          "locationId",
++          "counted",
++          "by"
++        ],
++        "properties": {
++          "itemId": {
++            "type": "string"
++          },
++          "locationId": {
++            "type": "string"
++          },
++          "counted": {
++            "type": "integer"
++          },
++          "by": {
++            "type": "string"
++          }
++        }
++      },
++      "OrderLine": {
++        "type": "object",
++        "required": [
++          "itemId",
++          "packs"
++        ],
++        "properties": {
++          "itemId": {
++            "type": "string"
++          },
++          "packs": {
++            "type": "integer"
++          }
++        }
++      },
++      "Order": {
++        "type": "object",
++        "required": [
++          "id",
++          "supplierId",
++          "lines",
++          "orderedOn",
++          "expectedOn",
++          "state"
++        ],
++        "properties": {
++          "id": {
++            "type": "string"
++          },
++          "supplierId": {
++            "type": "string"
++          },
++          "lines": {
++            "type": "array",
++            "items": {
++              "$ref": "#/components/schemas/OrderLine"
++            }
++          },
++          "orderedOn": {
++            "type": "string"
++          },
++          "expectedOn": {
++            "type": "string"
++          },
++          "state": {
++            "type": "string",
++            "enum": [
++              "open",
++              "received"
++            ]
++          }
++        }
++      },
++      "OrderReceipt": {
++        "type": "object",
++        "required": [
++          "locationId",
++          "by"
++        ],
++        "properties": {
++          "locationId": {
++            "type": "string"
++          },
++          "by": {
++            "type": "string"
++          }
++        }
++      }
++    }
++  }
++}
+diff --git a/package.json b/package.json
+index 33f7f9c117d3920a817c241e7aaac6e20515d7d4..36fb2878761139ccfd72371fe39d2bf74232b029 100644
+--- a/package.json
++++ b/package.json
+@@ -6,6 +6,7 @@
+   "engines": { "node": ">=24" },
+   "scripts": {
+     "start": "node src/main.ts",
++    "generate": "node tools/generate-client.mjs",
+     "test": "node --test \"test/**/*.test.ts\"",
+     "typecheck": "tsc --noEmit"
+   },
+diff --git a/src/generated/client.ts b/src/generated/client.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0059fb5ddf8d36ab650888066e5de00c155c8a0
+--- /dev/null
++++ b/src/generated/client.ts
+@@ -0,0 +1,189 @@
++// Generated from openapi.json by tools/generate-client.mjs. Do not edit.
++
++export interface Item {
++  id: string;
++  name: string;
++  /** What the supplier calls it. */
++  partNumber: string;
++  supplierId: string;
++  /** Pieces in the pack it is ordered in. */
++  packSize: number;
++  /** Order more when fewer pieces than this are left. */
++  reorderAt: number;
++  /** Pieces on all shelves. */
++  stock: number;
++}
++
++export interface NewItem {
++  name: string;
++  partNumber: string;
++  supplierId: string;
++  packSize: number;
++  reorderAt: number;
++}
++
++export interface Location {
++  id: string;
++  /** Rack, bay and shelf: B-04-2. */
++  code: string;
++  note: string;
++}
++
++export interface NewLocation {
++  code: string;
++  note?: string;
++}
++
++export interface Supplier {
++  id: string;
++  name: string;
++  email: string;
++  /** Days from the order to the delivery. */
++  leadDays: number;
++}
++
++export interface NewSupplier {
++  name: string;
++  email: string;
++  leadDays: number;
++}
++
++export interface Movement {
++  id: string;
++  kind: "received" | "taken" | "counted";
++  itemId: string;
++  locationId: string;
++  /** Pieces; negative when they left the shelf. */
++  change: number;
++  day: string;
++  by: string;
++}
++
++export interface Receipt {
++  itemId: string;
++  locationId: string;
++  quantity: number;
++  by: string;
++}
++
++export interface Pick {
++  itemId: string;
++  quantity: number;
++  by: string;
++}
++
++export interface Count {
++  itemId: string;
++  locationId: string;
++  counted: number;
++  by: string;
++}
++
++export interface OrderLine {
++  itemId: string;
++  packs: number;
++}
++
++export interface Order {
++  id: string;
++  supplierId: string;
++  lines: OrderLine[];
++  orderedOn: string;
++  expectedOn: string;
++  state: "open" | "received";
++}
++
++export interface OrderReceipt {
++  locationId: string;
++  by: string;
++}
++
++export class ApiFailure extends Error {
++  readonly status: number;
++
++  constructor(status: number, message: string) {
++    super(message);
++    this.status = status;
++  }
++}
++
++async function call<T>(base: string, method: string, path: string, body?: unknown): Promise<T> {
++  const response = await fetch(new URL(path, base), {
++    method,
++    headers: body === undefined ? {} : { "content-type": "application/json" },
++    body: body === undefined ? undefined : JSON.stringify(body),
++  });
++  const answer = await response.json();
++  if (!response.ok) throw new ApiFailure(response.status, answer.error ?? "no reason given");
++  return answer as T;
++}
++
++/** Every item with its stock */
++export function listItems(base: string): Promise<Item[]> {
++  return call(base, "GET", `/items`);
++}
++
++/** Add an item */
++export function addItem(base: string, body: NewItem): Promise<Item> {
++  return call(base, "POST", `/items`, body);
++}
++
++/** One item with its stock */
++export function getItem(base: string, id: string): Promise<Item> {
++  return call(base, "GET", `/items/${encodeURIComponent(id)}`);
++}
++
++/** Every shelf */
++export function listLocations(base: string): Promise<Location[]> {
++  return call(base, "GET", `/locations`);
++}
++
++/** Add a shelf */
++export function addLocation(base: string, body: NewLocation): Promise<Location> {
++  return call(base, "POST", `/locations`, body);
++}
++
++/** Every supplier */
++export function listSuppliers(base: string): Promise<Supplier[]> {
++  return call(base, "GET", `/suppliers`);
++}
++
++/** Add a supplier */
++export function addSupplier(base: string, body: NewSupplier): Promise<Supplier> {
++  return call(base, "POST", `/suppliers`, body);
++}
++
++/** What moved, the oldest first */
++export function listMovements(base: string): Promise<Movement[]> {
++  return call(base, "GET", `/movements`);
++}
++
++/** Put a delivery on a shelf */
++export function receive(base: string, body: Receipt): Promise<Movement> {
++  return call(base, "POST", `/receive`, body);
++}
++
++/** Take pieces from the shelves */
++export function pick(base: string, body: Pick): Promise<Movement[]> {
++  return call(base, "POST", `/pick`, body);
++}
++
++/** Write down what a shelf really has */
++export function count(base: string, body: Count): Promise<Movement> {
++  return call(base, "POST", `/count`, body);
++}
++
++/** Every order */
++export function listOrders(base: string): Promise<Order[]> {
++  return call(base, "GET", `/orders`);
++}
++
++/** Order what runs low */
++export function reorder(base: string): Promise<Order[]> {
++  return call(base, "POST", `/orders`);
++}
++
++/** Put what an order brought on a shelf */
++export function receiveOrder(base: string, id: string, body: OrderReceipt): Promise<Movement[]> {
++  return call(base, "POST", `/orders/${encodeURIComponent(id)}/receive`, body);
++}
+diff --git a/test/generated/client.test.ts b/test/generated/client.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b7375973f34a7a926fd675fb723e021c3235086
+--- /dev/null
++++ b/test/generated/client.test.ts
+@@ -0,0 +1,22 @@
++import assert from "node:assert/strict";
++import { once } from "node:events";
++import type { AddressInfo } from "node:net";
++import { test } from "node:test";
++
++import { routes } from "../../src/app.ts";
++import { ApiFailure, getItem, pick, receive } from "../../src/generated/client.ts";
++import { serve } from "../../src/http/server.ts";
++import { workshop } from "../workshop.ts";
++
++test("the client and the server agree", async (t) => {
++  const { room, bolt, shelves } = workshop();
++  const server = serve(routes(room), () => {}).listen(0, "127.0.0.1");
++  t.after(() => server.close());
++  await once(server, "listening");
++  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
++
++  await receive(base, { itemId: bolt.id, locationId: shelves[0], quantity: 50, by: "mara" });
++  await pick(base, { itemId: bolt.id, quantity: 8, by: "tomas" });
++  assert.equal((await getItem(base, bolt.id)).stock, 42);
++  await assert.rejects(getItem(base, "item-9"), (error) => error instanceof ApiFailure && error.status === 404);
++});
+diff --git a/tools/generate-client.mjs b/tools/generate-client.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..14dfafa78abbe36586b6953c4eb85278d9e79b29
+--- /dev/null
++++ b/tools/generate-client.mjs
+@@ -0,0 +1,61 @@
++// Writes src/generated/client.ts from openapi.json: `npm run generate`.
++import { readFileSync, writeFileSync } from "node:fs";
++
++const api = JSON.parse(readFileSync(new URL("../openapi.json", import.meta.url), "utf8"));
++
++function typeOf(schema) {
++  if (schema.$ref) return schema.$ref.split("/").at(-1);
++  if (schema.enum) return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
++  if (schema.type === "array") return `${typeOf(schema.items)}[]`;
++  if (schema.type === "integer") return "number";
++  return schema.type;
++}
++
++const out = ["// Generated from openapi.json by tools/generate-client.mjs. Do not edit.", ""];
++for (const [name, schema] of Object.entries(api.components.schemas)) {
++  out.push(`export interface ${name} {`);
++  for (const [field, value] of Object.entries(schema.properties)) {
++    if (value.description) out.push(`  /** ${value.description} */`);
++    out.push(`  ${field}${schema.required?.includes(field) ? "" : "?"}: ${typeOf(value)};`);
++  }
++  out.push("}", "");
++}
++out.push(
++  "export class ApiFailure extends Error {",
++  "  readonly status: number;",
++  "",
++  "  constructor(status: number, message: string) {",
++  "    super(message);",
++  "    this.status = status;",
++  "  }",
++  "}",
++  "",
++  "async function call<T>(base: string, method: string, path: string, body?: unknown): Promise<T> {",
++  "  const response = await fetch(new URL(path, base), {",
++  "    method,",
++  '    headers: body === undefined ? {} : { "content-type": "application/json" },',
++  "    body: body === undefined ? undefined : JSON.stringify(body),",
++  "  });",
++  "  const answer = await response.json();",
++  '  if (!response.ok) throw new ApiFailure(response.status, answer.error ?? "no reason given");',
++  "  return answer as T;",
++  "}",
++  "",
++);
++for (const [path, methods] of Object.entries(api.paths)) {
++  for (const [method, operation] of Object.entries(methods)) {
++    const params = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
++    const body = operation.requestBody?.content["application/json"].schema;
++    const answer = Object.values(operation.responses)[0].content["application/json"].schema;
++    const args = ["base: string", ...params.map((name) => `${name}: string`), ...(body ? [`body: ${typeOf(body)}`] : [])];
++    const target = `\`${path.replace(/\{(\w+)\}/g, "${encodeURIComponent($1)}")}\``;
++    out.push(
++      `/** ${operation.summary} */`,
++      `export function ${operation.operationId}(${args.join(", ")}): Promise<${typeOf(answer)}> {`,
++      `  return call(base, "${method.toUpperCase()}", ${target}${body ? ", body" : ""});`,
++      "}",
++      "",
++    );
++  }
++}
++writeFileSync(new URL("../src/generated/client.ts", import.meta.url), `${out.join("\n").trimEnd()}\n`);

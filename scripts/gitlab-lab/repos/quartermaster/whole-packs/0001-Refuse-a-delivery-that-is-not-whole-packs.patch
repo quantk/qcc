@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Robin Hale <reviewer@lab.invalid>
+Date: Mon, 21 Dec 2026 09:45:00 +0000
+Subject: [PATCH] Refuse a delivery that is not whole packs
+
+---
+ src/services/receiving.ts        | 5 ++++-
+ test/services/picking.test.ts    | 4 ++--
+ test/services/receiving.test.ts  | 9 ++++++++-
+ test/services/reordering.test.ts | 2 +-
+ 4 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/src/services/receiving.ts b/src/services/receiving.ts
+index f6c3a8e2ee4806b3e263660ebab1d474b681b4ab..42c0003d2063d4284fb5e1e44dd763a2f1dd935d 100644
+--- a/src/services/receiving.ts
++++ b/src/services/receiving.ts
+@@ -10,9 +10,12 @@ export interface Receipt {
+   by: string;
+ }
+ 
++/** Deliveries come in whole packs: anything else is a slip of the pen or a pack that is missing. */
+ export function receive(room: Stockroom, receipt: Receipt): Movement {
+   const { itemId, locationId, quantity, day, by } = receipt;
+-  if (!room.items.get(itemId)) throw notFound(itemId);
++  const item = room.items.get(itemId);
++  if (!item) throw notFound(itemId);
++  if (quantity % item.packSize !== 0) throw invalid(`${itemId} comes in packs of ${item.packSize}, not ${quantity}`);
+   if (!room.locations.get(locationId)) throw notFound(locationId);
+   return room.movements.add({ kind: "received", itemId, locationId, change: quantity, day, by });
+ }
+diff --git a/test/services/picking.test.ts b/test/services/picking.test.ts
+index 0767beb20319be0547a228c458fce3d3eae37ef8..02eae11708a8396c88b87eda153ab83193b075f7 100644
+--- a/test/services/picking.test.ts
++++ b/test/services/picking.test.ts
+@@ -6,7 +6,7 @@ import { receive } from "../../src/services/receiving.ts";
+ import { DAY, workshop } from "./room.ts";
+ 
+ test("the shelf with the fewest pieces is emptied first", () => {
+-  const { room, bolt, shelves } = workshop();
++  const { room, bolt, shelves } = workshop({ packSize: 1 });
+   receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 40, day: DAY, by: "mara" });
+   receive(room, { itemId: bolt.id, locationId: shelves[1], quantity: 10, day: DAY, by: "mara" });
+   const moves = pick(room, bolt.id, 15, DAY, "tomas");
+@@ -21,7 +21,7 @@ test("the shelf with the fewest pieces is emptied first", () => {
+ });
+ 
+ test("nothing is taken when there is not enough", () => {
+-  const { room, bolt, shelves } = workshop();
++  const { room, bolt, shelves } = workshop({ packSize: 1 });
+   receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 4, day: DAY, by: "mara" });
+   assert.throws(() => pick(room, bolt.id, 5, DAY, "tomas"), /only 4/);
+   assert.equal(room.movements.stock(bolt.id), 4);
+diff --git a/test/services/receiving.test.ts b/test/services/receiving.test.ts
+index 46667acfe6df2d025af204ad229ce70e3ac81f90..fa05e14ee3d7a9ba1e8abcf53b5cf3878dda5d84 100644
+--- a/test/services/receiving.test.ts
++++ b/test/services/receiving.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { receiveOrder } from "../../src/services/receiving.ts";
++import { receive, receiveOrder } from "../../src/services/receiving.ts";
+ import { reorder } from "../../src/services/reordering.ts";
+ import { DAY, workshop } from "./room.ts";
+ 
+@@ -13,3 +13,10 @@ test("an order is received once, in pieces", () => {
+   assert.equal(room.movements.stock(bolt.id), 200);
+   assert.throws(() => receiveOrder(room, order.id, shelves[0], DAY, "mara"), /already/);
+ });
++
++test("a part of a pack is refused", () => {
++  const { room, bolt, shelves } = workshop();
++  const receipt = { itemId: bolt.id, locationId: shelves[0], day: DAY, by: "mara" };
++  assert.throws(() => receive(room, { ...receipt, quantity: 70 }), /packs of 50, not 70/);
++  assert.equal(receive(room, { ...receipt, quantity: 100 }).change, 100);
++});
+diff --git a/test/services/reordering.test.ts b/test/services/reordering.test.ts
+index eb2e2e752723a4cba2d811a1229ac3b286895a3a..cf7f0c7047047746713d9408b0b6206f0d706ead 100644
+--- a/test/services/reordering.test.ts
++++ b/test/services/reordering.test.ts
+@@ -7,7 +7,7 @@ import { DAY, workshop } from "./room.ts";
+ 
+ test("what runs low is ordered in whole packs, up to twice the limit", () => {
+   const { room, bolt, shelves } = workshop();
+-  receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 70, day: DAY, by: "mara" });
++  receive(room, { itemId: bolt.id, locationId: shelves[0], quantity: 50, day: DAY, by: "mara" });
+   const [order] = reorder(room, DAY);
+   assert.deepEqual(order?.lines, [{ itemId: bolt.id, packs: 3 }]);
+   assert.equal(order?.expectedOn, "2026-10-05");

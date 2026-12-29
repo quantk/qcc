@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Petrenko <ivan@lab.invalid>
+Date: Tue, 3 Nov 2026 16:20:00 +0000
+Subject: [PATCH 6/7] How full the harbour is, by month
+
+---
+ tests/test_reports.py | 26 ++++++++++++++++++++++++++
+ tidebook/cli.py       |  8 ++++++++
+ tidebook/reports.py   | 39 +++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 73 insertions(+)
+ create mode 100644 tests/test_reports.py
+ create mode 100644 tidebook/reports.py
+
+diff --git a/tests/test_reports.py b/tests/test_reports.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..31b69c58625712024a45725f1461f32ff118e628
+--- /dev/null
++++ b/tests/test_reports.py
+@@ -0,0 +1,26 @@
++import unittest
++from datetime import date
++
++from tidebook.model import Berth, Booking, Status
++from tidebook.reports import month, occupancy
++
++
++def stay(berth, arrives, leaves, status=Status.ACTIVE):
++    return Booking(1, berth, "Sea Otter", 950, arrives, leaves, 0, status)
++
++
++class OccupancyTest(unittest.TestCase):
++    def test_only_the_nights_inside_the_month_count(self):
++        june = month(date(2026, 6, 17))
++        self.assertEqual(june, (date(2026, 6, 1), date(2026, 7, 1)))
++        report = occupancy(
++            [Berth("A1", 1200), Berth("A2", 900)],
++            [
++                stay("A1", date(2026, 5, 30), date(2026, 6, 3)),
++                stay("A1", date(2026, 6, 28), date(2026, 7, 4)),
++                stay("A2", date(2026, 6, 1), date(2026, 6, 9), Status.CANCELLED),
++            ],
++            *june,
++        )
++        self.assertEqual([(row.berth, row.taken, row.nights) for row in report],
++                         [("A1", 5, 30), ("A2", 0, 30)])
+diff --git a/tidebook/cli.py b/tidebook/cli.py
+index 970deb10d990a094b297c09dcbe71b5ef4979776..45289915fdadf3bce0482cc46ec1933c026ae7af 100644
+--- a/tidebook/cli.py
++++ b/tidebook/cli.py
+@@ -6,6 +6,7 @@ import argparse
+ import sys
+ from datetime import date
+ 
++from tidebook import reports
+ from tidebook.money import show
+ from tidebook.service import Harbour, Refused
+ from tidebook.store import Store
+@@ -36,6 +37,9 @@ def _parser() -> argparse.ArgumentParser:
+     cancel.add_argument("id", type=int)
+ 
+     commands.add_parser("list")
++
++    occupancy = commands.add_parser("occupancy")
++    occupancy.add_argument("month", type=lambda text: date.fromisoformat(f"{text}-01"))
+     return parser
+ 
+ 
+@@ -58,6 +62,10 @@ def run(harbour: Harbour, args: argparse.Namespace) -> None:
+                     f"{booking.id:>4}  {booking.berth:<4} {booking.arrives} {booking.leaves}"
+                     f"  {show(booking.price_cents):>9}  {booking.status.value:<9} {booking.boat}"
+                 )
++        case "occupancy":
++            since, until = reports.month(args.month)
++            for row in reports.occupancy(harbour.berths(), harbour.bookings(), since, until):
++                print(f"{row.berth:<4} {row.taken:>3}/{row.nights}  {row.percent:>3}%")
+ 
+ 
+ def main(argv: list[str] | None = None) -> int:
+diff --git a/tidebook/reports.py b/tidebook/reports.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..91ed1ec238dc47f93bc16e285d4f60df6ef28d61
+--- /dev/null
++++ b/tidebook/reports.py
+@@ -0,0 +1,39 @@
++"""How full the harbour is."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from datetime import date, timedelta
++
++from tidebook.model import Berth, Booking, Status
++
++
++@dataclass(frozen=True)
++class Occupancy:
++    berth: str
++    taken: int
++    nights: int
++
++    @property
++    def percent(self) -> int:
++        return self.taken * 100 // self.nights if self.nights else 0
++
++
++def occupancy(
++    berths: list[Berth], bookings: list[Booking], since: date, until: date
++) -> list[Occupancy]:
++    """Nights taken per berth from `since` up to, not including, `until`."""
++    nights = max((until - since).days, 0)
++    taken = {berth.code: 0 for berth in berths}
++    for booking in bookings:
++        if booking.status is not Status.ACTIVE:
++            continue
++        first = max(booking.arrives, since)
++        last = min(booking.leaves, until)
++        taken[booking.berth] += max((last - first).days, 0)
++    return [Occupancy(berth.code, taken[berth.code], nights) for berth in berths]
++
++
++def month(day: date) -> tuple[date, date]:
++    first = day.replace(day=1)
++    return first, (first + timedelta(days=32)).replace(day=1)

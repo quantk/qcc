@@ -1,0 +1,318 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Thu, 17 Sep 2026 13:10:00 +0000
+Subject: [PATCH 2/7] An HTTP API over items, shelves and suppliers
+
+---
+ src/handlers/items.ts           | 27 ++++++++++++++++++++
+ src/handlers/locations.ts       | 17 +++++++++++++
+ src/handlers/suppliers.ts       | 15 +++++++++++
+ src/http/body.ts                | 31 +++++++++++++++++++++++
+ src/http/errors.ts              | 17 +++++++++++++
+ src/http/router.ts              | 45 +++++++++++++++++++++++++++++++++
+ src/http/server.ts              | 43 +++++++++++++++++++++++++++++++
+ test/handlers/items.test.ts     | 28 ++++++++++++++++++++
+ test/handlers/locations.test.ts | 15 +++++++++++
+ 9 files changed, 238 insertions(+)
+ create mode 100644 src/handlers/items.ts
+ create mode 100644 src/handlers/locations.ts
+ create mode 100644 src/handlers/suppliers.ts
+ create mode 100644 src/http/body.ts
+ create mode 100644 src/http/errors.ts
+ create mode 100644 src/http/router.ts
+ create mode 100644 src/http/server.ts
+ create mode 100644 test/handlers/items.test.ts
+ create mode 100644 test/handlers/locations.test.ts
+
+diff --git a/src/handlers/items.ts b/src/handlers/items.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9740add682e57b3e425add1a7d47d86fe5156511
+--- /dev/null
++++ b/src/handlers/items.ts
+@@ -0,0 +1,27 @@
++import { Body } from "../http/body.ts";
++import { notFound } from "../http/errors.ts";
++import type { Router } from "../http/router.ts";
++import type { Stockroom } from "../stockroom.ts";
++
++export function itemRoutes(router: Router, room: Stockroom): void {
++  const withStock = (id: string) => {
++    const item = room.items.get(id);
++    if (!item) throw notFound(id);
++    return { ...item, stock: room.movements.stock(id) };
++  };
++  router
++    .on("GET", "/items", () => room.items.all().map((item) => withStock(item.id)))
++    .on("GET", "/items/:id", ({ params }) => withStock(params.id ?? ""))
++    .on("POST", "/items", ({ body }) => {
++      const fields = new Body(body);
++      const supplierId = fields.text("supplierId");
++      if (!room.suppliers.get(supplierId)) throw notFound(supplierId);
++      return room.items.add({
++        name: fields.text("name"),
++        partNumber: fields.text("partNumber"),
++        supplierId,
++        packSize: fields.quantity("packSize"),
++        reorderAt: fields.count("reorderAt"),
++      });
++    });
++}
+diff --git a/src/handlers/locations.ts b/src/handlers/locations.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6956cf496e94d3050f9d91097efeee1d69791aa
+--- /dev/null
++++ b/src/handlers/locations.ts
+@@ -0,0 +1,17 @@
++import { Body } from "../http/body.ts";
++import { invalid } from "../http/errors.ts";
++import type { Router } from "../http/router.ts";
++import { isLocationCode } from "../models/location.ts";
++import type { Stockroom } from "../stockroom.ts";
++
++export function locationRoutes(router: Router, room: Stockroom): void {
++  router
++    .on("GET", "/locations", () => room.locations.all())
++    .on("POST", "/locations", ({ body }) => {
++      const fields = new Body(body);
++      const code = fields.text("code");
++      if (!isLocationCode(code)) throw invalid(`${code} is not a shelf: write it like B-04-2`);
++      if (room.locations.byCode(code)) throw invalid(`there is a shelf ${code} already`);
++      return room.locations.add({ code, note: fields.text("note", "") });
++    });
++}
+diff --git a/src/handlers/suppliers.ts b/src/handlers/suppliers.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6cc07298c2780e8c35c372288b9c09d86b931152
+--- /dev/null
++++ b/src/handlers/suppliers.ts
+@@ -0,0 +1,15 @@
++import { Body } from "../http/body.ts";
++import { invalid } from "../http/errors.ts";
++import type { Router } from "../http/router.ts";
++import type { Stockroom } from "../stockroom.ts";
++
++export function supplierRoutes(router: Router, room: Stockroom): void {
++  router
++    .on("GET", "/suppliers", () => room.suppliers.all())
++    .on("POST", "/suppliers", ({ body }) => {
++      const fields = new Body(body);
++      const name = fields.text("name");
++      if (room.suppliers.byName(name)) throw invalid(`there is a supplier ${name} already`);
++      return room.suppliers.add({ name, email: fields.text("email"), leadDays: fields.count("leadDays") });
++    });
++}
+diff --git a/src/http/body.ts b/src/http/body.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9aa5ad2ffa94e85248c418c1f6ce44be0d05a0a
+--- /dev/null
++++ b/src/http/body.ts
+@@ -0,0 +1,31 @@
++import { isQuantity } from "../util/quantity.ts";
++import { invalid } from "./errors.ts";
++
++/** Reads fields out of a request's JSON, and says which one is wrong. */
++export class Body {
++  readonly #fields: Record<string, unknown>;
++
++  constructor(body: unknown) {
++    if (typeof body !== "object" || body === null || Array.isArray(body)) throw invalid("the body is a JSON object");
++    this.#fields = body as Record<string, unknown>;
++  }
++
++  text(name: string, otherwise?: string): string {
++    const value = this.#fields[name] ?? otherwise;
++    if (typeof value !== "string" || (value.trim() === "" && otherwise === undefined)) throw invalid(`${name} is a text`);
++    return value.trim();
++  }
++
++  quantity(name: string): number {
++    const value = this.#fields[name];
++    if (!isQuantity(value)) throw invalid(`${name} is a whole number above zero`);
++    return value;
++  }
++
++  /** Zero too. */
++  count(name: string): number {
++    const value = this.#fields[name];
++    if (value !== 0 && !isQuantity(value)) throw invalid(`${name} is a whole number`);
++    return value;
++  }
++}
+diff --git a/src/http/errors.ts b/src/http/errors.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..80b87cd6b87c15f64459eb581aef62a9ab84e755
+--- /dev/null
++++ b/src/http/errors.ts
+@@ -0,0 +1,17 @@
++/** Thrown by a service or a handler, sent to the client as it is. */
++export class ApiError extends Error {
++  readonly status: number;
++
++  constructor(status: number, message: string) {
++    super(message);
++    this.status = status;
++  }
++}
++
++export function notFound(what: string): ApiError {
++  return new ApiError(404, `there is no ${what}`);
++}
++
++export function invalid(message: string): ApiError {
++  return new ApiError(422, message);
++}
+diff --git a/src/http/router.ts b/src/http/router.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..587d22bda1b5fdeec4a788677be35b8c093eb6c9
+--- /dev/null
++++ b/src/http/router.ts
+@@ -0,0 +1,45 @@
++import { notFound } from "./errors.ts";
++
++export interface Call {
++  params: Record<string, string>;
++  query: URLSearchParams;
++  body: unknown;
++}
++
++/** What a handler gives back is the JSON of the answer; a string is sent as text. */
++export type Handler = (call: Call) => unknown;
++
++interface Route {
++  method: string;
++  path: string[];
++  handler: Handler;
++}
++
++export class Router {
++  readonly #routes: Route[] = [];
++
++  on(method: string, path: string, handler: Handler): this {
++    this.#routes.push({ method, path: path.split("/"), handler });
++    return this;
++  }
++
++  answer(method: string, url: URL, body: unknown): unknown {
++    const path = url.pathname.split("/");
++    for (const route of this.#routes) {
++      const params = route.method === method ? match(route.path, path) : null;
++      if (params) return route.handler({ params, query: url.searchParams, body });
++    }
++    throw notFound(`${method} ${url.pathname}`);
++  }
++}
++
++function match(pattern: string[], path: string[]): Record<string, string> | null {
++  if (pattern.length !== path.length) return null;
++  const params: Record<string, string> = {};
++  for (const [at, part] of pattern.entries()) {
++    const given = path[at] ?? "";
++    if (part.startsWith(":")) params[part.slice(1)] = decodeURIComponent(given);
++    else if (part !== given) return null;
++  }
++  return params;
++}
+diff --git a/src/http/server.ts b/src/http/server.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5301abdd906d241e0eecdfc70ecd3112c66e0b8
+--- /dev/null
++++ b/src/http/server.ts
+@@ -0,0 +1,43 @@
++import { createServer, type IncomingMessage, type Server } from "node:http";
++
++import { ApiError } from "./errors.ts";
++import type { Router } from "./router.ts";
++
++const MAX_BODY = 64 * 1024;
++
++async function read(request: IncomingMessage): Promise<unknown> {
++  const parts: Buffer[] = [];
++  let size = 0;
++  for await (const part of request as AsyncIterable<Buffer>) {
++    size += part.length;
++    if (size > MAX_BODY) throw new ApiError(413, "the body is too large");
++    parts.push(part);
++  }
++  if (!size) return undefined;
++  try {
++    return JSON.parse(Buffer.concat(parts).toString("utf8"));
++  } catch {
++    throw new ApiError(400, "the body is not JSON");
++  }
++}
++
++/** `changed` runs after every request that may have changed something. */
++export function serve(router: Router, changed: () => void): Server {
++  return createServer(async (request, response) => {
++    const send = (status: number, answer: unknown) => {
++      const text = typeof answer === "string";
++      response.writeHead(status, { "content-type": text ? "text/plain; charset=utf-8" : "application/json" });
++      response.end(text ? answer : JSON.stringify(answer));
++    };
++    try {
++      const method = request.method ?? "GET";
++      const answer = router.answer(method, new URL(request.url ?? "/", "http://localhost"), await read(request));
++      if (method !== "GET") changed();
++      send(method === "POST" ? 201 : 200, answer ?? {});
++    } catch (error) {
++      if (error instanceof ApiError) return send(error.status, { error: error.message });
++      console.error(error);
++      send(500, { error: "something went wrong here" });
++    }
++  });
++}
+diff --git a/test/handlers/items.test.ts b/test/handlers/items.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..76eb7a4d614efc34943ec5b412b30899834e36f0
+--- /dev/null
++++ b/test/handlers/items.test.ts
+@@ -0,0 +1,28 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { itemRoutes } from "../../src/handlers/items.ts";
++import { ApiError } from "../../src/http/errors.ts";
++import { Router } from "../../src/http/router.ts";
++import { emptyStockroom } from "../../src/stockroom.ts";
++
++const url = (path: string) => new URL(path, "http://localhost");
++
++test("an item comes with its stock", () => {
++  const room = emptyStockroom();
++  const router = new Router();
++  itemRoutes(router, room);
++  const supplier = room.suppliers.add({ name: "Nordfast", email: "orders@nordfast.invalid", leadDays: 4 });
++  const bolt = { name: "Bolt M8", partNumber: "NF-8", supplierId: supplier.id, packSize: 50, reorderAt: 100 };
++  assert.deepEqual(router.answer("POST", url("/items"), bolt), { ...bolt, id: "item-1" });
++  assert.deepEqual(router.answer("GET", url("/items/item-1"), undefined), { ...bolt, id: "item-1", stock: 0 });
++});
++
++test("a supplier nobody knows is refused", () => {
++  const router = new Router();
++  itemRoutes(router, emptyStockroom());
++  assert.throws(
++    () => router.answer("POST", url("/items"), { supplierId: "supplier-9" }),
++    (error) => error instanceof ApiError && error.status === 404,
++  );
++});
+diff --git a/test/handlers/locations.test.ts b/test/handlers/locations.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..606027b4500213be1471a19e96c3e14b4b94be6d
+--- /dev/null
++++ b/test/handlers/locations.test.ts
+@@ -0,0 +1,15 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { locationRoutes } from "../../src/handlers/locations.ts";
++import { Router } from "../../src/http/router.ts";
++import { emptyStockroom } from "../../src/stockroom.ts";
++
++test("a shelf has a code of the right form, and only once", () => {
++  const router = new Router();
++  locationRoutes(router, emptyStockroom());
++  const add = (code: string) => router.answer("POST", new URL("http://localhost/locations"), { code });
++  assert.throws(() => add("somewhere"), /like B-04-2/);
++  assert.deepEqual(add("B-04-2"), { id: "location-1", code: "B-04-2", note: "" });
++  assert.throws(() => add("B-04-2"), /already/);
++});

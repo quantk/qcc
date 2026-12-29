@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Wed, 16 Dec 2026 09:30:00 +0000
+Subject: [PATCH 7/7] Order more at once from slow suppliers
+
+---
+ src/services/reordering.ts       | 8 ++++++--
+ test/services/reordering.test.ts | 5 +++++
+ test/services/room.ts            | 7 +++++--
+ 3 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/src/services/reordering.ts b/src/services/reordering.ts
+index b399e3ca5b79abec792fca7df290a9f640812eba..dc0e8a13ade4f30f8ef48885eeb117dde0d60691 100644
+--- a/src/services/reordering.ts
++++ b/src/services/reordering.ts
+@@ -12,15 +12,19 @@ function incoming(room: Stockroom, itemId: string, packSize: number): number {
+     .reduce((sum, line) => sum + line.packs * packSize, 0);
+ }
+ 
+-/** One order per supplier for everything that runs low, up to twice the limit. */
++/** From this many days on we order for longer, or the shelf is empty before the next delivery. */
++const SLOW_SUPPLIER_DAYS = 14;
++
++/** One order per supplier for everything that runs low: up to twice the limit, three times from a slow one. */
+ export function reorder(room: Stockroom, day: string): Order[] {
+   const orders: Order[] = [];
+   for (const supplier of room.suppliers.all()) {
+     const lines: OrderLine[] = [];
++    const upTo = supplier.leadDays >= SLOW_SUPPLIER_DAYS ? 3 : 2;
+     for (const item of room.items.ofSupplier(supplier.id)) {
+       const have = room.movements.stock(item.id) + incoming(room, item.id, item.packSize);
+       if (have >= item.reorderAt) continue;
+-      lines.push({ itemId: item.id, packs: packsFor(item.reorderAt * 2 - have, item.packSize) });
++      lines.push({ itemId: item.id, packs: packsFor(item.reorderAt * upTo - have, item.packSize) });
+     }
+     if (lines.length === 0) continue;
+     const expectedOn = addDays(day, supplier.leadDays);
+diff --git a/test/services/reordering.test.ts b/test/services/reordering.test.ts
+index eb2e2e752723a4cba2d811a1229ac3b286895a3a..a0cf31d4c1515dda1ecf6eee4ba07be2e0c76179 100644
+--- a/test/services/reordering.test.ts
++++ b/test/services/reordering.test.ts
+@@ -18,3 +18,8 @@ test("what is on its way is not ordered twice", () => {
+   assert.equal(reorder(room, DAY).length, 1);
+   assert.equal(reorder(room, DAY).length, 0);
+ });
++
++test("a slow supplier is asked for more at once", () => {
++  assert.deepEqual(reorder(workshop({}, 13).room, DAY)[0]?.lines[0]?.packs, 4);
++  assert.deepEqual(reorder(workshop({}, 14).room, DAY)[0]?.lines[0]?.packs, 6);
++});
+diff --git a/test/services/room.ts b/test/services/room.ts
+index 942fe06d1ef07035d0c40b53bb3ecd11b875b44d..16eecb30b6815f6c6d6869e5d1b0337c591e5fef 100644
+--- a/test/services/room.ts
++++ b/test/services/room.ts
+@@ -4,9 +4,12 @@ import { emptyStockroom, type Stockroom } from "../../src/stockroom.ts";
+ export const DAY = "2026-10-01";
+ 
+ /** A stockroom with one item and two shelves. */
+-export function workshop(changes: Partial<Item> = {}): { room: Stockroom; bolt: Item; shelves: [string, string] } {
++export function workshop(
++  changes: Partial<Item> = {},
++  leadDays = 4,
++): { room: Stockroom; bolt: Item; shelves: [string, string] } {
+   const room = emptyStockroom();
+-  const supplier = room.suppliers.add({ name: "Nordfast", email: "orders@nordfast.invalid", leadDays: 4 });
++  const supplier = room.suppliers.add({ name: "Nordfast", email: "orders@nordfast.invalid", leadDays });
+   const bolt = room.items.add({
+     name: "Bolt M8",
+     partNumber: "NF-8",

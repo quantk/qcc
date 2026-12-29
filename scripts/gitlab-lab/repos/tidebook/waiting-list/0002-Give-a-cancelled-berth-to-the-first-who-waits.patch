@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Petrenko <ivan@lab.invalid>
+Date: Thu, 17 Dec 2026 17:48:00 +0000
+Subject: [PATCH 2/2] Give a cancelled berth to the first who waits
+
+---
+ tests/test_service.py | 14 ++++++++++++++
+ tidebook/service.py   | 30 +++++++++++++++++++++++++++++-
+ 2 files changed, 43 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_service.py b/tests/test_service.py
+index 01f7ef844032d0838d715babc1a7f4c8647b209d..b5ab64967a1692c63a407aad5bf885f716ae1736 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -50,3 +50,17 @@ class Cancel(HarbourTest):
+         self.harbour.cancel(booking.id)
+         with self.assertRaisesRegex(Refused, "cancelled already"):
+             self.harbour.cancel(booking.id)
++
++
++class WaitingList(HarbourTest):
++    def test_a_cancelled_berth_goes_to_the_first_who_fits(self):
++        booking = self.book()
++        self.harbour.wait("Heron", 900, date(2026, 6, 2), date(2026, 6, 4))
++        self.harbour.wait("Tern", 700, date(2026, 6, 2), date(2026, 6, 4))
++        self.harbour.cancel(booking.id)
++        active = [b.boat for b in self.harbour.bookings() if b.status is Status.ACTIVE]
++        self.assertEqual(active, ["Heron"])
++
++    def test_nobody_waits_for_a_free_berth(self):
++        with self.assertRaisesRegex(Refused, "A1 is free"):
++            self.harbour.wait("Heron", 900, date(2026, 6, 2), date(2026, 6, 4))
+diff --git a/tidebook/service.py b/tidebook/service.py
+index d13a5ee291f8f635610a8bd07ec7073cbfbdbd56..896a4189e89f97e260bc37cb62e8fb0d8b24d35a 100644
+--- a/tidebook/service.py
++++ b/tidebook/service.py
+@@ -5,7 +5,7 @@ from __future__ import annotations
+ from datetime import date
+ 
+ from tidebook import pricing
+-from tidebook.model import Berth, Booking, Status
++from tidebook.model import Berth, Booking, Status, Wish
+ from tidebook.store import Store
+ 
+ 
+@@ -46,6 +46,27 @@ class Harbour:
+                 berth, boat, boat_length_cm, arrives, leaves, price
+             )
+ 
++    def wait(self, boat: str, boat_length_cm: int, arrives: date, leaves: date) -> Wish:
++        """Puts a boat on the waiting list. Only for dates when nothing is free."""
++        if leaves <= arrives:
++            raise Refused("a stay is at least one night")
++        with self._store.transaction():
++            for berth in self._store.berths():
++                if berth.length_cm < boat_length_cm:
++                    continue
++                if not self._store.overlapping(berth.code, arrives, leaves):
++                    raise Refused(f"berth {berth.code} is free on these dates")
++            return self._store.add_wish(boat, boat_length_cm, arrives, leaves)
++
++    def _next_for(self, freed: Booking) -> Wish | None:
++        berth = self._store.berth(freed.berth)
++        for wish in self._store.wishes():
++            if wish.boat_length_cm > berth.length_cm:
++                continue
++            if not self._store.overlapping(freed.berth, wish.arrives, wish.leaves):
++                return wish
++        return None
++
+     def cancel(self, id_: int) -> Booking:
+         with self._store.transaction():
+             booking = self._store.booking(id_)
+@@ -54,6 +75,13 @@ class Harbour:
+             if booking.status is Status.CANCELLED:
+                 raise Refused(f"booking {id_} is cancelled already")
+             self._store.set_status(id_, Status.CANCELLED)
++            wish = self._next_for(booking)
++            if wish is not None:
++                price = pricing.stay_price(wish.boat_length_cm, wish.arrives, wish.leaves)
++                self._store.add_booking(
++                    booking.berth, wish.boat, wish.boat_length_cm, wish.arrives, wish.leaves, price
++                )
++                self._store.remove_wish(wish.id)
+         return booking
+ 
+     def berths(self) -> list[Berth]:

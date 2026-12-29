@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Petrenko <ivan@lab.invalid>
+Date: Thu, 17 Dec 2026 15:20:00 +0000
+Subject: [PATCH 1/2] Keep who waits for a berth
+
+---
+ tidebook/model.py | 11 +++++++++++
+ tidebook/store.py | 29 ++++++++++++++++++++++++++++-
+ 2 files changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/tidebook/model.py b/tidebook/model.py
+index 339ec763da13752ea9cb089a77b51e2c4c5a32e2..81427be831baa90fed4abcbce2119f29bfc90528 100644
+--- a/tidebook/model.py
++++ b/tidebook/model.py
+@@ -34,3 +34,14 @@ class Booking:
+     @property
+     def nights(self) -> int:
+         return (self.leaves - self.arrives).days
++
++
++@dataclass(frozen=True)
++class Wish:
++    """A boat that waits for a berth on dates when all of them are taken."""
++
++    id: int
++    boat: str
++    boat_length_cm: int
++    arrives: date
++    leaves: date
+diff --git a/tidebook/store.py b/tidebook/store.py
+index ba6ca35c8d1ee3849d729cbf59062dd9cce052f7..d3bc31b877436c1c41fe0cdfb4e671e488318f91 100644
+--- a/tidebook/store.py
++++ b/tidebook/store.py
+@@ -7,7 +7,7 @@ from collections.abc import Iterator
+ from contextlib import contextmanager
+ from datetime import date
+ 
+-from tidebook.model import Berth, Booking, Status
++from tidebook.model import Berth, Booking, Status, Wish
+ 
+ SCHEMA = """
+ CREATE TABLE IF NOT EXISTS berths (
+@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS bookings (
+     price_cents INTEGER NOT NULL,
+     status TEXT NOT NULL
+ );
++CREATE TABLE IF NOT EXISTS wishes (
++    id INTEGER PRIMARY KEY AUTOINCREMENT,
++    boat TEXT NOT NULL,
++    boat_length_cm INTEGER NOT NULL,
++    arrives TEXT NOT NULL,
++    leaves TEXT NOT NULL
++);
+ CREATE INDEX IF NOT EXISTS bookings_by_berth ON bookings (berth, arrives);
+ """
+ 
+@@ -125,3 +132,23 @@ class Store:
+ 
+     def set_status(self, id_: int, status: Status) -> None:
+         self._db.execute("UPDATE bookings SET status = ? WHERE id = ?", (status.value, id_))
++
++    def add_wish(self, boat: str, boat_length_cm: int, arrives: date, leaves: date) -> Wish:
++        cursor = self._db.execute(
++            "INSERT INTO wishes (boat, boat_length_cm, arrives, leaves) VALUES (?, ?, ?, ?)",
++            (boat, boat_length_cm, arrives.isoformat(), leaves.isoformat()),
++        )
++        return Wish(cursor.lastrowid, boat, boat_length_cm, arrives, leaves)
++
++    def wishes(self) -> list[Wish]:
++        """The one who asked first is first."""
++        rows = self._db.execute(
++            "SELECT id, boat, boat_length_cm, arrives, leaves FROM wishes ORDER BY id"
++        )
++        return [
++            Wish(id_, boat, length, date.fromisoformat(arrives), date.fromisoformat(leaves))
++            for id_, boat, length, arrives, leaves in rows
++        ]
++
++    def remove_wish(self, id_: int) -> None:
++        self._db.execute("DELETE FROM wishes WHERE id = ?", (id_,))

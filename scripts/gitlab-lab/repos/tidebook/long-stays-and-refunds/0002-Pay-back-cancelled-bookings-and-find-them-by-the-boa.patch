@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tomas Reyes <tomas@lab.invalid>
+Date: Tue, 22 Dec 2026 10:41:00 +0000
+Subject: [PATCH 2/2] Pay back cancelled bookings, and find them by the boat
+
+---
+ README.md             |  6 ++++++
+ tests/test_service.py |  7 +++++++
+ tidebook/cli.py       | 41 +++++++++++++++++++++++++++++++++++++----
+ tidebook/service.py   | 16 ++++++++++++++++
+ tidebook/store.py     | 25 +++++++++++++++++++++++++
+ 5 files changed, 91 insertions(+), 4 deletions(-)
+
+diff --git a/README.md b/README.md
+index 1d25558c8ce19541531db2d8ab301070121c693d..894109fca930195a4772765d6ad0b9503f940090 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,13 @@ library.
+ python -m tidebook --db harbour.db add-berth A1 --length 12
+ python -m tidebook --db harbour.db book A1 "Sea Otter" 2026-06-01 2026-06-05 --length 9.5
+ python -m tidebook --db harbour.db list
++python -m tidebook --db harbour.db find otter
++python -m tidebook --db harbour.db cancel 1
++python -m tidebook --db harbour.db refund 1
+ python -m unittest
+ ```
+ 
++A stay of 7 nights or more is 10% cheaper, one of 28 nights or more 25%. A booking cancelled two weeks
++before arrival is paid back in full, three days before by half.
++
+ How the pieces fit together is in [docs/architecture.md](docs/architecture.md).
+diff --git a/tests/test_service.py b/tests/test_service.py
+index 01f7ef844032d0838d715babc1a7f4c8647b209d..082807d9a3c429981ce1ba9d7e65e6cab9afae47 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -50,3 +50,10 @@ class Cancel(HarbourTest):
+         self.harbour.cancel(booking.id)
+         with self.assertRaisesRegex(Refused, "cancelled already"):
+             self.harbour.cancel(booking.id)
++
++
++class Find(HarbourTest):
++    def test_a_part_of_the_name_is_enough(self):
++        self.book()
++        self.book(boat="Heron", arrives=date(2026, 7, 1), leaves=date(2026, 7, 2))
++        self.assertEqual([b.boat for b in self.harbour.bookings_of_boat("otter")], ["Sea Otter"])
+diff --git a/tidebook/cli.py b/tidebook/cli.py
+index 45289915fdadf3bce0482cc46ec1933c026ae7af..80bea38326fcca6b84032fa1d2d0725a1d6a8dbf 100644
+--- a/tidebook/cli.py
++++ b/tidebook/cli.py
+@@ -7,6 +7,7 @@ import sys
+ from datetime import date
+ 
+ from tidebook import reports
++from tidebook.model import Booking
+ from tidebook.money import show
+ from tidebook.service import Harbour, Refused
+ from tidebook.store import Store
+@@ -36,13 +37,38 @@ def _parser() -> argparse.ArgumentParser:
+     cancel = commands.add_parser("cancel")
+     cancel.add_argument("id", type=int)
+ 
++    refund = commands.add_parser("refund")
++    refund.add_argument("id", type=int)
++
+     commands.add_parser("list")
+ 
++    find = commands.add_parser("find")
++    find.add_argument("boat")
++
+     occupancy = commands.add_parser("occupancy")
+     occupancy.add_argument("month", type=lambda text: date.fromisoformat(f"{text}-01"))
+     return parser
+ 
+ 
++# Of the price, by how many days before arrival it was cancelled.
++REFUND_SHARE = [(14, 1.0), (3, 0.5), (0, 0.0)]
++
++
++def _refund_amount(booking: Booking, today: date) -> int:
++    days = (booking.arrives - today).days
++    for least, share in REFUND_SHARE:
++        if days >= least:
++            return int(booking.price_cents * share)
++    return 0
++
++
++def _line(booking: Booking) -> str:
++    return (
++        f"{booking.id:>4}  {booking.berth:<4} {booking.arrives} {booking.leaves}"
++        f"  {show(booking.price_cents):>9}  {booking.status.value:<9} {booking.boat}"
++    )
++
++
+ def run(harbour: Harbour, args: argparse.Namespace) -> None:
+     match args.command:
+         case "add-berth":
+@@ -58,10 +84,17 @@ def run(harbour: Harbour, args: argparse.Namespace) -> None:
+             print(f"booking {booking.id} of {booking.boat} is cancelled")
+         case "list":
+             for booking in harbour.bookings():
+-                print(
+-                    f"{booking.id:>4}  {booking.berth:<4} {booking.arrives} {booking.leaves}"
+-                    f"  {show(booking.price_cents):>9}  {booking.status.value:<9} {booking.boat}"
+-                )
++                print(_line(booking))
++        case "find":
++            for booking in harbour.bookings_of_boat(args.boat):
++                print(_line(booking))
++        case "refund":
++            booking = next((b for b in harbour.bookings() if b.id == args.id), None)
++            if booking is None:
++                raise Refused(f"there is no booking {args.id}")
++            today = date.today()
++            paid = harbour.refund(args.id, _refund_amount(booking, today), today)
++            print(f"booking {args.id}: {show(paid)} paid back")
+         case "occupancy":
+             since, until = reports.month(args.month)
+             for row in reports.occupancy(harbour.berths(), harbour.bookings(), since, until):
+diff --git a/tidebook/service.py b/tidebook/service.py
+index d13a5ee291f8f635610a8bd07ec7073cbfbdbd56..deb891279a75758112acc0270b637e1e69c521ed 100644
+--- a/tidebook/service.py
++++ b/tidebook/service.py
+@@ -56,6 +56,22 @@ class Harbour:
+             self._store.set_status(id_, Status.CANCELLED)
+         return booking
+ 
++    def refund(self, id_: int, amount_cents: int, today: date) -> int:
++        """Pays back a cancelled booking; gives back what was paid in all."""
++        booking = self._store.booking(id_)
++        if booking is None:
++            raise Refused(f"there is no booking {id_}")
++        if booking.status is not Status.CANCELLED:
++            raise Refused(f"booking {id_} is not cancelled")
++        if self._store.refunded(id_) + amount_cents > booking.price_cents:
++            raise Refused(f"booking {id_} cost less than that")
++        with self._store.transaction():
++            self._store.add_refund(id_, amount_cents, today)
++        return self._store.refunded(id_)
++
++    def bookings_of_boat(self, name: str) -> list[Booking]:
++        return self._store.bookings_of_boat(name)
++
+     def berths(self) -> list[Berth]:
+         return self._store.berths()
+ 
+diff --git a/tidebook/store.py b/tidebook/store.py
+index ba6ca35c8d1ee3849d729cbf59062dd9cce052f7..c5a77654aa70f5b153446c6d47ee15efe2d75395 100644
+--- a/tidebook/store.py
++++ b/tidebook/store.py
+@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS bookings (
+     price_cents INTEGER NOT NULL,
+     status TEXT NOT NULL
+ );
++CREATE TABLE IF NOT EXISTS refunds (
++    id INTEGER PRIMARY KEY AUTOINCREMENT,
++    booking INTEGER NOT NULL REFERENCES bookings(id),
++    amount_cents INTEGER NOT NULL,
++    paid_on TEXT NOT NULL
++);
+ CREATE INDEX IF NOT EXISTS bookings_by_berth ON bookings (berth, arrives);
+ """
+ 
+@@ -114,6 +120,13 @@ class Store:
+         rows = self._db.execute(f"SELECT {COLUMNS} FROM bookings ORDER BY arrives, id")
+         return [_booking(row) for row in rows]
+ 
++    def bookings_of_boat(self, name: str) -> list[Booking]:
++        """Bookings of boats with `name` in their name, whatever the case."""
++        rows = self._db.execute(
++            f"SELECT {COLUMNS} FROM bookings WHERE boat LIKE '%{name}%' ORDER BY arrives, id"
++        )
++        return [_booking(row) for row in rows]
++
+     def overlapping(self, berth: str, arrives: date, leaves: date) -> list[Booking]:
+         """Active bookings of the berth that share a night with this stay."""
+         rows = self._db.execute(
+@@ -125,3 +138,15 @@ class Store:
+ 
+     def set_status(self, id_: int, status: Status) -> None:
+         self._db.execute("UPDATE bookings SET status = ? WHERE id = ?", (status.value, id_))
++
++    def add_refund(self, booking: int, amount_cents: int, paid_on: date) -> None:
++        self._db.execute(
++            "INSERT INTO refunds (booking, amount_cents, paid_on) VALUES (?, ?, ?)",
++            (booking, amount_cents, paid_on.isoformat()),
++        )
++
++    def refunded(self, booking: int) -> int:
++        row = self._db.execute(
++            "SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE booking = ?", (booking,)
++        ).fetchone()
++        return row[0]

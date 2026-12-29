@@ -1,0 +1,636 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 21 Dec 2026 08:10:00 +0000
+Subject: [PATCH 1/4] One folder per feature instead of one per layer
+
+Only moves and imports: no line of code differs otherwise.
+---
+ src/app.ts                                       | 10 +++++-----
+ src/{models/item.ts => features/items/model.ts}  |  0
+ .../items.ts => features/items/repository.ts}    |  4 ++--
+ .../items.ts => features/items/routes.ts}        |  8 ++++----
+ .../location.ts => features/locations/model.ts}  |  0
+ .../locations/repository.ts}                     |  4 ++--
+ .../locations/routes.ts}                         | 10 +++++-----
+ .../counting.ts => features/movements/count.ts}  |  6 +++---
+ .../movement.ts => features/movements/model.ts}  |  0
+ .../picking.ts => features/movements/pick.ts}    |  6 +++---
+ .../movements/receive.ts}                        |  6 +++---
+ .../movements/repository.ts}                     |  4 ++--
+ .../movements/routes.ts}                         | 16 ++++++++--------
+ .../order.ts => features/orders/model.ts}        |  0
+ .../reordering.ts => features/orders/reorder.ts} |  8 ++++----
+ .../orders.ts => features/orders/repository.ts}  |  4 ++--
+ .../orders.ts => features/orders/routes.ts}      | 12 ++++++------
+ .../supplier.ts => features/suppliers/model.ts}  |  0
+ .../suppliers/repository.ts}                     |  4 ++--
+ .../suppliers/routes.ts}                         |  8 ++++----
+ src/http/body.ts                                 |  2 +-
+ src/{util => shared}/csv.ts                      |  0
+ src/{util => shared}/dates.ts                    |  0
+ src/{util => shared}/ids.ts                      |  0
+ src/{util => shared}/quantity.ts                 |  0
+ src/{repositories => shared}/repository.ts       |  2 +-
+ src/stockroom.ts                                 | 10 +++++-----
+ .../counting.test.ts => features/count.test.ts}  |  4 ++--
+ test/{handlers => features}/items.test.ts        |  2 +-
+ test/{handlers => features}/locations.test.ts    |  2 +-
+ test/{handlers => features}/movements.test.ts    |  2 +-
+ .../picking.test.ts => features/pick.test.ts}    |  6 +++---
+ .../receive.test.ts}                             |  6 +++---
+ .../reorder.test.ts}                             |  6 +++---
+ test/legacy/stockExport.test.ts                  |  2 +-
+ test/{util => shared}/csv.test.ts                |  2 +-
+ test/{util => shared}/dates.test.ts              |  2 +-
+ test/{util => shared}/ids.test.ts                |  2 +-
+ test/{services/room.ts => workshop.ts}           |  4 ++--
+ 39 files changed, 82 insertions(+), 82 deletions(-)
+ rename src/{models/item.ts => features/items/model.ts} (100%)
+ rename src/{repositories/items.ts => features/items/repository.ts} (71%)
+ rename src/{handlers/items.ts => features/items/routes.ts} (81%)
+ rename src/{models/location.ts => features/locations/model.ts} (100%)
+ rename src/{repositories/locations.ts => features/locations/repository.ts} (71%)
+ rename src/{handlers/locations.ts => features/locations/routes.ts} (68%)
+ rename src/{services/counting.ts => features/movements/count.ts} (77%)
+ rename src/{models/movement.ts => features/movements/model.ts} (100%)
+ rename src/{services/picking.ts => features/movements/pick.ts} (85%)
+ rename src/{services/receiving.ts => features/movements/receive.ts} (87%)
+ rename src/{repositories/movements.ts => features/movements/repository.ts} (81%)
+ rename src/{handlers/movements.ts => features/movements/routes.ts} (78%)
+ rename src/{models/order.ts => features/orders/model.ts} (100%)
+ rename src/{services/reordering.ts => features/orders/reorder.ts} (86%)
+ rename src/{repositories/orders.ts => features/orders/repository.ts} (68%)
+ rename src/{handlers/orders.ts => features/orders/routes.ts} (62%)
+ rename src/{models/supplier.ts => features/suppliers/model.ts} (100%)
+ rename src/{repositories/suppliers.ts => features/suppliers/repository.ts} (76%)
+ rename src/{handlers/suppliers.ts => features/suppliers/routes.ts} (70%)
+ rename src/{util => shared}/csv.ts (100%)
+ rename src/{util => shared}/dates.ts (100%)
+ rename src/{util => shared}/ids.ts (100%)
+ rename src/{util => shared}/quantity.ts (100%)
+ rename src/{repositories => shared}/repository.ts (95%)
+ rename test/{services/counting.test.ts => features/count.test.ts} (78%)
+ rename test/{handlers => features}/items.test.ts (94%)
+ rename test/{handlers => features}/locations.test.ts (89%)
+ rename test/{handlers => features}/movements.test.ts (95%)
+ rename test/{services/picking.test.ts => features/pick.test.ts} (84%)
+ rename test/{services/receiving.test.ts => features/receive.test.ts} (70%)
+ rename test/{services/reordering.test.ts => features/reorder.test.ts} (82%)
+ rename test/{util => shared}/csv.test.ts (82%)
+ rename test/{util => shared}/dates.test.ts (83%)
+ rename test/{util => shared}/ids.test.ts (83%)
+ rename test/{services/room.ts => workshop.ts} (84%)
+
+diff --git a/src/app.ts b/src/app.ts
+index 6cf05bb5757e6726a0dab2b75a17d0e5491ff7b1..1740ae6c8f2f5d625861267383e924ca5e5a4a95 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -1,8 +1,8 @@
+-import { itemRoutes } from "./handlers/items.ts";
+-import { locationRoutes } from "./handlers/locations.ts";
+-import { movementRoutes } from "./handlers/movements.ts";
+-import { orderRoutes } from "./handlers/orders.ts";
+-import { supplierRoutes } from "./handlers/suppliers.ts";
++import { itemRoutes } from "./features/items/routes.ts";
++import { locationRoutes } from "./features/locations/routes.ts";
++import { movementRoutes } from "./features/movements/routes.ts";
++import { orderRoutes } from "./features/orders/routes.ts";
++import { supplierRoutes } from "./features/suppliers/routes.ts";
+ import { Router } from "./http/router.ts";
+ import { stockExport } from "./legacy/stockExport.ts";
+ import type { Stockroom } from "./stockroom.ts";
+diff --git a/src/models/item.ts b/src/features/items/model.ts
+similarity index 100%
+rename from src/models/item.ts
+rename to src/features/items/model.ts
+diff --git a/src/repositories/items.ts b/src/features/items/repository.ts
+similarity index 71%
+rename from src/repositories/items.ts
+rename to src/features/items/repository.ts
+index afe4c387b391a6284dc674a2aa96da00080ee96e..2ecb1fb12c14b23f5c16e7f3cfb15154f81a31d1 100644
+--- a/src/repositories/items.ts
++++ b/src/features/items/repository.ts
+@@ -1,5 +1,5 @@
+-import type { Item } from "../models/item.ts";
+-import { Repository } from "./repository.ts";
++import type { Item } from "./model.ts";
++import { Repository } from "../../shared/repository.ts";
+ 
+ export class Items extends Repository<Item> {
+   constructor(records?: readonly Item[]) {
+diff --git a/src/handlers/items.ts b/src/features/items/routes.ts
+similarity index 81%
+rename from src/handlers/items.ts
+rename to src/features/items/routes.ts
+index 9740add682e57b3e425add1a7d47d86fe5156511..376c41b6007b5769162a558e2c3d6c3515f6c65d 100644
+--- a/src/handlers/items.ts
++++ b/src/features/items/routes.ts
+@@ -1,7 +1,7 @@
+-import { Body } from "../http/body.ts";
+-import { notFound } from "../http/errors.ts";
+-import type { Router } from "../http/router.ts";
+-import type { Stockroom } from "../stockroom.ts";
++import { Body } from "../../http/body.ts";
++import { notFound } from "../../http/errors.ts";
++import type { Router } from "../../http/router.ts";
++import type { Stockroom } from "../../stockroom.ts";
+ 
+ export function itemRoutes(router: Router, room: Stockroom): void {
+   const withStock = (id: string) => {
+diff --git a/src/models/location.ts b/src/features/locations/model.ts
+similarity index 100%
+rename from src/models/location.ts
+rename to src/features/locations/model.ts
+diff --git a/src/repositories/locations.ts b/src/features/locations/repository.ts
+similarity index 71%
+rename from src/repositories/locations.ts
+rename to src/features/locations/repository.ts
+index 16ca7ceba8dd2a0b334212d4a3c5c6b1f23a4c87..1d9fe1261d51c7cc47730090286fdaf1e1b2f399 100644
+--- a/src/repositories/locations.ts
++++ b/src/features/locations/repository.ts
+@@ -1,5 +1,5 @@
+-import type { Location } from "../models/location.ts";
+-import { Repository } from "./repository.ts";
++import type { Location } from "./model.ts";
++import { Repository } from "../../shared/repository.ts";
+ 
+ export class Locations extends Repository<Location> {
+   constructor(records?: readonly Location[]) {
+diff --git a/src/handlers/locations.ts b/src/features/locations/routes.ts
+similarity index 68%
+rename from src/handlers/locations.ts
+rename to src/features/locations/routes.ts
+index f6956cf496e94d3050f9d91097efeee1d69791aa..56f1a4d5bd8c10abbd6748690040fc7e003c3f5e 100644
+--- a/src/handlers/locations.ts
++++ b/src/features/locations/routes.ts
+@@ -1,8 +1,8 @@
+-import { Body } from "../http/body.ts";
+-import { invalid } from "../http/errors.ts";
+-import type { Router } from "../http/router.ts";
+-import { isLocationCode } from "../models/location.ts";
+-import type { Stockroom } from "../stockroom.ts";
++import { Body } from "../../http/body.ts";
++import { invalid } from "../../http/errors.ts";
++import type { Router } from "../../http/router.ts";
++import { isLocationCode } from "./model.ts";
++import type { Stockroom } from "../../stockroom.ts";
+ 
+ export function locationRoutes(router: Router, room: Stockroom): void {
+   router
+diff --git a/src/services/counting.ts b/src/features/movements/count.ts
+similarity index 77%
+rename from src/services/counting.ts
+rename to src/features/movements/count.ts
+index bd5b49335377f5c3f72154a864400977a1135d84..76ff91027e271fcc5ed23404623044718463c8e5 100644
+--- a/src/services/counting.ts
++++ b/src/features/movements/count.ts
+@@ -1,6 +1,6 @@
+-import { notFound } from "../http/errors.ts";
+-import type { Movement } from "../models/movement.ts";
+-import type { Stockroom } from "../stockroom.ts";
++import { notFound } from "../../http/errors.ts";
++import type { Movement } from "./model.ts";
++import type { Stockroom } from "../../stockroom.ts";
+ 
+ /** Someone counted a shelf: the difference is written down, if there is one. */
+ export function count(
+diff --git a/src/models/movement.ts b/src/features/movements/model.ts
+similarity index 100%
+rename from src/models/movement.ts
+rename to src/features/movements/model.ts
+diff --git a/src/services/picking.ts b/src/features/movements/pick.ts
+similarity index 85%
+rename from src/services/picking.ts
+rename to src/features/movements/pick.ts
+index b390b7e2edf5a1dacd9bd5509429b95400b1bc16..3570c485c9d38abcb9b997a1b91586667e5d3756 100644
+--- a/src/services/picking.ts
++++ b/src/features/movements/pick.ts
+@@ -1,6 +1,6 @@
+-import { invalid, notFound } from "../http/errors.ts";
+-import type { Movement } from "../models/movement.ts";
+-import type { Stockroom } from "../stockroom.ts";
++import { invalid, notFound } from "../../http/errors.ts";
++import type { Movement } from "./model.ts";
++import type { Stockroom } from "../../stockroom.ts";
+ 
+ /** Takes pieces from the shelves that have the fewest, so that shelves get empty. */
+ export function pick(room: Stockroom, itemId: string, quantity: number, day: string, by: string): Movement[] {
+diff --git a/src/services/receiving.ts b/src/features/movements/receive.ts
+similarity index 87%
+rename from src/services/receiving.ts
+rename to src/features/movements/receive.ts
+index f6c3a8e2ee4806b3e263660ebab1d474b681b4ab..0f03240146f1c925bb97b4d5918a104f869d4b48 100644
+--- a/src/services/receiving.ts
++++ b/src/features/movements/receive.ts
+@@ -1,6 +1,6 @@
+-import { invalid, notFound } from "../http/errors.ts";
+-import type { Movement } from "../models/movement.ts";
+-import type { Stockroom } from "../stockroom.ts";
++import { invalid, notFound } from "../../http/errors.ts";
++import type { Movement } from "./model.ts";
++import type { Stockroom } from "../../stockroom.ts";
+ 
+ export interface Receipt {
+   itemId: string;
+diff --git a/src/repositories/movements.ts b/src/features/movements/repository.ts
+similarity index 81%
+rename from src/repositories/movements.ts
+rename to src/features/movements/repository.ts
+index c642dba2a6064e04c4d20ae70591c51728a1fa9c..e80f349af3309290451136d9e231edecf95c9b74 100644
+--- a/src/repositories/movements.ts
++++ b/src/features/movements/repository.ts
+@@ -1,5 +1,5 @@
+-import type { Movement } from "../models/movement.ts";
+-import { Repository } from "./repository.ts";
++import type { Movement } from "./model.ts";
++import { Repository } from "../../shared/repository.ts";
+ 
+ export class Movements extends Repository<Movement> {
+   constructor(records?: readonly Movement[]) {
+diff --git a/src/handlers/movements.ts b/src/features/movements/routes.ts
+similarity index 78%
+rename from src/handlers/movements.ts
+rename to src/features/movements/routes.ts
+index 90d3ce71a7c7b498b75519a9bb21d2fb1a83a136..50c57ab8e3530172f7c239e49f1a89618b0576de 100644
+--- a/src/handlers/movements.ts
++++ b/src/features/movements/routes.ts
+@@ -1,11 +1,11 @@
+-import { Body } from "../http/body.ts";
+-import type { Router } from "../http/router.ts";
+-import { count } from "../services/counting.ts";
+-import { pick } from "../services/picking.ts";
+-import { receive } from "../services/receiving.ts";
+-import type { Stockroom } from "../stockroom.ts";
+-import { csv } from "../util/csv.ts";
+-import { dayOf } from "../util/dates.ts";
++import { Body } from "../../http/body.ts";
++import type { Router } from "../../http/router.ts";
++import { count } from "./count.ts";
++import { pick } from "./pick.ts";
++import { receive } from "./receive.ts";
++import type { Stockroom } from "../../stockroom.ts";
++import { csv } from "../../shared/csv.ts";
++import { dayOf } from "../../shared/dates.ts";
+ 
+ export function movementRoutes(router: Router, room: Stockroom, now: () => Date): void {
+   router
+diff --git a/src/models/order.ts b/src/features/orders/model.ts
+similarity index 100%
+rename from src/models/order.ts
+rename to src/features/orders/model.ts
+diff --git a/src/services/reordering.ts b/src/features/orders/reorder.ts
+similarity index 86%
+rename from src/services/reordering.ts
+rename to src/features/orders/reorder.ts
+index dc0e8a13ade4f30f8ef48885eeb117dde0d60691..7175171cb8d87c5a255bf6831117c93efbed1bd8 100644
+--- a/src/services/reordering.ts
++++ b/src/features/orders/reorder.ts
+@@ -1,7 +1,7 @@
+-import type { Order, OrderLine } from "../models/order.ts";
+-import type { Stockroom } from "../stockroom.ts";
+-import { addDays } from "../util/dates.ts";
+-import { packsFor } from "../util/quantity.ts";
++import type { Order, OrderLine } from "./model.ts";
++import type { Stockroom } from "../../stockroom.ts";
++import { addDays } from "../../shared/dates.ts";
++import { packsFor } from "../../shared/quantity.ts";
+ 
+ /** Pieces on their way to us. */
+ function incoming(room: Stockroom, itemId: string, packSize: number): number {
+diff --git a/src/repositories/orders.ts b/src/features/orders/repository.ts
+similarity index 68%
+rename from src/repositories/orders.ts
+rename to src/features/orders/repository.ts
+index d66c5c7f9405a858ea952e6757fef989b6451978..625e55501fc4d92a24762cacc3233fc2e0fccd9d 100644
+--- a/src/repositories/orders.ts
++++ b/src/features/orders/repository.ts
+@@ -1,5 +1,5 @@
+-import type { Order } from "../models/order.ts";
+-import { Repository } from "./repository.ts";
++import type { Order } from "./model.ts";
++import { Repository } from "../../shared/repository.ts";
+ 
+ export class Orders extends Repository<Order> {
+   constructor(records?: readonly Order[]) {
+diff --git a/src/handlers/orders.ts b/src/features/orders/routes.ts
+similarity index 62%
+rename from src/handlers/orders.ts
+rename to src/features/orders/routes.ts
+index e11a95812c64ca286d4d3fccec09dfabe736d751..0889bc5988c695c3bce1154e770eeb1a9d27e580 100644
+--- a/src/handlers/orders.ts
++++ b/src/features/orders/routes.ts
+@@ -1,9 +1,9 @@
+-import { Body } from "../http/body.ts";
+-import type { Router } from "../http/router.ts";
+-import { receiveOrder } from "../services/receiving.ts";
+-import { reorder } from "../services/reordering.ts";
+-import type { Stockroom } from "../stockroom.ts";
+-import { dayOf } from "../util/dates.ts";
++import { Body } from "../../http/body.ts";
++import type { Router } from "../../http/router.ts";
++import { receiveOrder } from "../movements/receive.ts";
++import { reorder } from "./reorder.ts";
++import type { Stockroom } from "../../stockroom.ts";
++import { dayOf } from "../../shared/dates.ts";
+ 
+ export function orderRoutes(router: Router, room: Stockroom, now: () => Date): void {
+   router
+diff --git a/src/models/supplier.ts b/src/features/suppliers/model.ts
+similarity index 100%
+rename from src/models/supplier.ts
+rename to src/features/suppliers/model.ts
+diff --git a/src/repositories/suppliers.ts b/src/features/suppliers/repository.ts
+similarity index 76%
+rename from src/repositories/suppliers.ts
+rename to src/features/suppliers/repository.ts
+index 196f13966b23fa6067b7fe21919b0485bb05c6d6..8363f05dd7319ab8612c9e87686cb45ae691c8e2 100644
+--- a/src/repositories/suppliers.ts
++++ b/src/features/suppliers/repository.ts
+@@ -1,5 +1,5 @@
+-import type { Supplier } from "../models/supplier.ts";
+-import { Repository } from "./repository.ts";
++import type { Supplier } from "./model.ts";
++import { Repository } from "../../shared/repository.ts";
+ 
+ export class Suppliers extends Repository<Supplier> {
+   constructor(records?: readonly Supplier[]) {
+diff --git a/src/handlers/suppliers.ts b/src/features/suppliers/routes.ts
+similarity index 70%
+rename from src/handlers/suppliers.ts
+rename to src/features/suppliers/routes.ts
+index 6cc07298c2780e8c35c372288b9c09d86b931152..68119ef5713d1196155305357fc282e216e8580e 100644
+--- a/src/handlers/suppliers.ts
++++ b/src/features/suppliers/routes.ts
+@@ -1,7 +1,7 @@
+-import { Body } from "../http/body.ts";
+-import { invalid } from "../http/errors.ts";
+-import type { Router } from "../http/router.ts";
+-import type { Stockroom } from "../stockroom.ts";
++import { Body } from "../../http/body.ts";
++import { invalid } from "../../http/errors.ts";
++import type { Router } from "../../http/router.ts";
++import type { Stockroom } from "../../stockroom.ts";
+ 
+ export function supplierRoutes(router: Router, room: Stockroom): void {
+   router
+diff --git a/src/http/body.ts b/src/http/body.ts
+index b9aa5ad2ffa94e85248c418c1f6ce44be0d05a0a..05ab0dc3011f25bd06aac0d5c6ed19b2a5b1d30b 100644
+--- a/src/http/body.ts
++++ b/src/http/body.ts
+@@ -1,4 +1,4 @@
+-import { isQuantity } from "../util/quantity.ts";
++import { isQuantity } from "../shared/quantity.ts";
+ import { invalid } from "./errors.ts";
+ 
+ /** Reads fields out of a request's JSON, and says which one is wrong. */
+diff --git a/src/util/csv.ts b/src/shared/csv.ts
+similarity index 100%
+rename from src/util/csv.ts
+rename to src/shared/csv.ts
+diff --git a/src/util/dates.ts b/src/shared/dates.ts
+similarity index 100%
+rename from src/util/dates.ts
+rename to src/shared/dates.ts
+diff --git a/src/util/ids.ts b/src/shared/ids.ts
+similarity index 100%
+rename from src/util/ids.ts
+rename to src/shared/ids.ts
+diff --git a/src/util/quantity.ts b/src/shared/quantity.ts
+similarity index 100%
+rename from src/util/quantity.ts
+rename to src/shared/quantity.ts
+diff --git a/src/repositories/repository.ts b/src/shared/repository.ts
+similarity index 95%
+rename from src/repositories/repository.ts
+rename to src/shared/repository.ts
+index a97c34fab309d549ad52a8b43d24643f1d44b814..0d105b078af9ea2dd46d59a9ef5e679ecd3bdcad 100644
+--- a/src/repositories/repository.ts
++++ b/src/shared/repository.ts
+@@ -1,4 +1,4 @@
+-import { idsAfter } from "../util/ids.ts";
++import { idsAfter } from "./ids.ts";
+ 
+ /** Records of one kind, in the order they were added. */
+ export class Repository<T extends { id: string }> {
+diff --git a/src/stockroom.ts b/src/stockroom.ts
+index be34e81d23b0cd755b77bc4f47f1c30fd3d7f3bd..b31e3abd205c673de356b102eea0b77c66c37b7b 100644
+--- a/src/stockroom.ts
++++ b/src/stockroom.ts
+@@ -1,10 +1,10 @@
+ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+ 
+-import { Items } from "./repositories/items.ts";
+-import { Locations } from "./repositories/locations.ts";
+-import { Movements } from "./repositories/movements.ts";
+-import { Orders } from "./repositories/orders.ts";
+-import { Suppliers } from "./repositories/suppliers.ts";
++import { Items } from "./features/items/repository.ts";
++import { Locations } from "./features/locations/repository.ts";
++import { Movements } from "./features/movements/repository.ts";
++import { Orders } from "./features/orders/repository.ts";
++import { Suppliers } from "./features/suppliers/repository.ts";
+ 
+ /** Everything the stockroom knows. */
+ export interface Stockroom {
+diff --git a/test/services/counting.test.ts b/test/features/count.test.ts
+similarity index 78%
+rename from test/services/counting.test.ts
+rename to test/features/count.test.ts
+index 614e163b0b570fa8435679e15abcdf9514dbdb9c..d393ee9d39bc8369182eb98e18de7a0af6b15a1d 100644
+--- a/test/services/counting.test.ts
++++ b/test/features/count.test.ts
+@@ -1,8 +1,8 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { count } from "../../src/services/counting.ts";
+-import { DAY, workshop } from "./room.ts";
++import { count } from "../../src/features/movements/count.ts";
++import { DAY, workshop } from "../workshop.ts";
+ 
+ test("only a difference is written down", () => {
+   const { room, bolt, shelves } = workshop();
+diff --git a/test/handlers/items.test.ts b/test/features/items.test.ts
+similarity index 94%
+rename from test/handlers/items.test.ts
+rename to test/features/items.test.ts
+index 76eb7a4d614efc34943ec5b412b30899834e36f0..7c2d237c8e4e39adb4fd64ea05fc9c998d22c821 100644
+--- a/test/handlers/items.test.ts
++++ b/test/features/items.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { itemRoutes } from "../../src/handlers/items.ts";
++import { itemRoutes } from "../../src/features/items/routes.ts";
+ import { ApiError } from "../../src/http/errors.ts";
+ import { Router } from "../../src/http/router.ts";
+ import { emptyStockroom } from "../../src/stockroom.ts";
+diff --git a/test/handlers/locations.test.ts b/test/features/locations.test.ts
+similarity index 89%
+rename from test/handlers/locations.test.ts
+rename to test/features/locations.test.ts
+index 606027b4500213be1471a19e96c3e14b4b94be6d..0f4ed6420c96327a3eccbf54b3284e460b401933 100644
+--- a/test/handlers/locations.test.ts
++++ b/test/features/locations.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { locationRoutes } from "../../src/handlers/locations.ts";
++import { locationRoutes } from "../../src/features/locations/routes.ts";
+ import { Router } from "../../src/http/router.ts";
+ import { emptyStockroom } from "../../src/stockroom.ts";
+ 
+diff --git a/test/handlers/movements.test.ts b/test/features/movements.test.ts
+similarity index 95%
+rename from test/handlers/movements.test.ts
+rename to test/features/movements.test.ts
+index 66fbc575912c31b7802770af68104d7cee7d44c8..319c199f6adef1f4d5c304ab2fbc7c03c33673c0 100644
+--- a/test/handlers/movements.test.ts
++++ b/test/features/movements.test.ts
+@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+ import { routes } from "../../src/app.ts";
+-import { workshop } from "../services/room.ts";
++import { workshop } from "../workshop.ts";
+ 
+ const at = (path: string) => new URL(path, "http://localhost");
+ 
+diff --git a/test/services/picking.test.ts b/test/features/pick.test.ts
+similarity index 84%
+rename from test/services/picking.test.ts
+rename to test/features/pick.test.ts
+index 0767beb20319be0547a228c458fce3d3eae37ef8..6f29843af2243da54022970458a2a318fcaf80b3 100644
+--- a/test/services/picking.test.ts
++++ b/test/features/pick.test.ts
+@@ -1,9 +1,9 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { pick } from "../../src/services/picking.ts";
+-import { receive } from "../../src/services/receiving.ts";
+-import { DAY, workshop } from "./room.ts";
++import { pick } from "../../src/features/movements/pick.ts";
++import { receive } from "../../src/features/movements/receive.ts";
++import { DAY, workshop } from "../workshop.ts";
+ 
+ test("the shelf with the fewest pieces is emptied first", () => {
+   const { room, bolt, shelves } = workshop();
+diff --git a/test/services/receiving.test.ts b/test/features/receive.test.ts
+similarity index 70%
+rename from test/services/receiving.test.ts
+rename to test/features/receive.test.ts
+index 46667acfe6df2d025af204ad229ce70e3ac81f90..9a5df9189c2608c2a546524ed013096aecb5886e 100644
+--- a/test/services/receiving.test.ts
++++ b/test/features/receive.test.ts
+@@ -1,9 +1,9 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { receiveOrder } from "../../src/services/receiving.ts";
+-import { reorder } from "../../src/services/reordering.ts";
+-import { DAY, workshop } from "./room.ts";
++import { receiveOrder } from "../../src/features/movements/receive.ts";
++import { reorder } from "../../src/features/orders/reorder.ts";
++import { DAY, workshop } from "../workshop.ts";
+ 
+ test("an order is received once, in pieces", () => {
+   const { room, bolt, shelves } = workshop();
+diff --git a/test/services/reordering.test.ts b/test/features/reorder.test.ts
+similarity index 82%
+rename from test/services/reordering.test.ts
+rename to test/features/reorder.test.ts
+index a0cf31d4c1515dda1ecf6eee4ba07be2e0c76179..ae3871437c8cb2ae2704a018e7745d87521f8027 100644
+--- a/test/services/reordering.test.ts
++++ b/test/features/reorder.test.ts
+@@ -1,9 +1,9 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { receive } from "../../src/services/receiving.ts";
+-import { reorder } from "../../src/services/reordering.ts";
+-import { DAY, workshop } from "./room.ts";
++import { receive } from "../../src/features/movements/receive.ts";
++import { reorder } from "../../src/features/orders/reorder.ts";
++import { DAY, workshop } from "../workshop.ts";
+ 
+ test("what runs low is ordered in whole packs, up to twice the limit", () => {
+   const { room, bolt, shelves } = workshop();
+diff --git a/test/legacy/stockExport.test.ts b/test/legacy/stockExport.test.ts
+index 62729d2c773733b3d270327789e1ae9e9845c4c0..669baaf60acf1aed97f14f1af06d58c1dcb47728 100644
+--- a/test/legacy/stockExport.test.ts
++++ b/test/legacy/stockExport.test.ts
+@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+ import { stockExport } from "../../src/legacy/stockExport.ts";
+-import { workshop } from "../services/room.ts";
++import { workshop } from "../workshop.ts";
+ 
+ test("names are escaped", () => {
+   const { room } = workshop({ partNumber: "NF<8>" });
+diff --git a/test/util/csv.test.ts b/test/shared/csv.test.ts
+similarity index 82%
+rename from test/util/csv.test.ts
+rename to test/shared/csv.test.ts
+index 76f47e2998b96bd9d85fa40263e2232339c8aeff..4b51ff731092fd05862324b1da824ed759228715 100644
+--- a/test/util/csv.test.ts
++++ b/test/shared/csv.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { csv } from "../../src/util/csv.ts";
++import { csv } from "../../src/shared/csv.ts";
+ 
+ test("a comma, a quote and a new line are quoted", () => {
+   assert.equal(csv(["name", "n"], [['Bolt, "M8"', 3]]), 'name,n\n"Bolt, ""M8""",3\n');
+diff --git a/test/util/dates.test.ts b/test/shared/dates.test.ts
+similarity index 83%
+rename from test/util/dates.test.ts
+rename to test/shared/dates.test.ts
+index 1c5e6cafee3c52839c3e154496ce56a7bd7026f3..09b1e9df9b86a0c8ec56d1994ddb2ae087bf4dd1 100644
+--- a/test/util/dates.test.ts
++++ b/test/shared/dates.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { addDays, dayOf, daysBetween } from "../../src/util/dates.ts";
++import { addDays, dayOf, daysBetween } from "../../src/shared/dates.ts";
+ 
+ test("days are counted across the end of a month", () => {
+   assert.equal(addDays("2026-02-27", 3), "2026-03-02");
+diff --git a/test/util/ids.test.ts b/test/shared/ids.test.ts
+similarity index 83%
+rename from test/util/ids.test.ts
+rename to test/shared/ids.test.ts
+index 7fb7dbac39487bc55c164f90f30c32133add0189..8f524fa00aa6d5e14ee509c72ae5503f5e7dde5a 100644
+--- a/test/util/ids.test.ts
++++ b/test/shared/ids.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { idsAfter } from "../../src/util/ids.ts";
++import { idsAfter } from "../../src/shared/ids.ts";
+ 
+ test("numbers go on after the largest one taken", () => {
+   const next = idsAfter("item", ["item-2", "item-10", "order-40"]);
+diff --git a/test/services/room.ts b/test/workshop.ts
+similarity index 84%
+rename from test/services/room.ts
+rename to test/workshop.ts
+index 16eecb30b6815f6c6d6869e5d1b0337c591e5fef..47d3d74006ef9a6ac92090a4fba8a694cf86a69f 100644
+--- a/test/services/room.ts
++++ b/test/workshop.ts
+@@ -1,5 +1,5 @@
+-import type { Item } from "../../src/models/item.ts";
+-import { emptyStockroom, type Stockroom } from "../../src/stockroom.ts";
++import type { Item } from "../src/features/items/model.ts";
++import { emptyStockroom, type Stockroom } from "../src/stockroom.ts";
+ 
+ export const DAY = "2026-10-01";
+ 

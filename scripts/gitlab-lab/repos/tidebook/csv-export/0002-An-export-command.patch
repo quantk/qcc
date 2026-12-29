@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priya Nair <priya@lab.invalid>
+Date: Thu, 24 Dec 2026 19:03:00 +0000
+Subject: [PATCH 2/2] An export command
+
+---
+ tidebook/cli.py | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/tidebook/cli.py b/tidebook/cli.py
+index 45289915fdadf3bce0482cc46ec1933c026ae7af..7166b1d4d732398b654ec2a4153a18d0fa5ddfc2 100644
+--- a/tidebook/cli.py
++++ b/tidebook/cli.py
+@@ -7,6 +7,7 @@ import sys
+ from datetime import date
+ 
+ from tidebook import reports
++from tidebook.export import write_csv
+ from tidebook.money import show
+ from tidebook.service import Harbour, Refused
+ from tidebook.store import Store
+@@ -37,6 +38,7 @@ def _parser() -> argparse.ArgumentParser:
+     cancel.add_argument("id", type=int)
+ 
+     commands.add_parser("list")
++    commands.add_parser("export", help="the bookings as CSV, on standard output")
+ 
+     occupancy = commands.add_parser("occupancy")
+     occupancy.add_argument("month", type=lambda text: date.fromisoformat(f"{text}-01"))
+@@ -62,6 +64,8 @@ def run(harbour: Harbour, args: argparse.Namespace) -> None:
+                     f"{booking.id:>4}  {booking.berth:<4} {booking.arrives} {booking.leaves}"
+                     f"  {show(booking.price_cents):>9}  {booking.status.value:<9} {booking.boat}"
+                 )
++        case "export":
++            write_csv(harbour.bookings(), sys.stdout)
+         case "occupancy":
+             since, until = reports.month(args.month)
+             for row in reports.occupancy(harbour.berths(), harbour.bookings(), since, until):

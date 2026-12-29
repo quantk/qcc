@@ -1,0 +1,509 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mara Lindqvist <mara@lab.invalid>
+Date: Mon, 14 Sep 2026 08:00:00 +0000
+Subject: [PATCH 1/7] Items, shelves and what moves between them
+
+---
+ .gitignore                     |  2 ++
+ README.md                      | 12 +++++++++
+ package.json                   | 16 ++++++++++++
+ src/models/item.ts             | 13 ++++++++++
+ src/models/location.ts         | 12 +++++++++
+ src/models/movement.ts         | 15 ++++++++++++
+ src/models/order.ts            | 15 ++++++++++++
+ src/models/supplier.ts         |  9 +++++++
+ src/repositories/items.ts      | 12 +++++++++
+ src/repositories/locations.ts  | 12 +++++++++
+ src/repositories/movements.ts  | 15 ++++++++++++
+ src/repositories/orders.ts     | 12 +++++++++
+ src/repositories/repository.ts | 31 +++++++++++++++++++++++
+ src/repositories/suppliers.ts  | 13 ++++++++++
+ src/stockroom.ts               | 45 ++++++++++++++++++++++++++++++++++
+ src/util/csv.ts                |  8 ++++++
+ src/util/dates.ts              | 14 +++++++++++
+ src/util/ids.ts                |  9 +++++++
+ src/util/quantity.ts           |  8 ++++++
+ test/util/csv.test.ts          |  8 ++++++
+ test/util/dates.test.ts        | 13 ++++++++++
+ test/util/ids.test.ts          |  9 +++++++
+ tsconfig.json                  | 14 +++++++++++
+ 23 files changed, 317 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 README.md
+ create mode 100644 package.json
+ create mode 100644 src/models/item.ts
+ create mode 100644 src/models/location.ts
+ create mode 100644 src/models/movement.ts
+ create mode 100644 src/models/order.ts
+ create mode 100644 src/models/supplier.ts
+ create mode 100644 src/repositories/items.ts
+ create mode 100644 src/repositories/locations.ts
+ create mode 100644 src/repositories/movements.ts
+ create mode 100644 src/repositories/orders.ts
+ create mode 100644 src/repositories/repository.ts
+ create mode 100644 src/repositories/suppliers.ts
+ create mode 100644 src/stockroom.ts
+ create mode 100644 src/util/csv.ts
+ create mode 100644 src/util/dates.ts
+ create mode 100644 src/util/ids.ts
+ create mode 100644 src/util/quantity.ts
+ create mode 100644 test/util/csv.test.ts
+ create mode 100644 test/util/dates.test.ts
+ create mode 100644 test/util/ids.test.ts
+ create mode 100644 tsconfig.json
+
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..a916e5f76a433d47536cee4ec16b6476d38a44a6
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,2 @@
++node_modules/
++stock.json
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0176ace05987e9e0bda128a85028ac3b140bc4f
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,12 @@
++# Quartermaster
++
++The stockroom of the harbour workshop: what lies where, what came in, what was taken and when to order
++more. An HTTP API with its data in memory, saved to one JSON file.
++
++```sh
++npm start            # http://localhost:4100, data in ./stock.json
++npm test
++npm run typecheck    # needs `npm install`
++```
++
++Node 24 runs the TypeScript as it is: nothing is built.
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..33f7f9c117d3920a817c241e7aaac6e20515d7d4
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,16 @@
++{
++  "name": "quartermaster",
++  "version": "1.8.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test \"test/**/*.test.ts\"",
++    "typecheck": "tsc --noEmit"
++  },
++  "devDependencies": {
++    "@types/node": "^24.0.0",
++    "typescript": "^5.9.0"
++  }
++}
+diff --git a/src/models/item.ts b/src/models/item.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..166484a7ebac525fa44c436a4e363afa4391aa2f
+--- /dev/null
++++ b/src/models/item.ts
+@@ -0,0 +1,13 @@
++export interface Item {
++  id: string;
++  name: string;
++  /** What the supplier calls it. */
++  partNumber: string;
++  supplierId: string;
++  /** Pieces in the pack it is ordered in. */
++  packSize: number;
++  /** Order more when fewer pieces than this are left. */
++  reorderAt: number;
++}
++
++export type NewItem = Omit<Item, "id">;
+diff --git a/src/models/location.ts b/src/models/location.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3d6ef0c26ffa4e09517d457ff426a5c3ebc6bec
+--- /dev/null
++++ b/src/models/location.ts
+@@ -0,0 +1,12 @@
++export interface Location {
++  id: string;
++  /** As written on the shelf: `B-04-2` is rack B, bay 4, shelf 2. */
++  code: string;
++  note: string;
++}
++
++export type NewLocation = Omit<Location, "id">;
++
++export function isLocationCode(text: string): boolean {
++  return /^[A-Z]-\d{2}-\d$/.test(text);
++}
+diff --git a/src/models/movement.ts b/src/models/movement.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9796ad318356cb70615ce8b9791035e715b0002b
+--- /dev/null
++++ b/src/models/movement.ts
+@@ -0,0 +1,15 @@
++export type MovementKind = "received" | "taken" | "counted";
++
++/** Stock is never written down as a number: it is the sum of what moved. */
++export interface Movement {
++  id: string;
++  kind: MovementKind;
++  itemId: string;
++  locationId: string;
++  /** Pieces; negative when they left the shelf. */
++  change: number;
++  day: string;
++  by: string;
++}
++
++export type NewMovement = Omit<Movement, "id">;
+diff --git a/src/models/order.ts b/src/models/order.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c46535981ba50632b62897acc5dbb383b7cea93
+--- /dev/null
++++ b/src/models/order.ts
+@@ -0,0 +1,15 @@
++export interface OrderLine {
++  itemId: string;
++  packs: number;
++}
++
++export interface Order {
++  id: string;
++  supplierId: string;
++  lines: OrderLine[];
++  orderedOn: string;
++  expectedOn: string;
++  state: "open" | "received";
++}
++
++export type NewOrder = Omit<Order, "id">;
+diff --git a/src/models/supplier.ts b/src/models/supplier.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..746ebbb66dab84aa40aa3220d3859093031030c8
+--- /dev/null
++++ b/src/models/supplier.ts
+@@ -0,0 +1,9 @@
++export interface Supplier {
++  id: string;
++  name: string;
++  email: string;
++  /** Days from the order to the delivery. */
++  leadDays: number;
++}
++
++export type NewSupplier = Omit<Supplier, "id">;
+diff --git a/src/repositories/items.ts b/src/repositories/items.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..afe4c387b391a6284dc674a2aa96da00080ee96e
+--- /dev/null
++++ b/src/repositories/items.ts
+@@ -0,0 +1,12 @@
++import type { Item } from "../models/item.ts";
++import { Repository } from "./repository.ts";
++
++export class Items extends Repository<Item> {
++  constructor(records?: readonly Item[]) {
++    super("item", records);
++  }
++
++  ofSupplier(supplierId: string): Item[] {
++    return this.all().filter((item) => item.supplierId === supplierId);
++  }
++}
+diff --git a/src/repositories/locations.ts b/src/repositories/locations.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..16ca7ceba8dd2a0b334212d4a3c5c6b1f23a4c87
+--- /dev/null
++++ b/src/repositories/locations.ts
+@@ -0,0 +1,12 @@
++import type { Location } from "../models/location.ts";
++import { Repository } from "./repository.ts";
++
++export class Locations extends Repository<Location> {
++  constructor(records?: readonly Location[]) {
++    super("location", records);
++  }
++
++  byCode(code: string): Location | undefined {
++    return this.all().find((location) => location.code === code);
++  }
++}
+diff --git a/src/repositories/movements.ts b/src/repositories/movements.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c642dba2a6064e04c4d20ae70591c51728a1fa9c
+--- /dev/null
++++ b/src/repositories/movements.ts
+@@ -0,0 +1,15 @@
++import type { Movement } from "../models/movement.ts";
++import { Repository } from "./repository.ts";
++
++export class Movements extends Repository<Movement> {
++  constructor(records?: readonly Movement[]) {
++    super("move", records);
++  }
++
++  /** Pieces of an item, everywhere or on one shelf. */
++  stock(itemId: string, locationId?: string): number {
++    return this.all()
++      .filter((move) => move.itemId === itemId && (locationId === undefined || move.locationId === locationId))
++      .reduce((sum, move) => sum + move.change, 0);
++  }
++}
+diff --git a/src/repositories/orders.ts b/src/repositories/orders.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d66c5c7f9405a858ea952e6757fef989b6451978
+--- /dev/null
++++ b/src/repositories/orders.ts
+@@ -0,0 +1,12 @@
++import type { Order } from "../models/order.ts";
++import { Repository } from "./repository.ts";
++
++export class Orders extends Repository<Order> {
++  constructor(records?: readonly Order[]) {
++    super("order", records);
++  }
++
++  open(): Order[] {
++    return this.all().filter((order) => order.state === "open");
++  }
++}
+diff --git a/src/repositories/repository.ts b/src/repositories/repository.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a97c34fab309d549ad52a8b43d24643f1d44b814
+--- /dev/null
++++ b/src/repositories/repository.ts
+@@ -0,0 +1,31 @@
++import { idsAfter } from "../util/ids.ts";
++
++/** Records of one kind, in the order they were added. */
++export class Repository<T extends { id: string }> {
++  readonly #records = new Map<string, T>();
++  readonly #nextId: () => string;
++
++  constructor(prefix: string, records: readonly T[] = []) {
++    for (const record of records) this.#records.set(record.id, record);
++    this.#nextId = idsAfter(prefix, this.#records.keys());
++  }
++
++  add(record: Omit<T, "id">): T {
++    const added = { ...record, id: this.#nextId() } as T;
++    this.#records.set(added.id, added);
++    return added;
++  }
++
++  get(id: string): T | undefined {
++    return this.#records.get(id);
++  }
++
++  replace(record: T): void {
++    if (!this.#records.has(record.id)) throw new Error(`there is no ${record.id} to replace`);
++    this.#records.set(record.id, record);
++  }
++
++  all(): T[] {
++    return [...this.#records.values()];
++  }
++}
+diff --git a/src/repositories/suppliers.ts b/src/repositories/suppliers.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..196f13966b23fa6067b7fe21919b0485bb05c6d6
+--- /dev/null
++++ b/src/repositories/suppliers.ts
+@@ -0,0 +1,13 @@
++import type { Supplier } from "../models/supplier.ts";
++import { Repository } from "./repository.ts";
++
++export class Suppliers extends Repository<Supplier> {
++  constructor(records?: readonly Supplier[]) {
++    super("supplier", records);
++  }
++
++  byName(name: string): Supplier | undefined {
++    const wanted = name.trim().toLowerCase();
++    return this.all().find((supplier) => supplier.name.toLowerCase() === wanted);
++  }
++}
+diff --git a/src/stockroom.ts b/src/stockroom.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..be34e81d23b0cd755b77bc4f47f1c30fd3d7f3bd
+--- /dev/null
++++ b/src/stockroom.ts
+@@ -0,0 +1,45 @@
++import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
++
++import { Items } from "./repositories/items.ts";
++import { Locations } from "./repositories/locations.ts";
++import { Movements } from "./repositories/movements.ts";
++import { Orders } from "./repositories/orders.ts";
++import { Suppliers } from "./repositories/suppliers.ts";
++
++/** Everything the stockroom knows. */
++export interface Stockroom {
++  items: Items;
++  locations: Locations;
++  movements: Movements;
++  orders: Orders;
++  suppliers: Suppliers;
++}
++
++export function emptyStockroom(): Stockroom {
++  return {
++    items: new Items(),
++    locations: new Locations(),
++    movements: new Movements(),
++    orders: new Orders(),
++    suppliers: new Suppliers(),
++  };
++}
++
++export function load(file: string): Stockroom {
++  if (!existsSync(file)) return emptyStockroom();
++  const saved = JSON.parse(readFileSync(file, "utf8"));
++  return {
++    items: new Items(saved.items),
++    locations: new Locations(saved.locations),
++    movements: new Movements(saved.movements),
++    orders: new Orders(saved.orders),
++    suppliers: new Suppliers(saved.suppliers),
++  };
++}
++
++/** Written beside and moved over, so that a crash leaves the old file whole. */
++export function save(file: string, room: Stockroom): void {
++  const all = Object.fromEntries(Object.entries(room).map(([name, records]) => [name, records.all()]));
++  writeFileSync(`${file}.new`, `${JSON.stringify(all, null, 2)}\n`);
++  renameSync(`${file}.new`, file);
++}
+diff --git a/src/util/csv.ts b/src/util/csv.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e26c5e6cf90e0670809304d5206047a00b1d802
+--- /dev/null
++++ b/src/util/csv.ts
+@@ -0,0 +1,8 @@
++function cell(value: string | number): string {
++  const text = String(value);
++  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
++}
++
++export function csv(header: string[], rows: (string | number)[][]): string {
++  return [header, ...rows].map((row) => `${row.map(cell).join(",")}\n`).join("");
++}
+diff --git a/src/util/dates.ts b/src/util/dates.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9961e6fae9975909bc2a7c1a8934f5527890c907
+--- /dev/null
++++ b/src/util/dates.ts
+@@ -0,0 +1,14 @@
++const DAY = 24 * 60 * 60 * 1000;
++
++/** The day of a moment, in UTC: `2026-11-04`. */
++export function dayOf(at: Date): string {
++  return at.toISOString().slice(0, 10);
++}
++
++export function daysBetween(from: string, to: string): number {
++  return Math.round((Date.parse(to) - Date.parse(from)) / DAY);
++}
++
++export function addDays(day: string, days: number): string {
++  return dayOf(new Date(Date.parse(day) + days * DAY));
++}
+diff --git a/src/util/ids.ts b/src/util/ids.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5baa4d07b2ed5b348d97d9bb8a4d8f59da5bad0e
+--- /dev/null
++++ b/src/util/ids.ts
+@@ -0,0 +1,9 @@
++/** `item-1`, `item-2`: short enough to read over the phone. */
++export function idsAfter(prefix: string, taken: Iterable<string>): () => string {
++  let last = 0;
++  for (const id of taken) {
++    const number = Number(id.slice(prefix.length + 1));
++    if (id.startsWith(`${prefix}-`) && Number.isInteger(number)) last = Math.max(last, number);
++  }
++  return () => `${prefix}-${++last}`;
++}
+diff --git a/src/util/quantity.ts b/src/util/quantity.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..230f14bf22328e558c06aa5bbd8d1ae0badd44a8
+--- /dev/null
++++ b/src/util/quantity.ts
+@@ -0,0 +1,8 @@
++/** How many whole packs hold `quantity` pieces. */
++export function packsFor(quantity: number, packSize: number): number {
++  return Math.ceil(quantity / packSize);
++}
++
++export function isQuantity(value: unknown): value is number {
++  return Number.isSafeInteger(value) && (value as number) > 0;
++}
+diff --git a/test/util/csv.test.ts b/test/util/csv.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..76f47e2998b96bd9d85fa40263e2232339c8aeff
+--- /dev/null
++++ b/test/util/csv.test.ts
+@@ -0,0 +1,8 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { csv } from "../../src/util/csv.ts";
++
++test("a comma, a quote and a new line are quoted", () => {
++  assert.equal(csv(["name", "n"], [['Bolt, "M8"', 3]]), 'name,n\n"Bolt, ""M8""",3\n');
++});
+diff --git a/test/util/dates.test.ts b/test/util/dates.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c5e6cafee3c52839c3e154496ce56a7bd7026f3
+--- /dev/null
++++ b/test/util/dates.test.ts
+@@ -0,0 +1,13 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { addDays, dayOf, daysBetween } from "../../src/util/dates.ts";
++
++test("days are counted across the end of a month", () => {
++  assert.equal(addDays("2026-02-27", 3), "2026-03-02");
++  assert.equal(daysBetween("2026-02-27", "2026-03-02"), 3);
++});
++
++test("the day is the one in UTC", () => {
++  assert.equal(dayOf(new Date("2026-11-04T23:30:00Z")), "2026-11-04");
++});
+diff --git a/test/util/ids.test.ts b/test/util/ids.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7fb7dbac39487bc55c164f90f30c32133add0189
+--- /dev/null
++++ b/test/util/ids.test.ts
+@@ -0,0 +1,9 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { idsAfter } from "../../src/util/ids.ts";
++
++test("numbers go on after the largest one taken", () => {
++  const next = idsAfter("item", ["item-2", "item-10", "order-40"]);
++  assert.deepEqual([next(), next()], ["item-11", "item-12"]);
++});
+diff --git a/tsconfig.json b/tsconfig.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..31999ae6a4155a4ea0c3f3a2424107702a8cf25e
+--- /dev/null
++++ b/tsconfig.json
+@@ -0,0 +1,14 @@
++{
++  "compilerOptions": {
++    "target": "ES2024",
++    "module": "NodeNext",
++    "moduleResolution": "NodeNext",
++    "strict": true,
++    "noEmit": true,
++    "noUncheckedIndexedAccess": true,
++    "allowImportingTsExtensions": true,
++    "erasableSyntaxOnly": true,
++    "verbatimModuleSyntax": true
++  },
++  "include": ["src", "test"]
++}

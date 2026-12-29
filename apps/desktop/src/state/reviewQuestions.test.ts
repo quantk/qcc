@@ -6,7 +6,6 @@ import {
   fileQuestions,
   questionState,
   questionsOf,
-  readReviewAgent,
   workLine,
 } from "./reviewQuestions";
 import { applyEvents, emptyTimeline } from "./timeline";
@@ -152,12 +151,5 @@ describe("the way to an answer", () => {
     );
     expect(workLine(steps(...["a", "b", "c", "d"].map(read)), "/work")).toBe("Reading b, c, d and 1 more");
     expect(workLine(steps(read("a.rs"), { type: "command", command: "git log" }), "/work")).toBe("Running git log");
-  });
-});
-
-describe("readReviewAgent", () => {
-  it("takes only what it wrote itself", () => {
-    expect(readReviewAgent({ provider: "codex", model: "m", effort: "" })).toEqual({ provider: "codex", model: "m", effort: null });
-    for (const raw of [null, "codex", {}, { provider: 1 }]) expect(readReviewAgent(raw)).toBeNull();
   });
 });

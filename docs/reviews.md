@@ -65,7 +65,8 @@ says so above the list and does not hide the others; what it said last stays.
 Two buttons under the preview open the change:
 
 - **Start review** opens it and starts the [pre-review](#pre-review). The agent, model and effort for
-  it stand beside the button; it is the same choice as in the header of a review.
+  it stand beside the button: those of [the settings](#the-reviewer), unless you pick others for this
+  review.
 - **Open without pre-review** only opens it. No agent runs.
 
 qcc fetches the commits and makes a thread with a [worktree](projects-and-worktrees.md#worktree) that
@@ -80,6 +81,28 @@ buttons says which it will be, and where.
 - Starting the same review again opens the thread there already is (**Open review**). If the
   repository could not be cloned or the commits fetched, the thread says why and offers **Try again**.
 - A merged or closed change is not opened.
+
+### The reviewer
+
+In Settings → **Reviews** → **Reviewer** you choose the agent every new review starts with, its model
+and effort. It runs the [pre-review](#pre-review) and answers your [questions](#which-agent-answers).
+The daemon keeps the choice, so it is the same on all your devices and in the CLI:
+
+```sh
+qcc settings reviews --provider claude-code --model opus --effort high
+qcc settings reviews --model default        # what new threads of that agent get
+qcc settings reviews --provider default     # none: back to the one last picked
+```
+
+- **Last picked**, which it is until you choose, starts a review with the agent picked for the one
+  before. Before the first pick it is what a new thread would start with. The settings name it.
+- With an agent set, one picked beside **Start review** or in the header of a review is for that review
+  alone and leaves the setting as it is. It is remembered: before the start by this window, after it
+  with the review.
+- A change of the setting does not touch the reviews you have started.
+- If the agent is not installed or is turned off, or no longer has that model or effort, the settings
+  and a line over **Start review** say so and what is used instead: for the agent the one last picked,
+  for the model or effort the agent's default. The setting stays for when it is back.
 
 ## Repositories and clones
 
@@ -332,9 +355,8 @@ its own and says which finding it was about.
 
 ### Which agent answers
 
-The agent, model and effort are chosen in the review's header, or beside **Start review**, and
-remembered for the next review; until you choose, they are what a new thread would start with. Questions asked already stay with the
-agent they were asked.
+The agent of the review: the one it [started with](#the-reviewer), or another you pick in its header.
+Questions asked already stay with the agent they were asked.
 
 Every question is a thread of its own, hidden from the list, in the directory of the review. It
 starts from the end of the review's own conversation if there is one and the agent can

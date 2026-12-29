@@ -79,7 +79,7 @@ import { sameSettings } from "./settings";
 import { type History, type Place, type TabPlace, amend, settle, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
-import { REVIEW_AGENT, type ReviewAgent } from "./reviewQuestions";
+import { type PickedAgent, REVIEW_AGENT } from "./reviewAgent";
 import { REVIEWS_VIEW, type ReviewSize, withQuestions } from "./startedReviews";
 import type { FindingFilter } from "./findingFilter";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
@@ -1582,8 +1582,10 @@ export class AppStore {
       this.api.call("thread.set_agent", { thread_id: threadId, provider, model, effort }),
     );
     if (result) this.mergeThreads([result.thread]);
-    // The next review starts with it.
-    if (result?.thread.review) saveJson(REVIEW_AGENT, { provider, model, effort } satisfies ReviewAgent);
+    // Until the settings name an agent for reviews, the next one starts with it.
+    if (result?.thread.review && !this.state.settings?.settings.reviews?.agent) {
+      saveJson(REVIEW_AGENT, { provider, model, effort } satisfies PickedAgent);
+    }
     return result !== null;
   }
 

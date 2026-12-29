@@ -1,13 +1,26 @@
 // One reader for the window: the sidebar's count and the screen show the same answer.
 
-import { useReducer, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useSyncExternalStore } from "react";
 
-import type { ProviderId } from "../../api/protocol.gen";
-import { NEW_THREAD_MEMORY, agentChoice, readNewThreadMemory, startingProvider } from "../../state/newThread";
-import { REVIEW_AGENT, type ReviewAgent, readReviewAgent, reviewMemory, reviewSettings } from "../../state/reviewQuestions";
-import { isMissing } from "../../state/agents";
+import type { ProviderId, ReviewRef, Settings } from "../../api/protocol.gen";
+import { NEW_THREAD_MEMORY, readNewThreadMemory } from "../../state/newThread";
+import {
+  type AgentsKnown,
+  type PickedAgent,
+  REVIEW_AGENT,
+  REVIEW_PICKS,
+  type ReviewMemory,
+  type StartingAgent,
+  agentWords,
+  pickFor,
+  readReviewAgent,
+  readReviewPicks,
+  sameAgent,
+  setAgentOf,
+  startingAgent,
+  withReviewPick,
+} from "../../state/reviewAgent";
 import { ReviewsReader, type ReviewsState } from "../../state/reviews";
-import { pickableProviders } from "../../state/selectors";
 import { type AppState, store, useApp } from "../../state/store";
 import { readJson, saveJson } from "../../util/storage";
 
@@ -60,37 +73,87 @@ export function watchReviews(): () => void {
   };
 }
 
-const pickedAgent = () => readReviewAgent(readJson(REVIEW_AGENT));
+const memory = (): ReviewMemory => ({
+  last: readReviewAgent(readJson(REVIEW_AGENT)),
+  thread: readNewThreadMemory(readJson(NEW_THREAD_MEMORY)),
+});
+const picks = () => readReviewPicks(readJson(REVIEW_PICKS));
 
-/**
- * The agent a review starts with, which runs only once it is asked something: the one last
- * picked on a review, else the one a new thread would start with.
- */
-export function reviewAgent({ plugins, agents, settings }: AppState): ProviderId | undefined {
-  const installed = pickableProviders(plugins, agents).filter(({ id }) => !isMissing(agents, id));
-  const picked = pickedAgent();
-  const memory = reviewMemory(readNewThreadMemory(readJson(NEW_THREAD_MEMORY)), picked);
-  return startingProvider(memory, reviewSettings(settings?.settings, picked), installed, null, agents?.default_provider);
+/** As the window knows it now, or with the settings as a draft has them. */
+function useAgentsKnown(draft?: Settings): AgentsKnown {
+  const plugins = useApp((state) => state.plugins);
+  const allPlugins = useApp((state) => state.allPlugins);
+  const agents = useApp((state) => state.agents);
+  const models = useApp((state) => state.models);
+  const saved = useApp((state) => state.settings?.settings);
+  return { plugins, allPlugins, agents, models, settings: draft ?? saved };
 }
 
-/** What a review is started with for that agent. */
-export function agentParams(state: AppState, provider: ProviderId): { provider: ProviderId; model: string | null; effort: string | null } {
-  const memory = reviewMemory(readNewThreadMemory(readJson(NEW_THREAD_MEMORY)), pickedAgent());
-  const { model, effort } = agentChoice(memory, state.settings?.settings, provider, state.models[provider]);
-  return { provider, model, effort };
+/** Its default model is known, and whether it still has the one asked for, once its models are listed. */
+function useModelsOf(provider: ProviderId | undefined) {
+  useEffect(() => {
+    if (provider) void store().loadModels(provider);
+  }, [provider]);
 }
 
-/** The agent the next review starts with, and a way to pick another, as one is picked on a review. */
-export function useReviewAgent(): { picked: ReviewAgent | undefined; pick: (agent: ReviewAgent) => void } {
+/** What new reviews start with by the settings as the draft has them. */
+export function useReviewer(draft: Settings): StartingAgent & { words: string | null } {
+  const known = useAgentsKnown(draft);
+  const starting = startingAgent(known, memory(), null, "");
+  useModelsOf(starting.agent?.provider);
+  return { ...starting, words: starting.agent ? agentWords(known, starting.agent) : null };
+}
+
+/** An agent slow to list its models is not waited for longer: it says itself what it does not know. */
+const MODELS_PATIENCE_MS = 15_000;
+
+function modelsListed(provider: ProviderId): Promise<void> {
+  void store().loadModels(provider);
+  return new Promise((resolve) => {
+    const settled = () => !store().getState().models[provider]?.loading;
+    if (settled()) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      stop();
+      resolve();
+    };
+    const timer = setTimeout(done, MODELS_PATIENCE_MS);
+    const stop = store().subscribe(() => settled() && done());
+  });
+}
+
+/** The agent that review starts with, and a way to pick another for it. */
+export function useReviewAgent(at: ReviewRef): StartingAgent & {
+  pick: (agent: PickedAgent) => void;
+  /** The agent to start it with, or null if what is shown changed on the last look at its models. */
+  confirm: () => Promise<PickedAgent | null>;
+  /** It is started: its thread remembers the agent from now on. */
+  started: () => void;
+} {
   const [, reread] = useReducer((count: number) => count + 1, 0);
-  const provider = useApp(reviewAgent);
-  // Its default model is known once its models are listed.
-  useApp((state) => (provider ? state.models[provider] : undefined));
+  const known = useAgentsKnown();
+  const starting = startingAgent(known, memory(), pickFor(picks(), at));
+  useModelsOf(starting.agent?.provider);
+  const keep = (agent: PickedAgent | null) => {
+    saveJson(REVIEW_PICKS, withReviewPick(picks(), at, agent));
+    reread();
+  };
   return {
-    picked: provider ? agentParams(store().getState(), provider) : undefined,
+    ...starting,
     pick: (agent) => {
-      saveJson(REVIEW_AGENT, agent);
-      reread();
+      const { settings } = known;
+      const set = setAgentOf(settings);
+      if (!set) saveJson(REVIEW_AGENT, agent);
+      keep(set && !sameAgent(agent, set, settings) ? agent : null);
     },
+    confirm: async () => {
+      const { agent } = starting;
+      if (!agent) return null;
+      await modelsListed(agent.provider);
+      const state = store().getState();
+      const now = startingAgent({ ...state, settings: state.settings?.settings }, memory(), pickFor(picks(), at));
+      return now.agent && sameAgent(now.agent, agent, state.settings?.settings) ? now.agent : null;
+    },
+    started: () => keep(null),
   };
 }

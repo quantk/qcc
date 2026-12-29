@@ -8091,6 +8091,50 @@ mod reviews {
         daemon.stop();
     }
 
+    #[test]
+    fn the_agent_of_reviews_is_set_for_new_ones_and_each_review_keeps_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        let shown = || daemon.qcc(&["settings", "show"]).stdout;
+        let set = |args: &[&str]| daemon.qcc(&[&["settings", "reviews"], args].concat());
+        let agent = || {
+            let shown = daemon.qcc(&["settings", "show", "--json"]).json();
+            shown["settings"]["reviews"]["agent"].clone()
+        };
+        assert!(shown().contains("reviews  agent last picked (none is set)"), "{}", shown());
+        assert!(!set(&["--effort", "high"]).ok, "the effort of which agent?");
+        let unknown = set(&["--provider", "ecko"]);
+        assert!(!unknown.ok && unknown.stderr.contains("echo"), "{}", unknown.stderr);
+
+        let done = set(&["--provider", "echo", "--model", "echo-2", "--effort", "high"]);
+        assert!(done.ok && done.stderr.is_empty(), "{}", done.stderr);
+        let whole = json!({ "provider": "echo", "model": "echo-2", "effort": "high" });
+        assert_eq!(agent(), whole);
+        assert!(shown().contains("agent echo, model echo-2, effort high"), "{}", shown());
+        // Named again it keeps the rest; the model alone goes back to the agent's own.
+        assert!(set(&["--provider", "echo", "--model", "default"]).ok);
+        assert_eq!(agent(), json!({ "provider": "echo", "effort": "high" }));
+
+        // A review started before has its own agent, and its questions go to that one.
+        assert!(daemon.thread(&review)["model"].is_null());
+        let own =
+            json!({ "thread_id": review, "provider": "echo", "model": "echo-1", "effort": "low" });
+        call(&daemon, "thread.set_agent", own).unwrap();
+        let question = ask(&daemon, &review, "/agent", Value::Null);
+        answered(&daemon, &question);
+        assert_eq!(daemon.thread(&question)["model"], "echo-1");
+        assert_eq!(daemon.thread(&question)["effort"], "low");
+        assert_eq!(agent(), json!({ "provider": "echo", "effort": "high" }));
+
+        // An agent that cannot run now may be back: it is taken, and the user is told.
+        assert!(daemon.qcc(&["settings", "provider", "echo", "--enabled", "off"]).ok);
+        let off = set(&["--provider", "echo"]);
+        assert!(off.ok && off.stderr.contains("turned off"), "{}", off.stderr);
+        assert!(set(&["--provider", "default"]).ok);
+        assert!(agent().is_null());
+        daemon.stop();
+    }
+
     fn set_mode(daemon: &Daemon, mode: &str) {
         let set = daemon.qcc(&["settings", "reviews", "--permission-mode", mode]);
         assert!(set.ok, "{}", set.stderr);

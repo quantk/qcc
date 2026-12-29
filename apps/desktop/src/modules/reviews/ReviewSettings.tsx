@@ -1,4 +1,4 @@
-import { FolderOpenIcon, RotateCcwIcon } from "lucide-react";
+import { FolderOpenIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 
 import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
@@ -6,17 +6,23 @@ import type { ProviderInfo, Settings } from "../../api/protocol.gen";
 import { expandTilde, guessHome, tildePath } from "../../state/folders";
 import { cloneDays, daysOffered, usesProjects, withClones } from "../../state/reviewClones";
 import { READ_ONLY_LIMITS, reviewMode, reviewModeChoices, reviewModeNotes, reviewPrompt, withReviewMode, withReviewPrompt } from "../../state/reviewMode";
+import { effortFor, modelLabel } from "../../state/models";
+import { type PickedAgent, setAgentOf, withSetAgent } from "../../state/reviewAgent";
+import { providerName } from "../../state/selectors";
 import { useApp } from "../../state/store";
-import { Choice, LevelSelect, SectionHeading, modeMark } from "../../ui/kit";
+import { Choice, EffortPicker, LevelSelect, ModelPicker, SectionHeading, modeMark } from "../../ui/kit";
 import { ReviewClones } from "./ReviewClones";
+import { useReviewer } from "./reader";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
+type SettingRow = React.ComponentType<{ title: string; hint: string; children: React.ReactNode; below?: React.ReactNode }>;
+
 /** The Reviews page of the settings. */
 export function ReviewSettings(props: {
-  Setting: React.ComponentType<{ title: string; hint: string; children: React.ReactNode; below?: React.ReactNode }>;
+  Setting: SettingRow;
   settings: Settings;
   defaultPrompt: string;
   /** Where repositories are cloned unless another folder is set. */
@@ -35,6 +41,8 @@ export function ReviewSettings(props: {
   ];
   return (
     <div className="flex flex-col">
+      <SectionHeading>Reviewer</SectionHeading>
+      <Reviewer Setting={Setting} settings={settings} providers={providers} change={change} />
       <Setting
         title="Permission mode"
         below={
@@ -124,6 +132,82 @@ export function ReviewSettings(props: {
       </Setting>
       <ReviewClones />
     </div>
+  );
+}
+
+/** The agent new reviews start with, chosen as a new thread's is. */
+function Reviewer(props: { Setting: SettingRow; settings: Settings; providers: readonly ProviderInfo[]; change: (settings: Settings) => void }) {
+  const { Setting, settings, providers, change } = props;
+  const allPlugins = useApp((state) => state.allPlugins);
+  const set = setAgentOf(settings);
+  const { problem, words } = useReviewer(settings);
+  const models = useApp((state) => (set ? state.models[set.provider]?.items : undefined)) ?? [];
+  // One that is set stays, so that it shows, whatever became of it.
+  const agents = providers.map(({ id, name }) => ({ value: id, label: name }));
+  if (set && !agents.some(({ value }) => value === set.provider)) {
+    agents.push({ value: set.provider, label: providerName(allPlugins, set.provider) });
+  }
+  const own = set && settings.providers?.[set.provider];
+  const pick = (patch: Partial<PickedAgent>) => set && change(withSetAgent(settings, { ...set, ...patch }));
+  return (
+    <>
+      <Setting
+        title="Agent"
+        hint="Looks through the change before you and answers your questions, in every review started from now on. Another one picked beside Start review or in a review's header is for that review alone."
+        below={
+          problem ? (
+            <p className="flex items-start gap-1.5 text-compact text-muted-foreground" role="status">
+              <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 flex-none text-warning" />
+              <span className="min-w-0 wrap-anywhere">{problem}</span>
+            </p>
+          ) : (
+            !set && (
+              <p className="text-compact text-muted-foreground">
+                Each review starts with the agent picked for the one before; until one is picked, with what a new thread starts with.
+                {words && ` Now it is ${words}.`}
+              </p>
+            )
+          )
+        }
+      >
+        <Choice
+          aria-label="Agent of reviews"
+          className="w-56"
+          value={set?.provider ?? null}
+          options={[{ value: null, label: "Last picked" }, ...agents]}
+          onChange={(provider) => change(withSetAgent(settings, provider ? { provider, model: null, effort: null } : null))}
+        />
+      </Setting>
+      {set && (
+        <>
+          <Setting
+            title="Model"
+            hint={`The agent's default is what its new threads get${own?.model ? `: ${modelLabel(models, own.model)}, as set in the Agents tab` : ""}.`}
+          >
+            <ModelPicker
+              id="review-model"
+              className="w-72 max-w-full"
+              provider={set.provider}
+              value={set.model}
+              onChange={(model) => pick({ model, effort: effortFor(models, model, set.effort) })}
+            />
+          </Setting>
+          <Setting
+            title="Effort"
+            hint={`How long the model thinks. The default is what the agent's new threads get${own?.effort ? `: ${own.effort}, as set in the Agents tab` : ""}.`}
+          >
+            <EffortPicker
+              aria-label="Effort of reviews"
+              className="w-56"
+              provider={set.provider}
+              model={set.model ?? own?.model ?? null}
+              value={set.effort}
+              onChange={(effort) => pick({ effort })}
+            />
+          </Setting>
+        </>
+      )}
+    </>
   );
 }
 

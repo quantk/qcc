@@ -5,8 +5,8 @@ use anyhow::Context;
 use clap::Subcommand;
 use qcc_client::Client;
 use qcc_client::protocol::methods::{
-    Empty, ProviderSettings, SettingsGet, SettingsResult, SettingsSet, SettingsSetParams,
-    WorktreeCleanup,
+    AgentList, AgentListResult, Empty, ProviderSettings, ReviewAgent, SettingsGet, SettingsResult,
+    SettingsSet, SettingsSetParams, WorktreeCleanup,
 };
 use qcc_domain::{PermissionMode, ProviderId};
 
@@ -32,6 +32,17 @@ pub(crate) enum SettingsCommand {
     ReportChildren { state: String },
     /// How agents work on the changes you review.
     Reviews {
+        /// The agent each new review starts with, for the pre-review and the questions;
+        /// `default` for the one last picked in the app. Another agent than the one set
+        /// starts at its own model and effort. Reviews started already keep theirs.
+        #[arg(long, value_name = "AGENT")]
+        provider: Option<String>,
+        /// The model of that agent; `default` for the one its new threads get.
+        #[arg(long)]
+        model: Option<String>,
+        /// The effort of that agent; `default` for the one its new threads get.
+        #[arg(long, value_name = "LEVEL")]
+        effort: Option<String>,
         /// The permission mode of new reviews and of every new question; an agent
         /// without it gets the nearest stricter one it has. `default` for `auto`.
         #[arg(long, value_name = "MODE")]
@@ -109,6 +120,7 @@ pub(crate) async fn run(
             if !settings.reports_children() {
                 out("report finished children  off");
             }
+            out(format!("reviews  agent {}", agent_line(settings.reviews.agent.as_ref())));
             out(format!("reviews  permission mode {}", settings.reviews.mode().as_str()));
             let own = if settings.reviews.prompt.is_some() { "" } else { " (default)" };
             out(format!("reviews  pre-review prompt{own}"));
@@ -182,6 +194,9 @@ pub(crate) async fn run(
             };
         }
         SettingsCommand::Reviews {
+            provider,
+            model,
+            effort,
             permission_mode,
             prompt,
             prompt_file,
@@ -190,6 +205,24 @@ pub(crate) async fn run(
             delete_worktrees,
             delete_clones_after,
         } => {
+            if let Some(provider) = provider {
+                settings.reviews.agent = match provider.as_str() {
+                    "default" => None,
+                    _ => Some(review_agent(client, settings.reviews.agent, &provider).await?),
+                };
+            }
+            if model.is_some() || effort.is_some() {
+                let agent = settings.reviews.agent.as_mut().context(
+                    "no agent is set for reviews, so its model and effort mean nothing: name it \
+                     with --provider",
+                )?;
+                if let Some(model) = model {
+                    agent.model = (model != "default").then_some(model);
+                }
+                if let Some(effort) = effort {
+                    agent.effort = (effort != "default").then_some(effort);
+                }
+            }
             if let Some(mode) = permission_mode {
                 settings.reviews.permission_mode = parse_mode(&mode)?;
             }
@@ -279,6 +312,46 @@ pub(crate) async fn run(
         print_json(&result)?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn agent_line(agent: Option<&ReviewAgent>) -> String {
+    let Some(ReviewAgent { provider, model, effort }) = agent else {
+        return "last picked (none is set)".to_owned();
+    };
+    let model = model.as_ref().map(|model| format!(", model {model}")).unwrap_or_default();
+    let effort = effort.as_ref().map(|effort| format!(", effort {effort}")).unwrap_or_default();
+    format!("{provider}{model}{effort}")
+}
+
+/// The agent named for reviews, with the model and effort it had there. One that cannot run
+/// now is taken all the same, as it may be back, but not without a word.
+async fn review_agent(
+    client: &Client,
+    before: Option<ReviewAgent>,
+    provider: &str,
+) -> anyhow::Result<ReviewAgent> {
+    let AgentListResult { agents, .. } = client.call::<AgentList>(Empty {}).await?;
+    let Some(agent) = agents.iter().find(|agent| agent.provider.as_str() == provider) else {
+        let known: Vec<&str> = agents.iter().map(|agent| agent.provider.as_str()).collect();
+        anyhow::bail!("{provider:?} is not an agent qcc has; it has {}", known.join(", "));
+    };
+    let why = match (agent.installed, agent.enabled) {
+        (false, _) => Some("not installed"),
+        (true, false) => Some("turned off in the settings of agents"),
+        (true, true) => None,
+    };
+    if let Some(why) = why {
+        eprintln!(
+            "note: {} is {why}; until that changes, reviews start as if none were set",
+            agent.name
+        );
+    }
+    let same = before.filter(|before| before.provider == agent.provider);
+    Ok(same.unwrap_or_else(|| ReviewAgent {
+        provider: agent.provider.clone(),
+        model: None,
+        effort: None,
+    }))
 }
 
 /// `None` for `default`.

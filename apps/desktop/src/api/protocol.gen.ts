@@ -2249,6 +2249,15 @@ export type RevealedSecret = {
 	value: string,
 };
 
+/**  An agent as it is chosen for reviews. */
+export type ReviewAgent = {
+	provider: ProviderId,
+	/**  Absent: what a new thread of the agent gets when none is named. */
+	model?: string | null,
+	/**  Absent: what a new thread of the agent gets when none is named. */
+	effort?: string | null,
+};
+
 /**  How many of the discussions the user started the others answered or resolved. */
 export type ReviewAnswers = {
 	answered: number,
@@ -2503,6 +2512,12 @@ export type ReviewSetViewedParams = {
 
 /**  How agents work on the changes of others the user reviews. */
 export type ReviewSettings = {
+	/**
+	 *  The agent each new review starts with, for its pre-review and the questions about the
+	 *  change. Clients read it where they offer to start one; `review.start` names the agent
+	 *  itself, and a review started already keeps its own. Absent: the client's last choice.
+	 */
+	agent?: ReviewAgent | null,
 	/**
 	 *  The mode of a review's thread and of each question asked from now on, in any
 	 *  review. An agent without it gets the nearest stricter one it has. Absent:

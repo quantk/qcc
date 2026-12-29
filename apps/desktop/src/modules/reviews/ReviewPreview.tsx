@@ -8,6 +8,7 @@ import { NO_DETAIL, type ReviewEntry, placeMayChange, reviewKey, sizeOf, stampOf
 import { store, useApp } from "../../state/store";
 import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
 import { plural } from "../../util/format";
+import { REVIEWS_TAB, openSettings } from "../settings/tabs";
 import { AgentChip } from "../thread-controls/ModelSelect";
 import { ApprovalsMark, Branches, ChecksMark, OpenOutside } from "./parts";
 import { reviews, useReviewAgent, useReviews } from "./reader";
@@ -147,22 +148,26 @@ function Fact({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
 
 function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startBlocker>[0] }) {
   const thread = useApp((state) => threadOf(state.threads, at));
-  const { picked, pick } = useReviewAgent();
+  const { agent: picked, problem, pick, confirm, started } = useReviewAgent(at);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const blocker = thread ? null : startBlocker(result, picked !== undefined);
   const start = async (prereview: boolean) => {
-    if (!picked) return;
     setStarting(true);
     setError(null);
-    const answer = await store().startReview({ ...at, ...picked, prereview });
+    // Not with another agent than the one shown: what changed is told first.
+    const agent = await confirm();
+    const answer = agent && (await store().startReview({ ...at, ...agent, prereview }));
     setStarting(false);
+    if (!answer) return;
     if ("error" in answer) setError(answer.error);
+    else started();
   };
   const place = thread || blocker ? null : startPlace(result);
   return (
     <footer className="flex flex-none flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t px-5 py-3 narrow:px-gutter">
       {place && <Place {...place} />}
+      {problem && !thread && !blocker && <AgentProblem text={problem} />}
       {(error ?? blocker) && (
         <p className={cn("min-w-0 flex-1 basis-60 text-compact wrap-anywhere", error ? "text-destructive" : "text-muted-foreground")} role="status">
           {error ?? blocker}
@@ -176,8 +181,8 @@ function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startB
             <span className="mr-auto flex min-w-0 items-center gap-1">
               <AgentChip
                 chosen={picked}
-                apply={async (agent) => {
-                  pick(agent);
+                apply={async ({ provider, model, effort }) => {
+                  pick({ provider, model, effort });
                   return true;
                 }}
               />
@@ -198,6 +203,20 @@ function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startB
         </>
       )}
     </footer>
+  );
+}
+
+function AgentProblem({ text }: { text: string }) {
+  return (
+    <p className="flex basis-full items-start gap-1.5 text-compact text-muted-foreground" role="status">
+      <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 flex-none text-warning" />
+      <span className="min-w-0 wrap-anywhere">
+        {text}{" "}
+        <Button variant="link" className="h-auto p-0 text-compact" onClick={() => openSettings(REVIEWS_TAB)}>
+          Settings
+        </Button>
+      </span>
+    </p>
   );
 }
 

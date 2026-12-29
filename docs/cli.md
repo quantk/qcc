@@ -1046,6 +1046,9 @@ How agents work on the changes you review.
 qcc settings reviews [OPTIONS]
 ```
 
+- `--provider <AGENT>` — The agent each new review starts with, for the pre-review and the questions; `default` for the one last picked in the app. Another agent than the one set starts at its own model and effort. Reviews started already keep theirs.
+- `--model <MODEL>` — The model of that agent; `default` for the one its new threads get.
+- `--effort <LEVEL>` — The effort of that agent; `default` for the one its new threads get.
 - `--permission-mode <MODE>` — The permission mode of new reviews and of every new question; an agent without it gets the nearest stricter one it has. `default` for `auto`.
 - `--prompt <TEXT>` — What every agent is asked to do in a pre-review; `-` reads it from standard input, `default` goes back to qcc's own. qcc adds the change and the form of the answer to it. One that starts with a `/command` runs that command.
 - `--prompt-file <PATH>` — Read the prompt from this file.

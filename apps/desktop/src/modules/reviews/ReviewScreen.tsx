@@ -26,7 +26,7 @@ import { Prereview } from "./Prereview";
 import { QuestionCard } from "./QuestionCard";
 import { ReadOnlyContext } from "./readOnly";
 import { ReviewFiles } from "./ReviewFiles";
-import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
+import { reviews, useReviews } from "./reader";
 import { FindingTalk } from "./talk";
 import { type ReviewPane, useNotes } from "./useNotes";
 import { Badge } from "@/components/ui/badge";
@@ -305,7 +305,6 @@ function failureOf(notice: string): string {
 function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadReview; timeline: Timeline | undefined }) {
   const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const agent = useApp(reviewAgent);
   const said = timeline?.entries.findLast((entry) => entry.kind === "notice" && entry.level === "error");
   const [what, ...details] = (error ?? (said?.kind === "notice" ? failureOf(said.text) : "")).split("\n");
   const retry = async () => {
@@ -314,7 +313,9 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
     const answer = await store().startReview({
       plugin: review.plugin,
       id: review.id,
-      ...agentParams(store().getState(), agent ?? thread.provider),
+      provider: thread.provider,
+      model: thread.model,
+      effort: thread.effort,
       prereview: thread.prereview?.run?.state.kind === "waiting",
     });
     setTrying(false);

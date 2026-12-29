@@ -1,9 +1,8 @@
 // Questions about a change under review. Each is a hidden thread under the review's: its
 // projection says how it stands, its timeline what was asked and answered.
 
-import type { ProviderId, Settings, Thread, ThreadId } from "../api/protocol.gen";
+import type { Thread, ThreadId } from "../api/protocol.gen";
 import { relativePath, tailPath } from "../util/format";
-import type { AgentChoice, NewThreadMemory } from "./newThread";
 import { waitsForReset } from "./resume";
 import { attentionOf } from "./selectors";
 import type { StatusTone } from "./status";
@@ -172,29 +171,4 @@ export function workLine(steps: readonly ItemEntry[], cwd: string): string {
     default:
       return "Thinking…";
   }
-}
-
-/** The agent last picked for a review, with its model and effort. */
-export type ReviewAgent = { provider: ProviderId; model: string | null; effort: string | null };
-
-/** Where this window's storage keeps it. */
-export const REVIEW_AGENT = "qcc.review-agent";
-
-export function readReviewAgent(raw: unknown): ReviewAgent | null {
-  const { provider, model, effort } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  if (typeof provider !== "string" || !provider) return null;
-  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
-  return { provider, model: text(model), effort: text(effort) };
-}
-
-/** As a new thread's choices, with the one made for reviews over them. */
-export function reviewMemory(memory: NewThreadMemory, picked: ReviewAgent | null): NewThreadMemory {
-  if (!picked) return memory;
-  const choice: AgentChoice = { model: picked.model, effort: picked.effort, mode: "" };
-  return { ...memory, provider: picked.provider, agents: { ...memory.agents, [picked.provider]: choice } };
-}
-
-/** The agent picked for reviews is wanted before the default of the settings. */
-export function reviewSettings(settings: Settings | undefined, picked: ReviewAgent | null): Settings | undefined {
-  return settings && picked ? { ...settings, default_provider: picked.provider } : settings;
 }

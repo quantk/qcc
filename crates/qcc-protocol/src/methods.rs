@@ -2619,6 +2619,11 @@ impl Settings {
 /// How agents work on the changes of others the user reviews.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ReviewSettings {
+    /// The agent each new review starts with, for its pre-review and the questions about the
+    /// change. Clients read it where they offer to start one; `review.start` names the agent
+    /// itself, and a review started already keeps its own. Absent: the client's last choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<ReviewAgent>,
     /// The mode of a review's thread and of each question asked from now on, in any
     /// review. An agent without it gets the nearest stricter one it has. Absent:
     /// `auto`.
@@ -2644,6 +2649,18 @@ pub struct ReviewSettings {
     /// [`Self::CLONE_DAYS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete_clones_after: Option<u32>,
+}
+
+/// An agent as it is chosen for reviews.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewAgent {
+    pub provider: ProviderId,
+    /// Absent: what a new thread of the agent gets when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Absent: what a new thread of the agent gets when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -2691,6 +2708,12 @@ impl ReviewSettings {
     pub fn settle(&mut self) {
         if self.prompt() == Self::DEFAULT_PROMPT {
             self.prompt = None;
+        }
+        self.agent = self.agent.take().filter(|agent| !agent.provider.as_str().is_empty());
+        if let Some(agent) = &mut self.agent {
+            for name in [&mut agent.model, &mut agent.effort] {
+                *name = name.take().map(|name| name.trim().to_owned()).filter(|n| !n.is_empty());
+            }
         }
         self.use_projects = self.use_projects.filter(|use_projects| !use_projects);
         self.clones_dir = self.clones_dir.take().map(|dir| dir.trim().to_owned());

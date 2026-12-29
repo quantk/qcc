@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::standing::{Attention, Discussion, Note};
 use crate::client::project_url;
+use crate::merge_requests::api::Approvals;
 
 /// The most GitLab gives in one page.
 pub const PER_PAGE: usize = 100;
@@ -248,13 +249,14 @@ pub fn parse_discussions(body: &[u8]) -> Result<Vec<Discussion>, String> {
 }
 
 /// What the REST API leaves out or tells wrong.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Extras {
     /// Of the latest commit. The `head_pipeline` of the REST API stays that of an older
     /// one after a push that started no pipeline.
     pub checks: Option<ReviewChecks>,
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
+    pub approvals: Option<Approvals>,
     pub talk: Talk,
 }
 
@@ -266,29 +268,73 @@ pub struct Talk {
     resolved: Option<u32>,
 }
 
-/// Merge requests whose [`Extras`] are asked for at once; GitLab refuses a query that
-/// asks for too much.
-pub const EXTRAS_AT_ONCE: usize = 20;
+/// Merge requests whose [`Extras`] are asked for at once. GitLab refuses a query whose
+/// complexity is over 250, and one merge request takes about 15 of it.
+pub const EXTRAS_AT_ONCE: usize = 10;
+
+/// What [`extras_query`] asks of a merge request, by the name of the field. GitLab refuses
+/// a query with a field it does not know: the free edition has no numbers of approvals, an
+/// old server may lack others.
+const EXTRA_FIELDS: [(&str, &str); 7] = [
+    ("diffStatsSummary", "diffStatsSummary { additions deletions }"),
+    ("headPipeline", "headPipeline { status }"),
+    ("userNotesCount", "userNotesCount"),
+    ("resolvedDiscussionsCount", "resolvedDiscussionsCount"),
+    ("approvedBy", "approvedBy { nodes { username } }"),
+    ("approvalsRequired", "approvalsRequired"),
+    ("approvalsLeft", "approvalsLeft"),
+];
 
 pub fn graphql_url(base: &str) -> String {
     format!("{base}/api/graphql")
 }
 
-/// One query for the pipelines, line counts and [`Talk`] of many merge requests, which the
-/// REST API gives only one by one.
-pub fn extras_query<'a>(of: impl IntoIterator<Item = (&'a str, u64)>) -> Value {
+/// One query for the [`Extras`] of many merge requests, which the REST API gives only one
+/// by one. The fields the server is known to be `lacking` are left out.
+pub fn extras_query<'a>(
+    of: impl IntoIterator<Item = (&'a str, u64)>,
+    lacking: &[&'static str],
+) -> Value {
+    let fields = EXTRA_FIELDS.iter().filter(|(name, _)| !lacking.contains(name));
+    let fields = fields.map(|(_, field)| *field).collect::<Vec<_>>().join(" ");
     let mut query = String::from("query {");
     for (at, (project, iid)) in of.into_iter().enumerate() {
         // A GraphQL string takes the escapes of a JSON one.
         let project = Value::from(project);
         query.push_str(&format!(
             " m{at}: project(fullPath: {project}) {{ mergeRequest(iid: \"{iid}\") {{ \
-             diffStatsSummary {{ additions deletions }} headPipeline {{ status }} \
-             userNotesCount resolvedDiscussionsCount }} }}"
+             {fields} }} }}"
         ));
     }
     query.push_str(" }");
     json!({ "query": query })
+}
+
+/// The fields of [`extras_query`] the server refused the whole query for.
+pub fn unknown_fields(body: &[u8]) -> Vec<&'static str> {
+    let answer: Value = serde_json::from_slice(body).unwrap_or_default();
+    let errors = answer.get("errors").and_then(Value::as_array).into_iter().flatten();
+    let refused: Vec<&str> = errors
+        .filter_map(|error| error.get("extensions"))
+        .filter(|details| details["code"] == "undefinedField")
+        .filter(|details| details["typeName"] == "MergeRequest")
+        .filter_map(|details| details["fieldName"].as_str())
+        .collect();
+    EXTRA_FIELDS.iter().map(|(name, _)| *name).filter(|name| refused.contains(name)).collect()
+}
+
+/// `None` when the server does not say who approved: that is not the same as nobody.
+fn approvals(found: &Value) -> Option<Approvals> {
+    let by = found.pointer("/approvedBy/nodes")?.as_array()?;
+    let number = |name: &str| found.get(name)?.as_u64().and_then(|n| u32::try_from(n).ok());
+    Some(Approvals {
+        approved_by: by
+            .iter()
+            .map(|user| user["username"].as_str().unwrap_or_default().to_owned())
+            .collect(),
+        required: number("approvalsRequired"),
+        left: number("approvalsLeft"),
+    })
 }
 
 /// The answer to [`extras_query`], in the order asked; `None` for one it does not have.
@@ -307,6 +353,7 @@ pub fn parse_extras(body: &[u8], count: usize) -> Result<Vec<Option<Extras>>, St
                 checks: found.pointer("/headPipeline/status").and_then(Value::as_str).map(checks),
                 additions: number(found.pointer("/diffStatsSummary/additions")),
                 deletions: number(found.pointer("/diffStatsSummary/deletions")),
+                approvals: approvals(found),
                 talk: Talk {
                     notes: number(found.get("userNotesCount")),
                     resolved: number(found.get("resolvedDiscussionsCount")),
@@ -421,7 +468,7 @@ mod tests {
 
     #[test]
     fn extras_are_asked_for_together_and_missing_ones_stay_unknown() {
-        let query = extras_query([("a/b", 1), ("c\"d", 2)]);
+        let query = extras_query([("a/b", 1), ("c\"d", 2)], &[]);
         let text = query["query"].as_str().unwrap();
         assert!(
             text.contains(r#"m0: project(fullPath: "a/b") { mergeRequest(iid: "1")"#),
@@ -431,17 +478,58 @@ mod tests {
         let answer = br#"{"data": {
             "m0": {"mergeRequest": {"diffStatsSummary": {"additions": 64, "deletions": 31},
                                     "headPipeline": {"status": "WAITING_FOR_RESOURCE"},
-                                    "userNotesCount": 5, "resolvedDiscussionsCount": 2}},
+                                    "userNotesCount": 5, "resolvedDiscussionsCount": 2,
+                                    "approvedBy": {"nodes": [{"username": "alice"}]},
+                                    "approvalsRequired": 2, "approvalsLeft": 1}},
             "m1": null}}"#;
         let some = Extras {
             checks: Some(ReviewChecks::Running),
             additions: Some(64),
             deletions: Some(31),
+            approvals: Some(Approvals {
+                approved_by: vec!["alice".into()],
+                required: Some(2),
+                left: Some(1),
+            }),
             talk: Talk { notes: Some(5), resolved: Some(2) },
         };
         assert_eq!(parse_extras(answer, 2).unwrap(), [Some(some), None]);
         let refused = parse_extras(br#"{"errors": [{"message": "too complex"}]}"#, 1);
         assert!(refused.unwrap_err().contains("too complex"));
+    }
+
+    #[test]
+    fn a_field_the_server_does_not_know_is_left_out_of_the_next_query() {
+        // What GitLab CE 19.6 answers.
+        let refused = br#"{"errors": [
+            {"message": "Field 'approvalsRequired' doesn't exist on type 'MergeRequest'",
+             "path": ["query", "m0", "mergeRequest", "approvalsRequired"],
+             "extensions": {"code": "undefinedField", "typeName": "MergeRequest",
+                            "fieldName": "approvalsRequired"}},
+            {"message": "Field 'approvalsLeft' doesn't exist on type 'MergeRequest'",
+             "extensions": {"code": "undefinedField", "typeName": "MergeRequest",
+                            "fieldName": "approvalsLeft"}}]}"#;
+        let lacking = unknown_fields(refused);
+        assert_eq!(lacking, ["approvalsRequired", "approvalsLeft"]);
+        let query = extras_query([("a/b", 1)], &lacking).to_string();
+        assert!(!query.contains("approvalsRequired") && !query.contains("approvalsLeft"));
+        assert!(query.contains("approvedBy { nodes { username } }"), "{query}");
+
+        assert!(unknown_fields(br#"{"errors": [{"message": "too complex"}]}"#).is_empty());
+        assert!(unknown_fields(br#"{"data": {"m0": null}}"#).is_empty());
+        assert!(unknown_fields(b"<html>").is_empty());
+    }
+
+    #[test]
+    fn who_approved_is_unknown_unless_the_server_says() {
+        let of = |merge_request: Value| {
+            let body = json!({ "data": { "m0": { "mergeRequest": merge_request } } }).to_string();
+            parse_extras(body.as_bytes(), 1).unwrap().remove(0).unwrap().approvals
+        };
+        assert_eq!(of(json!({ "userNotesCount": 1 })), None);
+        assert_eq!(of(json!({ "approvedBy": null })), None);
+        let nobody = Approvals { approved_by: Vec::new(), required: None, left: None };
+        assert_eq!(of(json!({ "approvedBy": { "nodes": [] } })), Some(nobody));
     }
 
     #[test]

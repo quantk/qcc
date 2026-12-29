@@ -4,6 +4,7 @@
 
 import type {
   ChangeKind,
+  ReviewApprovals,
   ReviewDetail,
   ReviewGetResult,
   ReviewListResult,
@@ -31,6 +32,15 @@ export type ReviewTrouble = {
 
 export function reviewKey({ plugin, id }: ReviewRef): string {
   return `${plugin} ${id}`;
+}
+
+/**
+ * Changes whenever what is shown of the review may have: a server does not always count an
+ * approval as an update.
+ */
+export function stampOf({ updated_at, approvals }: ReviewSummary): string {
+  const { given, required, enough, by_me } = approvals ?? {};
+  return [updated_at, given, required, enough, by_me].join(" ");
 }
 
 export const entryKey = (entry: ReviewEntry): string => reviewKey({ plugin: entry.plugin, id: entry.review.id });
@@ -143,6 +153,16 @@ export function factsOf({ review }: ReviewEntry, now: number): string[] {
     case "other":
       return [`updated ${ago(review.updated_at, now)}`];
   }
+}
+
+export function approvalsLine({ given, required, enough, by_me: mine }: ReviewApprovals): string {
+  return [
+    required != null ? `${given} of ${plural(required, "approval")}` : plural(given, "approval"),
+    mine && "you approved",
+    required != null && given >= required && !enough && "a rule waits for somebody else's",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** The review thread opened for it, the newest if there are more. */
@@ -261,8 +281,8 @@ export type ReviewDetailState = {
   result: ReviewGetResult | null;
   error: string | null;
   loading: boolean;
-  /** `ReviewSummary.updated_at` it was asked for at, to ask again once the review moved on. */
-  seen: number | null;
+  /** The [stampOf] the review it was asked for at, to ask again once the review moved on. */
+  seen: string | null;
 };
 
 export type ReviewsState = {
@@ -316,8 +336,8 @@ export class ReviewsReader {
     }
   }
 
-  /** `seen`: when the review last changed, as the list has it; null asks only for one not read yet. */
-  async open(ref: ReviewRef, seen: number | null, again = false): Promise<void> {
+  /** `seen`: the [stampOf] the review in the list; null asks only for one not read yet. */
+  async open(ref: ReviewRef, seen: string | null, again = false): Promise<void> {
     const key = reviewKey(ref);
     const known = this.state.details.get(key) ?? NO_DETAIL;
     const current = known.result !== null && (seen === null || known.seen === seen);
@@ -326,7 +346,7 @@ export class ReviewsReader {
     put({ ...known, loading: true });
     try {
       const result = await this.calls.get(ref);
-      put({ result, error: null, loading: false, seen: seen ?? result.review.summary.updated_at });
+      put({ result, error: null, loading: false, seen: seen ?? stampOf(result.review.summary) });
     } catch (error) {
       put({ ...known, error: errorMessage(error), loading: false, seen });
     }

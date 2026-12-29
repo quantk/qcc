@@ -72,6 +72,12 @@ fn summary(summary: wit::ReviewSummary) -> ReviewSummary {
             wit::ReviewChecks::Failed => ReviewChecks::Failed,
             wit::ReviewChecks::Stopped => ReviewChecks::Stopped,
         }),
+        approvals: summary.approvals.map(|approvals| ReviewApprovals {
+            given: approvals.given,
+            required: approvals.required,
+            enough: approvals.enough,
+            by_me: approvals.by_me,
+        }),
         additions: summary.additions,
         deletions: summary.deletions,
         new_commits: summary.new_commits,
@@ -103,10 +109,6 @@ pub(super) fn detail(detail: wit::ReviewDetail) -> ReviewDetail {
         head: detail.head,
         state: state(detail.state),
         conflicts: detail.conflicts,
-        approvals: detail.approvals.map(|approvals| ReviewApprovals {
-            given: approvals.given,
-            required: approvals.required,
-        }),
         open_discussions: detail.open_discussions,
         files: detail
             .files

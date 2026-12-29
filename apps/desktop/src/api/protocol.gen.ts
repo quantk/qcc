@@ -2252,10 +2252,18 @@ export type ReviewAnswers = {
 	total: number,
 };
 
+/**  The people who approve of the change as it is now. */
 export type ReviewApprovals = {
 	given: number,
-	/**  Absent when the server sets no number. */
+	/**  Absent when the server sets no number or does not tell it. */
 	required?: number | null,
+	/**
+	 *  Whether the change counts as approved, by the server's own rules; without rules one
+	 *  approval is enough.
+	 */
+	enough: boolean,
+	/**  Whether the user is one of them. */
+	by_me?: boolean | null,
 };
 
 export type ReviewAskParams = {
@@ -2336,7 +2344,6 @@ export type ReviewDetail = {
 	state: ReviewState,
 	/**  Absent while the server has not worked it out. */
 	conflicts?: boolean | null,
-	approvals?: ReviewApprovals | null,
 	open_discussions?: number | null,
 	files: ReviewFile[],
 	/**  The server listed only some of the files. */
@@ -2597,6 +2604,8 @@ export type ReviewSummary = {
 	/**  Milliseconds since the Unix epoch. */
 	updated_at: number,
 	checks?: ReviewChecks | null,
+	/**  Absent when the server does not say, which is not the same as none. */
+	approvals?: ReviewApprovals | null,
 	/**  Lines, when the server says without being asked for the whole diff. */
 	additions?: number | null,
 	deletions?: number | null,

@@ -1,6 +1,7 @@
-import { ArrowRightIcon, CircleCheckIcon, CircleDashedIcon, CircleSlashIcon, CircleXIcon, ExternalLinkIcon } from "lucide-react";
+import { ArrowRightIcon, CircleCheckIcon, CircleDashedIcon, CircleSlashIcon, CircleXIcon, ExternalLinkIcon, ThumbsUpIcon } from "lucide-react";
 
-import type { ReviewChecks, ReviewSourceInfo } from "../../api/protocol.gen";
+import type { ReviewApprovals, ReviewChecks, ReviewSourceInfo } from "../../api/protocol.gen";
+import { approvalsLine } from "../../state/reviews";
 import { openExternal } from "../../ui/kit/openExternal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,9 +25,23 @@ const CHECKS = {
 export function ChecksMark({ checks, full = false }: { checks: ReviewChecks; full?: boolean }) {
   const { icon: Icon, word, tone } = CHECKS[checks];
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", tone)} title={`Checks ${word}`}>
+    <span className={cn("inline-flex items-center whitespace-nowrap", full ? "gap-2" : "gap-1", tone)} title={`Checks ${word}`}>
       <Icon aria-hidden className="size-3.5" />
       {full ? `Checks ${word}` : word}
+    </span>
+  );
+}
+
+export function ApprovalsMark({ approvals, full = false }: { approvals: ReviewApprovals; full?: boolean }) {
+  const { given, required, enough, by_me: mine } = approvals;
+  const line = approvalsLine(approvals);
+  return (
+    <span
+      className={cn("inline-flex items-center whitespace-nowrap", full ? "gap-2" : "gap-1", enough ? "text-success" : "text-muted-foreground")}
+      title={line}
+    >
+      <ThumbsUpIcon aria-hidden className="size-3.5" />
+      {full ? line : `${given}${required != null ? `/${required}` : ""}${mine ? " · you" : ""}`}
     </span>
   );
 }

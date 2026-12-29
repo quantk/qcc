@@ -1,15 +1,15 @@
-import { ArrowLeftIcon, CircleCheckIcon, FolderGit2Icon, GitMergeConflictIcon, LoaderCircleIcon, MessageSquareIcon, ThumbsUpIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, CircleCheckIcon, FolderGit2Icon, GitMergeConflictIcon, LoaderCircleIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import type { ReviewDetail, ReviewRef } from "../../api/protocol.gen";
 import { guessHome, tildePath } from "../../state/folders";
 import { usesProjects } from "../../state/reviewClones";
-import { NO_DETAIL, type ReviewEntry, placeMayChange, reviewKey, sizeOf, startBlocker, startPlace, threadOf } from "../../state/reviews";
+import { NO_DETAIL, type ReviewEntry, placeMayChange, reviewKey, sizeOf, stampOf, startBlocker, startPlace, threadOf } from "../../state/reviews";
 import { store, useApp } from "../../state/store";
 import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { AgentChip } from "../thread-controls/ModelSelect";
-import { Branches, ChecksMark, OpenOutside } from "./parts";
+import { ApprovalsMark, Branches, ChecksMark, OpenOutside } from "./parts";
 import { reviews, useReviewAgent, useReviews } from "./reader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ export function ReviewPreview({ at, entry, back }: { at: ReviewRef; entry: Revie
   const { result, error, loading } = useReviews().details.get(reviewKey(at)) ?? NO_DETAIL;
   const connected = useApp((state) => state.daemon.status === "connected");
   const service = useApp((state) => state.allPlugins.find((info) => info.id === plugin)?.review_source?.name);
-  const seen = entry?.review.updated_at ?? null;
+  const seen = entry ? stampOf(entry.review) : null;
   const useProjects = useApp((state) => usesProjects(state.settings?.settings));
   useEffect(() => {
     if (!connected) return;
@@ -78,7 +78,7 @@ export function ReviewPreview({ at, entry, back }: { at: ReviewRef; entry: Revie
 }
 
 function Details({ detail }: { detail: ReviewDetail }) {
-  const { summary, conflicts, approvals, open_discussions: open, files, files_cut: cut } = detail;
+  const { summary, conflicts, open_discussions: open, files, files_cut: cut } = detail;
   const size = sizeOf(detail);
   return (
     <>
@@ -93,11 +93,9 @@ function Details({ detail }: { detail: ReviewDetail }) {
             {conflicts ? `Conflicts with ${detail.target_branch}` : "No conflicts"}
           </Fact>
         )}
-        {approvals && (
-          <Fact icon={<ThumbsUpIcon />}>
-            {approvals.required != null
-              ? `${approvals.given} of ${plural(approvals.required, "approval")}`
-              : plural(approvals.given, "approval")}
+        {summary.approvals && (
+          <Fact>
+            <ApprovalsMark approvals={summary.approvals} full />
           </Fact>
         )}
         {open != null && <Fact icon={<MessageSquareIcon />}>{plural(open, "open discussion")}</Fact>}

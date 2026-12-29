@@ -136,6 +136,9 @@ pub struct ReviewSummary {
     pub updated_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks: Option<ReviewChecks>,
+    /// Absent when the server does not say, which is not the same as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<ReviewApprovals>,
     /// Lines, when the server says without being asked for the whole diff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additions: Option<u32>,
@@ -151,12 +154,19 @@ pub struct ReviewSummary {
     pub verdict: Option<ReviewVerdict>,
 }
 
+/// The people who approve of the change as it is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ReviewApprovals {
     pub given: u32,
-    /// Absent when the server sets no number.
+    /// Absent when the server sets no number or does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required: Option<u32>,
+    /// Whether the change counts as approved, by the server's own rules; without rules one
+    /// approval is enough.
+    pub enough: bool,
+    /// Whether the user is one of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_me: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -186,8 +196,6 @@ pub struct ReviewDetail {
     /// Absent while the server has not worked it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflicts: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approvals: Option<ReviewApprovals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_discussions: Option<u32>,
     pub files: Vec<ReviewFile>,

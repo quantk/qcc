@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ReviewDetail, ReviewRepository, ReviewListResult, ReviewStanding, ReviewSummary, Thread } from "../api/protocol.gen";
 import {
   ReviewsReader,
+  approvalsLine,
   badgeLabel,
   entriesOf,
   factsOf,
@@ -15,6 +16,7 @@ import {
   notesOf,
   reviewTree,
   placeMayChange,
+  stampOf,
   startBlocker,
   startPlace,
   threadOf,
@@ -91,6 +93,14 @@ describe("a row", () => {
     );
     expect(facts(review("1", "changedSinceReview"))).toBe("updated 1h ago");
     expect(facts(review("1", "waitingForAuthor", { verdict: "changesRequested" }))).toBe("you asked for changes");
+  });
+
+  it("says how many approve, whether the user does, and why that is not enough", () => {
+    const line = (given: number, required: number | null, enough: boolean, by_me = false) => approvalsLine({ given, required, enough, by_me });
+    expect(line(0, null, false)).toBe("0 approvals");
+    expect(line(1, null, true, true)).toBe("1 approval · you approved");
+    expect(line(1, 2, false)).toBe("1 of 2 approvals");
+    expect(line(2, 2, false)).toBe("2 of 2 approvals · a rule waits for somebody else's");
   });
 
   it("is found by the words it shows, and a link is not a filter", () => {
@@ -224,13 +234,21 @@ describe("the reader", () => {
       },
     });
     const ref = { plugin: "forge", id: "1" };
-    await reader.open(ref, 5);
-    await reader.open(ref, 5);
+    await reader.open(ref, "5");
+    await reader.open(ref, "5");
     await reader.open(ref, null);
     expect(asked).toBe(1);
-    await reader.open(ref, 6);
+    await reader.open(ref, "6");
     expect(asked).toBe(2);
-    await reader.open(ref, 6, true);
+    await reader.open(ref, "6", true);
     expect(asked).toBe(3);
+  });
+
+  it("takes an approval for a change though the time of the update stays", () => {
+    const stamp = (more: Partial<ReviewSummary>) => stampOf(review("1", "waitingForMe", more));
+    const none = { given: 0, required: 1, enough: false, by_me: false };
+    const stamps = [{}, { approvals: none }, { approvals: { given: 1, required: 1, enough: true, by_me: true } }].map(stamp);
+    expect(new Set(stamps).size).toBe(3);
+    expect(stamp({ approvals: { ...none } })).toBe(stamps[1]);
   });
 });

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use qcc_domain::{
     ChangeKind, ReviewApprovals, ReviewChecks, ReviewDetail, ReviewList, ReviewProblemKind,
-    ReviewScope, ReviewStanding, ReviewState,
+    ReviewScope, ReviewStanding, ReviewState, ReviewVerdict,
 };
 use qcc_plugin_host::{Outcome, PluginRequest, ReviewRequest};
 use qcc_plugin_testkit::{Bench, HttpReply, HttpRequest, SecretValue, ThreadsAnswer, ThreadsCall};
@@ -41,7 +41,10 @@ fn work(request: &HttpRequest) -> Result<HttpReply, String> {
         assert_eq!(request.method, "POST");
         return ok(&json!({ "data": {
             "m0": { "mergeRequest": { "diffStatsSummary": { "additions": 64, "deletions": 31 },
-                                      "headPipeline": { "status": "SUCCESS" } } },
+                                      "headPipeline": { "status": "SUCCESS" },
+                                      "approvedBy": { "nodes": [{ "username": "alice" },
+                                                                { "username": "me" }] },
+                                      "approvalsRequired": 2, "approvalsLeft": 1 } },
             "m1": null,
         }}));
     }
@@ -156,6 +159,11 @@ fn reviews_are_grouped_by_whose_move_it_is_and_one_server_without_a_token_hides_
     assert_eq!(first.id, format!("{WORK}/shop/shop-api!128"));
     assert_eq!((first.additions, first.deletions), (Some(64), Some(31)));
     assert_eq!(first.checks, Some(ReviewChecks::Passed));
+    // Two approve, but a rule waits for somebody else.
+    let approvals =
+        ReviewApprovals { given: 2, required: Some(2), enough: false, by_me: Some(true) };
+    assert_eq!(first.approvals, Some(approvals));
+    assert_eq!(second.approvals, None, "the server does not have it");
     assert!(first.asked_at.is_some());
     assert_eq!(second.new_commits, Some(2));
     let answers = second.answers.unwrap();
@@ -214,6 +222,127 @@ fn discussions_are_read_again_when_only_the_head_or_their_counts_changed() {
     state.lock().unwrap().0 = "5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081";
     // GitLab's note of the new commits may come a moment after the commits.
     assert_eq!((read(), read(), read()), (1, 1, 0), "commits were pushed");
+}
+
+/// Neither changes `updated_at`, the head or the number of comments.
+#[test]
+fn an_approval_and_its_withdrawal_are_seen_though_nothing_else_changed() {
+    let notes = Arc::new(Mutex::new(Vec::<&str>::new()));
+    let server = notes.clone();
+    let bench = bench(Arc::new(move |request: &HttpRequest| {
+        let notes = server.lock().unwrap();
+        if request.url.ends_with("/api/graphql") {
+            let by: Vec<Value> = match notes.last() {
+                Some(&"approved this merge request") => vec![json!({ "username": "me" })],
+                _ => Vec::new(),
+            };
+            let of = |by: &[Value]| {
+                json!({ "mergeRequest": {
+                    "userNotesCount": 5, "resolvedDiscussionsCount": 1,
+                    "approvedBy": { "nodes": by }, "approvalsRequired": 1,
+                    "approvalsLeft": 1 - by.len(),
+                }})
+            };
+            return ok(&json!({ "data": { "m0": of(&[]), "m1": of(&by) } }));
+        }
+        if request.url.contains("/90/discussions") {
+            let notes = notes.iter().enumerate().map(|(at, body)| {
+                json!({ "notes": [{
+                    "author": { "username": "me" }, "system": true, "body": body,
+                    "created_at": format!("2026-12-20T10:00:0{at}Z"),
+                }]})
+            });
+            return ok(&notes.collect());
+        }
+        work(request)
+    }));
+    let read = || {
+        let list = involving_me(&bench);
+        let review = list.reviews.iter().find(|review| review.label == "!90").unwrap();
+        let approvals = review.approvals.unwrap();
+        assert_eq!(approvals.enough, approvals.given == 1);
+        (approvals.by_me.unwrap(), review.standing, review.verdict)
+    };
+    let waiting = (false, ReviewStanding::WaitingForMe, None);
+    assert_eq!(read(), waiting);
+
+    let approved = (true, ReviewStanding::WaitingForAuthor, Some(ReviewVerdict::Approved));
+    notes.lock().unwrap().push("approved this merge request");
+    assert_eq!((read(), read()), (approved, approved));
+    bench.take_requests();
+    assert_eq!(read(), approved);
+    let again = bench.take_requests();
+    assert!(!again.iter().any(|request| request.url.contains("discussions")), "{again:#?}");
+
+    notes.lock().unwrap().push("unapproved this merge request");
+    assert_eq!((read(), read()), (waiting, waiting));
+}
+
+/// GitLab refuses the whole query for one field it does not know.
+#[test]
+fn a_server_without_approval_rules_is_asked_without_them() {
+    let bench = bench(Arc::new(|request: &HttpRequest| {
+        if !request.url.ends_with("/api/graphql") {
+            return work(request);
+        }
+        let query = String::from_utf8(request.body.clone().unwrap()).unwrap();
+        let refused: Vec<Value> = ["approvalsRequired", "approvalsLeft"]
+            .into_iter()
+            .filter(|field| query.contains(field))
+            .map(|field| {
+                json!({
+                    "message": format!("Field '{field}' doesn't exist on type 'MergeRequest'"),
+                    "extensions": { "code": "undefinedField", "typeName": "MergeRequest",
+                                    "fieldName": field },
+                })
+            })
+            .collect();
+        if !refused.is_empty() {
+            return ok(&json!({ "errors": refused }));
+        }
+        let one = |by: Value| {
+            json!({ "mergeRequest": {
+                "headPipeline": { "status": "FAILED" }, "approvedBy": { "nodes": by },
+            }})
+        };
+        ok(&json!({ "data": { "m0": one(json!([{ "username": "bob" }])), "m1": one(json!([])) } }))
+    }));
+    let queries = || {
+        let requests = bench.take_requests();
+        requests.iter().filter(|request| request.url.ends_with("/api/graphql")).count()
+    };
+    let list = involving_me(&bench);
+    let first = &list.reviews[0];
+    assert_eq!(first.checks, Some(ReviewChecks::Failed), "the rest is there");
+    let by_bob = ReviewApprovals { given: 1, required: None, enough: true, by_me: Some(false) };
+    assert_eq!(first.approvals, Some(by_bob));
+    let nobody = ReviewApprovals { given: 0, enough: false, ..by_bob };
+    assert_eq!(list.reviews[1].approvals, Some(nobody));
+    assert_eq!(list.servers[1].problem, None);
+
+    let first_time = queries();
+    involving_me(&bench);
+    assert_eq!(queries() * 2, first_time, "what it does not know is asked for once");
+}
+
+#[test]
+fn approvals_a_server_does_not_tell_are_unknown_and_not_missing() {
+    let bench = bench(Arc::new(|request: &HttpRequest| {
+        if !request.url.ends_with("/api/graphql") {
+            return work(request);
+        }
+        let query = String::from_utf8(request.body.clone().unwrap()).unwrap();
+        if query.contains("approvedBy") {
+            return ok(&json!({ "errors": [{ "message": "?", "extensions": {
+                "code": "undefinedField", "typeName": "MergeRequest", "fieldName": "approvedBy",
+            }}]}));
+        }
+        let one = json!({ "mergeRequest": { "headPipeline": { "status": "SUCCESS" } } });
+        ok(&json!({ "data": { "m0": one, "m1": one } }))
+    }));
+    let list = involving_me(&bench);
+    assert_eq!(list.reviews[0].checks, Some(ReviewChecks::Passed));
+    assert!(list.reviews.iter().all(|review| review.approvals.is_none()));
 }
 
 #[test]
@@ -280,7 +409,10 @@ fn one_merge_request_with_its_files_and_the_way_to_its_commits() {
     assert_eq!(detail.summary.label, "!128");
     assert_eq!(detail.summary.standing, ReviewStanding::WaitingForMe);
     assert_eq!(detail.state, ReviewState::Open);
-    assert_eq!(detail.approvals, Some(ReviewApprovals { given: 1, required: Some(2) }));
+    // The answer about this one alone goes before that of the list.
+    let approvals =
+        ReviewApprovals { given: 1, required: Some(2), enough: false, by_me: Some(false) };
+    assert_eq!(detail.summary.approvals, Some(approvals));
     assert_eq!((detail.conflicts, detail.open_discussions), (Some(false), Some(0)));
     let files: Vec<_> = detail
         .files

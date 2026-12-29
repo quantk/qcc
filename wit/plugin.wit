@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.26.0;
+package qcc:plugin@0.27.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1741,6 +1741,7 @@ interface types {
     /// Milliseconds since the Unix epoch.
     updated-at: u64,
     checks: option<review-checks>,
+    approvals: option<review-approvals>,
     additions: option<u32>,
     deletions: option<u32>,
     /// Commits pushed since the user's review.
@@ -1751,10 +1752,16 @@ interface types {
     verdict: option<review-verdict>,
   }
 
+  /// The people who approve of the change as it is now.
   record review-approvals {
     given: u32,
-    /// Absent when the server sets no number.
+    /// Absent when the server sets no number or does not tell it.
     required: option<u32>,
+    /// Whether the change counts as approved: what the server says of its own rules, which
+    /// a number alone may not meet. Without rules one approval is enough.
+    enough: bool,
+    /// Whether the user is one of them.
+    by-me: option<bool>,
   }
 
   record review-file {
@@ -1778,7 +1785,6 @@ interface types {
     state: review-state,
     /// Absent while the server has not worked it out.
     conflicts: option<bool>,
-    approvals: option<review-approvals>,
     open-discussions: option<u32>,
     files: list<review-file>,
     /// `files` are only some of them.

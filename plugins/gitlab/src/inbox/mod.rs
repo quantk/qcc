@@ -50,6 +50,8 @@ pub struct Inbox {
     readings: HashMap<String, Known>,
     /// Where each project is cloned from, by its URL: servers hardly ever change that.
     addresses: HashMap<String, Vec<String>>,
+    /// Fields each server does not know, by its URL.
+    lacking: HashMap<String, Vec<&'static str>>,
 }
 
 /// The repositories asked about, or `None` for what involves the user.
@@ -61,8 +63,10 @@ struct Known {
     /// GitLab does not always count a push as an update.
     head: Option<String>,
     talk: Option<Talk>,
-    /// Read when the head was already known. GitLab writes its note of new commits a moment
-    /// after they are there, so the first reading of a new head may lack it.
+    /// Whether `me` approves of it: that is no update for GitLab either.
+    approved: Option<bool>,
+    /// Read when the head and the approval were already known. GitLab writes its notes of
+    /// new commits and of approvals a moment after them, so the first reading may lack them.
     settled: bool,
     reading: Reading,
 }
@@ -157,6 +161,8 @@ struct Server {
     /// Repositories the token does not see.
     unseen: Vec<String>,
     cut: bool,
+    /// Fields it does not know.
+    lacking: Vec<&'static str>,
 }
 
 #[derive(Default)]
@@ -258,6 +264,22 @@ fn http_server(instance: &Instance) -> Option<String> {
     Some(server.split('/').next().unwrap_or(server).to_owned())
 }
 
+fn review_approvals(approvals: &requests::Approvals, me: Option<&str>) -> ReviewApprovals {
+    let given = u32::try_from(approvals.approved_by.len()).unwrap_or(u32::MAX);
+    let required = approvals.required.filter(|required| *required > 0);
+    ReviewApprovals {
+        given,
+        required,
+        // Two approvals are not enough when a rule waits for somebody else's.
+        enough: match (required, approvals.left) {
+            (Some(_), Some(left)) => left == 0,
+            (Some(required), None) => given >= required,
+            (None, _) => given > 0,
+        },
+        by_me: me.map(|me| approvals.approved_by.iter().any(|name| name == me)),
+    }
+}
+
 impl Server {
     fn new(instance: Instance, listings: Vec<Listing>) -> Self {
         Self {
@@ -270,6 +292,7 @@ impl Server {
             lost: Vec::new(),
             unseen: Vec::new(),
             cut: false,
+            lacking: Vec::new(),
         }
     }
 
@@ -340,8 +363,8 @@ impl Server {
         };
         if let Step::Extras(from, to) = step {
             let of = self.items[*from..*to].iter().filter_map(|item| item.request.as_ref());
-            let query =
-                api::extras_query(of.map(|request| (request.project.as_str(), request.iid)));
+            let of = of.map(|request| (request.project.as_str(), request.iid));
+            let query = api::extras_query(of, &self.lacking);
             request.method = "POST".into();
             request.body = Some(query.to_string().into_bytes());
             headers.push(("Content-Type".into(), "application/json".into()));
@@ -373,8 +396,15 @@ impl Server {
         })
     }
 
+    /// Whether the user approves of `item`, as far as the server said.
+    fn approved(&self, item: &Item) -> Option<bool> {
+        let approvals = item.extras.as_ref()?.approvals.as_ref()?;
+        Some(approvals.approved_by.contains(self.me.as_ref()?))
+    }
+
     fn summary(&self, item: &Item, reading: Option<Reading>) -> Option<ReviewSummary> {
         let request = item.request.as_ref()?;
+        let extras = item.extras.as_ref();
         let me = self.me.as_deref();
         let standing = if me == Some(request.author.as_str()) {
             ReviewStanding::Mine
@@ -398,9 +428,12 @@ impl Server {
             standing,
             asked_at: reading.and_then(|reading| reading.asked_at),
             updated_at: request.updated_at,
-            checks: item.extras.map_or(request.checks, |extras| extras.checks),
-            additions: item.extras.and_then(|extras| extras.additions),
-            deletions: item.extras.and_then(|extras| extras.deletions),
+            checks: extras.map_or(request.checks, |extras| extras.checks),
+            approvals: extras
+                .and_then(|extras| extras.approvals.as_ref())
+                .map(|approvals| review_approvals(approvals, me)),
+            additions: extras.and_then(|extras| extras.additions),
+            deletions: extras.and_then(|extras| extras.deletions),
             new_commits: reading.and_then(|reading| reading.new_commits).filter(|count| *count > 0),
             answers: reading.and_then(|reading| reading.answers),
             verdict: reading.and_then(|reading| reading.verdict),
@@ -542,6 +575,7 @@ impl Inbox {
 
     pub fn forget(&mut self) {
         self.addresses.clear();
+        self.lacking.clear();
         self.lists.clear();
         self.readings.clear();
     }
@@ -558,6 +592,7 @@ impl Inbox {
         let mut job = Job { pending: 0, deadline: None, servers, asked };
         let mut unasked = vec![false; job.servers.len()];
         for (at, server) in job.servers.iter_mut().enumerate() {
+            server.lacking = self.lacking.get(&server.instance.url).cloned().unwrap_or_default();
             match token_of(&server.instance) {
                 Ok(token) => server.token = token,
                 Err(problem) => {
@@ -711,7 +746,7 @@ impl Inbox {
 
     /// What an answer says goes into the job; gives back what to ask next.
     fn took(&mut self, call: &Call, reply: &HttpReply) -> Result<Vec<Step>, String> {
-        let Self { jobs, readings, addresses, .. } = self;
+        let Self { jobs, readings, addresses, lacking, .. } = self;
         let Some(job) = jobs.get_mut(&call.job) else { return Ok(Vec::new()) };
         let server = &mut job.servers[call.server];
         let more = tracker::header(&reply.headers, "x-next-page")
@@ -741,19 +776,31 @@ impl Inbox {
                 Ok(next.then(|| Step::Discussions(*at, page + 1)).into_iter().collect())
             }
             Step::Extras(from, to) => {
+                let unknown = api::unknown_fields(&reply.body);
+                if !unknown.is_empty() {
+                    server.lacking.extend(unknown);
+                    server.lacking.sort_unstable();
+                    server.lacking.dedup();
+                    lacking.insert(server.instance.url.clone(), server.lacking.clone());
+                    return Ok(vec![call.step.clone()]);
+                }
                 let extras = api::parse_extras(&reply.body, to - from)?;
                 let mut steps = Vec::new();
                 for (at, extras) in (*from..*to).zip(extras) {
-                    let item = &mut server.items[at];
-                    item.extras = extras;
+                    server.items[at].extras = extras;
+                    let item = &server.items[at];
                     let (Some(_), Some(extras), Some(request)) =
-                        (item.reading, extras, &item.request)
+                        (item.reading, &item.extras, &item.request)
                     else {
                         continue;
                     };
                     let id = id_of(&server.instance, &request.project, request.iid);
-                    if readings.get(&id).is_none_or(|known| known.talk != Some(extras.talk)) {
-                        item.reading = None;
+                    let approved = server.approved(item);
+                    let same = readings.get(&id).is_some_and(|known| {
+                        known.talk == Some(extras.talk) && known.approved == approved
+                    });
+                    if !same {
+                        server.items[at].reading = None;
                         steps.extend([Step::Reviewers(at), Step::Discussions(at, 1)]);
                     }
                 }
@@ -866,15 +913,21 @@ impl Inbox {
                 let reading = server.standing_of(item, self.readings.get(&id));
                 if let (Some(reading), Some(me), false) = (reading, &server.me, item.unread) {
                     let before = self.readings.get(&id);
+                    let approved =
+                        server.approved(item).or(before.and_then(|known| known.approved));
                     let known = Known {
                         me: me.clone(),
                         updated_at: request.updated_at,
                         head: request.head.clone(),
                         talk: item
                             .extras
+                            .as_ref()
                             .map(|extras| extras.talk)
                             .or(before.and_then(|known| known.talk)),
-                        settled: before.is_none_or(|known| known.head == request.head),
+                        approved,
+                        settled: before.is_none_or(|known| {
+                            known.head == request.head && known.approved == approved
+                        }),
                         reading,
                     };
                     self.readings.insert(id, known);
@@ -971,6 +1024,9 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
             deletions: count(file.removed).filter(|_| !file.withheld),
         })
         .collect();
+    if let Some(approvals) = &one.approvals {
+        summary.approvals = Some(review_approvals(approvals, server.me.as_deref()));
+    }
     if !one.files_cut {
         // `None` when any file has no count, a binary one too: a sum would be too small.
         let sum = |lines: fn(&ReviewFile) -> Option<u32>| files.iter().map(lines).sum();
@@ -998,10 +1054,6 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
         head: head.clone(),
         state: request.state,
         conflicts: request.conflicts,
-        approvals: one.approvals.map(|approvals| ReviewApprovals {
-            given: u32::try_from(approvals.approved_by.len()).unwrap_or(u32::MAX),
-            required: approvals.required.filter(|required| *required > 0),
-        }),
         open_discussions: count(open).filter(|_| !item.unread),
         files,
         files_cut: one.files_cut,

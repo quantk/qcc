@@ -347,13 +347,16 @@ and the app know nothing of the host: the plugin gives its name and a mark of tw
 - `Reviews::list` answers a `ReviewQuery`: those that involve the user, or every open one of the
   repositories named by their keys (`gitlab.com/group/project`: host and path in lowercase without
   `.git`, whatever the scheme, user and port). Each `ReviewSummary` says whose move it is
-  (`standing`). A server that fails is told in its `ReviewServer`, as `setup` when the user has to fix
-  it (a token) and `trouble` otherwise, and the others' reviews are there all the same.
-- `Reviews::get` answers with all about one, by the id of its summary: branches, checks, conflicts,
-  approvals, files, `fetch`, the way to its commits, and `addresses`, where the repository can be
-  cloned from, by `ssh` or `https`, without credentials. If the user's settings name the server with
-  `http://`, put its `host:port` in `http_server`: `http` addresses are taken on that server alone.
-  Fill it from the settings, never from an answer.
+  (`standing`) and who approves of it (`approvals`): how many, how many are needed, whether that is
+  `enough` by the server's own rules and whether the user is among them. What the server does not tell
+  is left out: absent approvals are unknown, not none. A server that fails is told in its
+  `ReviewServer`, as `setup` when the user has to fix it (a token) and `trouble` otherwise, and the
+  others' reviews are there all the same.
+- `Reviews::get` answers with all about one, by the id of its summary: branches, conflicts, files,
+  `fetch`, the way to its commits, and `addresses`, where the repository can be cloned from, by `ssh`
+  or `https`, without credentials. If the user's settings name the server with `http://`, put its
+  `host:port` in `http_server`: `http` addresses are taken on that server alone. Fill it from the
+  settings, never from an answer.
 - `Reviews::find` tells which review a link points to, or none.
 - `Reviews::states` tells which of the given reviews are open, merged or closed, so that the daemon can
   clean up after those that are over. Leave out what the server did not say: what is left out is kept.

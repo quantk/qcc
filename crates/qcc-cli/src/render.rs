@@ -6,8 +6,9 @@ use qcc_client::protocol::methods::{
 use qcc_domain::{
     AgentWait, Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState,
     EventPayload, InteractionId, InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus,
-    McpState, PermissionMode, ProviderLimits, Question, SettingKind, SubAgent, Thread, ThreadEvent,
-    ThreadId, ThreadReview, ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
+    McpState, PermissionMode, ProviderLimits, Question, ReviewState, SettingKind, SubAgent, Thread,
+    ThreadEvent, ThreadId, ThreadReview, ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus,
+    WaitKind,
 };
 
 use crate::thread::RunningTask;
@@ -811,6 +812,12 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             0 => "(the pre-review found nothing)".to_owned(),
             1 => "(the pre-review found 1 thing to look at)".to_owned(),
             count => format!("(the pre-review found {count} things to look at)"),
+        },
+        EventPayload::EnvironmentCloning => "(cloning the repository)".to_owned(),
+        EventPayload::ReviewEnded { ended } => match ended.as_ref().map(|ended| ended.state) {
+            Some(ReviewState::Merged) => "(the change is merged)".to_owned(),
+            Some(ReviewState::Closed) => "(the change is closed)".to_owned(),
+            Some(ReviewState::Open) | None => "(the change is open again)".to_owned(),
         },
         // The failure follows as a provider error, in full.
         EventPayload::EnvironmentFailed { .. }

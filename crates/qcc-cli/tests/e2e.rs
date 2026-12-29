@@ -60,6 +60,8 @@ struct Daemon {
     /// directory work in a scratch folder rather than in this repository (whose
     /// checkout their environment would save checkpoints of).
     work: PathBuf,
+    /// The time cleaning up after reviews goes by.
+    clock: qcc_daemon::Clock,
 }
 
 impl Daemon {
@@ -81,6 +83,7 @@ impl Daemon {
         terminal_shell: PathBuf,
         ready_within: Option<Duration>,
     ) -> Result<Self, String> {
+        let clock = qcc_daemon::Clock::default();
         let config = qcc_daemon::Config {
             data_dir: data_dir.to_path_buf(),
             socket: data_dir.join("qccd.sock"),
@@ -92,6 +95,7 @@ impl Daemon {
             terminal_shell: Some(terminal_shell),
             isolation: None,
             push_endpoints: qcc_daemon::PushEndpoints::Anywhere,
+            clock: clock.clone(),
         };
         let socket = config.socket.clone();
         let work = data_dir.join("work");
@@ -115,7 +119,9 @@ impl Daemon {
             None => ready_rx.recv().map_err(RecvTimeoutError::from),
         };
         match ready {
-            Ok(()) => Ok(Self { shutdown: Some(shutdown), thread: Some(thread), socket, work }),
+            Ok(()) => {
+                Ok(Self { shutdown: Some(shutdown), thread: Some(thread), socket, work, clock })
+            }
             Err(RecvTimeoutError::Timeout) => Err("not ready in time".to_owned()),
             // The sender is gone, so the daemon is over.
             Err(RecvTimeoutError::Disconnected) => Err(match thread.join() {
@@ -1126,6 +1132,7 @@ fn plugins_and_daemon_are_listed() {
         terminal_shell: None,
         isolation: None,
         push_endpoints: qcc_daemon::PushEndpoints::Anywhere,
+        clock: Default::default(),
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let second = runtime.block_on(qcc_daemon::serve(config, || {}, std::future::pending()));
@@ -7695,12 +7702,20 @@ mod reviews {
 
     const PATH: &str = "shop/shop-api";
 
-    /// A GitLab on this computer with one merge request, `!128`, from a fork.
+    /// A GitLab on this computer with one merge request, `!128`, from a fork, and a second
+    /// one, `!129`, of the same commits.
     struct GitLab {
         url: String,
-        change: Arc<Mutex<Value>>,
+        served: Arc<Mutex<Served>>,
         /// Serves until the test is over.
         _runtime: tokio::runtime::Runtime,
+    }
+
+    struct Served {
+        changes: [Value; 2],
+        /// What it tells of the project itself; nothing when null.
+        project: Value,
+        down: bool,
     }
 
     impl GitLab {
@@ -7715,29 +7730,43 @@ mod reviews {
                 .unwrap();
             let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
-            let change = json!({
-                "iid": 128, "title": "Retry webhooks", "description": "With backoff.",
+            let change = |iid: u32| {
+                json!({
+                "iid": iid, "title": "Retry webhooks", "description": "With backoff.",
                 "state": "opened", "author": { "username": "alice" },
                 "reviewers": [{ "username": "me" }],
                 "updated_at": "2026-12-03T10:05:00.000Z", "sha": head,
                 "source_branch": "main", "target_branch": "main",
-                "references": { "full": format!("{PATH}!128") },
-                "web_url": format!("{url}/{PATH}/-/merge_requests/128"),
-            });
-            let change = Arc::new(Mutex::new(change));
-            let served = change.clone();
+                "references": { "full": format!("{PATH}!{iid}") },
+                "web_url": format!("{url}/{PATH}/-/merge_requests/{iid}"),
+                })
+            };
+            let served =
+                Served { changes: [change(128), change(129)], project: Value::Null, down: false };
+            let served = Arc::new(Mutex::new(served));
+            let answers = served.clone();
             let answer = move |request: Request| {
-                let change = served.lock().unwrap().clone();
-                let one = "/api/v4/projects/shop%2Fshop-api/merge_requests/128";
+                let served = answers.lock().unwrap();
+                let project = "/api/v4/projects/shop%2Fshop-api";
+                let all = format!("{project}/merge_requests");
+                let path = request.uri().path();
+                let of = |iid| path.starts_with(&format!("{all}/{iid}"));
+                let change = served.changes[usize::from(of(129))].clone();
+                let one = format!("{all}/{}", change["iid"]);
                 let asked = request.uri().query().unwrap_or_default();
-                let body = match request.uri().path() {
+                let body = match path {
+                    _ if served.down => None,
+                    path if path == project => {
+                        Some(served.project.clone()).filter(|project| !project.is_null())
+                    }
+                    path if path == all => Some(json!(served.changes)),
                     "/api/v4/user" => Some(json!({ "username": "me" })),
                     "/api/v4/merge_requests" if asked.contains("reviewer_username=me") => {
                         Some(json!([change]))
                     }
                     "/api/v4/merge_requests" => Some(json!([])),
                     path if path == one => Some(change),
-                    path => match path.strip_prefix(one) {
+                    path => match path.strip_prefix(&one) {
                         Some("/diffs" | "/discussions" | "/reviewers") => Some(json!([])),
                         _ => None,
                     },
@@ -7749,11 +7778,11 @@ mod reviews {
             };
             let app = axum::Router::new().fallback(answer);
             runtime.spawn(async move { axum::serve(listener, app).await });
-            Self { url, change, _runtime: runtime }
+            Self { url, served, _runtime: runtime }
         }
 
         fn set(&self, field: &str, value: &str) {
-            self.change.lock().unwrap()[field] = value.into();
+            self.served.lock().unwrap().changes[0][field] = value.into();
         }
 
         fn id(&self) -> String {
@@ -7894,7 +7923,7 @@ mod reviews {
         assert_eq!(found["found"], json!({ "plugin": "gitlab", "id": gitlab.id() }));
 
         let refused = start(&daemon, &gitlab).unwrap_err();
-        assert!(refused.contains("No qcc project has a folder with shop/shop-api"), "{refused}");
+        assert!(refused.contains("shop/shop-api cannot be cloned"), "{refused}");
         add_project(&daemon, &repositories.checkout);
 
         let thread = start(&daemon, &gitlab).unwrap();
@@ -8727,5 +8756,648 @@ mod reviews {
         let long = "x".repeat(20_001);
         assert!(!daemon.qcc(&["settings", "reviews", "--prompt", &long]).ok);
         daemon.stop();
+    }
+
+    /// Repositories no project has: cloned by qcc and cleaned up again.
+    mod clones {
+        use super::*;
+
+        const HTTPS: &str = "https://gitlab.test/shop/shop-api.git";
+        const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+        const TOKEN: &str = "glpat-0123456789";
+
+        /// The user's git: it reaches the GitLab's repository by https, never by ssh, and
+        /// writes down what it is run with. A clone waits for as long as `hold` is there.
+        struct Bench {
+            dir: tempfile::TempDir,
+            gitlab: GitLab,
+            repositories: Repositories,
+        }
+
+        impl Bench {
+            fn new() -> Self {
+                let dir = tempfile::tempdir().unwrap();
+                let repositories = Repositories::make(dir.path());
+                let server = &repositories.server;
+                git(server, &["update-ref", "refs/merge-requests/129/head", &repositories.head]);
+                let gitlab = GitLab::start(&repositories.head);
+                let bench = Self { dir, gitlab, repositories };
+                bench.addresses(&["git@gitlab.test:shop/shop-api.git", HTTPS]);
+                bench.allow(true);
+                let at = bench.path("");
+                let at = at.display();
+                for name in ["git", "bash"] {
+                    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                        .map(|dir| dir.join(name))
+                        .find(|path| path.is_file())
+                        .unwrap();
+                    // The scripts bash is given run the git beside it.
+                    let first = match name {
+                        "git" => {
+                            "case \" $* \" in *' fetch '*' --tags '*)\necho >>\"$at/clones\"\n\
+                             while [ -e \"$at/hold\" ]; do sleep 0.02; done;;\nesac"
+                        }
+                        _ => "export PATH=\"$at/bin:$PATH\"",
+                    };
+                    let script = format!(
+                        "#!/bin/sh\nat='{at}'\nexport GIT_CONFIG_GLOBAL=\"$at/gitconfig\"\n\
+                         {{ echo \"$0 $*\"; env; }} >>\"$at/log\"\n{first}\nexec {} \"$@\"\n",
+                        real.display()
+                    );
+                    bench.program(name, &script);
+                }
+                let refuse = "#!/bin/sh\necho 'Permission denied (publickey).' >&2; exit 255\n";
+                bench.program("ssh", refuse);
+                bench
+            }
+
+            fn path(&self, name: &str) -> PathBuf {
+                self.dir.path().canonicalize().unwrap().join(name)
+            }
+
+            fn program(&self, name: &str, script: &str) {
+                std::fs::create_dir_all(self.path("bin")).unwrap();
+                let path = self.path("bin").join(name);
+                write(path.clone(), script);
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+
+            /// Whether the user's git gets to the server.
+            fn allow(&self, access: bool) {
+                let from = if access { HTTPS } else { "https://elsewhere.test/" };
+                let config = format!(
+                    "[url \"{}\"]\n insteadOf = {from}\n[url \"https://127.0.0.1:1/\"]\n \
+                     insteadOf = https://gitlab.test/\n[core]\n sshCommand = {}\n",
+                    self.repositories.server.display(),
+                    self.path("bin/ssh").display()
+                );
+                write(self.path("gitconfig"), &config);
+            }
+
+            fn addresses(&self, addresses: &[&str; 2]) {
+                self.gitlab.served.lock().unwrap().project =
+                    json!({ "ssh_url_to_repo": addresses[0], "http_url_to_repo": addresses[1] });
+            }
+
+            fn start(&self) -> Daemon {
+                let daemon = Daemon::start(&self.path("data"));
+                for name in ["git", "bash"] {
+                    let program = self.path("bin").join(name);
+                    let args = ["settings", "program", name, program.to_str().unwrap()];
+                    assert!(daemon.qcc(&args).ok);
+                }
+                let set = daemon.qcc(&["plugin", "set", "gitlab", "instances", &self.gitlab.url]);
+                assert!(set.ok, "{}", set.stderr);
+                let secret = ["secret", "set", "--global", "GITLAB_TOKEN"];
+                assert_eq!(run_qcc(&daemon, &secret, &[], &format!("{TOKEN}\n")).code, 0);
+                daemon
+            }
+
+            fn again(&self, daemon: Daemon) -> Daemon {
+                daemon.stop();
+                Daemon::start(&self.path("data"))
+            }
+
+            fn id(&self, iid: u32) -> String {
+                format!("{}/{PATH}!{iid}", self.gitlab.url)
+            }
+
+            fn review(&self, daemon: &Daemon, iid: u32) -> Result<String, String> {
+                let params = json!({ "plugin": "gitlab", "id": self.id(iid), "provider": "echo" });
+                let started = call(daemon, "review.start", params)?;
+                Ok(started["thread"]["id"].as_str().unwrap().to_owned())
+            }
+
+            fn opened(&self, daemon: &Daemon, iid: u32) -> Value {
+                let review = self.review(daemon, iid).unwrap();
+                environment_becomes(daemon, &review, "ready")
+            }
+
+            fn repository(&self, daemon: &Daemon) -> Value {
+                let params = json!({ "plugin": "gitlab", "id": self.id(128) });
+                call(daemon, "review.get", params).unwrap()["repository"].clone()
+            }
+
+            fn cloned(&self) -> usize {
+                std::fs::read_to_string(self.path("clones")).map_or(0, |log| log.lines().count())
+            }
+
+            /// The folders clones are in, by default.
+            fn folders(&self) -> Vec<PathBuf> {
+                let entries = std::fs::read_dir(self.path("data/reviews"));
+                entries.into_iter().flatten().map(|entry| entry.unwrap().path()).collect()
+            }
+
+            fn hold(&self) {
+                write(self.path("hold"), "");
+            }
+
+            fn release(&self) {
+                std::fs::remove_file(self.path("hold")).unwrap();
+            }
+
+            fn until(&self, what: &str, done: impl Fn() -> bool) {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !done() {
+                    assert!(Instant::now() < deadline, "never: {what}");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+
+        fn clones(daemon: &Daemon) -> Value {
+            let listed = daemon.qcc(&["review", "clones", "--json"]);
+            assert!(listed.ok, "{}", listed.stderr);
+            listed.json()
+        }
+
+        fn clean(daemon: &Daemon, args: &[&str]) -> Value {
+            let args: Vec<&str> =
+                ["review", "cleanup", "--json"].iter().chain(args).copied().collect();
+            let cleaned = daemon.qcc(&args);
+            assert!(cleaned.ok, "{}", cleaned.stderr);
+            cleaned.json()
+        }
+
+        fn text<'a>(value: &'a Value, name: &str) -> &'a str {
+            value[name].as_str().unwrap_or_else(|| panic!("no {name}: {value:#}"))
+        }
+
+        /// The message of the last failure of a thread.
+        fn failure(daemon: &Daemon, thread: &str) -> String {
+            let events = daemon.events(thread);
+            let failed = events.iter().rev().find(|event| event["type"] == "environment/failed");
+            text(failed.expect("it failed"), "message").to_owned()
+        }
+
+        fn files_with(dir: &Path, needle: &str, found: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    files_with(&entry.path(), needle, found);
+                } else if kind.is_file() {
+                    let bytes = std::fs::read(entry.path()).unwrap();
+                    if bytes.windows(needle.len()).any(|part| part == needle.as_bytes()) {
+                        found.push(entry.path());
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn a_repository_no_project_has_is_cloned_once_and_is_no_project() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            let root = bench.path("data/reviews").display().to_string();
+            assert_eq!(bench.repository(&daemon), json!({ "kind": "toClone", "dir": root }));
+            assert_eq!(bench.cloned(), 0, "looking clones nothing");
+
+            let first = bench.opened(&daemon, 128);
+            assert!(first["environment"]["cloning"].is_null(), "{first:#}");
+            assert!(types(&daemon.events(text(&first, "id"))).contains(&"environment/cloning"));
+            let changes = daemon.qcc(&["thread", "changes", text(&first, "id"), "--json"]).json();
+            assert_eq!(changes["changes"]["files"].as_array().unwrap().len(), 2);
+            let second = bench.opened(&daemon, 129);
+            assert_ne!(first["cwd"], second["cwd"]);
+            // Ssh first, then https, and nothing for the second review.
+            assert_eq!(bench.cloned(), 2);
+            let [folder] = bench.folders().try_into().unwrap();
+            let clone = folder.join("shop-api.git");
+            assert_eq!(first["environment"]["source_dir"], clone.to_str().unwrap());
+            let there = json!({ "kind": "cloned", "dir": clone.to_str().unwrap() });
+            assert_eq!(bench.repository(&daemon), there);
+
+            assert!(first["project"].is_null());
+            assert_eq!(call(&daemon, "project.list", json!({})).unwrap()["projects"], json!([]));
+            let open = call(&daemon, "review.list", json!({ "scope": "inProjects" })).unwrap();
+            assert_eq!(open["sources"][0]["reviews"].as_array().unwrap().len(), 2, "{open:#}");
+            let listed = clones(&daemon);
+            assert_eq!(listed["clones"][0]["repository"], PATH);
+            assert_eq!(listed["clones"][0]["open_reviews"], 2);
+            assert_eq!(listed["clones"][0]["fate"]["kind"], "kept");
+            assert!(listed["bytes"].as_u64().unwrap() > 0 && listed["frees"] == 0);
+
+            // A home directory that is a project does not make the clone a part of it.
+            add_project(&daemon, &bench.path(""));
+            assert!(daemon.thread(text(&first, "id"))["project"].is_null());
+            assert_eq!(clones(&daemon)["clones"][0]["fate"]["kind"], "kept");
+            daemon.stop();
+
+            // Neither in the arguments nor in the environment of git, nor on the disk.
+            let mut found = Vec::new();
+            files_with(&bench.path(""), TOKEN, &mut found);
+            found.retain(|path| !path.starts_with(bench.path("data/secrets")));
+            assert!(found.is_empty(), "{found:?}");
+        }
+
+        #[test]
+        fn reviews_started_at_once_share_a_clone_and_one_can_stop_waiting() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            bench.hold();
+            let first = bench.review(&daemon, 128).unwrap();
+            let second = bench.review(&daemon, 129).unwrap();
+            for review in [&first, &second] {
+                assert_eq!(daemon.thread(review)["environment"]["cloning"], true);
+            }
+            assert_eq!(clones(&daemon)["clones"][0]["fate"]["kind"], "cloning");
+            assert_eq!(bench.folders().len(), 1);
+            let stopped =
+                call(&daemon, "review.stop_clone", json!({ "thread_id": first })).unwrap();
+            assert_eq!(stopped["thread"]["environment"]["state"], "failed", "{stopped:#}");
+            assert_eq!(failure(&daemon, &first), "cloning was stopped");
+            bench.release();
+            environment_becomes(&daemon, &second, "ready");
+            assert_eq!(bench.cloned(), 2);
+            // Tried again, it finds the clone of the other one.
+            assert_eq!(bench.review(&daemon, 128).unwrap(), first);
+            environment_becomes(&daemon, &first, "ready");
+            assert_eq!(bench.cloned(), 2);
+            daemon.stop();
+        }
+
+        #[test]
+        fn a_clone_nobody_waits_for_is_stopped_and_leaves_nothing() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            bench.hold();
+            let review = bench.review(&daemon, 128).unwrap();
+            bench.until("git runs", || bench.cloned() == 1);
+            call(&daemon, "review.stop_clone", json!({ "thread_id": review })).unwrap();
+            // `hold` is still there: git was stopped, it did not finish.
+            bench.until("the folder is gone", || bench.folders().is_empty());
+            bench.until("it is forgotten", || clones(&daemon)["clones"] == json!([]));
+            bench.release();
+            assert_eq!(bench.review(&daemon, 128).unwrap(), review);
+            environment_becomes(&daemon, &review, "ready");
+            daemon.stop();
+        }
+
+        #[test]
+        fn a_clone_cut_short_by_a_restart_is_deleted_and_made_anew() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            bench.hold();
+            let review = bench.review(&daemon, 128).unwrap();
+            bench.until("git runs", || bench.cloned() == 1);
+            let [left] = bench.folders().try_into().unwrap();
+            let daemon = bench.again(daemon);
+            assert!(failure(&daemon, &review).contains("restarted"));
+            bench.until("the half is gone", || !left.exists());
+            bench.release();
+            assert_eq!(bench.review(&daemon, 128).unwrap(), review);
+            environment_becomes(&daemon, &review, "ready");
+            assert_eq!(bench.folders().len(), 1);
+            daemon.stop();
+        }
+
+        #[test]
+        fn no_access_says_what_to_do_and_can_be_tried_again() {
+            let bench = Bench::new();
+            bench.allow(false);
+            let daemon = bench.start();
+            let review = bench.review(&daemon, 128).unwrap();
+            environment_becomes(&daemon, &review, "failed");
+            let told = failure(&daemon, &review);
+            for part in ["Permission denied (publickey)", HTTPS, "git ls-remote git@gitlab.test"] {
+                assert!(told.contains(part), "{part:?} is not in {told}");
+            }
+            bench.until("nothing is left", || bench.folders().is_empty());
+            // A message cannot bring it back by itself, and says so.
+            assert!(daemon.qcc(&["thread", "send", &review, "hello"]).ok);
+            bench.until("it is told", || failure(&daemon, &review).contains("not in"));
+            bench.allow(true);
+            assert_eq!(bench.review(&daemon, 128).unwrap(), review);
+            environment_becomes(&daemon, &review, "ready");
+            daemon.stop();
+        }
+
+        #[test]
+        fn an_address_git_could_take_for_something_else_is_never_used() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            bench.addresses(&[
+                "ssh://-oProxyCommand=touch%20ran/shop/shop-api.git",
+                "https://me:hunter2@gitlab.test/shop/shop-api.git",
+            ]);
+            let repository = bench.repository(&daemon);
+            assert_eq!(repository["kind"], "missing", "{repository:#}");
+            let refused = bench.review(&daemon, 128).unwrap_err();
+            assert!(refused.contains("cannot be cloned"), "{refused}");
+            assert!(!refused.contains("hunter2"), "{refused}");
+            assert_eq!((bench.cloned(), bench.folders().len()), (0, 0));
+            daemon.stop();
+        }
+
+        #[test]
+        fn the_settings_say_where_clones_go_and_whether_projects_are_used() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            bench.opened(&daemon, 128);
+            // Moved elsewhere, the clone made before is found and used all the same.
+            let other = bench.path("other");
+            let set = |args: &[&str]| {
+                let args: Vec<&str> = ["settings", "reviews"].iter().chain(args).copied().collect();
+                daemon.qcc(&args)
+            };
+            assert!(set(&["--clones-dir", other.to_str().unwrap()]).ok);
+            assert!(!set(&["--clones-dir", "/tmp/../etc"]).ok);
+            assert_eq!(bench.repository(&daemon)["kind"], "cloned");
+            bench.opened(&daemon, 129);
+            assert!(!other.exists());
+            assert_eq!(clones(&daemon)["clones"].as_array().unwrap().len(), 1);
+
+            let checkout = &bench.repositories.checkout;
+            let remote = "https://gitlab.test/shop/shop-api.git";
+            git(checkout, &["remote", "set-url", "origin", remote]);
+            add_project(&daemon, checkout);
+            assert_eq!(bench.repository(&daemon)["kind"], "project");
+            assert!(set(&["--use-projects", "off"]).ok);
+            assert_eq!(bench.repository(&daemon)["kind"], "cloned");
+            let shown = daemon.qcc(&["settings", "show"]).stdout;
+            assert!(shown.contains("repositories of projects  off"), "{shown}");
+            assert!(shown.contains(other.to_str().unwrap()), "{shown}");
+            daemon.stop();
+        }
+
+        // ----- cleaning up --------------------------------------------------------------
+
+        fn seen_over(daemon: &Daemon, review: &str) -> bool {
+            daemon.thread(review)["review"]["ended"].is_object()
+        }
+
+        #[test]
+        fn a_merged_change_leaves_after_a_day_and_its_clone_after_thirty_more() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            let opened = bench.opened(&daemon, 128);
+            let review = text(&opened, "id");
+            let question = ask(&daemon, review, "what is it", place());
+            assert!(!answered(&daemon, &question).is_empty());
+            assert_eq!(clean(&daemon, &["--due"])["archived"], json!([]));
+            assert!(!seen_over(&daemon, review));
+
+            bench.gitlab.set("state", "merged");
+            assert_eq!(clean(&daemon, &["--due"])["archived"], json!([]));
+            assert!(seen_over(&daemon, review));
+            daemon.clock.advance(DAY - Duration::from_secs(600));
+            assert_eq!(clean(&daemon, &["--due"])["archived"], json!([]));
+            assert!(clones(&daemon)["frees"].as_u64().unwrap() > 0, "the button does not wait");
+            daemon.clock.advance(Duration::from_secs(1200));
+            let cleaned = clean(&daemon, &["--due"]);
+            assert_eq!(cleaned["archived"][0]["label"], "!128", "{cleaned:#}");
+            assert!(cleaned["freed"].as_u64().unwrap() > 0);
+            let archived = daemon.thread(review);
+            assert_eq!(archived["archived"], true);
+            assert_eq!(archived["environment"]["state"], "removed");
+            assert!(!Path::new(text(&opened, "cwd")).exists());
+            // What was said stays.
+            assert_eq!(archived["review"]["label"], "!128");
+            assert!(types(&daemon.events(&question)).contains(&"item/completed"));
+
+            daemon.clock.advance(DAY * 28);
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([]));
+            let fate = clones(&daemon)["clones"][0]["fate"].clone();
+            assert_eq!(fate["kind"], "due", "{fate:#}");
+            // Whatever else is in the folder of clones is not touched.
+            write(bench.path("data/reviews/notes.txt"), "mine");
+            std::fs::create_dir(bench.path("data/reviews/shop-api")).unwrap();
+            daemon.clock.advance(DAY * 2);
+            assert!(clones(&daemon)["frees"].as_u64().unwrap() > 0);
+            assert_eq!(clean(&daemon, &["--due"])["deleted"], json!([PATH]));
+            assert_eq!(clones(&daemon)["clones"], json!([]));
+            assert_eq!(bench.folders().len(), 2, "{:?}", bench.folders());
+            daemon.stop();
+        }
+
+        #[test]
+        fn the_button_does_not_wait_and_a_review_from_a_project_leaves_the_checkout_alone() {
+            let dir = tempfile::tempdir().unwrap();
+            let (daemon, gitlab, repositories, review) = opened(dir.path());
+            let before = repositories.state();
+            gitlab.set("state", "closed");
+            let cleaned = clean(&daemon, &[]);
+            assert_eq!(cleaned["archived"][0]["thread_id"], review.as_str(), "{cleaned:#}");
+            assert_eq!(repositories.state(), before);
+            daemon.clock.advance(DAY * 100);
+            clean(&daemon, &[]);
+            assert_eq!(repositories.state(), before);
+            daemon.stop();
+        }
+
+        #[test]
+        fn a_silent_server_or_a_change_open_again_deletes_nothing() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            let opened = bench.opened(&daemon, 128);
+            let review = text(&opened, "id");
+            bench.gitlab.set("state", "merged");
+            clean(&daemon, &["--due"]);
+            assert!(seen_over(&daemon, review));
+            daemon.clock.advance(DAY * 3);
+            bench.gitlab.served.lock().unwrap().down = true;
+            for args in [&["--due"][..], &[]] {
+                let cleaned = clean(&daemon, args);
+                assert_eq!(cleaned["archived"], json!([]));
+                assert_eq!(cleaned["unanswered"].as_array().unwrap().len(), 1, "{cleaned:#}");
+            }
+            bench.gitlab.served.lock().unwrap().down = false;
+            bench.gitlab.set("state", "opened");
+            assert_eq!(clean(&daemon, &[])["archived"], json!([]));
+            assert!(!seen_over(&daemon, review));
+            // Over again: the day starts anew.
+            bench.gitlab.set("state", "merged");
+            assert_eq!(clean(&daemon, &["--due"])["archived"], json!([]));
+            assert!(Path::new(text(&opened, "cwd")).exists());
+            daemon.stop();
+        }
+
+        #[test]
+        fn work_in_the_directory_of_a_review_keeps_it_and_says_why() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            let opened = bench.opened(&daemon, 128);
+            let (review, cwd) = (text(&opened, "id"), Path::new(text(&opened, "cwd")));
+            bench.gitlab.set("state", "merged");
+            write(cwd.join("idea.txt"), "mine");
+            // A user who does not want to see new files is told of them all the same.
+            git(cwd, &["config", "status.showUntrackedFiles", "no"]);
+            let cleaned = clean(&daemon, &[]);
+            assert_eq!(cleaned["archived"], json!([]));
+            assert!(cleaned["kept"][0].as_str().unwrap().contains("1 uncommitted change"));
+            let ended = clones(&daemon)["ended"][0].clone();
+            assert!(text(&ended["fate"], "reason").contains("uncommitted"), "{ended:#}");
+            assert_eq!(clones(&daemon)["frees"], 0);
+
+            git(cwd, &["add", "--all"]);
+            git(cwd, &["commit", "--quiet", "--message", "mine"]);
+            let kept = clean(&daemon, &[])["kept"][0].clone();
+            assert!(kept.as_str().unwrap().contains("not at the commit"), "{kept}");
+            daemon.clock.advance(DAY * 100);
+            clean(&daemon, &["--due"]);
+            assert!(cwd.join("idea.txt").exists());
+
+            // Put away, nothing holds it any more.
+            git(cwd, &["reset", "--quiet", "--hard", &bench.repositories.head]);
+            assert_eq!(clean(&daemon, &[])["archived"][0]["thread_id"], review);
+            daemon.stop();
+        }
+
+        #[test]
+        fn a_review_in_use_is_not_taken_away() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            let opened = bench.opened(&daemon, 128);
+            let review = text(&opened, "id");
+            bench.gitlab.set("state", "merged");
+            let question = ask(&daemon, review, "/ask", place());
+            daemon.wait_for(&question, "interaction/requested");
+            let kept = clean(&daemon, &[])["kept"][0].clone();
+            assert!(kept.as_str().unwrap().contains("waits for your answer"), "{kept}");
+            call(&daemon, "review.delete_question", json!({ "thread_id": question })).unwrap();
+
+            let sent = daemon.qcc(&["thread", "send", review, "/slow a b c d e f g h i j k l m n"]);
+            assert!(sent.ok, "{}", sent.stderr);
+            daemon.wait_for(review, "turn/started");
+            let kept = clean(&daemon, &[])["kept"][0].clone();
+            assert!(kept.as_str().unwrap().contains("at work"), "{kept}");
+            assert!(daemon.qcc(&["thread", "stop", review]).ok);
+            daemon.wait_for(review, "turn/completed");
+
+            let cwd = text(&opened, "cwd");
+            let other =
+                daemon.qcc(&["thread", "spawn", "--provider", "echo", "--cwd", cwd, "--json"]);
+            assert!(other.ok, "{}", other.stderr);
+            let kept = clean(&daemon, &[])["kept"][0].clone();
+            assert!(kept.as_str().unwrap().contains("works in its directory"), "{kept}");
+            assert!(Path::new(cwd).exists());
+            daemon.stop();
+        }
+
+        #[test]
+        fn never_means_never() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            let opened = bench.opened(&daemon, 128);
+            bench.gitlab.set("state", "merged");
+            let never =
+                ["settings", "reviews", "--delete-worktrees", "never", "--delete-clones-after"];
+            let set = |days: &str| {
+                assert!(daemon.qcc(&[&never[..], &[days]].concat()).ok);
+            };
+            set("never");
+            clean(&daemon, &[]);
+            assert!(Path::new(text(&opened, "cwd")).exists());
+            assert!(daemon.qcc(&["thread", "archive", text(&opened, "id")]).ok);
+            daemon.clock.advance(DAY * 1000);
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([]));
+            assert_eq!(clones(&daemon)["clones"][0]["fate"]["kind"], "kept");
+            set("7");
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([PATH]));
+            daemon.stop();
+        }
+
+        /// A clone nothing is made from any more and whose time has come.
+        fn unused(bench: &Bench) -> (Daemon, PathBuf) {
+            let daemon = bench.start();
+            let opened = bench.opened(&daemon, 128);
+            assert!(daemon.qcc(&["thread", "archive", text(&opened, "id")]).ok);
+            daemon.clock.advance(DAY * 31);
+            let [folder] = bench.folders().try_into().unwrap();
+            (daemon, folder)
+        }
+
+        #[test]
+        fn a_clone_that_is_or_was_in_a_project_is_the_users() {
+            let bench = Bench::new();
+            let (daemon, folder) = unused(&bench);
+            let clone = folder.join("shop-api.git");
+            add_project(&daemon, &clone);
+            assert_eq!(bench.repository(&daemon)["kind"], "project");
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([]));
+            assert_eq!(clones(&daemon)["clones"][0]["fate"]["kind"], "kept");
+            let projects = call(&daemon, "project.list", json!({})).unwrap();
+            let project = json!({ "id": projects["projects"][0]["id"] });
+            call(&daemon, "project.delete", project).unwrap();
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([]));
+            let daemon = bench.again(daemon);
+            daemon.clock.advance(DAY * 1000);
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([]));
+            assert!(clone.join("HEAD").exists());
+            daemon.stop();
+        }
+
+        #[test]
+        fn a_clone_with_something_of_the_users_or_in_the_place_of_one_stays() {
+            let bench = Bench::new();
+            let (daemon, folder) = unused(&bench);
+            let clone = folder.join("shop-api.git");
+            let kept = |why: &str| {
+                let cleaned = clean(&daemon, &[]);
+                assert_eq!(cleaned["deleted"], json!([]));
+                let told = cleaned["kept"][0].as_str().unwrap_or_default();
+                assert!(told.contains(why), "{why:?} is not in {cleaned:#}");
+                let fate = clones(&daemon)["clones"][0]["fate"].clone();
+                assert_eq!(fate["kind"], "kept", "{fate:#}");
+            };
+            git(&clone, &["branch", "mine", "refs/remotes/origin/main"]);
+            kept("a branch, mine");
+            git(&clone, &["branch", "--delete", "--force", "mine"]);
+
+            write(folder.join("notes.txt"), "mine");
+            kept("notes.txt");
+            std::fs::remove_file(folder.join("notes.txt")).unwrap();
+
+            // The clone moved away with a link left to it, or a copy in its place.
+            let away = bench.path("away");
+            std::fs::rename(&folder, &away).unwrap();
+            std::os::unix::fs::symlink(&away, &folder).unwrap();
+            kept("symbolic link");
+            std::fs::remove_file(&folder).unwrap();
+            let copied = std::process::Command::new("cp").arg("-r").args([&away, &folder]).status();
+            assert!(copied.unwrap().success());
+            kept("another folder");
+            assert!(away.join("shop-api.git/HEAD").exists() && clone.join("HEAD").exists());
+
+            std::fs::remove_dir_all(&folder).unwrap();
+            std::fs::rename(&away, &folder).unwrap();
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([PATH]));
+            assert!(!folder.exists());
+            daemon.stop();
+        }
+
+        #[test]
+        fn clones_made_before_the_folder_was_changed_are_cleaned_up_too() {
+            let bench = Bench::new();
+            let (daemon, folder) = unused(&bench);
+            let other = bench.path("other");
+            write(other.join("notes.txt"), "mine");
+            let set = daemon.qcc(&["settings", "reviews", "--clones-dir", other.to_str().unwrap()]);
+            assert!(set.ok, "{}", set.stderr);
+            assert_eq!(clean(&daemon, &[])["deleted"], json!([PATH]));
+            assert!(!folder.exists() && other.join("notes.txt").exists());
+            daemon.stop();
+        }
+
+        #[test]
+        fn a_deletion_cut_short_by_a_restart_is_finished_and_nothing_uses_the_rest() {
+            let bench = Bench::new();
+            let (daemon, folder) = unused(&bench);
+            daemon.stop();
+            let registry = bench.path("data/review-clones.json");
+            let kept = std::fs::read_to_string(&registry).unwrap();
+            let removing = kept.replace("\"ready\"", "\"removing\"");
+            assert_ne!(kept, removing);
+            write(registry, &removing);
+            std::fs::remove_dir_all(folder.join("shop-api.git/objects")).unwrap();
+            write(folder.with_file_name("notes.txt"), "mine");
+
+            let daemon = Daemon::start(&bench.path("data"));
+            bench.until("the rest is gone", || !folder.exists());
+            assert_eq!(bench.repository(&daemon)["kind"], "toClone");
+            assert_eq!(bench.folders().len(), 1, "the file beside it stays");
+            daemon.stop();
+        }
     }
 }

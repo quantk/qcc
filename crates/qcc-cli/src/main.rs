@@ -17,6 +17,7 @@ mod provider;
 mod reference;
 mod remote;
 mod render;
+mod review;
 mod secret;
 mod settings;
 mod skill;
@@ -50,6 +51,7 @@ use desktop::DesktopArgs;
 use mcp::McpCommand;
 use project::ProjectCommand;
 use remote::RemoteCommand;
+use review::ReviewCommand;
 use secret::SecretCommand;
 use settings::SettingsCommand;
 use skill::SkillCommand;
@@ -101,6 +103,9 @@ enum Command {
     /// at nine, …
     #[command(subcommand)]
     Automation(AutomationCommand),
+    /// The repositories qcc cloned to review changes of, and cleaning up after reviews.
+    #[command(subcommand)]
+    Review(ReviewCommand),
     /// Show and change the daemon's settings: paths of agent programs, defaults and
     /// environment of each agent.
     #[command(subcommand)]
@@ -329,6 +334,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Automation(command) => return automation::run(&client, command, json).await,
 
         Command::Comment(command) => return comment::run(&client, command, json).await,
+        Command::Review(command) => return review::run(&client, command, json).await,
 
         Command::Settings(command) => return settings::run(&client, command, json).await,
 

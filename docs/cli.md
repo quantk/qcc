@@ -951,6 +951,32 @@ qcc automation run [OPTIONS] <AUTOMATION>
 
 - `<AUTOMATION>`
 
+## qcc review
+
+The repositories qcc cloned to review changes of, and cleaning up after reviews.
+
+- [`qcc review clones`](#qcc-review-clones) — The repositories qcc cloned for reviews and the reviews whose change is merged or closed: what each takes on the disk and what becomes of it.
+- [`qcc review cleanup`](#qcc-review-cleanup) — Delete now what the daemon deletes by itself every few hours: the directories of reviews whose change is merged or closed (their threads are archived), and clones not used for as long as the settings say (`qcc settings reviews`). What has uncommitted work or commits of its own stays.
+
+### qcc review clones
+
+The repositories qcc cloned for reviews and the reviews whose change is merged or closed: what each takes on the disk and what becomes of it.
+
+```sh
+qcc review clones [OPTIONS]
+```
+
+### qcc review cleanup
+
+Delete now what the daemon deletes by itself every few hours: the directories of reviews whose change is merged or closed (their threads are archived), and clones not used for as long as the settings say (`qcc settings reviews`). What has uncommitted work or commits of its own stays.
+
+```sh
+qcc review cleanup [OPTIONS]
+```
+
+- `--dry-run` — Only say what would be deleted. The servers are not asked how changes stand.
+- `--due` — Leave the reviews whose change was seen merged or closed less than a day ago, as the daemon does.
+
 ## qcc settings
 
 Show and change the daemon's settings: paths of agent programs, defaults and environment of each agent.
@@ -1023,6 +1049,10 @@ qcc settings reviews [OPTIONS]
 - `--permission-mode <MODE>` — The permission mode of new reviews and of every new question; an agent without it gets the nearest stricter one it has. `default` for `auto`.
 - `--prompt <TEXT>` — What every agent is asked to do in a pre-review; `-` reads it from standard input, `default` goes back to qcc's own. qcc adds the change and the form of the answer to it. One that starts with a `/command` runs that command.
 - `--prompt-file <PATH>` — Read the prompt from this file.
+- `--use-projects <on|off>` — Whether a change is opened from the folder of a qcc project that has its repository (`on` or `off`; on unless set off). qcc clones the others itself.
+- `--clones-dir <PATH>` — The folder repositories are cloned into; `default` for the one in qcc's data folder. Clones made before stay where they are and in use.
+- `--delete-worktrees <ended|never>` — When the directory of a review is deleted and the review archived: `ended`, some time after its change is merged or closed (the default), or `never`.
+- `--delete-clones-after <DAYS>` — The days without a review after which a clone is deleted; `never`, or `default` for 30.
 
 ### qcc settings provider
 

@@ -8356,4 +8356,376 @@ mod reviews {
         assert!(told.contains(&format!("holds its commit {head} now")), "{told}");
         daemon.stop();
     }
+
+    /// Two findings on lines of the change, one in a file it leaves alone and one nowhere.
+    const REPORT: &str = r#"I read it.
+
+```qcc-review
+{
+  "summary": "Retries a delivery.",
+  "touches": [{"file": "README.md", "what": "says nothing of it"}, {"file": "src/lib.rs"}],
+  "findings": [
+    {"title": "Nothing limits the retries", "text": "A dead receiver is `asked` forever.",
+     "file": "src/lib.rs", "lines": "1", "severity": "medium", "kind": "bug", "seen": true},
+    {"title": "The retry does nothing", "file": "src/retry.rs", "lines": 1, "severity": "high"},
+    {"title": "The shop is not told", "file": "README.md", "lines": 1, "severity": "low"},
+    {"title": "Somewhere else", "file": "src/lib.rs", "lines": "90-95", "severity": "low"}
+  ],
+  "fine": ["The name."],
+  "unchecked": ["The tests were not run."]
+}
+```"#;
+
+    fn set_prompt(daemon: &Daemon, prompt: &str) {
+        let set = run_qcc(daemon, &["settings", "reviews", "--prompt", "-"], &[], prompt);
+        assert_eq!(set.code, 0, "{}", set.stderr);
+    }
+
+    /// As [`opened`], with this prompt for pre-reviews.
+    fn opened_with(dir: &Path, prompt: &str) -> (Daemon, GitLab, Repositories, String) {
+        let opened = opened(dir);
+        set_prompt(&opened.0, prompt);
+        opened
+    }
+
+    fn run_prereview(daemon: &Daemon, review: &str) {
+        call(daemon, "review.prereview", json!({ "thread_id": review })).unwrap();
+    }
+
+    fn prereview_becomes(daemon: &Daemon, review: &str, state: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let prereview = daemon.thread(review)["prereview"].clone();
+            if prereview["run"]["state"]["kind"] == state {
+                return prereview;
+            }
+            assert!(Instant::now() < deadline, "never {state}: {prereview:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn findings(prereview: &Value) -> Vec<(&str, &str)> {
+        let findings = prereview["report"]["findings"].as_array().unwrap();
+        findings
+            .iter()
+            .map(|found| (found["id"].as_str().unwrap(), found["title"].as_str().unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_review_opened_with_a_prereview_gets_a_report_questions_go_on_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let repositories = Repositories::make(dir.path());
+        let gitlab = GitLab::start(&repositories.head);
+        repositories.served_by(&gitlab);
+        let data = dir.path().join("data");
+        let daemon = Daemon::start(&data);
+        set_up(&daemon, &gitlab);
+        add_project(&daemon, &repositories.checkout);
+        set_prompt(&daemon, &format!("/say {REPORT}"));
+
+        let params = json!({
+            "plugin": "gitlab", "id": gitlab.id(), "provider": "echo", "prereview": true
+        });
+        let started = call(&daemon, "review.start", params).unwrap();
+        assert_eq!(started["thread"]["prereview"]["run"]["state"]["kind"], "waiting");
+        let review = started["thread"]["id"].as_str().unwrap().to_owned();
+        let prereview = prereview_becomes(&daemon, &review, "reported");
+        let report = &prereview["report"];
+        assert_eq!(report["head"], repositories.head.as_str());
+        assert_eq!(report["summary"], "Retries a delivery.");
+        assert_eq!(report["fine"], json!(["The name."]));
+        assert_eq!(report["unchecked"], json!(["The tests were not run."]));
+        assert_eq!(
+            report["touches"],
+            json!([
+                { "path": "README.md", "what": "says nothing of it", "changed": false, "found": true },
+                { "path": "src/lib.rs", "changed": true, "found": true },
+            ])
+        );
+        assert_eq!(
+            findings(&prereview),
+            [
+                ("1-2", "The retry does nothing"),
+                ("1-1", "Nothing limits the retries"),
+                ("1-3", "The shop is not told"),
+                ("1-4", "Somewhere else"),
+            ]
+        );
+        let found = |index: usize| &report["findings"][index];
+        assert_eq!(found(0)["place"]["lines"], json!([{ "new": 1, "text": "fn retry() {}" }]));
+        assert_eq!(
+            found(1)["place"]["lines"],
+            json!([{ "new": 1, "text": "fn deliver() { retry() }" }])
+        );
+        assert_eq!((&found(1)["seen"], &found(0)["seen"]), (&json!(true), &json!(false)));
+        assert_eq!(found(2)["outside"], true);
+        assert_eq!(found(2)["place"]["lines"], json!([{ "old": 1, "new": 1, "text": "shop" }]));
+        assert_eq!(
+            (&found(3)["place"], &found(3)["said"]),
+            (&Value::Null, &json!("src/lib.rs:90-95"))
+        );
+
+        // All the agent needs is in the message, after the user's prompt.
+        let events = daemon.events(&review);
+        let sent = events.iter().find(|event| event["type"] == "input/submitted").unwrap();
+        assert_eq!(sent["origin"], json!({ "kind": "prereview" }));
+        let text = sent["text"].as_str().unwrap();
+        assert!(text.starts_with("/say I read it."), "{text}");
+        for part in ["Change nothing here", "> With backoff.", "M \"src/lib.rs\" +1 -1"] {
+            assert!(text.contains(part), "{part:?} is not in {text}");
+        }
+        let thread = daemon.thread(&review);
+        assert_eq!(thread["permission_mode"], "auto");
+        assert_eq!(thread["title"], "!128 Retry webhooks");
+        assert!(types(&events).contains(&"session/ended"), "the agent is let go: {events:#?}");
+
+        // A question about a finding goes on from there, with the finding's words.
+        let about = json!({ "thread_id": review, "text": "/notes", "finding": "1-1" });
+        let asked = call(&daemon, "review.ask", about).unwrap();
+        let question = asked["thread"]["id"].as_str().unwrap();
+        let told = answered(&daemon, question);
+        for part in [
+            "> Nothing limits the retries\n>\n> A dead receiver is `asked` forever.\n",
+            "Answer in plain words",
+            ">           1 + fn deliver() { retry() }",
+        ] {
+            assert!(told.contains(part), "{part:?} is not in {told}");
+        }
+        let thread = daemon.thread(question);
+        assert_eq!(thread["forked_from"]["thread"], review.as_str());
+        assert_eq!(
+            thread["question"]["finding"],
+            json!({ "id": "1-1", "title": "Nothing limits the retries" })
+        );
+        let history = ask(&daemon, &review, "/history", Value::Null);
+        assert!(answered(&daemon, &history).contains("1. /say I read it."));
+        let gone = json!({ "thread_id": review, "text": "why?", "finding": "7-1" });
+        assert!(call(&daemon, "review.ask", gone).unwrap_err().contains("no finding"));
+
+        let dismiss = json!({ "thread_id": review, "finding": "1-3", "dismissed": true });
+        call(&daemon, "review.set_finding_dismissed", dismiss).unwrap();
+        let hide = json!({ "thread_id": review, "hidden": true });
+        call(&daemon, "review.set_findings_hidden", hide).unwrap();
+        let kept = daemon.thread(&review)["prereview"].clone();
+        assert_eq!(kept["hidden"], true);
+        assert_eq!(kept["dismissed"][0]["id"], "1-3");
+        let cwd = daemon.thread(&review)["cwd"].as_str().unwrap().to_owned();
+        assert_eq!(git(Path::new(&cwd), &["status", "--porcelain"]), "");
+        daemon.stop();
+        let daemon = Daemon::start(&data);
+        assert_eq!(daemon.thread(&review)["prereview"], kept);
+        assert!(daemon.qcc(&["thread", "archive", &review]).ok);
+        assert_eq!(daemon.thread(&review)["prereview"], kept);
+        daemon.stop();
+    }
+
+    #[test]
+    fn nothing_runs_unless_asked_and_questions_do_not_wait_for_a_prereview() {
+        let dir = tempfile::tempdir().unwrap();
+        let slow = format!("/slow {}", "word ".repeat(400));
+        let (daemon, _gitlab, _repositories, review) = opened_with(dir.path(), &slow);
+        assert!(daemon.thread(&review)["prereview"].is_null());
+        let agent = |kind: &&str| kind.starts_with("session/") || kind.starts_with("turn/");
+        assert!(!types(&daemon.events(&review)).iter().any(agent));
+
+        run_prereview(&daemon, &review);
+        daemon.wait_for(&review, "turn/started");
+        let asked = ask(&daemon, &review, "/notes", place());
+        assert!(answered(&daemon, &asked).contains("With backoff"));
+        assert!(daemon.thread(&asked)["forked_from"].is_null());
+        assert_eq!(daemon.thread(&review)["prereview"]["run"]["state"]["kind"], "running");
+        let again = call(&daemon, "review.prereview", json!({ "thread_id": review }));
+        assert!(again.unwrap_err().contains("is at work"));
+        assert!(update(&daemon, &review).unwrap_err().contains("works among the files"));
+
+        // Stopped: there is no report, and it can be run again.
+        assert!(daemon.qcc(&["thread", "stop", &review]).ok);
+        daemon.wait_for(&review, "turn/completed");
+        let thread = daemon.thread(&review);
+        assert_eq!(thread["last_turn_status"], "interrupted");
+        assert!(thread["prereview"]["report"].is_null());
+        set_prompt(&daemon, &format!("/say {REPORT}"));
+        run_prereview(&daemon, &review);
+        let prereview = prereview_becomes(&daemon, &review, "reported");
+        assert_eq!(prereview["run"]["number"], 2);
+        let history = ask(&daemon, &review, "/history", Value::Null);
+        assert!(!answered(&daemon, &history).contains("/slow"), "it is a conversation of its own");
+        daemon.stop();
+    }
+
+    #[test]
+    fn an_answer_that_is_no_report_is_shown_and_asked_for_once_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = "## Review\n\n**High** src/lib.rs:1 retries forever";
+        let prompt = format!("/say {own}\n===\n{REPORT}");
+        let (daemon, _gitlab, _repositories, review) = opened_with(dir.path(), &prompt);
+        let early = json!({ "thread_id": review, "reformat": true });
+        assert!(call(&daemon, "review.prereview", early).is_err(), "there is no answer yet");
+        run_prereview(&daemon, &review);
+        let unread = prereview_becomes(&daemon, &review, "unread");
+        assert_eq!(unread["run"]["state"]["answer"], own);
+        let problem = unread["run"]["state"]["problem"].as_str().unwrap();
+        assert!(problem.contains("no report"), "{problem}");
+
+        let reformat = json!({ "thread_id": review, "reformat": true });
+        call(&daemon, "review.prereview", reformat).unwrap();
+        let prereview = prereview_becomes(&daemon, &review, "reported");
+        assert_eq!(prereview["run"]["number"], 1);
+        assert_eq!(findings(&prereview).len(), 4);
+        let history = ask(&daemon, &review, "/history", Value::Null);
+        let history = answered(&daemon, &history);
+        assert!(history.contains("1. /say ## Review") && history.contains("2. [qcc]"), "{history}");
+        daemon.stop();
+    }
+
+    #[test]
+    fn another_run_replaces_the_report_and_leaves_aside_what_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) =
+            opened_with(dir.path(), &format!("/say {REPORT}"));
+        run_prereview(&daemon, &review);
+        prereview_becomes(&daemon, &review, "reported");
+        for finding in ["1-1", "1-2"] {
+            let dismiss = json!({ "thread_id": review, "finding": finding, "dismissed": true });
+            call(&daemon, "review.set_finding_dismissed", dismiss).unwrap();
+        }
+        let back = json!({ "thread_id": review, "finding": "1-2", "dismissed": false });
+        call(&daemon, "review.set_finding_dismissed", back).unwrap();
+
+        let head = repositories.push();
+        gitlab.set("sha", &head);
+        update(&daemon, &review).unwrap();
+        let events = daemon.events(&review).len();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(daemon.events(&review).len(), events, "an update runs nothing");
+        let kept = daemon.thread(&review)["prereview"].clone();
+        assert_eq!(kept["report"]["head"], repositories.head.as_str());
+
+        set_prompt(&daemon, "/fail out of luck");
+        run_prereview(&daemon, &review);
+        daemon.wait_for(&review, "turn/completed");
+        answered(&daemon, &review);
+        let failed = daemon.thread(&review);
+        assert_eq!(failed["last_turn_status"], "failed");
+        assert_eq!(failed["prereview"]["report"], kept["report"], "the last result stays");
+
+        let next = r#"/say ```qcc-review
+{"summary": "Three times.", "findings": [
+  {"title": "No limit", "file": "src/lib.rs", "lines": 1, "same_as": "1-1"},
+  {"title": "Three is a guess", "file": "src/lib.rs", "lines": 1}
+]}
+```"#;
+        set_prompt(&daemon, next);
+        run_prereview(&daemon, &review);
+        let prereview = prereview_becomes(&daemon, &review, "reported");
+        assert_eq!(findings(&prereview), [("1-1", "No limit"), ("3-1", "Three is a guess")]);
+        assert_eq!(prereview["report"]["head"], head.as_str());
+        assert_eq!(prereview["dismissed"][0]["id"], "1-1");
+        let events = daemon.events(&review);
+        let sent = events.iter().rfind(|event| event["type"] == "input/submitted").unwrap();
+        let text = sent["text"].as_str().unwrap();
+        assert!(text.contains("1-1 in \"src/lib.rs\": \"Nothing limits the retries\""), "{text}");
+        assert!(!sent["notes"].to_string().contains("went on"), "it knows of one commit: {sent:#}");
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_prereview_waits_for_its_files_and_is_not_run_against_the_users_will() {
+        let dir = tempfile::tempdir().unwrap();
+        let repositories = Repositories::make(dir.path());
+        let gitlab = GitLab::start(&repositories.head);
+        repositories.served_by(&gitlab);
+        let data = dir.path().join("data");
+        let daemon = Daemon::start(&data);
+        set_up(&daemon, &gitlab);
+        add_project(&daemon, &repositories.checkout);
+        set_prompt(&daemon, &format!("/say {REPORT}"));
+        let start = |daemon: &Daemon, prereview: bool| {
+            let params = json!({
+                "plugin": "gitlab", "id": gitlab.id(), "provider": "echo", "prereview": prereview
+            });
+            let started = call(daemon, "review.start", params).unwrap();
+            started["thread"]["id"].as_str().unwrap().to_owned()
+        };
+        let away = dir.path().join("away.git");
+        std::fs::rename(&repositories.server, &away).unwrap();
+        let review = start(&daemon, true);
+        environment_becomes(&daemon, &review, "failed");
+        prereview_becomes(&daemon, &review, "waiting");
+        daemon.stop();
+        let daemon = Daemon::start(&data);
+        prereview_becomes(&daemon, &review, "waiting");
+
+        std::fs::rename(&away, &repositories.server).unwrap();
+        assert_eq!(start(&daemon, false), review);
+        environment_becomes(&daemon, &review, "ready");
+        assert!(daemon.thread(&review)["prereview"]["run"].is_null());
+        assert!(!types(&daemon.events(&review)).contains(&"turn/started"));
+        run_prereview(&daemon, &review);
+        prereview_becomes(&daemon, &review, "reported");
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_prereview_cut_short_by_a_restart_or_a_limit_goes_on_when_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let slow = format!("/slow {}", "word ".repeat(400));
+        let (daemon, _gitlab, _repositories, review) = opened_with(dir.path(), &slow);
+        run_prereview(&daemon, &review);
+        daemon.wait_for(&review, "turn/started");
+        daemon.stop();
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let thread = daemon.thread(&review);
+        assert_eq!(thread["last_turn_status"], "interrupted");
+        assert_eq!(thread["prereview"]["run"]["state"]["kind"], "running");
+
+        // The message that goes on after the limit is answered with the report.
+        assert!(daemon.qcc(&["thread", "auto-resume", &review, "on"]).ok);
+        set_prompt(&daemon, "/limit-hit 1");
+        run_prereview(&daemon, &review);
+        daemon.wait_for(&review, "resume/scheduled");
+        assert_eq!(daemon.thread(&review)["prereview"]["run"]["state"]["kind"], "running");
+        let went_on = prereview_becomes(&daemon, &review, "unread");
+        assert_eq!(went_on["run"]["number"], 2);
+        assert!(!went_on["run"]["state"]["answer"].as_str().unwrap().is_empty());
+
+        set_mode(&daemon, "read-only");
+        run_prereview(&daemon, &review);
+        daemon.wait_for(&review, "turn/completed");
+        assert_eq!(daemon.thread(&review)["permission_mode"], "read-only");
+        daemon.stop();
+    }
+
+    #[test]
+    fn the_prompt_of_prereviews_is_the_users_or_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let shown = || daemon.qcc(&["settings", "show"]).stdout;
+        assert!(
+            shown().contains("pre-review prompt (default)\n  Review this change"),
+            "{}",
+            shown()
+        );
+        let set = |args: &[&str]| {
+            let set = daemon.qcc(&[&["settings", "reviews"], args].concat());
+            assert!(set.ok, "{}", set.stderr);
+            daemon.qcc(&["settings", "show", "--json"]).json()
+        };
+        let file = dir.path().join("prompt.md");
+        write(file.clone(), "/review\nDeep, please.\n");
+        let kept = set(&["--prompt-file", file.to_str().unwrap()]);
+        assert_eq!(kept["settings"]["reviews"]["prompt"], "/review\nDeep, please.");
+        assert!(shown().contains("pre-review prompt\n  /review\n  Deep, please.\n"), "{}", shown());
+        assert_eq!(set(&["--prompt", "Look"])["settings"]["reviews"]["prompt"], "Look");
+        let default = kept["prereview_prompt"].as_str().unwrap();
+        for none in ["default", " ", default] {
+            set(&["--prompt", "Look"]);
+            let kept = set(&["--prompt", none]);
+            assert!(kept["settings"].get("reviews").is_none(), "{none:?}: {kept:#}");
+        }
+        let long = "x".repeat(20_001);
+        assert!(!daemon.qcc(&["settings", "reviews", "--prompt", &long]).ok);
+        daemon.stop();
+    }
 }

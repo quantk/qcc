@@ -6,8 +6,9 @@
 use std::time::Duration;
 
 use qcc_domain::{
-    ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload, ForkOrigin, Thread,
-    ThreadEvent, ThreadId, ThreadQuestion, ThreadReview, TurnStatus, history,
+    AskedFinding, ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload,
+    Finding, ForkOrigin, Thread, ThreadEvent, ThreadId, ThreadPrereview, ThreadQuestion,
+    ThreadReview, TurnStatus, history,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -49,6 +50,8 @@ fn told_in_review(events: &[ThreadEvent]) -> Option<String> {
     for event in events {
         match &event.payload {
             EventPayload::ReviewAttached { review } => head = Some(&review.head),
+            // The agent of the conversation since knows of no commit yet.
+            EventPayload::ConversationReset => told = None,
             EventPayload::InputSubmitted { .. } => told = head,
             _ => {}
         }
@@ -112,6 +115,10 @@ impl Core {
             Err(invalid("the question is empty"))
         } else if let Some(problem) = p.place.as_ref().and_then(CodePlace::problem) {
             Err(invalid(problem))
+        } else if let Some(Err(error)) =
+            p.finding.as_deref().map(|finding| self.finding(&p.thread_id, finding))
+        {
+            Err(error)
         } else {
             self.review_in_use(&p.thread_id).and_then(|_| self.ready_environment(&p.thread_id))
         };
@@ -143,22 +150,34 @@ impl Core {
                 }
             };
             let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
-                responder.reply(core.ask_question(&p.thread_id, text, p.place, &changes));
+                responder.reply(core.ask_question(p, text, &changes));
             })));
         });
     }
 
     fn ask_question(
         &mut self,
-        id: &ThreadId,
+        p: ReviewAskParams,
         text: String,
-        place: Option<CodePlace>,
         changes: &EnvironmentChanges,
     ) -> Result<ThreadResult, RpcError> {
+        let id = &p.thread_id;
         let (thread, review) = self.review_in_use(id)?;
         let permission_mode = self.question_mode(&thread.provider)?;
-        let note = review_note::question(review, changes, place.as_ref());
-        let question = ThreadQuestion { place, head: review.head.clone(), done: false };
+        let finding = match &p.finding {
+            Some(finding) => Some(self.finding(id, finding)?),
+            None => None,
+        };
+        let place = p.place.or_else(|| finding.and_then(|finding| finding.place.clone()));
+        let about = review_note::About {
+            place: place.as_ref(),
+            finding,
+            after_prereview: thread.prereview.is_some(),
+        };
+        let note = review_note::question(review, changes, about);
+        let finding = finding
+            .map(|Finding { id, title, .. }| AskedFinding { id: id.clone(), title: title.clone() });
+        let question = ThreadQuestion { place, finding, head: review.head.clone(), done: false };
         let params = ThreadSpawnParams {
             provider: thread.provider.clone(),
             cwd: thread.cwd.clone(),
@@ -259,11 +278,14 @@ impl Core {
     }
 
     /// Whether the session of a thread whose turn ended is let go: a review may have
-    /// dozens of questions, and each would hold an agent's process. The next message
+    /// dozens of questions and there may be many reviews with a pre-review, and each would
+    /// hold an agent's process. The next message
     /// resumes it.
     pub(super) fn lets_session_go(&self, id: &ThreadId) -> bool {
         self.supervisor.thread(id).is_some_and(|thread| {
-            thread.question.is_some()
+            let answers = thread.question.is_some()
+                || thread.prereview.as_ref().is_some_and(ThreadPrereview::is_running);
+            answers
                 && self
                     .host
                     .provider(&thread.provider)

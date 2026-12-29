@@ -1,6 +1,7 @@
 use qcc_domain::{
     AutomationId, EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ProviderId,
-    Thread, ThreadEnvironment, ThreadEvent, ThreadId, ThreadReview, ThreadState, UserInput,
+    Thread, ThreadEnvironment, ThreadEvent, ThreadId, ThreadPrereview, ThreadReview, ThreadState,
+    UserInput,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome, ProviderRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -627,8 +628,8 @@ impl Core {
     }
 
     /// The provider session is starting or stopping, a checkpoint is being saved
-    /// before a turn, or the files are being replaced: input waits, and nothing else may start or stop the session
-    /// until that is done.
+    /// before a turn, the files are being replaced, or a pre-review is being prepared or
+    /// read: input waits, and nothing else may start or stop the session until that is done.
     pub(super) fn in_transition(&self, id: &ThreadId) -> bool {
         self.sessions.get(id).is_some_and(|session| {
             session.starting
@@ -636,6 +637,7 @@ impl Core {
                 || session.checkpointing
                 || session.rewinding
                 || session.updating
+                || session.prereviewing
         })
     }
 
@@ -720,7 +722,7 @@ impl Core {
     }
 
     /// Release the sessions that wait for their turn to end to take a change, and those
-    /// of questions that were answered.
+    /// of questions and pre-reviews that were answered.
     pub(super) fn release_idle(&mut self) {
         let ended: Vec<ThreadId> = self.turn_ends.iter().map(|(id, _)| id.clone()).collect();
         for id in ended {
@@ -739,8 +741,11 @@ impl Core {
         for id in waiting {
             let Ok(engine) = self.supervisor.engine(&id) else { continue };
             let thread = engine.thread();
-            // What a question left running in the background may still add to the answer.
-            if engine.busy() || (thread.question.is_some() && !thread.waits.is_empty()) {
+            // What a question or a pre-review left running in the background may still add
+            // to the answer.
+            let answers = thread.question.is_some()
+                || thread.prereview.as_ref().is_some_and(ThreadPrereview::is_running);
+            if engine.busy() || (answers && !thread.waits.is_empty()) {
                 continue;
             }
             let live = engine.session_live();

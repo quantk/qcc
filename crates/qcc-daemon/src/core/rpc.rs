@@ -11,10 +11,11 @@ use qcc_protocol::methods::{
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewAsk,
-    ReviewDeleteQuestion, ReviewFind, ReviewGet, ReviewList, ReviewSetQuestionDone,
-    ReviewSetViewed, ReviewStart, ReviewUpdate, SecretAnswer, SecretAsk, SecretDelete, SecretList,
-    SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList,
-    SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
+    ReviewDeleteQuestion, ReviewFind, ReviewGet, ReviewList, ReviewPrereview,
+    ReviewSetFindingDismissed, ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed,
+    ReviewStart, ReviewUpdate, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal,
+    SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead,
+    ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact,
     ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
     ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
     ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
@@ -478,6 +479,20 @@ impl Core {
                 Ok(p) => self.review_start(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            ReviewPrereview::NAME => {
+                let result = params::<ReviewPrereview>(raw).and_then(|p| self.review_prereview(p));
+                responder.reply(result);
+            }
+            ReviewSetFindingDismissed::NAME => {
+                let result = params::<ReviewSetFindingDismissed>(raw)
+                    .and_then(|p| self.review_set_finding_dismissed(p));
+                responder.reply(result);
+            }
+            ReviewSetFindingsHidden::NAME => {
+                let result = params::<ReviewSetFindingsHidden>(raw)
+                    .and_then(|p| self.review_set_findings_hidden(p));
+                responder.reply(result);
+            }
             ReviewSetViewed::NAME => {
                 let result = params::<ReviewSetViewed>(raw).and_then(|p| self.review_set_viewed(p));
                 responder.reply(result);

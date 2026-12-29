@@ -22,6 +22,7 @@ pub mod item;
 pub mod limits;
 pub mod media;
 pub mod native_memory;
+pub mod prereview;
 pub mod project;
 pub mod provider;
 pub mod remote;
@@ -56,6 +57,9 @@ pub use item::{Item, ItemShape, ItemStatus, ItemTask, LiveOutput, SubAgent, Todo
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
 pub use media::{is_played_mime, media_mime};
 pub use native_memory::{MemoryKind, NativeMemoryItem, NativeMemoryReport, NativeMemorySkip};
+pub use prereview::{
+    Finding, PrereviewReport, PrereviewRun, PrereviewState, Severity, ThreadPrereview, Touched,
+};
 pub use project::{
     ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, ProjectKey, is_icon_name,
     project_of,
@@ -69,10 +73,10 @@ pub use provider::{
     plausible_icon, records,
 };
 pub use review::{
-    CodePlace, EnvironmentFetch, QuotedLine, ReviewAnswers, ReviewApprovals, ReviewChecks,
-    ReviewDetail, ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope,
-    ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict,
-    ThreadQuestion, ThreadReview,
+    AskedFinding, CodePlace, EnvironmentFetch, QuotedLine, ReviewAnswers, ReviewApprovals,
+    ReviewChecks, ReviewDetail, ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind,
+    ReviewScope, ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState, ReviewSummary,
+    ReviewVerdict, ThreadQuestion, ThreadReview,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

@@ -112,6 +112,59 @@ pub struct ReviewStartParams {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Have the change looked through (`review.prereview`) as soon as its directory is
+    /// there. Without it no agent is started, also when an earlier try to open the review
+    /// asked for that.
+    #[serde(default)]
+    pub prereview: bool,
+}
+
+method!(
+    /// Have the review's agent look through the change and report what it finds, by the
+    /// prompt the settings give (`ReviewSettings::prompt`) and in their permission mode. It
+    /// is a turn of the review's own conversation, started afresh, so that questions asked
+    /// later go on from it; `thread.stop` stops it. Returns once it is on its way; how it
+    /// goes is told by `Thread::prereview` and the thread's own state. Refused
+    /// (`THREAD_BUSY`) while the thread's agent works.
+    ReviewPrereview, "review.prereview", ReviewPrereviewParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewPrereviewParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// Have the agent only give its last answer again in a form qcc can read, in the same
+    /// conversation. For an answer that was not read (`PrereviewState::Unread`).
+    #[serde(default)]
+    pub reformat: bool,
+}
+
+method!(
+    /// Put a finding of the pre-review aside, or take it back.
+    ReviewSetFindingDismissed, "review.set_finding_dismissed",
+    ReviewSetFindingDismissedParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSetFindingDismissedParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// `Finding::id`.
+    pub finding: String,
+    pub dismissed: bool,
+}
+
+method!(
+    /// Hide what the pre-review found from the diff, or show it again.
+    ReviewSetFindingsHidden, "review.set_findings_hidden",
+    ReviewSetFindingsHiddenParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSetFindingsHiddenParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub hidden: bool,
 }
 
 method!(
@@ -161,6 +214,9 @@ pub struct ReviewAskParams {
     /// Absent: about the whole change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<CodePlace>,
+    /// The finding of the pre-review it is about, by `Finding::id`: the agent is told it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finding: Option<String>,
 }
 
 method!(

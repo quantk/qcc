@@ -2624,11 +2624,34 @@ pub struct ReviewSettings {
     /// `auto`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<PermissionMode>,
+    /// What a pre-review is asked to do, by any agent. qcc adds the change and the form of
+    /// the answer to it. Absent: `SettingsResult::prereview_prompt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
 }
 
 impl ReviewSettings {
+    pub const DEFAULT_PROMPT: &'static str = "\
+        Review this change as a whole and check it in the code. Point out what is dangerous, \
+        wrong or badly designed, and gaps in tests and security. Skip style and trifles. Use \
+        your skills where they fit.";
+
+    /// A prompt of nothing but blanks is none.
+    pub fn prompt(&self) -> &str {
+        let own = self.prompt.as_deref().map(str::trim);
+        own.filter(|prompt| !prompt.is_empty()).unwrap_or(Self::DEFAULT_PROMPT)
+    }
+
     pub fn mode(&self) -> PermissionMode {
         self.permission_mode.unwrap_or(PermissionMode::Auto)
+    }
+
+    /// A prompt that says no more than the default is not kept: the user gets a better
+    /// default as it comes.
+    pub fn settle(&mut self) {
+        if self.prompt() == Self::DEFAULT_PROMPT {
+            self.prompt = None;
+        }
     }
 
     fn is_unset(&self) -> bool {
@@ -2767,6 +2790,8 @@ pub struct SettingsResult {
     pub settings: Settings,
     /// Every program plugins may run, by name.
     pub programs: Vec<ProgramStatus>,
+    /// What a pre-review is asked to do unless `ReviewSettings::prompt` says otherwise.
+    pub prereview_prompt: String,
 }
 
 /// What a paired device is given in place of each value of `Settings::providers`'

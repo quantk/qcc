@@ -807,12 +807,20 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             let ThreadReview { label, title, url, head, .. } = review;
             format!("(review of {label} {title}, {url}, at commit {})", short_commit(head))
         }
+        EventPayload::PrereviewReported { report } => match report.findings.len() {
+            0 => "(the pre-review found nothing)".to_owned(),
+            1 => "(the pre-review found 1 thing to look at)".to_owned(),
+            count => format!("(the pre-review found {count} things to look at)"),
+        },
         // The failure follows as a provider error, in full.
         EventPayload::EnvironmentFailed { .. }
         | EventPayload::EnvironmentPreparing
         | EventPayload::ThreadCreated { .. }
         | EventPayload::ReviewFileViewed { .. }
         | EventPayload::QuestionChanged { .. }
+        | EventPayload::PrereviewChanged { .. }
+        | EventPayload::FindingDismissed { .. }
+        | EventPayload::FindingsHidden { .. }
         | EventPayload::ThreadStatusChanged { .. }
         | EventPayload::SessionStarted { .. }
         | EventPayload::SessionIdentified { .. }

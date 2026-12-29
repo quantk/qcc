@@ -99,6 +99,7 @@ impl NewThread {
             fork_at,
             review: None,
             question: None,
+            prereview: None,
         }
     }
 }

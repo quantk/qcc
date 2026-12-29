@@ -343,11 +343,23 @@ pub struct ThreadQuestion {
     /// Absent: about the whole change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<CodePlace>,
+    /// Asked of what the pre-review found there. The answer belongs to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finding: Option<AskedFinding>,
     /// The commit the agent was last told is in the directory.
     pub head: String,
     /// The user has what they wanted to know.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+}
+
+/// The finding of a pre-review a question is about, as it read then: a later result may
+/// not have it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct AskedFinding {
+    /// [`crate::prereview::Finding::id`].
+    pub id: String,
+    pub title: String,
 }
 
 #[cfg(test)]

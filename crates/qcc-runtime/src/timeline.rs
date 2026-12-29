@@ -247,6 +247,10 @@ impl Timeline {
             | EventPayload::ReviewAttached { .. }
             | EventPayload::ReviewFileViewed { .. }
             | EventPayload::QuestionChanged { .. }
+            | EventPayload::PrereviewChanged { .. }
+            | EventPayload::PrereviewReported { .. }
+            | EventPayload::FindingDismissed { .. }
+            | EventPayload::FindingsHidden { .. }
             | EventPayload::ContextCompacted { .. }
             | EventPayload::ContextUsageUpdated { .. }
             | EventPayload::ConversationReset

@@ -5,6 +5,7 @@ use crate::event::{EventPayload, ThreadEvent};
 use crate::ids::{AutomationId, InteractionId, ProjectId, ProviderId, ThreadId, TurnId};
 use crate::interaction::InteractionRequest;
 use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
+use crate::prereview::ThreadPrereview;
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{EnvironmentFetch, ThreadQuestion, ThreadReview};
 use crate::usage::ThreadUsage;
@@ -386,6 +387,9 @@ pub struct Thread {
     /// works in the parent's directory and is hidden.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<ThreadQuestion>,
+    /// What the review's agent found in the change, once it was asked to look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prereview: Option<ThreadPrereview>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -412,6 +416,8 @@ impl Thread {
                 | EventPayload::TaskStopFailed { .. }
                 | EventPayload::ReviewFileViewed { .. }
                 | EventPayload::QuestionChanged { .. }
+                | EventPayload::FindingDismissed { .. }
+                | EventPayload::FindingsHidden { .. }
         ) {
             self.updated_at = event.ts;
         }
@@ -619,6 +625,18 @@ impl Thread {
             }
             EventPayload::ReviewAttached { review } => self.review = Some(review.clone()),
             EventPayload::QuestionChanged { question } => self.question = Some(question.clone()),
+            EventPayload::PrereviewChanged { run } => {
+                self.prereview.get_or_insert_default().set_run(run.as_ref());
+            }
+            EventPayload::PrereviewReported { report } => {
+                self.prereview.get_or_insert_default().set_report(report);
+            }
+            EventPayload::FindingDismissed { finding, dismissed } => {
+                self.prereview.get_or_insert_default().set_dismissed(finding, *dismissed);
+            }
+            EventPayload::FindingsHidden { hidden } => {
+                self.prereview.get_or_insert_default().hidden = *hidden;
+            }
             EventPayload::ReviewFileViewed { path, viewed } => {
                 if let Some(review) = &mut self.review {
                     review.set_viewed(path, *viewed);
@@ -725,6 +743,7 @@ mod tests {
             fork_at: None,
             review: None,
             question: None,
+            prereview: None,
         }
     }
 

@@ -46,6 +46,9 @@
 //! | `/attachments`       | lists the files attached to the message and how each came    |
 //! | `/settings`          | lists the plugin's own settings as the daemon told them      |
 //! | `/context`           | reports a made-up breakdown of its context window            |
+//! | `/say <text>`        | answers with the text as it is, up to a line `---`; after a  |
+//! |                      | line `===` comes the answer to the next message, whatever it |
+//! |                      | is, also in a later session                                  |
 //! | `/limits <percent>`  | reports its account's 5-hour window spent that much (`42`)   |
 //! | `/limit-hit <secs>`  | reports its 5-hour window exhausted, starting over in        |
 //! |                      | `<secs>` seconds, and the turn fails with a usage-limit error |
@@ -561,7 +564,27 @@ impl Echo {
         };
         session.prompt = Some(prompt.to_owned());
         let mut out = vec![Delta::TurnOpen];
+        let due = format!("say/{}", session.id);
+        if let Some(reply) = kv::get(&due).ok().flatten() {
+            kv::remove(&due)?;
+            let reply = String::from_utf8_lossy(&reply).into_owned();
+            out.extend([text(reply.clone()), text_close(), session.usage(prompt, &reply)]);
+            out.push(completed());
+            session.mark_points(&mut out);
+            return deltas::emit(thread, &out);
+        }
         match command {
+            "/say" => {
+                let said = rest.split("\n---").next().unwrap_or(rest).trim();
+                let (reply, next) = said.split_once("\n===\n").unwrap_or((said, ""));
+                if !next.is_empty() {
+                    kv::put(&due, next.as_bytes())?;
+                }
+                out.push(text(reply.to_owned()));
+                out.push(text_close());
+                out.push(session.usage(prompt, reply));
+                out.push(completed());
+            }
             "/history" => {
                 let reply = if session.history.is_empty() {
                     "no history".to_owned()
@@ -974,7 +997,8 @@ impl Echo {
                 out.push(completed());
             }
             "/limit-hit" => {
-                let secs: u64 = rest.trim().parse().unwrap_or(60);
+                let secs = rest.split_whitespace().next().and_then(|secs| secs.parse().ok());
+                let secs: u64 = secs.unwrap_or(60);
                 let mut window = limit_window("five_hour", "5-hour", 300, 100);
                 window.resets_at = Some(now_ms() + secs * 1_000);
                 let limits = RateLimits { plan: None, windows: vec![window], complete: false };

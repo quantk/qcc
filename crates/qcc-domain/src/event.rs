@@ -7,6 +7,7 @@ use crate::attachment::Attachment;
 use crate::ids::{InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId};
 use crate::interaction::{InteractionRequest, InteractionResolution};
 use crate::item::{Item, ItemTask};
+use crate::prereview::{Finding, PrereviewReport, PrereviewRun};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{ThreadQuestion, ThreadReview};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
@@ -36,6 +37,8 @@ pub enum InputOrigin {
     ChildrenFinished { threads: Vec<ThreadId> },
     /// The user had these stopped, and had the agent told at once.
     TasksStopped { tasks: Vec<StoppedTask> },
+    /// The user had the change this thread is a review of looked through.
+    Prereview,
 }
 
 impl From<String> for UserInput {
@@ -369,6 +372,26 @@ pub enum EventPayload {
     /// the user is done with the answer, or the agent was told of a newer commit.
     #[serde(rename = "review/question")]
     QuestionChanged { question: ThreadQuestion },
+
+    /// A pre-review was asked for, went on to its next step, or was taken back before it
+    /// began (absent).
+    #[serde(rename = "review/prereview")]
+    PrereviewChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<PrereviewRun>,
+    },
+
+    /// The pre-review that ran came to this, in place of an earlier one's result.
+    #[serde(rename = "review/prereview_report")]
+    PrereviewReported { report: PrereviewReport },
+
+    /// The user put a finding of the pre-review aside, or took it back.
+    #[serde(rename = "review/finding_dismissed")]
+    FindingDismissed { finding: Finding, dismissed: bool },
+
+    /// The user hid what the pre-review found from the diff, or shows it again.
+    #[serde(rename = "review/findings_hidden")]
+    FindingsHidden { hidden: bool },
 
     #[serde(rename = "interaction/requested")]
     InteractionRequested {

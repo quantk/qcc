@@ -11,6 +11,7 @@ mod handover;
 mod mcp;
 mod paths;
 mod plugins;
+mod prereview;
 mod project_key;
 mod projects;
 mod push;

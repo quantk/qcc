@@ -277,7 +277,9 @@ impl Core {
             if self.review_stands(&thread) {
                 return Ok(ThreadResult { thread });
             }
-            return self.reopen_review(&thread, review, detail.fetch.clone(), folder);
+            let started = self.reopen_review(&thread, review, detail.fetch.clone(), folder)?;
+            self.wish_for_prereview(&started.thread.id, p.prereview);
+            return self.thread_result(&started.thread.id);
         }
         let environment =
             self.host.fetching_environment().map(|(_, info)| info.id.clone()).ok_or_else(|| {
@@ -307,7 +309,10 @@ impl Core {
             hidden: false,
             report_to_parent: None,
         };
-        self.spawn_thread(params, SpawnOrigin::Review(Box::new(review), detail.fetch.clone()))
+        let origin = SpawnOrigin::Review(Box::new(review), detail.fetch.clone());
+        let id = self.spawn_thread(params, origin)?.thread.id;
+        self.wish_for_prereview(&id, p.prereview);
+        self.thread_result(&id)
     }
 
     /// The mode of a review's own thread. The change is read without its agent, so an

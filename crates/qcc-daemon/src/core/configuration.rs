@@ -3,8 +3,8 @@ use qcc_plugin_host::{Contribution, PluginHandle, PluginRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, PROJECTS_UPDATED, ProgramStatus, ProjectCreateParams, ProjectDeleteParams,
-    ProjectResult, ProjectUpdateParams, ProjectsUpdatedNotification, SETTINGS_UPDATED, Settings,
-    SettingsResult, SettingsSetParams, SettingsUpdatedNotification,
+    ProjectResult, ProjectUpdateParams, ProjectsUpdatedNotification, ReviewSettings,
+    SETTINGS_UPDATED, Settings, SettingsResult, SettingsSetParams, SettingsUpdatedNotification,
 };
 
 use super::{Core, notify, now_ms};
@@ -44,6 +44,7 @@ impl Core {
         next.disabled_plugins = self.settings.disabled_plugins.clone();
         next.setup_completed = self.settings.setup_completed;
         next.voice = self.settings.voice.clone();
+        next.reviews.settle();
         settings::check(&next).map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?;
         self.check_plugin_settings(&mut next)?;
         let before = self.settings.plugins.clone();
@@ -180,7 +181,11 @@ impl Core {
             }
         }
         programs.sort_by(|a, b| a.name.cmp(&b.name));
-        SettingsResult { settings: self.settings.clone(), programs }
+        SettingsResult {
+            settings: self.settings.clone(),
+            programs,
+            prereview_prompt: ReviewSettings::DEFAULT_PROMPT.to_owned(),
+        }
     }
 
     pub(super) fn project(&self, id: &ProjectId) -> Result<&Project, RpcError> {

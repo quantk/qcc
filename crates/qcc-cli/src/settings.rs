@@ -9,6 +9,7 @@ use qcc_client::protocol::methods::{
 };
 use qcc_domain::{PermissionMode, ProviderId};
 
+use crate::browser::or_stdin;
 use crate::{absolute, out, print_json};
 
 #[derive(Subcommand)]
@@ -34,6 +35,14 @@ pub(crate) enum SettingsCommand {
         /// without it gets the nearest stricter one it has. `default` for `auto`.
         #[arg(long, value_name = "MODE")]
         permission_mode: Option<String>,
+        /// What every agent is asked to do in a pre-review; `-` reads it from standard
+        /// input, `default` goes back to qcc's own. qcc adds the change and the form of
+        /// the answer to it. One that starts with a `/command` runs that command.
+        #[arg(long, value_name = "TEXT")]
+        prompt: Option<String>,
+        /// Read the prompt from this file.
+        #[arg(long, value_name = "PATH", conflicts_with = "prompt")]
+        prompt_file: Option<PathBuf>,
     },
     /// Defaults and environment of one agent's threads.
     Provider {
@@ -65,11 +74,12 @@ pub(crate) async fn run(
     command: SettingsCommand,
     json: bool,
 ) -> anyhow::Result<ExitCode> {
-    let SettingsResult { mut settings, programs } = client.call::<SettingsGet>(Empty {}).await?;
+    let SettingsResult { mut settings, programs, prereview_prompt } =
+        client.call::<SettingsGet>(Empty {}).await?;
     match command {
         SettingsCommand::Show => {
             if json {
-                print_json(&SettingsResult { settings, programs })?;
+                print_json(&SettingsResult { settings, programs, prereview_prompt })?;
                 return Ok(ExitCode::SUCCESS);
             }
             if let Some(provider) = &settings.default_provider {
@@ -82,6 +92,11 @@ pub(crate) async fn run(
                 out("report finished children  off");
             }
             out(format!("reviews  permission mode {}", settings.reviews.mode().as_str()));
+            let own = if settings.reviews.prompt.is_some() { "" } else { " (default)" };
+            out(format!("reviews  pre-review prompt{own}"));
+            for line in settings.reviews.prompt().lines() {
+                out(format!("  {line}"));
+            }
             for program in &programs {
                 let at = match (&program.path, &program.error) {
                     (Some(path), _) => path.clone(),
@@ -137,9 +152,21 @@ pub(crate) async fn run(
                 other => anyhow::bail!("{other:?} is not `on` or `off`"),
             };
         }
-        SettingsCommand::Reviews { permission_mode } => {
+        SettingsCommand::Reviews { permission_mode, prompt, prompt_file } => {
             if let Some(mode) = permission_mode {
                 settings.reviews.permission_mode = parse_mode(&mode)?;
+            }
+            let prompt = match (prompt, prompt_file) {
+                (_, Some(path)) => Some(
+                    std::fs::read_to_string(&path)
+                        .with_context(|| format!("cannot read {}", path.display()))?,
+                ),
+                (Some(prompt), None) if prompt == "default" => Some(String::new()),
+                (Some(prompt), None) => Some(or_stdin(prompt)?),
+                (None, None) => None,
+            };
+            if let Some(prompt) = prompt {
+                settings.reviews.prompt = Some(prompt.trim().to_owned());
             }
         }
         SettingsCommand::Provider {

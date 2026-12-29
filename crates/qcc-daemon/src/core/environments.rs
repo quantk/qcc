@@ -148,6 +148,7 @@ impl Core {
                 if starts {
                     self.start_session(&id, prompt);
                 }
+                self.start_wished_prereview(&id);
             }
             Ok(other) => {
                 self.environment_failed(

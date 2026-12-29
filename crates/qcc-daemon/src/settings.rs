@@ -5,6 +5,9 @@ use qcc_protocol::methods::Settings;
 
 use crate::user_file::UserFile;
 
+/// A longer one is a mistake, such as a wrong file.
+const PROMPT_MAX_CHARS: usize = 20_000;
+
 /// The daemon's settings and the file they are kept in.
 pub(crate) fn open(path: PathBuf) -> (UserFile<Settings>, Settings) {
     UserFile::open(path, parse)
@@ -28,6 +31,11 @@ fn parse(text: &str) -> serde_json::Result<Settings> {
 }
 
 pub(crate) fn check(settings: &Settings) -> Result<(), String> {
+    if settings.reviews.prompt().chars().count() > PROMPT_MAX_CHARS {
+        return Err(format!(
+            "the prompt of a pre-review is longer than {PROMPT_MAX_CHARS} characters"
+        ));
+    }
     for (name, path) in &settings.programs {
         if name.is_empty() || name.contains('/') {
             return Err(format!("{name:?} is not a program name"));

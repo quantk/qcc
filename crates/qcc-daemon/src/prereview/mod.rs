@@ -1,0 +1,342 @@
+//! What a pre-review of a change came to: the report the agent wrote ([`report`]), put on
+//! the lines of the change ([`place`]) and matched with what earlier ones found.
+
+mod place;
+mod report;
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use qcc_domain::{CodePlace, Finding, PrereviewReport, QuotedLine, Severity, Touched};
+
+pub(crate) use report::{FENCE, Written, read};
+
+use report::WrittenFinding;
+
+/// The change a report is about, and what was found in it before.
+pub(crate) struct Read<'a> {
+    /// The directory with the change.
+    pub root: &'a Path,
+    pub head: String,
+    /// The files the change edits, as `thread.changes` names them.
+    pub changed: &'a HashSet<String>,
+    /// Whole files of the change with a finding in them, as a diff.
+    pub diff: &'a str,
+    pub earlier: &'a [Finding],
+    /// `PrereviewRun::number`.
+    pub run: u32,
+    pub now: u64,
+}
+
+/// The files the report has findings in, by every name they may have in the change.
+pub(crate) fn files_named(written: &Written, root: &Path) -> Vec<String> {
+    let named = written.findings.iter().filter(|finding| finding.lines.is_some());
+    let named = named.filter_map(|finding| place::relative(root, finding.file.as_deref()?));
+    let mut files: Vec<String> =
+        named.flat_map(|path| bare(&path).map(str::to_owned).into_iter().chain([path])).collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// A name taken from a diff, without the side in front of it.
+fn bare(path: &str) -> Option<&str> {
+    path.strip_prefix("a/").or(path.strip_prefix("b/"))
+}
+
+/// The file an agent means by `name`.
+fn known_path(name: &str, root: &Path, changed: &HashSet<String>) -> Option<String> {
+    let path = place::relative(root, name)?;
+    let there = |path: &str| changed.contains(path) || place::is_file(root, path);
+    if there(&path) {
+        return Some(path);
+    }
+    let bare = bare(&path)?;
+    there(bare).then(|| bare.to_owned())
+}
+
+pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
+    let Read { root, changed, .. } = read;
+    let files = place::lines_of_files(read.diff);
+    let mut taken = HashSet::new();
+    let mut next = 0;
+    let mut findings = Vec::new();
+    for finding in written.findings {
+        let path = finding.file.as_deref().and_then(|name| known_path(name, root, changed));
+        let outside = path.as_ref().is_some_and(|path| !changed.contains(path));
+        let place = path.as_ref().zip(finding.lines).and_then(|(path, lines)| {
+            if outside {
+                place::place(path, &place::lines_of_file(root, path)?, lines, false)
+            } else {
+                in_diff(path, files.get(path)?, lines, finding.before)
+            }
+        });
+        let mut settled = Finding {
+            id: String::new(),
+            outside: outside && place.is_some(),
+            said: if place.is_none() { finding.said.clone() } else { None },
+            place,
+            title: finding.title.clone(),
+            text: finding.text.clone(),
+            severity: finding.severity,
+            kind: finding.kind.clone(),
+            seen: finding.seen,
+        };
+        settled.id = match same(&finding, &settled, read.earlier, &taken) {
+            Some(id) => id,
+            None => {
+                next += 1;
+                format!("{}-{next}", read.run)
+            }
+        };
+        taken.insert(settled.id.clone());
+        findings.push(settled);
+    }
+    findings.sort_by_key(|finding: &Finding| finding.severity);
+    let touches = written.touches.into_iter().map(|(name, what)| {
+        let known = known_path(&name, root, changed);
+        Touched {
+            changed: known.as_ref().is_some_and(|path| changed.contains(path)),
+            found: known.is_some(),
+            path: known.unwrap_or(name),
+            what,
+        }
+    });
+    PrereviewReport {
+        head: read.head.clone(),
+        at: read.now,
+        summary: written.summary,
+        touches: touches.collect(),
+        findings,
+        fine: written.fine,
+        unchecked: written.unchecked,
+    }
+}
+
+/// A file the change adds or deletes has only one side, whichever was named.
+fn in_diff(path: &str, lines: &[QuotedLine], named: (u32, u32), before: bool) -> Option<CodePlace> {
+    let has =
+        |before: bool| lines.iter().any(|line| if before { line.old } else { line.new }.is_some());
+    place::place(path, lines, named, if has(before) { before } else { !before })
+}
+
+/// The earlier finding this one is again. The agent is asked to say so; where it does not,
+/// the same code and much the same words tell.
+fn same(
+    written: &WrittenFinding,
+    finding: &Finding,
+    earlier: &[Finding],
+    taken: &HashSet<String>,
+) -> Option<String> {
+    let free = || earlier.iter().filter(|known| !taken.contains(&known.id));
+    let named = free().find(|known| {
+        let elsewhere = finding.place.as_ref().zip(known.place.as_ref());
+        // A finding put aside by mistake is never seen again, so a claim that cannot be
+        // right is not believed.
+        written.same_as.as_ref() == Some(&known.id)
+            && elsewhere.is_none_or(|(a, b)| a.path == b.path)
+    });
+    let alike = || {
+        free().find(|known| {
+            let words = likeness(&finding.title, &known.title);
+            match (&finding.place, &known.place) {
+                (Some(now), Some(then)) => {
+                    now.path == then.path
+                        && overlap(now, then)
+                        && (words >= 0.5 || (words >= 0.25 && finding.kind == known.kind))
+                }
+                (None, None) => words >= 0.6 && finding.said == known.said,
+                _ => false,
+            }
+        })
+    };
+    named.or_else(alike).map(|known| known.id.clone())
+}
+
+fn overlap(a: &CodePlace, b: &CodePlace) -> bool {
+    let texts = |place: &CodePlace| -> HashSet<String> {
+        let texts = place.lines.iter().map(|line| line.text.trim().to_owned());
+        texts.filter(|text| text.len() > 1).collect()
+    };
+    let (a, b) = (texts(a), texts(b));
+    let common = a.intersection(&b).count();
+    common > 0 && common * 2 >= a.len().min(b.len())
+}
+
+/// How many of the words of the two are in both, from 0 to 1.
+fn likeness(a: &str, b: &str) -> f64 {
+    let words = |text: &str| -> HashSet<String> {
+        let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        words.filter(|word| word.chars().count() > 2).map(str::to_lowercase).collect()
+    };
+    let (a, b) = (words(a), words(b));
+    let common = a.intersection(&b).count();
+    let all = a.len() + b.len() - common;
+    if all == 0 { 0.0 } else { common as f64 / all as f64 }
+}
+
+/// What a pre-review came to, in a line for a notification.
+pub(crate) fn outcome(report: &PrereviewReport, dismissed: impl Fn(&str) -> bool) -> String {
+    let left: Vec<_> = report.findings.iter().filter(|found| !dismissed(&found.id)).collect();
+    let serious = left.iter().filter(|finding| finding.severity == Severity::High).count();
+    match (left.len(), serious) {
+        (0, _) => "the pre-review found nothing to look at".into(),
+        (1, 0) => "the pre-review has 1 finding".into(),
+        (count, 0) => format!("the pre-review has {count} findings"),
+        (1, _) => "the pre-review has 1 finding, a serious one".into(),
+        (count, serious) => format!("the pre-review has {count} findings, {serious} serious"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIFF: &str = "\
+diff --git a/src/a.rs b/src/a.rs
+--- a/src/a.rs
++++ b/src/a.rs
+@@ -1,3 +1,3 @@
+ fn get() {
+-    lock();
++    refresh();
+ }
+";
+
+    struct Change {
+        dir: tempfile::TempDir,
+        changed: HashSet<String>,
+    }
+
+    impl Change {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(dir.path().join("src")).unwrap();
+            std::fs::write(dir.path().join("src/a.rs"), "fn get() {\n    refresh();\n}\n").unwrap();
+            std::fs::write(dir.path().join("src/user.rs"), "a::get();\n").unwrap();
+            Self { dir, changed: HashSet::from(["src/a.rs".to_owned()]) }
+        }
+
+        fn settled(&self, findings: &str, run: u32, earlier: &[Finding]) -> Vec<Finding> {
+            self.report(&format!("{{\"findings\": [{findings}]}}"), run, earlier).findings
+        }
+
+        fn report(&self, json: &str, run: u32, earlier: &[Finding]) -> PrereviewReport {
+            let written = read(&[format!("```{FENCE}\n{json}\n```")]).unwrap();
+            settle(
+                written,
+                &Read {
+                    root: self.dir.path(),
+                    head: "abc".into(),
+                    changed: &self.changed,
+                    diff: DIFF,
+                    earlier,
+                    run,
+                    now: 7,
+                },
+            )
+        }
+    }
+
+    fn finding(title: &str, file: &str, lines: u32, more: &str) -> String {
+        format!("{{\"title\": \"{title}\", \"file\": \"{file}\", \"lines\": {lines}{more}}}")
+    }
+
+    #[test]
+    fn findings_stand_on_the_lines_of_the_change_the_most_serious_first() {
+        let change = Change::new();
+        let found = change.settled(
+            &[
+                finding("Unused", "b/src/a.rs", 2, ", \"severity\": \"low\""),
+                finding("The lock is gone", "./src/a.rs", 2, ", \"side\": \"old\""),
+                finding("Caller races", "src/user.rs", 1, ", \"severity\": \"high\""),
+            ]
+            .join(","),
+            1,
+            &[],
+        );
+        let texts: Vec<_> = found
+            .iter()
+            .map(|f| (f.id.as_str(), f.place.as_ref().unwrap().lines[0].text.trim(), f.outside))
+            .collect();
+        assert_eq!(
+            texts,
+            [("1-3", "a::get();", true), ("1-2", "lock();", false), ("1-1", "refresh();", false)]
+        );
+    }
+
+    #[test]
+    fn a_finding_whose_lines_are_not_there_is_kept_with_what_was_said() {
+        let change = Change::new();
+        let found = change.settled(
+            &[finding("a", "src/a.rs", 90, ""), finding("b", "src/nowhere.rs", 1, "")].join(","),
+            1,
+            &[],
+        );
+        assert!(found.iter().all(|finding| finding.place.is_none() && !finding.outside));
+        assert_eq!(found[0].said.as_deref(), Some("src/a.rs:90"));
+        assert_eq!(found[1].said.as_deref(), Some("src/nowhere.rs:1"));
+    }
+
+    #[test]
+    fn the_same_finding_keeps_its_name_in_the_next_run() {
+        let change = Change::new();
+        let kind = ", \"kind\": \"bug\"";
+        let first = change.settled(
+            &[
+                finding("Two threads refresh at once", "src/a.rs", 2, kind),
+                finding("Callers are not tested", "src/user.rs", 1, ""),
+            ]
+            .join(","),
+            1,
+            &[],
+        );
+        let ids = |found: &[Finding]| found.iter().map(|f| f.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&first), ["1-1", "1-2"]);
+
+        let again = |finding: String| ids(&change.settled(&finding, 2, &first))[0].clone();
+        assert_eq!(again(finding("Racy", "src/a.rs", 1, ", \"same_as\": \"1-1\"")), "1-1");
+        assert_eq!(again(finding("Threads may refresh twice", "src/a.rs", 2, kind)), "1-1");
+        assert_eq!(again(finding("Name says little", "src/a.rs", 2, kind)), "2-1");
+        // Not the code the earlier one was about.
+        assert_eq!(again(finding("Racy", "src/user.rs", 1, ", \"same_as\": \"1-1\"")), "2-1");
+        // One finding is only one of the two that claim it.
+        let both = [
+            finding("Racy", "src/a.rs", 2, ", \"same_as\": \"1-1\""),
+            finding("Racy too", "src/a.rs", 2, ", \"same_as\": \"1-1\""),
+        ];
+        assert_eq!(ids(&change.settled(&both.join(","), 2, &first)), ["1-1", "2-1"]);
+    }
+
+    #[test]
+    fn what_is_touched_is_told_from_what_is_changed() {
+        let change = Change::new();
+        let report = change.report(
+            r#"{"findings": [], "touches": ["src/user.rs: calls get()", {"file": "src/a.rs"},
+                {"file": "the billing service", "what": "gets fewer calls"}]}"#,
+            1,
+            &[],
+        );
+        let touched: Vec<_> =
+            report.touches.iter().map(|t| (t.path.as_str(), t.changed, t.found)).collect();
+        assert_eq!(
+            touched,
+            [
+                ("src/user.rs", false, true),
+                ("src/a.rs", true, true),
+                ("the billing service", false, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_notification_counts_what_is_left_to_look_at() {
+        let change = Change::new();
+        let severe = finding("a", "src/a.rs", 2, ", \"severity\": \"high\"");
+        let report =
+            change.report(&format!("{{\"findings\": [{severe}, {{\"title\": \"b\"}}]}}"), 1, &[]);
+        assert_eq!(outcome(&report, |_| false), "the pre-review has 2 findings, 1 serious");
+        assert_eq!(outcome(&report, |id| id == "1-1"), "the pre-review has 1 finding");
+        assert_eq!(outcome(&report, |_| true), "the pre-review found nothing to look at");
+    }
+}

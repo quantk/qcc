@@ -52,6 +52,7 @@ mod fork;
 mod limits;
 mod mcp;
 mod output;
+mod prereviews;
 mod push;
 mod questions;
 mod remote;
@@ -385,6 +386,9 @@ struct Session {
     rewinding: bool,
     /// The files of the thread's directory are being taken on to another commit.
     updating: bool,
+    /// A pre-review is being prepared, or its answer read: a turn of it is due, or what the
+    /// last one came to.
+    prereviewing: bool,
 }
 
 struct Subscriber {
@@ -688,10 +692,12 @@ impl Core {
                 _ => false,
             };
             self.handle(command);
+            // Before the session goes: a thread on its way out of one takes no resume.
+            self.schedule_resumes();
             // Before the queue: a message waiting for the turn goes to the new session.
             self.release_idle();
             self.drain_queues();
-            self.schedule_resumes();
+            self.settle_prereviews();
             self.settle_waits();
             self.settle_stops();
             self.report_children();

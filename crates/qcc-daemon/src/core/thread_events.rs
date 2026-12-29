@@ -78,6 +78,8 @@ impl Core {
         let changed: Vec<(ThreadId, Option<Seen>, Seen)> = self
             .supervisor
             .threads()
+            // What a pre-review came to is told together with the end of its turn.
+            .filter(|thread| !self.prereview_settling(&thread.id))
             .filter_map(|thread| {
                 let now = self.seen(&thread.id)?;
                 let before = seen.get(&thread.id);
@@ -101,8 +103,9 @@ impl Core {
         turn_ended: bool,
     ) {
         let Some(summary) = self.summary(id) else { return };
-        let last_message =
-            (summary.state != ThreadState::Working).then(|| self.last_message(id)).flatten();
+        let last_message = (summary.state != ThreadState::Working)
+            .then(|| self.prereview_outcome(id).or_else(|| self.last_message(id)))
+            .flatten();
         let request =
             summary.thread.pending_interactions.first().map(|pending| pending.request.summary());
         let change = ThreadChange { summary, previous, turn_ended, last_message, request };

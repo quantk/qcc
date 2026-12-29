@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReviewComment, ReviewSubmission, Thread } from "../api/protocol.gen";
-import { outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "./reviewSending";
+import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "./reviewSending";
 
 const comment = (id: string, fields: Partial<ReviewComment> = {}): ReviewComment => ({
   id,
@@ -89,12 +89,21 @@ describe("what came of sending", () => {
     ]);
   });
 
+  it("is past once all of it arrived and there is more to send", () => {
+    const past = (tried: ReviewComment[], ready: ReviewComment[], state: ReviewSubmission["state"] = { kind: "done" }) =>
+      isPast({ review_submission: { at: 1, comments: tried.map(({ id }) => id), state }, review_comments: [...tried, ...ready] } as Thread, ready);
+    expect(past([comment("a", SENT)], [comment("b")])).toBe(true);
+    expect(past([comment("a", SENT)], [])).toBe(false);
+    expect(past([comment("a", UNSURE)], [comment("b")])).toBe(false);
+    expect(past([comment("a", SENT)], [comment("b")], { kind: "sending" })).toBe(false);
+  });
+
   it("tells the comments from the approval", () => {
     const sent = [comment("a", SENT)];
     expect(news({ kind: "done", approval: { kind: "behind" } }, sent, true)).toEqual([
-      "The comments were sent, but !3 is not approved: it has newer commits than the one you looked at. [update]",
+      "The comment was sent, but !3 is not approved: it has newer commits than the one you looked at. [update]",
     ]);
-    expect(news({ kind: "done", approval: { kind: "refused", message: "no" } }, sent, true)).toEqual(["The comments were sent, but !3 is not approved: no"]);
+    expect(news({ kind: "done", approval: { kind: "refused", message: "no" } }, sent, true)).toEqual(["The comment was sent, but !3 is not approved: no"]);
     expect(news({ kind: "done", approval: { kind: "refused", message: "no" } }, sent, true, true)).toEqual([]);
   });
 

@@ -75,7 +75,7 @@ export function ReviewScreen(context: ThreadContext) {
   const waits = thread.prereview?.run?.state.kind === "waiting";
   return (
     <div className="@container/review flex min-h-0 flex-1 flex-col">
-      <Head context={context} review={review} show={show} approval={approval} send={() => setSending(true)} />
+      <Head context={context} review={review} show={show} approval={approval} send={() => setSending("asked")} />
       {environment?.state === "ready" ? (
         <Change
           key={review.head}
@@ -106,22 +106,22 @@ export function ReviewScreen(context: ThreadContext) {
   );
 }
 
-/**
- * Whether the window that sends the comments is open. It closes once all of it is done, and opens
- * again if what it sent came to something else meanwhile.
- */
-function useSendWindow(thread: Thread): [boolean, (open: boolean) => void] {
+/** Who opened the window that sends the comments: the user, or what came of the sending. */
+type SendWindow = "asked" | "news" | null;
+
+/** The window closes once all is sent, and opens again if something else came of it meanwhile. */
+function useSendWindow(thread: Thread): [SendWindow, (open: SendWindow) => void] {
   const { id, review_submission: submission } = thread;
-  const [open, setOpen] = useState<ThreadId | null>(null);
+  const [open, setOpen] = useState<{ id: ThreadId; by: SendWindow } | null>(null);
   const seen = useRef<{ id: ThreadId; at: number } | null>(null);
   useEffect(() => {
     if (submission?.state.kind === "sending") seen.current = { id, at: submission.at };
     else if (submission && seen.current?.id === id && seen.current.at === submission.at) {
       seen.current = null;
-      setOpen(sendingNews(thread, { label: "", service: "" }, false).length > 0 ? id : null);
+      setOpen(sendingNews(thread, { label: "", service: "" }, false).length > 0 ? { id, by: "news" } : null);
     }
   }, [thread, id, submission]);
-  return [open === id, useCallback((on) => setOpen(on ? id : null), [id])];
+  return [open?.id === id ? open.by : null, useCallback((by) => setOpen({ id, by }), [id])];
 }
 
 function Cloning({ thread, review, waits }: { thread: Thread; review: ThreadReview; waits: boolean }) {
@@ -279,8 +279,8 @@ function Head(props: {
   const moved = now && now.state === "open" && now.head !== review.head && thread.environment?.state === "ready";
   return (
     <>
-      {/* One line, or on a phone two. The widths leave room for one more button with a label. */}
-      <header className="flex min-h-header flex-none items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2 @max-[559px]/review:flex-wrap">
+      {/* One line, or two where the buttons would leave the title no room. */}
+      <header className="flex min-h-header flex-none items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2 @max-[899px]/review:flex-wrap">
         <Button variant="ghost" size="sm" className="flex-none" onClick={() => store().openView(REVIEWS_VIEW)}>
           <ArrowLeftIcon /> Reviews
         </Button>
@@ -302,15 +302,16 @@ function Head(props: {
         <span className="min-w-0 max-w-2/5 @max-[1279px]/review:hidden">
           <Branches source={review.source_branch} target={review.target_branch} />
         </span>
-        <div className="contents @max-[559px]/review:flex @max-[559px]/review:w-full @max-[559px]/review:items-center @max-[559px]/review:gap-2">
+        <div className="contents @max-[899px]/review:flex @max-[899px]/review:w-full @max-[899px]/review:items-center @max-[899px]/review:gap-2">
           {thread.environment?.state === "ready" && (
             <>
-              <span className="flex min-w-0 items-center gap-1">
+              <span className="flex min-w-0 items-center gap-1 @max-[559px]/review:**:data-[slot=choice-label]:hidden">
                 <ModelChip {...context} />
               </span>
               <Button
                 variant="outline"
                 size="sm"
+                className="@max-[899px]/review:ml-auto"
                 title="Ask about the whole change"
                 onClick={() => {
                   show("diff");
@@ -421,8 +422,8 @@ function Change(props: {
   pane: ReviewPane;
   show: (pane: ReviewPane) => void;
   approval: Approval;
-  sending: boolean;
-  setSending: (open: boolean) => void;
+  sending: SendWindow;
+  setSending: (open: SendWindow) => void;
 }) {
   const { review, timeline, pane, show, approval, sending, setSending } = props;
   const { reader, state, changes, error, loading, totals } = useChanges(props.thread);
@@ -515,15 +516,16 @@ function Change(props: {
         {tree(() => {})}
       </nav>
       <SendComments
-        open={sending}
-        close={() => setSending(false)}
+        open={sending !== null}
+        asked={sending === "asked"}
+        close={() => setSending(null)}
         thread={thread}
         review={review}
         approval={approval}
         to={destination}
         talks={links.talks}
         goToFinding={(finding) => {
-          setSending(false);
+          setSending(null);
           if (isElsewhere(finding)) show("prereview");
           else links.goToFinding(finding);
         }}

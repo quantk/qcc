@@ -9,7 +9,7 @@ import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/a
 import type { Talks } from "../../state/findingTalks";
 import { dismissedFindings, plainTitle } from "../../state/prereview";
 import type { Destination } from "../../state/reviewComments";
-import { outgoing, sendLabel, sendingNews, targetLabel, unsaidLine, unseenFindings } from "../../state/reviewSending";
+import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine, unseenFindings } from "../../state/reviewSending";
 import { store, useApp } from "../../state/store";
 import { Markdown } from "../../ui/kit";
 import { plural, sentence } from "../../util/format";
@@ -25,6 +25,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 
 type Props = {
+  /** The user opened it, and not what came of the latest try. */
+  asked: boolean;
   thread: Thread;
   review: ThreadReview;
   approval: Approval;
@@ -69,7 +71,7 @@ function useBegun(thread: Thread, sending: boolean): Begun & { read: () => void 
 /** The text is edited here and in the card alike, but one field at a time has the focus. */
 const editKey = (review: Thread, comment: ReviewComment): string => `${talkKey(review.id, comment.id)}/window`;
 
-function Window({ thread, review, approval, to, talks, goToFinding, close }: Props) {
+function Window({ asked, thread, review, approval, to, talks, goToFinding, close }: Props) {
   const threads = useApp((state) => state.threads);
   const source = useApp((state) => state.allPlugins.find(({ id }) => id === review.plugin)?.review_source);
   const service = source?.name ?? review.plugin;
@@ -85,7 +87,7 @@ function Window({ thread, review, approval, to, talks, goToFinding, close }: Pro
   const { now } = approval;
   const canApprove = approval.offered && now !== null && !now.blocked && !now.by_me;
   const approves = sending ? submission.approve === true : canApprove && wantsApproval;
-  const news = sendingNews(thread, { label: review.label, service }, now?.by_me === true);
+  const news = asked && isPast(thread, ready) ? [] : sendingNews(thread, { label: review.label, service }, now?.by_me === true);
   const moved = now !== null && now.head !== review.head;
   const count = going.length + (begun.comments?.length ?? 0);
   const placed = going.every((comment) => to(comment).target);
@@ -179,7 +181,7 @@ function Window({ thread, review, approval, to, talks, goToFinding, close }: Pro
         )}
         <Unsaid thread={thread} talks={talks} goToFinding={goToFinding} />
       </div>
-      {approval.offered && now && !now.by_me && (
+      {going.length > 0 && approval.offered && now && !now.by_me && (
         <div className="flex flex-none flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Label className="font-normal">
@@ -252,7 +254,8 @@ function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destinati
   return (
     <Card
       place={to.target ? targetLabel(to.target, label) : "Looking for its lines…"}
-      note={to.target ? to.note : undefined}
+      // One for the whole change from the start needs no reason, and the place says it.
+      note={to.target && to.note !== `Goes to ${label} as a whole` ? to.note : undefined}
       actions={
         fixed ? undefined : (
           <>

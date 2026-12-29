@@ -65,6 +65,12 @@ export type SendingNews = {
   update?: boolean;
 };
 
+/** Every comment of the latest try has arrived, and there are others to send now. */
+export function isPast({ review_submission: submission, review_comments: all }: Thread, ready: readonly ReviewComment[]): boolean {
+  if (submission?.state.kind !== "done" || ready.length === 0) return false;
+  return submission.comments.every((id) => all?.find((comment) => comment.id === id)?.state.kind === "sent");
+}
+
 /**
  * What of the latest try did not come out as the user wanted, or empty when all did. `approved`:
  * they approve of the change now, however that came.
@@ -94,7 +100,7 @@ export function sendingNews(thread: Thread, names: { label: string; service: str
   }
   if (begunLeft > 0) news.push({ text: `${plural(begunLeft, "draft")} from the ${service} site stayed there.`, tone: "warning" });
   if (!submission.approve || approved || approval?.kind === "done") return news;
-  const but = news.length === 0 ? "The comments were sent, but " : "";
+  const but = news.length > 0 ? "" : `The ${sent.length + (submission.begun ?? 0) === 1 ? "comment was" : "comments were"} sent, but `;
   switch (approval?.kind) {
     case undefined:
       return [...news, { text: `${label} is not approved: that waits until every comment has arrived.`, tone: "warning" }];

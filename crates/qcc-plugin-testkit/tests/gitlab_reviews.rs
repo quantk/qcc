@@ -268,6 +268,7 @@ fn one_merge_request_with_its_files_and_the_way_to_its_commits() {
         detail.addresses,
         ["git@git.example.com:shop/shop-api.git", "https://gitlab.example.com/shop/shop-api.git"]
     );
+    assert_eq!(detail.http_server, None, "the settings name it with https");
     assert_eq!(detail.fetch.head_ref, "refs/merge-requests/128/head");
     assert_eq!(detail.fetch.base_ref, "refs/heads/main");
     assert_eq!(detail.fetch.commit, HEAD);

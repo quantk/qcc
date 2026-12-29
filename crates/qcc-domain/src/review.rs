@@ -200,6 +200,10 @@ pub struct ReviewDetail {
     /// ([`crate::remote::clone_address`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addresses: Vec<String>,
+    /// `host` or `host:port` of the server when the user's settings name it with `http://`:
+    /// the only one cloned from over plain http.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_server: Option<String>,
 }
 
 /// Commits an environment gets from a remote before it makes its directory, which

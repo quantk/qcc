@@ -236,6 +236,12 @@ fn own_addresses(instance: &Instance, project: &str, addresses: Vec<String>) -> 
     addresses.into_iter().filter(is_own).collect()
 }
 
+/// The server as git would name it over plain http, if the user's settings say `http://`.
+fn http_server(instance: &Instance) -> Option<String> {
+    let server = instance.url.strip_prefix("http://")?;
+    Some(server.split('/').next().unwrap_or(server).to_owned())
+}
+
 impl Server {
     fn new(instance: Instance, listings: Vec<Listing>) -> Self {
         Self {
@@ -965,6 +971,7 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
             commit: head,
         },
         addresses,
+        http_server: http_server(&server.instance),
     })
 }
 
@@ -1002,6 +1009,14 @@ mod tests {
         assert_eq!(found("https://github.com/a/b/pull/7"), None);
         assert_eq!(found("https://gitlab.com/shop/shop-api"), None);
         assert_eq!(found("128"), None);
+    }
+
+    #[test]
+    fn a_server_is_cloned_from_over_http_only_when_the_settings_say_so() {
+        let setting = "https://gitlab.com, http://127.0.0.1:8929, http://git.lan/gitlab";
+        let instances = qcc_forge::instances::parse(&FORGE, setting).unwrap();
+        let servers: Vec<_> = instances.iter().map(http_server).collect();
+        assert_eq!(servers, [None, Some("127.0.0.1:8929".into()), Some("git.lan".into())]);
     }
 
     #[test]

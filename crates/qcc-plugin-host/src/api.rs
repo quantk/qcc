@@ -338,6 +338,7 @@ pub enum EnvironmentRequest {
         /// Empty, and made for it.
         dir: String,
         addresses: Vec<String>,
+        http_server: Option<String>,
     },
     /// Fails the [`Self::Clone`] into `dir`.
     StopClone {

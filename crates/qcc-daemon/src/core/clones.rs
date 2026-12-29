@@ -82,14 +82,15 @@ async fn size_of(path: PathBuf) -> u64 {
 
 /// The addresses to clone a repository from, the likeliest to work first: the way the user
 /// reaches that server in their projects (`used`), else ssh, which asks for no password,
-/// then https. The server named them (`told`), so each has to be a plain one and to lead to
-/// one of `keys`, the repository of the change.
-fn addresses(told: &[String], keys: &[String], used: &[String]) -> Result<Vec<String>, String> {
+/// then https, then http. The server named them, so each has to be a plain one and to lead to
+/// the repository of the change.
+fn addresses(detail: &ReviewDetail, used: &[String]) -> Result<Vec<String>, String> {
+    let keys = &detail.fetch.remotes;
     let shown = |address: &str| format!("{:?}", remote::without_credentials(address));
     let mut plain = Vec::new();
     let mut refused = Vec::new();
-    for address in told {
-        match remote::clone_address(address) {
+    for address in &detail.addresses {
+        match remote::clone_address(address, detail.http_server.as_deref()) {
             Ok(remote) if keys.iter().any(|key| key.eq_ignore_ascii_case(&remote.key())) => {
                 plain.push((address.clone(), remote));
             }
@@ -106,8 +107,8 @@ fn addresses(told: &[String], keys: &[String], used: &[String]) -> Result<Vec<St
         .filter_map(|url| remote::parse(url))
         .find(|used| plain.iter().any(|(_, remote)| remote.host == used.host))
         .map(|used| used.scheme);
-    plain
-        .sort_by_key(|(_, remote)| (Some(&remote.scheme) != used.as_ref(), remote.scheme != "ssh"));
+    let rank = |scheme: &str| ["ssh", "https", "http"].iter().position(|known| *known == scheme);
+    plain.sort_by_key(|(_, remote)| (Some(&remote.scheme) != used.as_ref(), rank(&remote.scheme)));
     Ok(plain.into_iter().map(|(address, _)| address).collect())
 }
 
@@ -151,7 +152,7 @@ impl Core {
             return ReviewRepository::Cloned { dir: clone.repository_dir() };
         }
         match self.cloning_environment(detail).and_then(|_| {
-            addresses(&detail.addresses, &detail.fetch.remotes, &found.remotes).map_err(|error| {
+            addresses(detail, &found.remotes).map_err(|error| {
                 invalid(format!("{} cannot be cloned: {error}", detail.summary.repository))
             })
         }) {
@@ -197,7 +198,7 @@ impl Core {
         }
         let repository = &detail.summary.repository;
         let (plugin, environment) = self.cloning_environment(detail)?;
-        let addresses = addresses(&detail.addresses, &detail.fetch.remotes, &found.remotes)
+        let addresses = addresses(detail, &found.remotes)
             .map_err(|error| invalid(format!("{repository} cannot be cloned: {error}")))?;
         let root = self.clones_dir();
         let new = NewClone {
@@ -210,7 +211,11 @@ impl Core {
         let clone = self.clones.make(&new).map_err(environment_error)?;
         self.cloning.waiting.insert(clone.id.clone(), Vec::new());
         let dir = clone.repository_dir();
-        let request = EnvironmentRequest::Clone { dir: dir.clone(), addresses: addresses.clone() };
+        let request = EnvironmentRequest::Clone {
+            dir: dir.clone(),
+            addresses: addresses.clone(),
+            http_server: detail.http_server.clone(),
+        };
         let commands = self.commands.clone();
         tokio::spawn(async move {
             let answer =
@@ -923,10 +928,30 @@ mod tests {
     const HTTPS: &str = "https://gitlab.example.com/shop/api.git";
 
     fn chosen(told: &[&str], used: &[&str]) -> Result<Vec<String>, String> {
-        let owned =
-            |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect::<Vec<_>>();
-        let keys = ["gitlab.example.com/shop/api", "git.example.com/Shop/api"];
-        addresses(&owned(told), &owned(&keys), &owned(used))
+        chosen_with(told, used, None)
+    }
+
+    fn chosen_with(
+        told: &[&str],
+        used: &[&str],
+        http_server: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        let detail = serde_json::json!({
+            "summary": {
+                "id": "1", "server": "https://gitlab.example.com", "label": "!1", "title": "One",
+                "url": "https://gitlab.example.com/1", "repository": "shop/api", "author": "me",
+                "standing": "waitingForMe", "updated_at": 0,
+            },
+            "description": "", "source_branch": "one", "target_branch": "main", "head": "1a",
+            "state": "open", "files": [],
+            "fetch": {
+                "remotes": ["gitlab.example.com/shop/api", "git.example.com/Shop/api"],
+                "head_ref": "refs/1", "base_ref": "refs/heads/main", "commit": "1a",
+            },
+            "addresses": told, "http_server": http_server,
+        });
+        let used: Vec<String> = used.iter().map(|url| (*url).to_owned()).collect();
+        addresses(&serde_json::from_value(detail).unwrap(), &used)
     }
 
     #[test]
@@ -936,6 +961,19 @@ mod tests {
         assert_eq!(chosen(&[SSH, HTTPS], &used).unwrap(), [HTTPS, SSH]);
         let used = ["ssh://git@git.example.com/shop/web"];
         assert_eq!(chosen(&[HTTPS, SSH], &used).unwrap(), [SSH, HTTPS]);
+    }
+
+    #[test]
+    fn plain_http_is_the_last_resort_and_only_for_the_server_set_up_with_it() {
+        let http = "http://gitlab.example.com/shop/api.git";
+        let with = |used: &[&str], server| chosen_with(&[http, HTTPS, SSH], used, server).unwrap();
+        assert_eq!(with(&[], None), [SSH, HTTPS]);
+        assert_eq!(with(&[], Some("gitlab.example.com:8080")), [SSH, HTTPS]);
+        assert_eq!(with(&[], Some("gitlab.example.com")), [SSH, HTTPS, http]);
+        let used = ["http://gitlab.example.com/shop/web.git"];
+        assert_eq!(with(&used, Some("gitlab.example.com")), [http, SSH, HTTPS]);
+        let error = chosen(&[http], &used).unwrap_err();
+        assert!(error.contains("name with http://"), "{error}");
     }
 
     #[test]

@@ -90,6 +90,7 @@ tags=$(git -C "$dir" for-each-ref refs/tags | git -C "$dir" hash-object --stdin)
 pub struct Clone {
     pub dir: String,
     addresses: Vec<String>,
+    http_server: Option<String>,
     tried: usize,
     failures: Vec<String>,
     /// It is not to go on, whatever the command that runs now comes to.
@@ -97,14 +98,14 @@ pub struct Clone {
 }
 
 impl Clone {
-    pub fn new(dir: String, addresses: Vec<String>) -> Self {
-        Self { dir, addresses, tried: 0, failures: Vec::new(), stopped: false }
+    pub fn new(dir: String, addresses: Vec<String>, http_server: Option<String>) -> Self {
+        Self { dir, addresses, http_server, tried: 0, failures: Vec::new(), stopped: false }
     }
 
     fn next(&mut self) -> Step {
         while let Some(address) = self.addresses.get(self.tried) {
             self.tried += 1;
-            match remote::clone_address(address) {
+            match remote::clone_address(address, self.http_server.as_deref()) {
                 Ok(_) => {
                     let args = [self.dir.as_str(), address];
                     let cmd = bash(0, CLONE_SCRIPT, &args, CLONE_TIMEOUT_MS);
@@ -242,8 +243,12 @@ END
         }
 
         fn clone(&self, addresses: &[&str]) -> Result<Answer, String> {
+            self.clone_with(addresses, None)
+        }
+
+        fn clone_with(&self, addresses: &[&str], http: Option<&str>) -> Result<Answer, String> {
             let addresses = addresses.iter().map(|address| (*address).to_owned()).collect();
-            self.run(Job::Clone(Clone::new(self.clone_dir(), addresses)))
+            self.run(Job::Clone(Clone::new(self.clone_dir(), addresses, http.map(str::to_owned))))
         }
 
         fn check(&self) -> Result<Answer, String> {
@@ -342,6 +347,20 @@ END
     }
 
     #[test]
+    fn plain_http_is_for_the_server_that_was_set_up_with_it() {
+        let scratch = scratch("http");
+        let config = scratch.dir.join("gitconfig");
+        let http = "http://127.0.0.1:8929/shop/api.git";
+        let known = std::fs::read_to_string(&config).unwrap().replace(HTTPS, http);
+        std::fs::write(&config, known).unwrap();
+        for server in [None, Some("127.0.0.1"), Some("git.example.com")] {
+            let error = scratch.clone_with(&[http], server).unwrap_err();
+            assert!(error.contains("name with http://"), "{error}");
+        }
+        assert_eq!(scratch.clone_with(&[http], Some("127.0.0.1:8929")), Ok(Answer::Done));
+    }
+
+    #[test]
     fn a_stopped_clone_leaves_nothing_running() {
         let scratch = scratch("stop");
         let pid = scratch.dir.join("pid");
@@ -350,7 +369,7 @@ END
             pid.display()
         );
         std::fs::write(scratch.dir.join("bin/ssh"), hang).unwrap();
-        let mut job = Clone::new(scratch.clone_dir(), vec![SSH.into(), HTTPS.into()]);
+        let mut job = Clone::new(scratch.clone_dir(), vec![SSH.into(), HTTPS.into()], None);
         let Step::Run(cmds) = job.start() else { panic!("not started") };
         assert!(cmds[0].stoppable);
 

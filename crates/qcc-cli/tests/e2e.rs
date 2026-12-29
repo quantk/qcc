@@ -9093,6 +9093,31 @@ mod reviews {
         }
 
         #[test]
+        fn plain_http_is_used_only_for_the_server_the_settings_name_with_it() {
+            let bench = Bench::new();
+            let daemon = bench.start();
+            bench.addresses(&["", "http://gitlab.test/shop/shop-api.git"]);
+            let repository = bench.repository(&daemon);
+            assert_eq!(repository["kind"], "missing", "{repository:#}");
+            let reason = repository["reason"].as_str().unwrap();
+            assert!(reason.contains("name with http://"), "{reason}");
+            assert!(bench.review(&daemon, 128).is_err());
+            assert_eq!(bench.cloned(), 0);
+
+            // The settings have the stand-in GitLab by its http URL.
+            let http = format!("{}/{PATH}.git", bench.gitlab.url);
+            bench.addresses(&["", &http]);
+            let config = std::fs::read_to_string(bench.path("gitconfig")).unwrap();
+            write(bench.path("gitconfig"), &config.replace(HTTPS, &http));
+            // The plugin asks a server once where a repository is.
+            let daemon = bench.again(daemon);
+            assert_eq!(bench.repository(&daemon)["kind"], "toClone");
+            bench.opened(&daemon, 128);
+            assert_eq!(bench.cloned(), 1);
+            daemon.stop();
+        }
+
+        #[test]
         fn the_settings_say_where_clones_go_and_whether_projects_are_used() {
             let bench = Bench::new();
             let daemon = bench.start();

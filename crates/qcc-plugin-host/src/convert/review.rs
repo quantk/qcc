@@ -127,6 +127,7 @@ pub(super) fn detail(detail: wit::ReviewDetail) -> ReviewDetail {
             commit: detail.fetch.commit,
         },
         addresses: detail.addresses,
+        http_server: detail.http_server,
     }
 }
 

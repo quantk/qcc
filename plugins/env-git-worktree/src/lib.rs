@@ -381,7 +381,7 @@ impl Environment for Worktrees {
     }
 
     fn clone_repository(&mut self, request: EnvironmentClone) -> Result<Reply<()>, String> {
-        let job = jobs::Clone::new(request.dir.clone(), request.addresses);
+        let job = jobs::Clone::new(request.dir.clone(), request.addresses, request.http_server);
         self.begin(request.dir, Job::Clone(job))
     }
 

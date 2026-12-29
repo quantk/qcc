@@ -181,7 +181,12 @@ impl Core {
             outside: *outside,
         });
         let question = ThreadQuestion {
-            place, finding, head: review.head.clone(), done: false, deleted: false };
+            place,
+            finding,
+            head: review.head.clone(),
+            done: false,
+            deleted: false,
+        };
         let params = ThreadSpawnParams {
             provider: thread.provider.clone(),
             cwd: thread.cwd.clone(),

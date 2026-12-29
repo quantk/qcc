@@ -1193,8 +1193,12 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                             paths,
                         })
                     }
-                    EnvironmentRequest::Clone { dir, addresses } => {
-                        wit::EnvironmentRequest::Clone(wit::EnvironmentClone { dir, addresses })
+                    EnvironmentRequest::Clone { dir, addresses, http_server } => {
+                        wit::EnvironmentRequest::Clone(wit::EnvironmentClone {
+                            dir,
+                            addresses,
+                            http_server,
+                        })
                     }
                     EnvironmentRequest::StopClone { dir } => {
                         wit::EnvironmentRequest::StopClone(dir)

@@ -50,11 +50,14 @@ const MAX_ADDRESS_CHARS: usize = 1000;
 /// `url` as an address to clone from, though a stranger named it: a server over `https`
 /// or `ssh`, with nothing in it that git, ssh or a shell could take for something else.
 /// One that holds a password is refused too: it would stay in the clone's configuration.
-pub fn clone_address(url: &str) -> Result<Remote, &'static str> {
+///
+/// Anyone on the way can change what comes over `http`, so it is for `http_server` alone
+/// (`host` or `host:port`), a server the user chose to reach like that.
+pub fn clone_address(url: &str, http_server: Option<&str>) -> Result<Remote, &'static str> {
     let remote = parse(url).ok_or("it is not an address of a server")?;
     let authority = match url.split_once("://") {
         // Exactly these: `parse` takes others for ssh as well.
-        Some((scheme, rest)) if ["ssh", "https"].contains(&scheme) => {
+        Some((scheme, rest)) if ["ssh", "https", "http"].contains(&scheme) => {
             rest.split('/').next().unwrap_or(rest)
         }
         Some(_) => return Err("only https and ssh are used"),
@@ -66,7 +69,7 @@ pub fn clone_address(url: &str) -> Result<Remote, &'static str> {
             && text.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
     };
     match authority.rsplit_once('@') {
-        Some(_) if remote.scheme == "https" => return Err("it holds a name or a password"),
+        Some(_) if remote.scheme != "ssh" => return Err("it holds a name or a password"),
         Some((user, _)) if !plain(user) => return Err("its user is not a plain name"),
         _ => {}
     }
@@ -81,6 +84,13 @@ pub fn clone_address(url: &str) -> Result<Remote, &'static str> {
     };
     if url.len() > MAX_ADDRESS_CHARS || !remote.path.split('/').all(segment) {
         return Err("its path is not a plain one");
+    }
+    if remote.scheme == "http" {
+        let server = |remote: &Remote| (remote.host.clone(), remote.port.unwrap_or(80));
+        let allowed = http_server.and_then(|allowed| parse(&format!("http://{allowed}/any")));
+        if allowed.is_none_or(|allowed| server(&allowed) != server(&remote)) {
+            return Err("http is used only for a server that the settings name with http://");
+        }
     }
     // What `parse` lets go of (spaces around, slashes at the end) git would not.
     let plain_end = |c: char| c.is_ascii_alphanumeric() || "._-+~".contains(c);
@@ -170,7 +180,7 @@ mod tests {
             "ssh://git@gitlab.example.com:2222/a/b.git",
             "git@gitlab.com:shop/shop-api.git",
         ] {
-            assert_eq!(clone_address(url), parse(url).ok_or(""), "{url}");
+            assert_eq!(clone_address(url, None), parse(url).ok_or(""), "{url}");
         }
         for url in [
             "",
@@ -201,8 +211,30 @@ mod tests {
             " https://gitlab.com/a/b",
             "https://gitlab.com/",
         ] {
-            assert!(clone_address(url).is_err(), "{url:?}");
+            assert!(clone_address(url, None).is_err(), "{url:?}");
+            assert!(clone_address(url, Some("elsewhere.example")).is_err(), "{url:?}");
         }
+    }
+
+    #[test]
+    fn http_is_for_the_server_the_user_named_with_it() {
+        let allowed = |url: &str, server: &str| clone_address(url, Some(server)).is_ok();
+        assert!(allowed("http://127.0.0.1:8929/shop/api.git", "127.0.0.1:8929"));
+        assert!(allowed("http://GitLab.lan/shop/api.git", "gitlab.lan:80"));
+        assert!(allowed("http://gitlab.lan:80/shop/api.git", "gitlab.lan"));
+        assert!(allowed("https://gitlab.com/shop/api.git", "gitlab.lan"));
+        for url in [
+            "http://127.0.0.1/shop/api.git",
+            "http://127.0.0.1:22/shop/api.git",
+            "http://127.0.0.2:8929/shop/api.git",
+            "http://127.0.0.1:8929.evil.example/shop/api.git",
+            "http://me:secret@127.0.0.1:8929/shop/api.git",
+            "http://127.0.0.1:8929@evil.example/shop/api.git",
+            "http://127.0.0.1:8929/shop/-api.git",
+        ] {
+            assert!(!allowed(url, "127.0.0.1:8929"), "{url}");
+        }
+        assert!(!allowed("http://gitlab.lan/a/b", ""));
     }
 
     #[test]

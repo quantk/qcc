@@ -1311,6 +1311,9 @@ interface types {
     /// of one of the `remotes` of the `environment-fetch` that follows, and none that
     /// holds a password.
     addresses: list<string>,
+    /// The only server, `host` or `host:port`, that may be among them by plain `http`: the
+    /// user set it up that way.
+    http-server: option<string>,
   }
 
   record environment-query {
@@ -1787,6 +1790,10 @@ interface types {
     /// git has on the user's computer. An address on another host than the server's (one
     /// for ssh) is one of the `remotes` of `fetch` too.
     addresses: list<string>,
+    /// `host` or `host:port` of the server if the user's settings name it with `http://`:
+    /// `http` addresses are cloned from on it alone. Take it from the settings, never from
+    /// what a server answers.
+    http-server: option<string>,
   }
 
   variant event {

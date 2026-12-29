@@ -2348,6 +2348,11 @@ export type ReviewDetail = {
 	 *  ([`crate::remote::clone_address`]).
 	 */
 	addresses?: string[],
+	/**
+	 *  `host` or `host:port` of the server when the user's settings name it with `http://`:
+	 *  the only one cloned from over plain http.
+	 */
+	http_server?: string | null,
 };
 
 /**  A change seen to be over. */

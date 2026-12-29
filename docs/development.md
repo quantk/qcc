@@ -235,3 +235,76 @@ scripts/screenshots/shoot.sh   # every screenshot and demo.gif, into docs/images
 
 Retake them when a change to the app shows in them. Taking a single picture and how it works are in
 [scripts/screenshots/README.md](../scripts/screenshots/README.md).
+
+## A GitLab to try reviews on
+
+`scripts/gitlab-lab/lab` runs a real GitLab CE in Docker with three small repositories and twelve merge
+requests, each a case of its own, so that reviews, clones and comments are tried on nobody's work.
+
+```sh
+scripts/gitlab-lab/lab seed      # start it and fill it: 4 to 6 minutes once the image is there
+scripts/gitlab-lab/lab status    # does it run, what it takes, the merge requests
+scripts/gitlab-lab/lab connect   # print how to connect a `./dev` daemon to it, git access included
+scripts/gitlab-lab/lab reset     # put everything back; people, tokens and commits stay the same
+scripts/gitlab-lab/lab stop      # `up` starts it again with the same data
+scripts/gitlab-lab/lab remove    # delete the container and all of its data
+```
+
+It takes 2.3 to 3.3 GB of memory (4 at most), 0.9 GB on disk and 3.7 GB for the image; `reset` takes
+half a minute and `up` one. It never starts by itself, listens only on `127.0.0.1` (18929, and 18922
+for ssh; `up --port --ssh-port` choose others), and the container reaches neither the internet nor
+the local network. The version is pinned in `server.py`; for another one, `remove` and `seed` again.
+
+One lab serves all worktrees of the repository. Its passwords, tokens and ssh key are made while it is
+filled and kept in `.gitlab-lab/` of the main checkout, ignored by git and closed to other users.
+`lab password` and `lab token` print those of the reviewer, or of whoever is named.
+
+### The merge requests
+
+You are `reviewer`. A merge request is named by its branch or as `tidebook!2`.
+
+| Merge request | What it is for |
+| --- | --- |
+| `long-stays-and-refunds` tidebook!3 | small, with defects put in: what a review should find |
+| `name-the-dates` tidebook!4 | small and clean: what a review should not invent |
+| `waiting-list` tidebook!2 | you reviewed it, then the author answered and pushed; in Russian |
+| `csv-export` tidebook!5 | from a fork |
+| `occupancy-total` tidebook!1 | merged |
+| `feature-folders` quartermaster!4 | 52 files: renames, deletions, a binary and a generated one; checks running |
+| `safety-stock` quartermaster!2 | conflicts with `main` |
+| `whole-packs` quartermaster!3 | yours |
+| `shelf-labels` quartermaster!5 | a draft without checks that asks nobody for a review |
+| `uuid-ids` quartermaster!1 | closed |
+| `backoff` gangway!1 | open and resolved discussions, failed checks |
+| `constant-time` gangway!2 | you approved it; in Russian |
+
+`gangway` is private: git needs access to clone it. The defects put into `long-stays-and-refunds` are
+listed in `scripts/gitlab-lab/planted-defects.md`; keep that from the agent that reviews.
+
+### Acting for the author
+
+```sh
+lab() { scripts/gitlab-lab/lab "$@"; }
+lab push waiting-list                 # one more commit; --edit rewrites a line the branch added
+lab push waiting-list --shift         # adds lines above, so that the others move down
+lab push waiting-list --cut --file tests/test_service.py --line 65   # takes lines away
+lab force-push waiting-list           # all commits made one; --rebase puts them on `main` instead
+lab discussions backoff               # with the ids for --to
+lab reply backoff "Fixed." --to 1a2b3c4d
+lab resolve backoff                   # --reopen for the other way round
+lab checks backoff success            # running, success, failed or canceled
+lab merge backoff                     # also close and reopen
+```
+
+### In the qcc you work with
+
+`lab connect` is for a daemon of its own. To have the lab beside your own servers for a while:
+
+1. `scripts/gitlab-lab/lab token | qcc secret set GITLAB_LAB_TOKEN --global`
+2. Settings → Plugins → **GitLab** → **GitLab instances**: add a row with `http://127.0.0.1:18929` and
+   the token `GITLAB_LAB_TOKEN`, and leave the others as they are.
+
+qcc clones the public repositories by itself. For `gangway`, clone it with the command that `lab
+connect` prints and add the folder to a project.
+
+To take it out again, delete the row and run `qcc secret remove GITLAB_LAB_TOKEN --global`.

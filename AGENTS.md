@@ -72,6 +72,7 @@ WASM-плагинами.
 | `flake.nix`, `nix/` | dev shells и пакеты Nix (`qcc`, `desktop`, `default`); см. «Nix packages» в `docs/development.md` |
 | `scripts/` | проверки; `fixtures/` — запись и редактирование фикстур реальных агентов |
 | `scripts/screenshots/` | съёмка скриншотов и `demo.gif` в `docs/images/` на подменном агенте в песочнице; как запускать и устроено — `README.md` там же |
+| `scripts/gitlab-lab/` | GitLab CE в Docker с тестовыми репозиториями и MR, чтобы проверять ревью на живом API: `lab seed`, `reset`, действия за авторов; см. «A GitLab to try reviews on» в `docs/development.md`. `planted-defects.md` не показывайте агенту, который ревьюит |
 | `docs/` | пользовательская документация (английский); `docs/images/` — скриншоты для README |
 | `site/` | сайт qcc.quantick.dev (Astro Starlight): лендинг + страницы из `docs/` (симлинк, не копия); `./dev site`, деплой `.github/workflows/site.yml`; см. «The website» в `docs/development.md` |
 | `researches/` | внутренние исследования и заметки к будущим решениям (русский): варианты, разбор чужих подходов, выводы; на сайт не попадают. Новое исследование — отдельный файл `researches/<тема>.md` со статусом и датой в начале |
@@ -170,6 +171,7 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # tsc, vitest, vite build
 - Провайдер `echo` — тестовый агент: `/slow`, `/tool`, `/ask`, `/approve`, `/exec`, `/fail`,
   `/skills`, `/mcp`, `/agent`, `/crash` и др. (см. doc-комментарий `plugins/provider-echo/src/lib.rs`).
   Новые сценарии ядра проверяйте на нём, а не на реальных агентах.
+- Плагин `gitlab` и экран Reviews проверяйте на локальном GitLab (`scripts/gitlab-lab/lab`), а не на чужих MR.
 - **Живые проверки на реальных агентах** стоят денег и меняют файлы. Если они нужны:
   - запускайте отдельный демон с `QCC_DATA_DIR`/`QCC_SOCKET` во временном каталоге, а рабочий
     каталог треда — тоже во временном (не `~` и не этот репозиторий);

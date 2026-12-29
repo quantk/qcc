@@ -269,7 +269,9 @@ It must be valid JSON; strings may hold Markdown.
   does not matter any more, as when the code it was about is gone, or was wrong from the
   beginning; `unsure` if you cannot tell. An author's word that it is fixed is not enough: see it
   in the code. If you have a doubt, do not say `looks_fixed`; say in `why` what the doubt is.
-- `why`: short, for the user who reads it under the thread.
+- `why`: one to three short sentences for the user, who reads them under the thread. Leave out what
+  they would not act on. The ids of threads are only for you and qcc: the user does not see them, so
+  name another thread by what it is about, never `T2`, here and in every other text.
 - `file` and `lines`: the few lines you went by, the path from this directory, numbered as in the
   file here, or with `"side": "old"` as before the change. Leave them out if there are none.
 "#

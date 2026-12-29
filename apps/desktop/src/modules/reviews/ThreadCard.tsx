@@ -111,7 +111,7 @@ export function ThreadCard(props: CardProps) {
             {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
             <PlaceMarks {...props} />
             {listed && <PlaceName thread={thread} standing={standing} show={show} />}
-            <span className={cn("flex flex-none justify-end empty:hidden", labelled && listed && !opened && !closed && "@min-[760px]/review:min-w-24 @min-[760px]/review:empty:flex")}>
+            <span className={cn("flex flex-none items-center justify-end gap-2 empty:hidden", labelled && listed && !opened && !closed && "@min-[760px]/review:min-w-24 @min-[760px]/review:empty:flex")}>
               <CheckLabel thread={thread} />
             </span>
             {since.map((what) => (

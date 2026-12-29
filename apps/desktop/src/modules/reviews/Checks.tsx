@@ -41,16 +41,24 @@ export function CheckLabel({ thread }: { thread: ReviewThread }) {
       </span>
     );
   }
-  if (!check?.verdict) return null;
-  const { verdict } = check;
+  const verdict = check?.verdict;
   return (
-    <Badge
-      variant="outline"
-      className={cn("flex-none", TONE[verdict], stale && "opacity-50")}
-      title={stale ? `${verdictLabel[verdict]} ${BEFORE_LAST}: checked at ${shortCommit(check.head)}` : verdictLine[verdict]}
-    >
-      {verdictLabel[verdict]}
-    </Badge>
+    <>
+      {run?.step.kind === "failed" && !readOnly && (
+        <span className="flex-none text-compact whitespace-nowrap text-destructive" title={`The check came to nothing: ${sentence(run.step.message)}`}>
+          check failed
+        </span>
+      )}
+      {verdict && (
+        <Badge
+          variant="outline"
+          className={cn("flex-none", TONE[verdict], stale && "opacity-50")}
+          title={stale ? `${verdictLabel[verdict]} ${BEFORE_LAST}: checked at ${shortCommit(check.head)}` : verdictLine[verdict]}
+        >
+          {verdictLabel[verdict]}
+        </Badge>
+      )}
+    </>
   );
 }
 
@@ -128,12 +136,15 @@ function PutAway({ press }: { press: () => void }) {
 
 /** The lines the agent went by, as a diff has them. */
 function CodeLines({ place }: { place: CodePlace }) {
+  const digits = Math.max(...place.lines.map((line) => String(line.new ?? line.old).length));
   return (
     <div className="max-h-40 overflow-auto rounded-sm border bg-background py-0.5 font-mono text-code" title={place.path}>
       <div className="w-max min-w-full">
         {place.lines.map((line, index) => (
           <div key={index} className={cn("flex gap-2 px-2 whitespace-pre", isAdded(line) && "bg-[var(--green-bg)]", isRemoved(line) && "bg-[var(--red-bg)]")}>
-            <span className="flex-none text-right text-muted-foreground tabular-nums select-none">{line.new ?? line.old}</span>
+            <span className="flex-none text-right text-muted-foreground tabular-nums select-none" style={{ minWidth: `${digits}ch` }}>
+              {line.new ?? line.old}
+            </span>
             <span aria-hidden className="flex-none select-none">
               {isAdded(line) ? "+" : isRemoved(line) ? "−" : " "}
             </span>

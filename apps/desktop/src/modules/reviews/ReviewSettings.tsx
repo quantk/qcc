@@ -1,4 +1,5 @@
-import { FolderOpenIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
+import { FolderOpenIcon, RotateCcwIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
+import { useState } from "react";
 
 import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
@@ -11,6 +12,7 @@ import { type PickedAgent, setAgentOf, withSetAgent } from "../../state/reviewAg
 import { providerName } from "../../state/selectors";
 import { useApp } from "../../state/store";
 import { Choice, EffortPicker, LevelSelect, ModelPicker, SectionHeading, modeMark } from "../../ui/kit";
+import { type PromptHelp, PromptHelper } from "./PromptHelper";
 import { ReviewClones } from "./ReviewClones";
 import { useReviewer } from "./reader";
 import { Button } from "@/components/ui/button";
@@ -30,8 +32,13 @@ export function ReviewSettings(props: {
   /** The agents on offer, to tell which of them lack the mode. */
   providers: readonly ProviderInfo[];
   change: (settings: Settings) => void;
+  /** Of the helper with the prompt; it lasts as long as the settings are open. */
+  help: PromptHelp;
+  keepHelp: (help: PromptHelp) => void;
 }) {
-  const { Setting, settings, defaultPrompt, defaultFolder, providers, change } = props;
+  const { Setting, settings, defaultPrompt, defaultFolder, providers, change, help, keepHelp } = props;
+  const [helping, setHelping] = useState(false);
+  const earlier = help.before.at(-1);
   const prompt = reviewPrompt(settings, defaultPrompt);
   const mode = reviewMode(settings);
   const choices = reviewModeChoices();
@@ -70,15 +77,46 @@ export function ReviewSettings(props: {
         title="Prompt"
         hint="What the pre-review asks of any agent, from the next run on. The agent uses its own skills and AGENTS.md; name a skill here, or begin with its /command, to have a certain one. qcc adds the change, the format of the answer and the word not to change or send anything."
         below={
-          <Textarea
-            aria-label="Prompt of the pre-review"
-            value={prompt}
-            placeholder={defaultPrompt}
-            className="max-h-96"
-            onChange={(event) => change(withReviewPrompt(settings, event.target.value, defaultPrompt))}
-          />
+          <div className="flex flex-col gap-2">
+            <Textarea
+              aria-label="Prompt of the pre-review"
+              value={prompt}
+              placeholder={defaultPrompt}
+              className="max-h-96"
+              onChange={(event) => change(withReviewPrompt(settings, event.target.value, defaultPrompt))}
+            />
+            {earlier !== undefined && earlier !== prompt && (
+              <p className="flex flex-wrap items-center gap-x-2 text-compact text-muted-foreground" role="status">
+                The helper's prompt took the place of the earlier one. Save to keep it.
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0"
+                  onClick={() => {
+                    change(withReviewPrompt(settings, earlier, defaultPrompt));
+                    keepHelp({ ...help, before: help.before.slice(0, -1) });
+                  }}
+                >
+                  Bring back the earlier one
+                </Button>
+              </p>
+            )}
+            {helping && (
+              <PromptHelper
+                settings={settings}
+                standard={defaultPrompt}
+                help={help}
+                keep={keepHelp}
+                use={(text) => change(withReviewPrompt(settings, text, defaultPrompt))}
+                close={() => setHelping(false)}
+              />
+            )}
+          </div>
         }
       >
+        <Button variant="outline" size="sm" title="Answer a few questions and have an agent write it" onClick={() => setHelping(true)}>
+          <SparklesIcon /> Help me write it
+        </Button>
         <Button
           variant="outline"
           size="sm"

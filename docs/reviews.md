@@ -295,6 +295,26 @@ The run is the first turn of the review's own thread, in the
 [permission mode of reviews](#what-it-may-do-unasked). Later questions are forks of it, so the agent
 knows the change already.
 
+#### Have an agent write the prompt
+
+**Help me write it**, beside **Default**, asks what the prompt should say, one question at a time: what
+to look for first, what not to report, how sure to be, what is particular to your team and which of the
+agent's skills to use, the language, and how a finding should read. Choose from the answers or write your
+own, skip what does not matter, go back when you like. Digits and arrows choose, Enter goes on.
+
+**Write the prompt** then sends your answers and the present prompt to [the reviewer](#the-reviewer) in
+one request; until you press it no agent runs. It may ask you back, twice at most. It works in a hidden
+thread in an empty folder, in its strictest permission mode, sees no code of yours, and is gone when you
+close the window.
+
+Edit the result, compare it with the present prompt, or say what to change ("shorter", "add
+migrations"). **Use this prompt** puts it into the settings, and **Save** keeps it, as with any other
+setting; closing the window changes nothing. While the settings are open your answers stay, and **Bring
+back the earlier one** undoes the change.
+
+If the agent fails or answers with something else, the window says so and shows the answer. Your answers
+stay: try again, or take **Without an agent**, which puts a plain prompt together from them.
+
 ## Reading the change
 
 The review fills the window. On the left is the tree of changed files: folders fold, the field

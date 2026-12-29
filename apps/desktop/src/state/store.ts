@@ -1315,6 +1315,9 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
+  /** A thread made by a call of someone else's: it is known before the daemon tells of it. */
+  adopt = (thread: Thread) => this.mergeThreads([thread]);
+
   async deleteQuestion(threadId: ThreadId): Promise<void> {
     const result = await this.attempt(() => this.api.call("review.delete_question", { thread_id: threadId }));
     if (result) this.mergeThreads([result.thread]);

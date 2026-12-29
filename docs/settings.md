@@ -12,7 +12,7 @@ Open it with `Ctrl+,` or its button at the foot of the sidebar. Tabs are on the 
 | General | Appearance and behaviour |
 | Notifications | [Notifications on this device](remote-access.md#notifications-on-a-phone); only in a remote browser |
 | Agents | Which agents are offered and what their new threads start with |
-| Reviews | The [agent, model and effort](reviews.md#the-reviewer) reviews start with, the [permission mode of reviews](reviews.md#what-it-may-do-unasked), the [prompt of the pre-review](reviews.md#what-the-agent-is-asked), and the [repositories cloned for reviews](reviews.md#repositories-and-clones): where they go and when they are deleted |
+| Reviews | The [agent, model and effort](reviews.md#the-reviewer) reviews start with, the [permission mode of reviews](reviews.md#what-it-may-do-unasked), the [prompt of the pre-review](reviews.md#what-the-agent-is-asked), which an agent can [write with you](reviews.md#have-an-agent-write-the-prompt), and the [repositories cloned for reviews](reviews.md#repositories-and-clones): where they go and when they are deleted |
 | Plugins | Each plugin, its permissions and settings |
 | Layout | [Block layout](#block-layout) |
 | Keyboard | [Vim mode](keyboard.md#vim-mode) and the list of keys |

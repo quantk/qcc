@@ -57,6 +57,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EditorSetting } from "../open-in-editor/EditorSetting";
+import { NO_HELP } from "../reviews/PromptHelper";
 import { ReviewSettings } from "../reviews/ReviewSettings";
 import { LayoutSettings } from "./LayoutSettings";
 import {
@@ -130,6 +131,7 @@ export function SettingsView() {
   // `base` is what the edit was made from: the CLI may change the settings under it.
   const [edit, setEdit] = useState<{ base: Settings; draft: Settings } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [promptHelp, setPromptHelp] = useState(NO_HELP);
   // Variables that repeat a name cannot be part of a draft, so their rows are held here until mended.
   const [clashes, setClashes] = useState<Partial<Record<ProviderId, Clash>>>({});
   const saved = loaded?.settings ?? {};
@@ -336,7 +338,16 @@ export function SettingsView() {
             title="Reviews"
             hint="How agents work on the changes you review. Saved in the daemon, so the CLI sees it too (qcc settings reviews)."
           >
-            <ReviewSettings Setting={Setting} settings={settings} defaultPrompt={loaded?.prereview_prompt ?? ""} defaultFolder={loaded?.review_clones_dir ?? ""} providers={offered} change={setDraft} />
+            <ReviewSettings
+              Setting={Setting}
+              settings={settings}
+              defaultPrompt={loaded?.prereview_prompt ?? ""}
+              defaultFolder={loaded?.review_clones_dir ?? ""}
+              providers={offered}
+              change={setDraft}
+              help={promptHelp}
+              keepHelp={setPromptHelp}
+            />
           </Pane>
         </TabsContent>
         <TabsContent value={PLUGINS_TAB} className="min-h-0 overflow-auto">

@@ -237,7 +237,8 @@ export function QuestionsPrompt({ threadId, id, questions }: Props) {
   );
 }
 
-function QuestionStep(props: {
+/** One question: its options, and the field for one's own words. The keys are up to whoever shows it. */
+export function QuestionStep(props: {
   question: Question;
   draft: Draft;
   showText: boolean;
@@ -265,6 +266,7 @@ function QuestionStep(props: {
       <div
         key={option.id}
         role="presentation"
+        data-highlighted={at === highlighted || undefined}
         className={cn(
           "flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted",
           at === highlighted && "bg-muted",

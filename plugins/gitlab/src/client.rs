@@ -39,9 +39,35 @@ pub fn project_url(base: &str, project: &str) -> String {
     format!("{base}/api/v4/projects/{}", encode(project))
 }
 
-/// What a failed answer says, for the panel: GitLab puts it in `message` or
-/// `error`.
+/// What a failed answer says, for the panel.
 pub fn error_message(status: u16, body: &[u8]) -> String {
+    let hint = match status {
+        401 => "the token was refused: it may be wrong, expired or revoked",
+        403 => "the token may not read this project: it needs the read_api scope",
+        404 => "no such project, or the token cannot see it",
+        429 => "too many requests: GitLab asks to wait",
+        500..=599 => "GitLab failed to answer",
+        _ => "GitLab refused the request",
+    };
+    with_reason(hint, status, body)
+}
+
+/// What GitLab said to something the plugin wrote. Reading needs `read_api`,
+/// writing needs `api` (and a role that may comment), so a 403 says that.
+pub fn write_error_message(status: u16, body: &[u8]) -> String {
+    let hint = match status {
+        403 => {
+            "GitLab did not accept the write: the token needs the api scope (read_api only \
+             reads) and a role that may comment in the project"
+        }
+        400 | 422 => "GitLab did not accept the comment",
+        _ => return error_message(status, body),
+    };
+    with_reason(hint, status, body)
+}
+
+/// GitLab puts its reason in `message` or `error`.
+fn with_reason(hint: &str, status: u16, body: &[u8]) -> String {
     #[derive(Deserialize)]
     struct Raw {
         message: Option<serde_json::Value>,
@@ -55,31 +81,9 @@ pub fn error_message(status: u16, body: &[u8]) -> String {
             })
             .or(raw.error)
     });
-    let hint = match status {
-        401 => "the token was refused: it may be wrong, expired or revoked",
-        403 => "the token may not read this project: it needs the read_api scope",
-        404 => "no such project, or the token cannot see it",
-        429 => "too many requests: GitLab asks to wait",
-        500..=599 => "GitLab failed to answer",
-        _ => "GitLab refused the request",
-    };
     match said {
         Some(said) if !said.is_empty() => format!("{hint} ({status}: {said})"),
         _ => format!("{hint} ({status})"),
-    }
-}
-
-/// What GitLab said to something the plugin wrote. Reading needs `read_api`,
-/// writing needs `api` (and a role that may comment), so a 403 says that.
-pub fn write_error_message(status: u16, body: &[u8]) -> String {
-    let said = error_message(status, body);
-    match status {
-        401 | 403 => format!(
-            "GitLab did not accept the write: the token needs the api scope (read_api only \
-             reads) and a role that may comment in the project ({said})"
-        ),
-        400 | 422 => format!("GitLab did not accept the comment ({said})"),
-        _ => said,
     }
 }
 
@@ -107,12 +111,14 @@ mod tests {
     fn a_refused_write_asks_for_the_api_scope() {
         let said = write_error_message(403, br#"{"message":"403 Forbidden"}"#);
         assert!(said.contains("needs the api scope (read_api only reads)"), "{said}");
-        assert!(said.ends_with("(403: 403 Forbidden))"), "{said}");
+        assert!(said.ends_with(" (403: 403 Forbidden)"), "{said}");
         assert!(
             write_error_message(400, br#"{"message":"line_code can't be blank"}"#)
                 .starts_with("GitLab did not accept the comment")
         );
-        assert_eq!(write_error_message(429, b""), error_message(429, b""));
+        for status in [401, 429] {
+            assert_eq!(write_error_message(status, b""), error_message(status, b""));
+        }
     }
 
     #[test]

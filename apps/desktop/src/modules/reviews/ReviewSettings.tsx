@@ -50,7 +50,7 @@ export function ReviewSettings(props: {
       >
         <LevelSelect
           aria-label="Permission mode of reviews"
-          className="w-52"
+          className="w-56"
           choices={choices}
           value={mode}
           mark={modeMark}
@@ -104,7 +104,7 @@ export function ReviewSettings(props: {
       >
         <Choice
           aria-label="Delete a review's worktree"
-          className="w-52"
+          className="w-56"
           value={settings.reviews?.delete_worktrees ?? "ended"}
           options={[
             { value: "ended", label: "When merged or closed" },
@@ -116,7 +116,7 @@ export function ReviewSettings(props: {
       <Setting title="Delete a clone" hint="Only clones qcc made, never the repositories of your projects.">
         <Choice
           aria-label="Delete a clone"
-          className="w-52"
+          className="w-56"
           value={String(cloneDays(settings))}
           options={daysOffered(cloneDays(settings))}
           onChange={(value) => change(withClones(settings, { delete_clones_after: Number(value) }))}

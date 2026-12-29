@@ -69,6 +69,13 @@ describe("metrics", () => {
     expect(tokensOf(project[0]!.totals)).toBe(31);
   });
 
+  it("count a review and the questions asked in it under its repository", () => {
+    const review = { url: "https://gitlab.com/shop/api/-/merge_requests/1", repository: "shop/api" } as Thread["review"];
+    const asked = { a: { ...threads.b!, id: "a", review }, q: { ...threads.b!, id: "q", parent: "a" } };
+    const rows = byGroup([bucket("a", 0, 1), bucket("q", 0, 2)], groupOf("project", { ...known, threads: asked }));
+    expect(rows.map((row) => [row.label, row.totals.input])).toEqual([["shop/api", 3]]);
+  });
+
   it("rate failures and time turns among those that ended", () => {
     const [row] = byGroup(
       [bucket("a", 0, 1), bucket("a", HOUR, 1, { turns_completed: 0, turns_failed: 1, working_ms: 3000 })],

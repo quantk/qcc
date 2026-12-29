@@ -1,6 +1,6 @@
 import type { PluginInfo, Project, Thread, UsageBucket } from "../api/protocol.gen";
 import { baseName } from "../util/format";
-import { folderOf, providerName, reviewServer } from "./selectors";
+import { folderOf, providerName, reviewOf, reviewServer } from "./selectors";
 import { niceScale } from "./axis";
 
 /** Days back from today, today included; `all` starts at the first bucket. */
@@ -108,9 +108,11 @@ export function groupOf(dimension: Dimension, known: Known): (threadId: string) 
       case "project": {
         const project = thread.project ? known.projects.find((candidate) => candidate.id === thread.project) : undefined;
         if (project) return { key: `project:${project.id}`, label: project.name };
-        if (thread.review) {
-          const { repository } = thread.review;
-          return { key: `repository:${reviewServer(thread.review)}/${repository}`.toLowerCase(), label: repository };
+        // The questions asked in a review are threads of their own.
+        const review = reviewOf(thread, known.threads)?.review;
+        if (review) {
+          const { repository } = review;
+          return { key: `repository:${reviewServer(review)}/${repository}`.toLowerCase(), label: repository };
         }
         const folder = folderOf(thread);
         return { key: `folder:${folder}`, label: baseName(folder) };

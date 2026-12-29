@@ -150,6 +150,16 @@ environment: string } | { kind: "archived" } |
 { kind: "kept" };
 
 /**
+ *  The finding of a pre-review a question is about, as it read then: a later result may
+ *  not have it.
+ */
+export type AskedFinding = {
+	/**  [`crate::prereview::Finding::id`]. */
+	id: string,
+	title: string,
+};
+
+/**
  *  A file attached to a user message. qcc keeps its own copy, so the message reads
  *  the same later whatever happens to the file it came from.
  */
@@ -1079,7 +1089,18 @@ files?: RestoredFiles | null } |
  *  The thread is a question about the review its parent is. A later one replaces it:
  *  the user is done with the answer, or the agent was told of a newer commit.
  */
-{ type: "review/question"; question: ThreadQuestion } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
+{ type: "review/question"; question: ThreadQuestion } | 
+/**
+ *  A pre-review was asked for, went on to its next step, or was taken back before it
+ *  began (absent).
+ */
+{ type: "review/prereview"; run?: PrereviewRun | null } | 
+/**  The pre-review that ran came to this, in place of an earlier one's result. */
+{ type: "review/prereview_report"; report: PrereviewReport } | 
+/**  The user put a finding of the pre-review aside, or took it back. */
+{ type: "review/finding_dismissed"; finding: Finding; dismissed: boolean } | 
+/**  The user hid what the pre-review found from the diff, or shows it again. */
+{ type: "review/findings_hidden"; hidden: boolean } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
 
 /**  What a read file holds, as far as it is shown. */
 export type FileContent = 
@@ -1091,6 +1112,25 @@ export type FileContent =
 { kind: "binary" } | 
 /**  Larger than the limit, which it gives: not read. */
 { kind: "too_large"; limit: number };
+
+export type Finding = {
+	/**  Unique in the review, and the same in a later result that has it again. */
+	id: string,
+	title: string,
+	/**  Markdown. */
+	text?: string,
+	severity: Severity,
+	/**  `bug`, `architecture`, `tests`, `security`, `question`, or a word of the agent's. */
+	kind?: string,
+	/**  The agent saw it in the code. Otherwise it is a guess. */
+	seen: boolean,
+	/**  Absent: it is about no lines, or about lines that are not there. */
+	place?: CodePlace | null,
+	/**  `place` is in a file the change does not edit, so the diff does not have it. */
+	outside?: boolean,
+	/**  Where the agent said it is, when there are no such lines. */
+	said?: string | null,
+};
 
 /**
  *  Where a forked thread's conversation comes from: a turn of another thread. The
@@ -1148,7 +1188,9 @@ export type InputOrigin =
 /**  qcc reports on threads this one started that finished, in this order. */
 { kind: "children_finished"; threads: ThreadId[] } | 
 /**  The user had these stopped, and had the agent told at once. */
-{ kind: "tasks_stopped"; tasks: StoppedTask[] };
+{ kind: "tasks_stopped"; tasks: StoppedTask[] } | 
+/**  The user had the change this thread is a review of looked through. */
+{ kind: "prereview" };
 
 /**  Minted by the delta assembler for every `interaction.request`. */
 export type InteractionId = string;
@@ -1696,6 +1738,43 @@ export type PluginsUpdatedNotification = {
 	plugins: PluginInfo[],
 };
 
+export type PrereviewReport = {
+	/**  The commit it is about. */
+	head: string,
+	/**  Milliseconds since the Unix epoch. */
+	at: number,
+	/**  What the change does, in Markdown. */
+	summary?: string,
+	touches?: Touched[],
+	/**  The most serious first. */
+	findings?: Finding[],
+	/**  What was looked at and is as it should be. */
+	fine?: string[],
+	unchecked?: string[],
+};
+
+export type PrereviewRun = {
+	/**  From 1, among those of the review. */
+	number: number,
+	/**  The commit it reads. */
+	head: string,
+	/**  Milliseconds since the Unix epoch. */
+	started_at: number,
+	state: PrereviewState,
+};
+
+export type PrereviewState = 
+/**  For the directory with the change. */
+{ kind: "waiting" } | { kind: "running" } | { kind: "reported" } | 
+/**  The agent answered, but not with a report qcc can read. */
+{ kind: "unread"; 
+/**  What is wrong with it, in a sentence. */
+problem: string; 
+/**  All it said last, as it said it. */
+answer: string } | 
+/**  It could not be started. */
+{ kind: "refused"; message: string };
+
 /**  A program some plugin may run, and which file that is now. */
 export type ProgramStatus = {
 	name: string,
@@ -2142,6 +2221,8 @@ export type ReviewAskParams = {
 	text: string,
 	/**  Absent: about the whole change. */
 	place?: CodePlace | null,
+	/**  The finding of the pre-review it is about, by `Finding::id`: the agent is told it. */
+	finding?: string | null,
 };
 
 /**  The automatic checks of its latest commit, taken together. */
@@ -2219,6 +2300,16 @@ export type ReviewListScope =
 /**  Every open one of the repositories in the user's qcc projects. */
 "inProjects";
 
+export type ReviewPrereviewParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**
+	 *  Have the agent only give its last answer again in a form qcc can read, in the same
+	 *  conversation. For an answer that was not read (`PrereviewState::Unread`).
+	 */
+	reformat?: boolean,
+};
+
 export type ReviewProblem = {
 	kind: ReviewProblemKind,
 	/**  A sentence for the user. */
@@ -2251,6 +2342,20 @@ export type ReviewServer = {
 	note?: string | null,
 };
 
+export type ReviewSetFindingDismissedParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  `Finding::id`. */
+	finding: string,
+	dismissed: boolean,
+};
+
+export type ReviewSetFindingsHiddenParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	hidden: boolean,
+};
+
 export type ReviewSetQuestionDoneParams = {
 	/**  The question's thread. */
 	thread_id: ThreadId,
@@ -2272,6 +2377,11 @@ export type ReviewSettings = {
 	 *  `auto`.
 	 */
 	permission_mode?: PermissionMode | null,
+	/**
+	 *  What a pre-review is asked to do, by any agent. qcc adds the change and the form of
+	 *  the answer to it. Absent: `SettingsResult::prereview_prompt`.
+	 */
+	prompt?: string | null,
 };
 
 export type ReviewSource = {
@@ -2314,6 +2424,12 @@ export type ReviewStartParams = {
 	provider: ProviderId,
 	model?: string | null,
 	effort?: string | null,
+	/**
+	 *  Have the change looked through (`review.prereview`) as soon as its directory is
+	 *  there. Without it no agent is started, also when an earlier try to open the review
+	 *  asked for that.
+	 */
+	prereview?: boolean,
 };
 
 export type ReviewState = "open" | "merged" | "closed";
@@ -2632,6 +2748,8 @@ export type SettingsResult = {
 	settings: Settings,
 	/**  Every program plugins may run, by name. */
 	programs: ProgramStatus[],
+	/**  What a pre-review is asked to do unless `ReviewSettings::prompt` says otherwise. */
+	prereview_prompt: string,
 };
 
 export type SettingsSetParams = {
@@ -2649,6 +2767,9 @@ export type SetupStatus = {
 	/**  Worth showing: not completed, and there is neither a thread nor a project. */
 	pending: boolean,
 };
+
+/**  The most serious first. */
+export type Severity = "high" | "medium" | "low";
 
 export type SkillFile = {
 	/**  Relative to the skill's folder, `/`-separated. */
@@ -3143,6 +3264,8 @@ export type Thread = {
 	 *  works in the parent's directory and is hidden.
 	 */
 	question?: ThreadQuestion | null,
+	/**  What the review's agent found in the change, once it was asked to look. */
+	prereview?: ThreadPrereview | null,
 };
 
 /**
@@ -3454,6 +3577,26 @@ export type ThreadPathsResult = {
 	incomplete?: boolean,
 };
 
+/**  Everything about the pre-review of a review, for as long as the review is there. */
+export type ThreadPrereview = {
+	/**  The latest one asked for. Absent once the user took the wish for it back. */
+	run?: PrereviewRun | null,
+	/**  How many were asked for: what the next one is numbered after. */
+	runs?: number,
+	/**
+	 *  The latest result there is. It stays while another run goes, and when that one
+	 *  comes to nothing.
+	 */
+	report?: PrereviewReport | null,
+	/**
+	 *  What the user put aside, in this result or an earlier one, by [`Finding::id`]: a
+	 *  later run that finds the same leaves it aside.
+	 */
+	dismissed?: Finding[],
+	/**  The findings are not shown in the diff and in the list of files. */
+	hidden?: boolean,
+};
+
 /**
  *  The question a thread was started with, by someone who reads the change its parent
  *  is a review of. The answer is the thread's conversation.
@@ -3461,6 +3604,8 @@ export type ThreadPathsResult = {
 export type ThreadQuestion = {
 	/**  Absent: about the whole change. */
 	place?: CodePlace | null,
+	/**  Asked of what the pre-review found there. The answer belongs to it. */
+	finding?: AskedFinding | null,
 	/**  The commit the agent was last told is in the directory. */
 	head: string,
 	/**  The user has what they wanted to know. */
@@ -3907,6 +4052,18 @@ export type ToolKind = "command" | "fileChange" | "fileRead" | "search" |
 /**  A call that put a skill to use. */
 "skill";
 
+/**  Code the change is felt in. */
+export type Touched = {
+	/**  From the directory of the review, or what the agent called it. */
+	path: string,
+	/**  How. */
+	what?: string,
+	/**  The change itself edits it. */
+	changed: boolean,
+	/**  There is such a file. */
+	found: boolean,
+};
+
 /**  Where the files as they stood after a turn come from. */
 export type TurnFiles = 
 /**  The checkpoint saved before the next turn, by `environment`. */
@@ -4285,6 +4442,9 @@ export type Methods = {
 	"review.start": { params: ReviewStartParams; result: ThreadResult },
 	"review.set_viewed": { params: ReviewSetViewedParams; result: ThreadResult },
 	"review.update": { params: ReviewUpdateParams; result: ThreadResult },
+	"review.prereview": { params: ReviewPrereviewParams; result: ThreadResult },
+	"review.set_finding_dismissed": { params: ReviewSetFindingDismissedParams; result: ThreadResult },
+	"review.set_findings_hidden": { params: ReviewSetFindingsHiddenParams; result: ThreadResult },
 	"review.ask": { params: ReviewAskParams; result: ThreadResult },
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },

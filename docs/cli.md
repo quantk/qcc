@@ -1021,6 +1021,8 @@ qcc settings reviews [OPTIONS]
 ```
 
 - `--permission-mode <MODE>` — The permission mode of new reviews and of every new question; an agent without it gets the nearest stricter one it has. `default` for `auto`.
+- `--prompt <TEXT>` — What every agent is asked to do in a pre-review; `-` reads it from standard input, `default` goes back to qcc's own. qcc adds the change and the form of the answer to it. One that starts with a `/command` runs that command.
+- `--prompt-file <PATH>` — Read the prompt from this file.
 
 ### qcc settings provider
 

@@ -34,12 +34,13 @@ describe("home", () => {
 });
 
 describe("recentFolders", () => {
-  const threads = [
+  const byId = (...threads: Thread[]) => Object.fromEntries(threads.map((each) => [each.id, each]));
+  const threads = byId(
     thread("a", "/home/ann/app", 1),
     thread("b", "/home/ann/site", 3),
     thread("c", "/home/ann/.wt/x", 5, "/home/ann/app"),
     thread("d", "/srv/data/", 2),
-  ];
+  );
 
   it("lists each directory once, latest first, the source of a copy rather than the copy", () => {
     expect(recentFolders(threads, [], "", null)).toEqual(["/home/ann/app", "/home/ann/site", "/srv/data"]);
@@ -50,6 +51,13 @@ describe("recentFolders", () => {
     expect(recentFolders(threads, [], "SIT", null)).toEqual(["/home/ann/site"]);
     expect(recentFolders(threads, [], "~/a", "/home/ann")).toEqual(["/home/ann/app"]);
     expect(recentFolders(threads, [], "", null, 1)).toEqual(["/home/ann/app"]);
+  });
+
+  it("does not offer what qcc cloned for a review, nor where its agents work", () => {
+    const review = { ...thread("r", "/data/trees/r", 9, "/data/reviews/api-1/api.git"), review: {} } as Thread;
+    const helper = { ...thread("h", "/data/trees/r/docs", 9), parent: "r" } as Thread;
+    expect(recentFolders({ ...threads, ...byId(review, helper) }, [], "", null)[0]).toBe("/home/ann/app");
+    expect(recentFolders(byId(review, helper), [], "", null)).toEqual([]);
   });
 });
 

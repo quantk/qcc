@@ -27,7 +27,7 @@ import { type SidebarMode, isOfReview, threadsIn } from "./startedReviews";
 export function matchesQuery(thread: Thread, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = [threadTitle(thread), thread.cwd, folderOf(thread), thread.environment?.base ?? ""]
+  const haystack = [threadTitle(thread), thread.cwd, folderOf(thread), thread.environment?.base ?? "", thread.review?.repository ?? ""]
     .join("\n")
     .toLowerCase();
   return words.every((word) => haystack.includes(word));
@@ -131,9 +131,14 @@ export function nextWaiting(threads: Readonly<Record<string, Thread>>, listed: r
 export type GroupPlace = { name: string; folders: readonly string[] };
 
 export function groupPlace(group: ThreadGroup): GroupPlace {
-  return group.kind === "project"
-    ? { name: group.project.name, folders: group.project.folders }
-    : { name: baseName(group.folder), folders: [group.folder] };
+  switch (group.kind) {
+    case "project":
+      return { name: group.project.name, folders: group.project.folders };
+    case "folder":
+      return { name: baseName(group.folder), folders: [group.folder] };
+    case "repository":
+      return { name: group.repository, folders: [] };
+  }
 }
 
 /**

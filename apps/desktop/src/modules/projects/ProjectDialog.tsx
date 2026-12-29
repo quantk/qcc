@@ -73,7 +73,7 @@ export function ProjectDialog(props: {
   const all = pending && !folders.includes(pending) ? [...folders, pending] : folders;
   // Until the user names the project, it is named after its first folder.
   const name = typedName || defaultProjectName(all);
-  const suggestions = recentFolders(Object.values(threads), all, typed, home, 4);
+  const suggestions = recentFolders(threads, all, typed, home, 4);
   const suggesting = suggestions.length > 0 && (pathFocused || typed.trim() !== "" || folders.length === 0);
 
   const save = async () => {

@@ -19,8 +19,10 @@ function thread(id: string, extra: Partial<Thread> = {}): Thread {
   return { id, provider: "echo", cwd: "/work", title: id, status: "idle", created_at: 1, updated_at: 1, last_seq: 1, ...extra } as Thread;
 }
 
+const ofRepository = (id: string, repository: string, url: string, viewed: string[] = []) =>
+  ({ plugin: "forge", id, label: `!${id}`, title: id, head: "h1", viewed, repository, url }) as unknown as Thread["review"];
 const review = (id: string, extra: Partial<Thread> = {}, viewed: string[] = []) =>
-  thread(id, { review: { plugin: "forge", id, label: `!${id}`, title: id, head: "h1", viewed } as unknown as Thread["review"], ...extra });
+  thread(id, { review: ofRepository(id, "shop/api", `https://git.example.com/shop/api/-/merge_requests/${id}`, viewed), ...extra });
 
 const question = (id: string, parent: string, extra: Partial<Thread> = {}, done = false) =>
   thread(id, { parent, hidden: true, question: { head: "h1", done }, ...extra } as Partial<Thread>);
@@ -93,8 +95,8 @@ describe("the groups of reviews", () => {
   const keys = (mode: "threads" | "reviews", archivedShown = { all: false, groups: none as ReadonlySet<string> }) =>
     sidebarGroups({ threads, projects, archivedShown }, mode, none).map((group) => [group.key, ids(group.threads), group.archived]);
 
-  it("are by project with keys of their own, and only those with something in them", () => {
-    expect(keys("reviews")).toEqual([["reviews/project:shop", ["128"], 0]]);
+  it("are by repository, whatever project a review is in", () => {
+    expect(keys("reviews")).toEqual([["reviews/repository:git.example.com/shop/api", ["128"], 1]]);
     expect(keys("threads")).toEqual([
       ["project:blog", [], 0],
       ["project:shop", ["work"], 1],
@@ -103,7 +105,7 @@ describe("the groups of reviews", () => {
 
   it("show archived reviews apart from archived threads", () => {
     const reviews = { all: false, allReviews: true, groups: none };
-    expect(keys("reviews", reviews).flatMap(([, listed]) => listed)).toEqual(["old", "128"]);
+    expect(keys("reviews", reviews).flatMap(([, listed]) => listed)).toEqual(["128", "old"]);
     expect(keys("threads", reviews).flatMap(([, listed]) => listed)).toEqual(["work"]);
     expect(keys("reviews", { all: true, groups: none }).flatMap(([, listed]) => listed)).toEqual(["128"]);
   });
@@ -112,8 +114,35 @@ describe("the groups of reviews", () => {
     expect([...groupKeys(threads, projects)].sort()).toEqual([
       "project:blog",
       "project:shop",
-      "reviews/project:blog",
-      "reviews/project:shop",
+      "reviews/repository:git.example.com/shop/api",
+    ]);
+  });
+
+  it("tell repositories of one name on two servers apart", () => {
+    const at = (id: string, repository: string, url: string) => thread(id, { review: ofRepository(id, repository, url) });
+    const two = byId(
+      at("1", "shop/api", "https://git.example.com/shop/api/-/merge_requests/1"),
+      at("2", "Shop/API", "https://git.example.com/Shop/API/-/merge_requests/2"),
+      at("3", "shop/api", "https://other.example/gitlab/shop/api/-/merge_requests/3"),
+      at("4", "shop/web", "https://git.example.com/shop/web/-/merge_requests/4"),
+      thread("helper", { parent: "3" }),
+    );
+    const groups = sidebarGroups({ threads: two, projects: [], archivedShown: { all: false, groups: none } }, "reviews", none);
+    expect(groups.map((group) => group.kind === "repository" && [group.server, group.ambiguous, ids(group.threads)])).toEqual([
+      ["git.example.com", true, ["1", "2"]],
+      ["other.example/gitlab", true, ["3", "helper"]],
+      ["git.example.com", false, ["4"]],
+    ]);
+  });
+
+  it("stand among the threads by repository only when they are in no project", () => {
+    const mixed = byId(review("128", { project: "shop" }), review("9"), thread("loose"));
+    const groups = sidebarGroups({ threads: mixed, projects, archivedShown: { all: false, groups: none } }, "all", none);
+    expect(groups.map((group) => [group.key, ids(group.threads)])).toEqual([
+      ["project:blog", []],
+      ["project:shop", ["128"]],
+      ["repository:git.example.com/shop/api", ["9"]],
+      ["folder:/work", ["loose"]],
     ]);
   });
 });

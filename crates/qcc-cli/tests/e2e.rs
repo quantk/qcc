@@ -8184,6 +8184,7 @@ mod reviews {
         let deleted = ask(&daemon, &review, "/slow a b c d e f g h i j k l m n o p", place());
         let gone = call(&daemon, "review.delete_question", json!({ "thread_id": deleted }));
         assert_eq!(gone.unwrap()["thread"]["archived"], true);
+        assert_eq!(daemon.thread(&deleted)["question"]["deleted"], true);
         assert_eq!(daemon.thread(&working)["archived"], Value::Null);
         daemon.wait_for(&working, "turn/started");
 
@@ -8192,6 +8193,7 @@ mod reviews {
         assert!(archived.ok, "{}", archived.stderr);
         for id in [&review, &kept, &cut, &working] {
             assert_eq!(daemon.thread(id)["archived"], true);
+            assert_eq!(daemon.thread(id)["question"]["deleted"], Value::Null);
         }
         assert!(!Path::new(&cwd).exists());
         daemon.stop();

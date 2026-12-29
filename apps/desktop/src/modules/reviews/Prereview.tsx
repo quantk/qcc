@@ -30,6 +30,8 @@ import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
 import { SeenMark, SeverityBadge, SeverityIcon } from "./findings";
+import { Quote } from "./QuestionCard";
+import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,9 +58,12 @@ export function Prereview(
     scrolled: RefObject<number>;
     /** The question to bring into view. */
     target: { id: string } | null;
+    lead?: ReactNode;
+    children?: ReactNode;
   } & Links,
 ) {
-  const { thread, review, timeline = emptyTimeline, scrolled, target } = props;
+  const { thread, review, timeline = emptyTimeline, scrolled, target, lead, children } = props;
+  const readOnly = useReadOnly();
   const phase = prereviewPhase(thread);
   const work = useMemo(() => prereviewWork(timeline), [timeline]);
   const [memory] = useState(() => new Map<string, unknown>());
@@ -85,7 +90,10 @@ export function Prereview(
     >
       <StepsContext value={timeline.steps}>
         <div className="@container/prereview mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-5 narrow:px-gutter">
-          {phase === "none" && !report ? (
+          {lead}
+          {phase === "none" && !report && readOnly ? (
+            <EmptyLine>There was no pre-review.</EmptyLine>
+          ) : phase === "none" && !report ? (
             <EmptyState icon={ScanSearchIcon} title="No pre-review yet">
               <span className="flex flex-col items-center gap-3">
                 <span>
@@ -105,6 +113,7 @@ export function Prereview(
               {phase !== "none" && !isUnderWay(phase) && work.steps.length > 0 && <Did thread={thread} work={work} memory={memory} />}
             </>
           )}
+          {children}
         </div>
       </StepsContext>
     </div>
@@ -135,6 +144,7 @@ function RunError({ error }: { error: string | null }) {
 }
 
 function RunAgain({ run, label = "Run again" }: { run: Run; label?: string }) {
+  if (useReadOnly()) return null;
   return (
     <Button variant="outline" size="sm" disabled={run.starting} title="Look through the change anew. What you dismissed stays dismissed" onClick={() => run.start()}>
       <RotateCwIcon /> {label}
@@ -210,12 +220,15 @@ function Trouble({ title, text, run, children }: { title: string; text: string; 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
 
 function Unread({ problem, answer, run }: { problem: string; answer: string; run: Run }) {
+  const readOnly = useReadOnly();
   return (
     <>
       <Trouble title="qcc could not read the agent's answer as a report" text={sentence(problem)} run={run}>
-        <Button size="sm" disabled={run.starting} title="The agent keeps what it found and only writes it down again" onClick={() => run.start(true)}>
-          Ask for the report again
-        </Button>
+        {!readOnly && (
+          <Button size="sm" disabled={run.starting} title="The agent keeps what it found and only writes it down again" onClick={() => run.start(true)}>
+            Ask for the report again
+          </Button>
+        )}
       </Trouble>
       {answer.trim() && (
         <section className="flex flex-col gap-2">
@@ -245,6 +258,7 @@ function Did({ thread, work, memory }: { thread: Thread; work: PrereviewWork; me
 function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean; settled: boolean; run: Run } & Links) {
   const { thread, report, moved, settled, run, jump } = props;
   const now = useNow(30_000);
+  const readOnly = useReadOnly();
   const open = openFindings(thread.prereview);
   const dismissed = dismissedFindings(thread.prereview);
   const { summary, touches = [], fine = [], unchecked = [] } = report;
@@ -300,9 +314,11 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
                 <span className="min-w-0 truncate" title={plainTitle(finding)}>
                   {plainTitle(finding)}
                 </span>
-                <Button variant="ghost" size="xs" onClick={() => void store().setFindingDismissed(thread.id, finding.id, false)}>
-                  <RotateCcwIcon /> Bring back
-                </Button>
+                {!readOnly && (
+                  <Button variant="ghost" size="xs" onClick={() => void store().setFindingDismissed(thread.id, finding.id, false)}>
+                    <RotateCcwIcon /> Bring back
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -334,13 +350,14 @@ function Said({ icon, title, items }: { icon: ReactNode; title: string; items: r
 const PATH = "h-auto max-w-full min-w-0 justify-start p-0 font-mono text-meta font-normal text-info";
 
 function Touches({ thread, touches, jump }: { thread: Thread; touches: readonly Touched[]; jump: (path: string) => void }) {
+  const readOnly = useReadOnly();
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-meta text-muted-foreground">What it touches</h4>
       <ul className="flex flex-col gap-1">
         {touches.map(({ path, what, changed, found }) => (
           <li key={path} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            {changed || found ? (
+            {!readOnly && (changed || found) ? (
               <Button
                 variant="link"
                 className={PATH}
@@ -372,6 +389,7 @@ function Touches({ thread, touches, jump }: { thread: Thread; touches: readonly 
 function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
   const { thread, finding, goToFinding, askAbout, standingIn, under } = props;
   const { place, outside, said } = finding;
+  const readOnly = useReadOnly();
   const standing = standingIn(finding);
   const first = place?.lines.find((line) => line.new != null)?.new;
   const open = () => {
@@ -389,7 +407,12 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
           </div>
           {finding.text && <Markdown text={finding.text} />}
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
-            {place && (
+            {place && readOnly && (
+              <span className="min-w-0 truncate font-mono">
+                {place.path}:{linesLabel(place.lines)}
+              </span>
+            )}
+            {place && !readOnly && (
               <Button variant="link" className={PATH} title={outside ? "Open the file" : "Show it in the code"} onClick={open}>
                 <span className="truncate">
                   {place.path}:{linesLabel(standing.at === "lines" ? standing.lines : place.lines)}
@@ -410,26 +433,29 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
             <SeenMark finding={finding} />
           </div>
         </div>
-        <div className="flex flex-none items-center gap-1.5">
-          {place && (
-            <Button variant="outline" size="sm" onClick={open}>
-              <CodeIcon /> Open
+        {!readOnly && (
+          <div className="flex flex-none items-center gap-1.5">
+            {place && (
+              <Button variant="outline" size="sm" onClick={open}>
+                <CodeIcon /> Open
+              </Button>
+            )}
+            <Button variant="outline" size="sm" title="Ask the agent about this finding" onClick={() => askAbout(finding)}>
+              <MessageCircleQuestionIcon /> Ask
             </Button>
-          )}
-          <Button variant="outline" size="sm" title="Ask the agent about this finding" onClick={() => askAbout(finding)}>
-            <MessageCircleQuestionIcon /> Ask
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            title="Dismiss: it goes to the end of this page, and stays dismissed in later runs"
-            aria-label="Dismiss the finding"
-            onClick={() => void store().setFindingDismissed(thread.id, finding.id, true)}
-          >
-            <XIcon />
-          </Button>
-        </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Dismiss: it goes to the end of this page, and stays dismissed in later runs"
+              aria-label="Dismiss the finding"
+              onClick={() => void store().setFindingDismissed(thread.id, finding.id, true)}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        )}
       </div>
+      {readOnly && place && place.lines.length > 0 && <Quote place={place} />}
       {isElsewhere(finding) && under(finding)}
     </article>
   );

@@ -4,6 +4,7 @@
 
 import type { Thread, ThreadId } from "../api/protocol.gen";
 import { baseName } from "../util/format";
+import { isOfReview } from "./startedReviews";
 
 const HOME = /^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/;
 
@@ -39,17 +40,18 @@ function folderOf(thread: Thread): string {
 
 /**
  * The directories of threads, most recently used first, that are not taken yet and contain
- * `typed` (as a `~` path too).
+ * `typed` (as a `~` path too). Those of reviews are not among them: qcc made or picked them.
  */
 export function recentFolders(
-  threads: Iterable<Thread>,
+  threads: Readonly<Record<string, Thread>>,
   taken: readonly string[],
   typed: string,
   home: string | null,
   limit = 5,
 ): string[] {
   const latest = new Map<string, number>();
-  for (const thread of threads) {
+  for (const thread of Object.values(threads)) {
+    if (isOfReview(thread, threads)) continue;
     const folder = folderOf(thread).replace(/\/+$/, "");
     if (!folder) continue;
     latest.set(folder, Math.max(latest.get(folder) ?? 0, thread.updated_at));

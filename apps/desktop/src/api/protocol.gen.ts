@@ -3756,6 +3756,11 @@ export type ThreadQuestion = {
 	head: string,
 	/**  The user has what they wanted to know. */
 	done?: boolean,
+	/**
+	 *  The user threw it away. The others are archived too once their review is, and stay
+	 *  to be read with it.
+	 */
+	deleted?: boolean,
 };
 
 export type ThreadReadFileParams = {

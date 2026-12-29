@@ -1,8 +1,10 @@
-import { ArrowLeftIcon, CircleCheckIcon, GitMergeConflictIcon, LoaderCircleIcon, MessageSquareIcon, ThumbsUpIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, CircleCheckIcon, FolderGit2Icon, GitMergeConflictIcon, LoaderCircleIcon, MessageSquareIcon, ThumbsUpIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import type { ReviewDetail, ReviewRef } from "../../api/protocol.gen";
-import { NO_DETAIL, type ReviewEntry, reviewKey, sizeOf, startBlocker, threadOf } from "../../state/reviews";
+import { guessHome, tildePath } from "../../state/folders";
+import { usesProjects } from "../../state/reviewClones";
+import { NO_DETAIL, type ReviewEntry, placeMayChange, reviewKey, sizeOf, startBlocker, startPlace, threadOf } from "../../state/reviews";
 import { store, useApp } from "../../state/store";
 import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
 import { plural } from "../../util/format";
@@ -20,9 +22,12 @@ export function ReviewPreview({ at, entry, back }: { at: ReviewRef; entry: Revie
   const connected = useApp((state) => state.daemon.status === "connected");
   const service = useApp((state) => state.allPlugins.find((info) => info.id === plugin)?.review_source?.name);
   const seen = entry?.review.updated_at ?? null;
+  const useProjects = useApp((state) => usesProjects(state.settings?.settings));
   useEffect(() => {
-    if (connected) void reviews.open({ plugin, id }, seen);
-  }, [connected, plugin, id, seen]);
+    if (!connected) return;
+    const known = reviews.getState().details.get(reviewKey({ plugin, id }))?.result;
+    void reviews.open({ plugin, id }, seen, known ? placeMayChange(known, useProjects) : false);
+  }, [connected, plugin, id, seen, useProjects]);
   const detail = result?.review;
   const summary = detail?.summary ?? entry?.review;
 
@@ -156,8 +161,10 @@ function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startB
     setStarting(false);
     if ("error" in answer) setError(answer.error);
   };
+  const place = thread || blocker ? null : startPlace(result);
   return (
     <footer className="flex flex-none flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t px-5 py-3 narrow:px-gutter">
+      {place && <Place {...place} />}
       {(error ?? blocker) && (
         <p className={cn("min-w-0 flex-1 basis-60 text-compact wrap-anywhere", error ? "text-destructive" : "text-muted-foreground")} role="status">
           {error ?? blocker}
@@ -193,5 +200,19 @@ function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startB
         </>
       )}
     </footer>
+  );
+}
+
+/** What a start makes, and where. */
+function Place({ text, path }: { text: string; path: string }) {
+  const home = useApp((state) => guessHome([path, ...Object.values(state.threads).map((thread) => thread.cwd)]));
+  return (
+    <p className="flex basis-full items-start gap-1.5 text-compact text-muted-foreground">
+      <FolderGit2Icon aria-hidden className="mt-0.5 size-3.5 flex-none" />
+      <span className="min-w-0 wrap-anywhere">
+        {text}{" "}
+        <code title={path}>{tildePath(path, home)}</code>
+      </span>
+    </p>
   );
 }

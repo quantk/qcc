@@ -225,7 +225,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                 cwd={cwd}
                 onChange={setCwd}
                 folders={project?.folders ?? []}
-                recent={recentFolders(Object.values(threads), project?.folders ?? [], "", home, 5)}
+                recent={recentFolders(threads, project?.folders ?? [], "", home, 5)}
                 home={home}
               />
               {environments.length > 0 && (

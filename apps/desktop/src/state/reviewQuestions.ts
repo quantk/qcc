@@ -15,8 +15,10 @@ export const PRESETS = ["Explain", "Who calls this?", "What breaks?", "How was i
 export const CHANGE_PRESETS = PRESETS.filter((text) => text !== "Who calls this?");
 
 export function questionsOf(threads: Readonly<Record<ThreadId, Thread>>, review: ThreadId): Thread[] {
+  // Archived with their review they are still read in it, but for those deleted before.
+  const archived = threads[review]?.archived ?? false;
   return Object.values(threads)
-    .filter((thread) => thread.question && thread.parent === review && !thread.archived)
+    .filter(({ parent, question, ...thread }) => question && parent === review && (archived ? !question.deleted : !thread.archived))
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
 }
 

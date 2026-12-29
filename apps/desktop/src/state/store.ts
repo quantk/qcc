@@ -79,13 +79,12 @@ import { type History, type Place, type TabPlace, amend, settle, startHistory, s
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
 import { REVIEW_AGENT, type ReviewAgent } from "./reviewQuestions";
-import { REVIEWS_VIEW, type ReviewSize, isOfReview, withQuestions } from "./startedReviews";
+import { REVIEWS_VIEW, type ReviewSize, withQuestions } from "./startedReviews";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
 import {
   type ArchivedShown,
-  REVIEW_GROUPS,
   findProvider,
   toggleGroupArchived,
   projectGroupKey,
@@ -1248,6 +1247,11 @@ export class AppStore {
     }
   }
 
+  async stopClone(threadId: ThreadId): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.stop_clone", { thread_id: threadId }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
   /** `reformat`: only the last answer again, as a report. Why it does not run, if it does not. */
   async runPrereview(threadId: ThreadId, reformat = false): Promise<string | null> {
     try {
@@ -1714,7 +1718,7 @@ export class AppStore {
     if (result) {
       this.mergeThreads([result.thread]);
       // Moved into a folded project it would vanish; unfold it so it is seen landing.
-      const key = project && (isOfReview(result.thread, this.state.threads) ? REVIEW_GROUPS : "") + projectGroupKey(project);
+      const key = project && projectGroupKey(project);
       if (key && this.state.foldedGroups.has(key)) this.foldGroups([key], false);
     }
   }

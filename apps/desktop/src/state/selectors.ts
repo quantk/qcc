@@ -1,5 +1,5 @@
 import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util/format";
-import type { AgentListResult, PermissionMode, PluginInfo, Project, ProviderInfo, Thread } from "../api/protocol.gen";
+import type { AgentListResult, PermissionMode, PluginInfo, Project, ProviderInfo, Thread, ThreadReview } from "../api/protocol.gen";
 import { agentOf } from "./agents";
 import { plainLine } from "./plainLine";
 import { doing, progressText, todoProgress, todosOf } from "./todos";
@@ -52,11 +52,12 @@ export function folderOf(thread: Thread): string {
 
 /**
  * A thread in a worktree is named after the checkout it was made from: the worktree's
- * own folder names the task, not the repository.
+ * own folder names the task, not the repository. A review names the repository itself: the
+ * folder may be a clone of qcc's own.
  */
 export function threadProject(thread: Thread): { name: string; path: string } {
   const path = folderOf(thread);
-  return { name: baseName(path), path };
+  return { name: thread.review?.repository ?? baseName(path), path };
 }
 
 /** `Claude Code` → `CC`, `Codex` → `Co`. */
@@ -99,9 +100,16 @@ type GroupBase = {
 
 export type ThreadGroup =
   | (GroupBase & { kind: "project"; project: Project })
-  | (GroupBase & { kind: "folder"; folder: string });
+  | (GroupBase & { kind: "folder"; folder: string })
+  | (GroupBase & {
+      kind: "repository";
+      repository: string;
+      server: string;
+      /** Another server has a repository of the same name in the list. */
+      ambiguous: boolean;
+    });
 
-/** Begins the keys of the groups of reviews, so a project is folded and pinned there and among the threads apart. */
+/** Begins the keys of the groups in the list of reviews, which are folded and pinned apart from those among the threads. */
 export const REVIEW_GROUPS = "reviews/";
 
 /** Which groups list their archived threads: every one, of the threads or of the reviews, or those picked one by one. */
@@ -134,10 +142,45 @@ export function projectGroupKey(project: string): string {
   return `project:${project}`;
 }
 
+/** The review the thread is or was started from, at any depth; the uppermost if there are more. */
+export function reviewOf(thread: Thread, all: Readonly<Record<string, Thread>>): Thread | undefined {
+  let found: Thread | undefined;
+  let current: Thread | undefined = thread;
+  for (let step = 0; current && step <= MAX_ANCESTORS; step++) {
+    if (current.review) found = current;
+    current = current.parent ? all[current.parent] : undefined;
+  }
+  return found;
+}
+
+/** The server a review is on: what comes before the repository in its address. */
+export function reviewServer({ url, repository }: Pick<ThreadReview, "url" | "repository">): string {
+  const address = url.replace(/^https?:\/\//i, "");
+  const at = address.toLowerCase().indexOf(`/${repository.toLowerCase()}/`);
+  return at > 0 ? address.slice(0, at) : address.replace(/\/.*$/, "");
+}
+
+function repositoryGroup(review: ThreadReview, scope: string): ThreadGroup & { kind: "repository" } {
+  const server = reviewServer(review);
+  const key = `${scope}repository:${server}/${review.repository}`.toLowerCase();
+  return { kind: "repository", key, repository: review.repository, server, ambiguous: false, threads: [], latest: 0, archived: 0 };
+}
+
+function markAmbiguous(groups: Iterable<ThreadGroup>): void {
+  const named = new Map<string, (ThreadGroup & { kind: "repository" })[]>();
+  for (const group of groups) {
+    if (group.kind !== "repository") continue;
+    const name = group.repository.toLowerCase();
+    named.set(name, [...(named.get(name) ?? []), group]);
+  }
+  for (const same of named.values()) for (const group of same) group.ambiguous = same.length > 1;
+}
+
 /**
  * A family stays together under its root's group, wherever its members work. Every
- * project is listed, even without threads; a folder, and a group of reviews, only while it has a
- * thread to show.
+ * project is listed, even without threads; a folder and a repository only while it has a
+ * thread to show. The list of reviews is by repository; among the threads only a review that is
+ * in no project is, since its folder may be a clone of qcc's own.
  */
 export function threadGroups(
   threads: readonly Thread[],
@@ -148,28 +191,30 @@ export function threadGroups(
 ): ThreadGroup[] {
   const known = new Map(projects.map((project) => [project.id, project]));
   const groups = new Map<string, ThreadGroup>();
-  for (const project of projects) {
-    const key = scope + projectGroupKey(project.id);
+  for (const project of scope === "" ? projects : []) {
+    const key = projectGroupKey(project.id);
     groups.set(key, { kind: "project", key, project, threads: [], latest: project.created_at, archived: 0 });
   }
   for (const thread of threads) {
     const root = rootOf(thread, all);
     const project = root.project ? known.get(root.project) : undefined;
-    const key = scope + (project ? projectGroupKey(project.id) : `folder:${folderOf(root)}`);
-    let group = groups.get(key);
-    if (!group) {
-      group = { kind: "folder", key, folder: folderOf(root), threads: [], latest: 0, archived: 0 };
-      groups.set(key, group);
-    }
+    const review = scope === "" ? !project && root.review : reviewOf(thread, all)?.review;
+    const made: ThreadGroup = review
+      ? repositoryGroup(review, scope)
+      : { kind: "folder", key: `folder:${folderOf(root)}`, folder: folderOf(root), threads: [], latest: 0, archived: 0 };
+    const key = project && !review ? projectGroupKey(project.id) : made.key;
+    const group = groups.get(key) ?? made;
+    groups.set(key, group);
     if (thread.archived) group.archived++;
     if (thread.archived && !showsArchived(archived, key)) continue;
     group.threads.push(thread);
     group.latest = Math.max(group.latest, thread.updated_at);
   }
   const ordered = [...groups.values()]
-    .filter((group) => group.threads.length > 0 || (group.kind === "project" && scope === ""))
+    .filter((group) => group.threads.length > 0 || group.kind === "project")
     .sort((a, b) => b.latest - a.latest);
-  return [...ordered.filter((group) => group.kind === "project"), ...ordered.filter((group) => group.kind === "folder")];
+  markAmbiguous(ordered);
+  return [...ordered.filter((group) => group.kind === "project"), ...ordered.filter((group) => group.kind !== "project")];
 }
 
 export type Attention = "archived" | "failed" | "waiting" | "active" | "idle";

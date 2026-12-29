@@ -5,13 +5,22 @@ import { ArchiveIcon, FolderPlusIcon, Settings2Icon } from "lucide-react";
 import type { ThreadId } from "../../api/protocol.gen";
 import { baseName, plural } from "../../util/format";
 import { showsAllArchived, showsArchived } from "../../state/selectors";
+import { isOfReview } from "../../state/startedReviews";
 import { store } from "../../state/store";
 import { type UiModule, ui } from "../../ui/registry";
+import { sidebarModeNow } from "../../ui/sidebarMode";
 import { MoveThreadDialog } from "./MoveThreadDialog";
 import { openProject } from "./open";
 
 export function openMoveThread(threadId: ThreadId) {
   ui.showDialog(({ close }) => <MoveThreadDialog threadId={threadId} close={close} />);
+}
+
+/** Listed among the reviews rather than among the threads. */
+function inReviews(threadId: ThreadId): boolean {
+  const { threads } = store().getState();
+  const thread = threads[threadId];
+  return sidebarModeNow() !== "all" && thread !== undefined && isOfReview(thread, threads);
 }
 
 export const projectsModule: UiModule = {
@@ -60,13 +69,17 @@ export const projectsModule: UiModule = {
       title: "Move to project…",
       order: 20,
       group: "edit",
-      when: () => store().getState().projects.length > 0,
+      // The list of reviews is by repository, whatever project a review is in.
+      when: (thread) => store().getState().projects.length > 0 && !inReviews(thread.id),
       run: (thread) => openMoveThread(thread.id),
     });
     registry.command({
       id: "project.move-thread",
       title: "Move this thread to a project…",
-      enabled: () => connected() && store().getState().selected !== null,
+      enabled: () => {
+        const { selected } = store().getState();
+        return connected() && selected !== null && !inReviews(selected);
+      },
       run: () => {
         const selected = store().getState().selected;
         if (selected) openMoveThread(selected);

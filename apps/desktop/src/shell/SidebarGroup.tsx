@@ -1,6 +1,6 @@
 // Folded, a group's heading tells what its hidden threads need.
 
-import { ChevronRightIcon, FolderClosedIcon, FolderOpenIcon } from "lucide-react";
+import { ChevronRightIcon, FolderClosedIcon, FolderGit2Icon, FolderOpenIcon } from "lucide-react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 import { type GroupSummary, summaryText } from "../state/groups";
@@ -8,10 +8,10 @@ import { shownColor } from "../state/projectColor";
 import type { ThreadGroup } from "../state/selectors";
 import type { StatusTone } from "../state/status";
 import { useApp } from "../state/store";
+import { groupPlace } from "../state/threadList";
 import { iconColorValue, ProjectIconView } from "../ui/kit/ProjectIcon";
 import { StatusDot } from "../ui/kit/StatusMark";
 import type { GroupAction } from "../ui/registry";
-import { baseName } from "../util/format";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -45,8 +45,8 @@ export function GroupSection({
   peek: ReactNode;
   children: ReactNode;
 }) {
-  const name = group.kind === "project" ? group.project.name : baseName(group.folder);
-  const FolderIcon = folded ? FolderClosedIcon : FolderOpenIcon;
+  const { name } = groupPlace(group);
+  const FolderIcon = group.kind === "repository" ? FolderGit2Icon : folded ? FolderClosedIcon : FolderOpenIcon;
   const applicable = actions.filter((action) => action.when?.(group) ?? true);
 
   const preview = useApp((state) => state.colorPreview);
@@ -106,9 +106,9 @@ export function GroupSection({
               "flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-compact font-semibold text-foreground",
               "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               color ? "hover:bg-foreground/6" : "hover:bg-card/70",
-              group.kind === "folder" && "font-medium text-foreground/80",
+              group.kind !== "project" && "font-medium text-foreground/80",
             )}
-            title={`${group.kind === "project" ? group.project.folders.join("\n") : `${group.folder}\nNot in a project`}${
+            title={`${whereOf(group)}${
               summary ? `\n${summaryText(summary)}` : ""
             }\nAlt+click: fold or unfold every group`}
           >
@@ -125,6 +125,9 @@ export function GroupSection({
               <FolderIcon aria-hidden className="size-3.5 flex-none text-muted-foreground" />
             )}
             <span className="min-w-[4ch] truncate">{name}</span>
+            {group.kind === "repository" && group.ambiguous && (
+              <span className="min-w-0 shrink-[2] truncate text-meta font-normal text-muted-foreground">{group.server}</span>
+            )}
             {summary && <Summary summary={summary} />}
           </CollapsibleTrigger>
         </GroupMenu>
@@ -164,6 +167,17 @@ export function GroupSection({
       {peek && <div className="pl-2">{peek}</div>}
     </Collapsible>
   );
+}
+
+function whereOf(group: ThreadGroup): string {
+  switch (group.kind) {
+    case "project":
+      return group.project.folders.join("\n");
+    case "folder":
+      return `${group.folder}\nNot in a project`;
+    case "repository":
+      return `${group.repository}\nOn ${group.server}`;
+  }
 }
 
 /** Waiting comes first and stands out: an agent is stopped until the user answers it. */

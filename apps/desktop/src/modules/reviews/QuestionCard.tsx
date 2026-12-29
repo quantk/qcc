@@ -16,6 +16,7 @@ import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
 import { NoteCard, NoteHead } from "../changes/review";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
+import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ export type QuestionProps = {
 export function QuestionCard({ question, standing, about, flashed, opened, open, memory }: QuestionProps) {
   const state = questionState(question);
   const done = question.question?.done ?? false;
+  const readOnly = useReadOnly();
   const folded = done && !opened && state === "done";
   const place = question.question?.place;
   const outdated = isOutdated(standing);
@@ -72,8 +74,8 @@ export function QuestionCard({ question, standing, about, flashed, opened, open,
         )}
         {folded && <span className="min-w-0 truncate text-foreground">{threadTitle(question)}</span>}
         <span className="flex-1" />
-        {(state === "working" || state === "waiting") && <StopButton quiet what="answering" onStop={() => void store().stop(question.id)} />}
-        {done ? (
+        {!readOnly && (state === "working" || state === "waiting") && <StopButton quiet what="answering" onStop={() => void store().stop(question.id)} />}
+        {readOnly ? null : done ? (
           <Button variant="ghost" size="icon-xs" title="Open it again" aria-label="Open it again" onClick={() => void store().setQuestionDone(question.id, false)}>
             <RotateCcwIcon />
           </Button>
@@ -93,9 +95,11 @@ export function QuestionCard({ question, standing, about, flashed, opened, open,
             </Button>
           )
         )}
-        <Button variant="ghost" size="icon-xs" title="Delete the question" aria-label="Delete the question" onClick={() => void store().deleteQuestion(question.id)}>
-          <Trash2Icon />
-        </Button>
+        {!readOnly && (
+          <Button variant="ghost" size="icon-xs" title="Delete the question" aria-label="Delete the question" onClick={() => void store().deleteQuestion(question.id)}>
+            <Trash2Icon />
+          </Button>
+        )}
       </NoteHead>
       {!folded && (
         <>
@@ -141,6 +145,7 @@ export function Quote({ place }: { place: CodePlace }) {
 function Conversation({ question, state, memory }: { question: Thread; state: QuestionState; memory: Map<string, unknown> }) {
   useEffect(() => store().hold(question.id), [question.id]);
   const timeline = useApp((app) => app.timelines[question.id]) ?? emptyTimeline;
+  const readOnly = useReadOnly();
   const exchanges = useMemo(() => exchangesOf(timeline), [timeline]);
   const current = exchanges.findLast((exchange) => exchange.queueId === undefined);
   return (
@@ -156,8 +161,8 @@ function Conversation({ question, state, memory }: { question: Thread; state: Qu
           memory={memory}
         />
       ))}
-      {state === "limited" && <ResumeBar thread={question} />}
-      <Further question={question} />
+      {!readOnly && state === "limited" && <ResumeBar thread={question} />}
+      {!readOnly && <Further question={question} />}
     </StepsContext>
   );
 }
@@ -173,6 +178,7 @@ function ExchangeView(props: {
   const { exchange, question, first, state, memory } = props;
   const { asked, answer, error, queueId, requests, steps } = exchange;
   const working = state === "working";
+  const readOnly = useReadOnly();
   const failed = state === "failed" ? (error ?? failureText(question)) : error;
   return (
     <div className={first ? "flex min-w-0 flex-col gap-1" : "flex min-w-0 flex-col gap-1 border-t pt-1.5"}>
@@ -204,7 +210,7 @@ function ExchangeView(props: {
       {failed && (
         <div className="flex items-start gap-2 text-compact text-destructive" role="alert">
           <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">{failed}</span>
-          {state === "failed" && (
+          {state === "failed" && !readOnly && (
             <Button variant="outline" size="xs" className="text-foreground" onClick={() => void store().send(question.id, asked, "queue")}>
               Try again
             </Button>

@@ -370,6 +370,10 @@ pub struct ThreadQuestion {
     /// The user has what they wanted to know.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+    /// The user threw it away. The others are archived too once their review is, and stay
+    /// to be read with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
 }
 
 /// The finding of a pre-review a question is about, as it read then: a later result may

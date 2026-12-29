@@ -7,18 +7,22 @@ import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, us
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
 import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
 import { tabsOf } from "../../state/openTabs";
-import { openFindings, prereviewStatus } from "../../state/prereview";
+import { openFindings, plainTitle, prereviewStatus } from "../../state/prereview";
+import type { Standing } from "../../state/questionPlaces";
+import { questionsOf } from "../../state/reviewQuestions";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
-import { DiffStat, EmptyState, PanelToggle, useChanges } from "../../ui/kit";
+import { DiffStat, EmptyLine, EmptyState, PanelToggle, SectionHeading, StopButton, useChanges } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
 import { ModelChip } from "../thread-controls/ModelSelect";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
 import { Prereview } from "./Prereview";
+import { QuestionCard } from "./QuestionCard";
+import { ReadOnlyContext } from "./readOnly";
 import { ReviewFiles } from "./ReviewFiles";
 import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
 import { type ReviewPane, useNotes } from "./useNotes";
@@ -62,13 +66,11 @@ export function ReviewScreen(context: ThreadContext) {
       {environment?.state === "ready" ? (
         <Change key={review.head} thread={thread} review={review} timeline={timeline} pane={pane} show={show} />
       ) : environment?.state === "removed" ? (
-        <Middle>
-          <EmptyState icon={FolderXIcon} title="The files of this review are gone">
-            Its directory was removed with the thread. Start the review again from the list to read it.
-          </EmptyState>
-        </Middle>
+        <FilesGone thread={thread} review={review} timeline={timeline} />
       ) : environment?.state === "failed" ? (
         <Failed thread={thread} review={review} timeline={timeline} />
+      ) : environment?.cloning ? (
+        <Cloning thread={thread} review={review} waits={waits} />
       ) : (
         <Middle>
           <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
@@ -79,6 +81,82 @@ export function ReviewScreen(context: ThreadContext) {
       )}
     </div>
   );
+}
+
+function Cloning({ thread, review, waits }: { thread: Thread; review: ThreadReview; waits: boolean }) {
+  return (
+    <Middle>
+      <div className="flex flex-col items-center gap-3">
+        <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
+          <LoaderCircleIcon aria-hidden className="size-4 flex-none animate-spin" />
+          <span className="min-w-0 wrap-anywhere">Cloning {review.repository}…</span>
+          <StopButton labelled what="cloning" onStop={() => void store().stopClone(thread.id)} />
+        </p>
+        <p className="text-center text-compact text-muted-foreground">
+          With its whole history, so a large repository takes a while. The next reviews of it use the same clone.
+          {waits && " The pre-review starts once the files are there."}
+        </p>
+      </div>
+    </Middle>
+  );
+}
+
+/** What was said about a change outlives its files. */
+function FilesGone({ thread, review, timeline }: { thread: Thread; review: ThreadReview; timeline: Timeline | undefined }) {
+  const threads = useApp((state) => state.threads);
+  const questions = useMemo(() => questionsOf(threads, thread.id), [threads, thread.id]);
+  const scrolled = useRef(0);
+  const { ended } = review;
+  const why = ended ? `${review.label} was ${ended.state}, and its worktree was deleted.` : "Its worktree was deleted when the review was archived.";
+  return (
+    <ReadOnlyContext value={true}>
+      <div className="relative min-h-0 flex-1">
+        <Prereview
+          thread={thread}
+          review={review}
+          timeline={timeline}
+          scrolled={scrolled}
+          target={null}
+          {...NO_LINKS}
+          lead={
+            <p className="flex items-start gap-2 rounded-control border bg-muted/40 px-3 py-2 text-compact text-muted-foreground" role="status">
+              <FolderXIcon aria-hidden className="mt-0.5 size-3.5 flex-none" />
+              <span className="min-w-0">
+                {why} What was found and asked is kept here{ended ? "" : "; to read the code, start the review again from the list"}.
+              </span>
+            </p>
+          }
+        >
+          <section className="flex flex-col gap-2">
+            <SectionHeading count={questions.length > 0 ? questions.length : undefined}>Your questions</SectionHeading>
+            {questions.length === 0 && <EmptyLine>You asked none.</EmptyLine>}
+            <KeptQuestions questions={questions} />
+          </section>
+        </Prereview>
+      </div>
+    </ReadOnlyContext>
+  );
+}
+
+const nowhere: Standing = { at: "lead", outdated: false };
+/** There is no diff to go to. */
+const NO_LINKS = { goToFinding: () => {}, askAbout: () => {}, standingIn: () => nowhere, under: () => null, jump: () => {} };
+
+function KeptQuestions({ questions }: { questions: readonly Thread[] }) {
+  const [opened, setOpened] = useState<ReadonlySet<ThreadId>>(new Set());
+  const [memory] = useState(() => new Map<string, unknown>());
+  return questions.map((question) => (
+    <QuestionCard
+      key={question.id}
+      question={question}
+      standing={nowhere}
+      about={question.question?.finding ? plainTitle(question.question.finding) : undefined}
+      flashed={false}
+      opened={opened.has(question.id)}
+      open={(on) => setOpened((before) => new Set(on ? [...before, question.id] : [...before].filter((id) => id !== question.id)))}
+      memory={memory}
+    />
+  ));
 }
 
 function Middle({ children }: { children: ReactNode }) {
@@ -216,6 +294,12 @@ function NewCommits({ threadId, review }: { threadId: ThreadId; review: ThreadRe
   );
 }
 
+/** Without the words of the timeline before it: the title says what failed. */
+function failureOf(notice: string): string {
+  const text = notice.replace(/^Environment failed: /, "");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
 function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadReview; timeline: Timeline | undefined }) {
   const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,7 +321,7 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
     <Middle>
       <EmptyState icon={TriangleAlertIcon} title={`${review.label} could not be opened`}>
         <span className="flex flex-col items-center gap-3">
-          <span className="wrap-anywhere whitespace-pre-line">{error ?? (said?.kind === "notice" ? said.text : null)}</span>
+          <span className="wrap-anywhere whitespace-pre-line">{error ?? (said?.kind === "notice" ? failureOf(said.text) : null)}</span>
           <Button variant="outline" size="sm" disabled={trying} onClick={() => void retry()}>
             {trying ? "Trying…" : "Try again"}
           </Button>

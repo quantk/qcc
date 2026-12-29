@@ -1,9 +1,17 @@
-import { RotateCcwIcon } from "lucide-react";
+import { FolderOpenIcon, RotateCcwIcon } from "lucide-react";
 
+import { backend } from "../../api/backend";
+import { native } from "../../api/platform";
 import type { ProviderInfo, Settings } from "../../api/protocol.gen";
+import { expandTilde, guessHome, tildePath } from "../../state/folders";
+import { cloneDays, daysOffered, usesProjects, withClones } from "../../state/reviewClones";
 import { READ_ONLY_LIMITS, reviewMode, reviewModeChoices, reviewModeNotes, reviewPrompt, withReviewMode, withReviewPrompt } from "../../state/reviewMode";
-import { LevelSelect, modeMark } from "../../ui/kit";
+import { useApp } from "../../state/store";
+import { Choice, LevelSelect, SectionHeading, modeMark } from "../../ui/kit";
+import { ReviewClones } from "./ReviewClones";
 import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
 /** The Reviews page of the settings. */
@@ -11,11 +19,13 @@ export function ReviewSettings(props: {
   Setting: React.ComponentType<{ title: string; hint: string; children: React.ReactNode; below?: React.ReactNode }>;
   settings: Settings;
   defaultPrompt: string;
+  /** Where repositories are cloned unless another folder is set. */
+  defaultFolder: string;
   /** The agents on offer, to tell which of them lack the mode. */
   providers: readonly ProviderInfo[];
   change: (settings: Settings) => void;
 }) {
-  const { Setting, settings, defaultPrompt, providers, change } = props;
+  const { Setting, settings, defaultPrompt, defaultFolder, providers, change } = props;
   const prompt = reviewPrompt(settings, defaultPrompt);
   const mode = reviewMode(settings);
   const choices = reviewModeChoices();
@@ -71,6 +81,78 @@ export function ReviewSettings(props: {
           <RotateCcwIcon /> Default
         </Button>
       </Setting>
+      <SectionHeading className="pt-6">Repositories</SectionHeading>
+      <Setting
+        title="Use the project's own repository"
+        hint="When it is in a qcc project already. The review gets a worktree of its own; your files and branches stay as they are."
+      >
+        <Switch
+          aria-label="Use the project's own repository"
+          checked={usesProjects(settings)}
+          onCheckedChange={(checked) => change(withClones(settings, { use_projects: checked }))}
+        />
+      </Setting>
+      <Setting
+        title="Clone the others to"
+        hint="One clone per repository, a worktree per merge request. Clones made before stay where they are and in use."
+      >
+        <ClonesFolder settings={settings} standard={defaultFolder} change={change} />
+      </Setting>
+      <Setting
+        title="Delete a review's worktree"
+        hint="A day after its change is merged or closed, which archives the review. Findings, questions and answers are kept. One with uncommitted work or commits of its own stays."
+      >
+        <Choice
+          aria-label="Delete a review's worktree"
+          className="w-52"
+          value={settings.reviews?.delete_worktrees ?? "ended"}
+          options={[
+            { value: "ended", label: "When merged or closed" },
+            { value: "never", label: "Never" },
+          ]}
+          onChange={(value) => change(withClones(settings, { delete_worktrees: value === "never" ? "never" : "ended" }))}
+        />
+      </Setting>
+      <Setting title="Delete a clone" hint="Only clones qcc made, never the repositories of your projects.">
+        <Choice
+          aria-label="Delete a clone"
+          className="w-52"
+          value={String(cloneDays(settings))}
+          options={daysOffered(cloneDays(settings))}
+          onChange={(value) => change(withClones(settings, { delete_clones_after: Number(value) }))}
+        />
+      </Setting>
+      <ReviewClones />
     </div>
+  );
+}
+
+/** Left empty, it is the folder qcc has for them. */
+function ClonesFolder({ settings, standard, change }: { settings: Settings; standard: string; change: (settings: Settings) => void }) {
+  const home = useApp((state) => guessHome([standard, ...Object.values(state.threads).map((thread) => thread.cwd)]));
+  const folder = settings.reviews?.clones_dir ?? "";
+  const set = (path: string) => change(withClones(settings, { clones_dir: path ? expandTilde(path, home) : null }));
+  const browse = async () => {
+    const picked = await backend?.openDialog({ directory: true, defaultPath: folder || standard, title: "Folder for the clones of reviews" });
+    if (typeof picked === "string") set(picked);
+  };
+  return (
+    <InputGroup className="w-80 max-w-full">
+      <InputGroupInput
+        aria-label="Folder for the clones"
+        spellCheck={false}
+        value={folder}
+        placeholder={tildePath(standard, home)}
+        title={folder || standard}
+        onChange={(event) => set(event.target.value)}
+      />
+      {native && (
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton size="icon-xs" aria-label="Choose a folder" title="Choose a folder" onClick={() => void browse()}>
+            <FolderOpenIcon />
+          </InputGroupButton>
+        </InputGroupAddon>
+      )}
+    </InputGroup>
   );
 }

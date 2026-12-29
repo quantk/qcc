@@ -8,6 +8,7 @@ import type { Place } from "./history";
 import { isUnderWay, openFindings, prereviewPhase, prereviewStatus } from "./prereview";
 import { type Seen, hasUnseenResult, isUnread } from "./reads";
 import { questionsOf } from "./reviewQuestions";
+import { reviewOf } from "./selectors";
 import { type StatusTone, threadTone, threadToneLabel } from "./status";
 
 /** The screen with the changes that wait for a review. */
@@ -15,17 +16,9 @@ export const REVIEWS_VIEW = "reviews";
 
 type Threads = Readonly<Record<ThreadId, Thread>>;
 
-/** A guard against a cycle of parents, not a limit anyone reaches. */
-const MAX_ANCESTORS = 32;
-
 /** Opened for a review, or started from one at any depth. */
 export function isOfReview(thread: Thread, threads: Threads): boolean {
-  let current: Thread | undefined = thread;
-  for (let step = 0; current && step <= MAX_ANCESTORS; step++) {
-    if (current.review) return true;
-    current = current.parent ? threads[current.parent] : undefined;
-  }
-  return false;
+  return reviewOf(thread, threads) !== undefined;
 }
 
 /**
@@ -74,6 +67,7 @@ export type RowTone = { tone: StatusTone; label: string };
 
 function toneOf(thread: Thread, seen: Seen): RowTone {
   if (thread.review && !thread.archived) {
+    if (thread.environment?.cloning) return { tone: "running", label: "Cloning the repository" };
     const phase = prereviewPhase(thread);
     if (phase === "refused") return { tone: "failed", label: "The pre-review did not start" };
     if (phase === "getting") return { tone: "running", label: "Getting the files" };

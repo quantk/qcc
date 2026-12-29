@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ReviewDetail, ReviewListResult, ReviewStanding, ReviewSummary, Thread } from "../api/protocol.gen";
+import type { ReviewDetail, ReviewRepository, ReviewListResult, ReviewStanding, ReviewSummary, Thread } from "../api/protocol.gen";
 import {
   ReviewsReader,
   badgeLabel,
@@ -14,7 +14,9 @@ import {
   needsSetup,
   notesOf,
   reviewTree,
+  placeMayChange,
   startBlocker,
+  startPlace,
   threadOf,
   troublesOf,
   viewedCount,
@@ -132,10 +134,25 @@ describe("starting", () => {
   const detail = { state: "open", summary: review("1", "waitingForMe") } as ReviewDetail;
 
   it("says up front what is in the way", () => {
-    expect(startBlocker({ review: detail, folder: "/src/api" }, true)).toBeNull();
-    expect(startBlocker({ review: detail }, true)).toContain("No qcc project has a folder with shop/api");
-    expect(startBlocker({ review: { ...detail, state: "merged" }, folder: "/src/api" }, true)).toContain("merged already");
-    expect(startBlocker({ review: detail, folder: "/src/api" }, false)).toContain("no agent");
+    const repository = { kind: "toClone" as const, dir: "/data/reviews" };
+    expect(startBlocker({ review: detail, repository }, true)).toBeNull();
+    expect(startBlocker({ review: detail, repository: { kind: "missing", reason: "Nothing can clone it." } }, true)).toBe("Nothing can clone it.");
+    expect(startBlocker({ review: { ...detail, state: "merged" }, repository }, true)).toContain("merged already");
+    expect(startBlocker({ review: detail, repository }, false)).toContain("no agent");
+  });
+
+  it("says what it makes and where", () => {
+    const place = (repository: ReviewRepository) => startPlace({ review: detail, repository });
+    expect(place({ kind: "project", dir: "/src/api" })).toEqual({ text: expect.stringContaining("your project's"), path: "/src/api" });
+    expect(place({ kind: "toClone", dir: "/data/reviews" })).toEqual({ text: expect.stringContaining("First clones shop/api"), path: "/data/reviews" });
+    expect(place({ kind: "cloned", dir: "/data/reviews/api-1/api.git" })?.text).toContain("shop/api is cloned already");
+    expect(place({ kind: "missing", reason: "" })).toBeNull();
+  });
+
+  it("looks again where the repository is unless a project has it", () => {
+    const changes = (kind: "project" | "cloned" | "toClone", useProjects = true) =>
+      placeMayChange({ review: detail, repository: { kind, dir: "/x" } }, useProjects);
+    expect([changes("project"), changes("cloned"), changes("toClone"), changes("project", false)]).toEqual([false, true, true, true]);
   });
 
   it("finds the thread opened before, unless it is archived", () => {
@@ -203,7 +220,7 @@ describe("the reader", () => {
       list: async () => listed([]),
       get: async () => {
         asked += 1;
-        return { review: { summary: review("1", "mine") } as ReviewDetail };
+        return { review: { summary: review("1", "mine") } as ReviewDetail, repository: { kind: "project", dir: "/src/api" } };
       },
     });
     const ref = { plugin: "forge", id: "1" };

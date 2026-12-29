@@ -153,13 +153,30 @@ export function threadOf(threads: Readonly<Record<string, Thread>>, { plugin, id
 }
 
 /** Why it cannot be started, in a sentence; null when it can. */
-export function startBlocker({ review, folder }: ReviewGetResult, agent: boolean): string | null {
+export function startBlocker({ review, repository }: ReviewGetResult, agent: boolean): string | null {
   if (review.state !== "open") return `It is ${review.state} already: there is nothing to review.`;
-  if (!folder) {
-    return `No qcc project has a folder with ${review.summary.repository}. Clone the repository and add its folder to a project to review it here.`;
-  }
+  if (repository.kind === "missing") return repository.reason;
   if (!agent) return "qcc found no agent on this computer, and a review is a thread of one.";
   return null;
+}
+
+/** What starting it makes and where: `path` ends the sentence. Null when it cannot be made. */
+export function startPlace({ review, repository }: ReviewGetResult): { text: string; path: string } | null {
+  switch (repository.kind) {
+    case "project":
+      return { text: "Opens in a worktree of its own, made from your project's", path: repository.dir };
+    case "cloned":
+      return { text: `Opens in a worktree of its own. ${review.summary.repository} is cloned already, in`, path: repository.dir };
+    case "toClone":
+      return { text: `First clones ${review.summary.repository}, once for all its reviews, into`, path: repository.dir };
+    case "missing":
+      return null;
+  }
+}
+
+/** Whether where its repository is may have changed since it was read: by a clone made or deleted, or the settings. */
+export function placeMayChange({ repository }: ReviewGetResult, useProjects: boolean): boolean {
+  return repository.kind !== "project" || !useProjects;
 }
 
 /** The size of the whole change: from the files when the list does not know it. */

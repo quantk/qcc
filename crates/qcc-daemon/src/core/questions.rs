@@ -180,7 +180,8 @@ impl Core {
             title: title.clone(),
             outside: *outside,
         });
-        let question = ThreadQuestion { place, finding, head: review.head.clone(), done: false };
+        let question = ThreadQuestion {
+            place, finding, head: review.head.clone(), done: false, deleted: false };
         let params = ThreadSpawnParams {
             provider: thread.provider.clone(),
             cwd: thread.cwd.clone(),
@@ -348,6 +349,9 @@ impl Core {
     /// by mistake is deleted: that is waited out.
     fn delete_question(&mut self, id: ThreadId, patience: Duration, responder: Responder) {
         if !self.in_transition(&id) || patience.is_zero() {
+            if let Ok(question) = self.question(&id).cloned() {
+                self.record_question(&id, ThreadQuestion { deleted: true, ..question });
+            }
             return self.archive_working(&id, responder);
         }
         let commands = self.commands.clone();

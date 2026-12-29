@@ -40,6 +40,15 @@ describe("questionsOf", () => {
     const threads = Object.fromEntries(all.map((one) => [one.id, one]));
     expect(questionsOf(threads, "review").map((one) => one.id)).toEqual(["a", "b"]);
   });
+
+  it("keeps those of an archived review, but for the deleted ones", () => {
+    const all = [
+      thread("review", { parent: null, question: null, archived: true }),
+      thread("a", { archived: true }),
+      thread("gone", { archived: true, question: { head: "abc", deleted: true } }),
+    ];
+    expect(questionsOf(Object.fromEntries(all.map((one) => [one.id, one])), "review").map((one) => one.id)).toEqual(["a"]);
+  });
 });
 
 describe("questionState", () => {

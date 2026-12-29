@@ -82,6 +82,9 @@ pub struct ThreadEnvironment {
     /// `source_dir`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetch: Option<EnvironmentFetch>,
+    /// While `Pending`: the repository is being cloned into `source_dir` first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloning: bool,
 }
 
 /// Where a forked thread's conversation comes from: a turn of another thread. The
@@ -415,6 +418,7 @@ impl Thread {
                 | EventPayload::TaskStopped { .. }
                 | EventPayload::TaskStopFailed { .. }
                 | EventPayload::ReviewFileViewed { .. }
+                | EventPayload::ReviewEnded { .. }
                 | EventPayload::QuestionChanged { .. }
                 | EventPayload::FindingDismissed { .. }
                 | EventPayload::FindingsHidden { .. }
@@ -570,6 +574,12 @@ impl Thread {
             }
             EventPayload::EnvironmentDetached { .. } => self.environment = None,
             EventPayload::EnvironmentPreparing => self.set_environment(EnvironmentState::Pending),
+            EventPayload::EnvironmentCloning => {
+                self.set_environment(EnvironmentState::Pending);
+                if let Some(environment) = &mut self.environment {
+                    environment.cloning = true;
+                }
+            }
             EventPayload::EnvironmentReady { cwd } => {
                 self.cwd.clone_from(cwd);
                 self.set_environment(EnvironmentState::Ready);
@@ -642,6 +652,11 @@ impl Thread {
                     review.set_viewed(path, *viewed);
                 }
             }
+            EventPayload::ReviewEnded { ended } => {
+                if let Some(review) = &mut self.review {
+                    review.ended.clone_from(ended);
+                }
+            }
             EventPayload::ThreadArchived => self.archived = true,
             _ => {}
         }
@@ -673,6 +688,7 @@ impl Thread {
     fn set_environment(&mut self, state: EnvironmentState) {
         if let Some(environment) = &mut self.environment {
             environment.state = state;
+            environment.cloning = false;
         }
     }
 }

@@ -2,7 +2,8 @@
 //! (permission `reviews`), and the threads opened to review them.
 
 use qcc_domain::{
-    CodePlace, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewSummary, ThreadId,
+    CodePlace, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState,
+    ReviewSummary, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +23,8 @@ pub enum ReviewListScope {
     /// Those the user is asked to review and those they opened.
     #[default]
     InvolvingMe,
-    /// Every open one of the repositories in the user's qcc projects.
+    /// Every open one of the repositories in the user's qcc projects and of those cloned
+    /// for reviews.
     InProjects,
 }
 
@@ -68,10 +70,21 @@ pub struct ReviewRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ReviewGetResult {
     pub review: ReviewDetail,
-    /// The folder of a qcc project with its repository. Absent: there is none, and the
-    /// review cannot be started.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder: Option<String>,
+    pub repository: ReviewRepository,
+}
+
+/// Where the directory of a review would be made from, if it were started now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ReviewRepository {
+    /// The folder of a qcc project has it.
+    Project { dir: String },
+    /// It was cloned for a review before, or is being cloned for one.
+    Cloned { dir: String },
+    /// It is cloned first, into a folder of its own in `dir`.
+    ToClone { dir: String },
+    /// The review cannot be started: why, and what to do about it.
+    Missing { reason: String },
 }
 
 method!(
@@ -94,8 +107,10 @@ pub struct ReviewFindResult {
 method!(
     /// Open a change to review: a thread in a directory of its own that holds the
     /// change, made from the project folder with its repository, whose checkout stays as
-    /// it is. No agent is started: that happens with the first message. Returns once the
-    /// thread exists; the directory follows (`Thread::environment`). A change that has
+    /// it is, or from a clone qcc makes for reviews when no project has it
+    /// (`ReviewRepository`). No agent is started: that happens with the first message.
+    /// Returns once the thread exists; the clone and the directory follow
+    /// (`Thread::environment`). A change that has
     /// such a thread already is not opened twice: that thread is returned, and if its
     /// directory could not be made, that is tried again.
     ReviewStart, "review.start", ReviewStartParams => ThreadResult
@@ -241,4 +256,114 @@ method!(
 pub struct ReviewDeleteQuestionParams {
     /// The question's thread.
     pub thread_id: ThreadId,
+}
+
+method!(
+    /// Stop cloning the repository of a review that waits for it. The review stays, failed,
+    /// and `review.start` tries again. Other reviews waiting for the same clone still get
+    /// it. Nothing happens to a review that waits for no clone.
+    ReviewStopClone, "review.stop_clone", ReviewStopCloneParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewStopCloneParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+}
+
+method!(
+    /// The repositories qcc cloned for reviews and the reviews that are over, with what
+    /// becomes of each. Asks no server.
+    ReviewClones, "review.clones", crate::methods::Empty => ReviewClonesResult
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewClonesResult {
+    /// By repository.
+    pub clones: Vec<ReviewClone>,
+    /// Started reviews whose change is merged or closed.
+    pub ended: Vec<EndedReview>,
+    /// What the clones take on the disk.
+    pub bytes: u64,
+    /// What `review.cleanup` would free, as far as is known without asking the servers.
+    pub frees: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewClone {
+    pub id: String,
+    /// As its server names it: `shop/shop-api`.
+    pub repository: String,
+    /// The server: `gitlab.example.com`.
+    pub host: String,
+    /// The clone itself, a bare repository.
+    pub dir: String,
+    /// Reviews made from it that are not archived.
+    pub open_reviews: u32,
+    /// Milliseconds since the Unix epoch.
+    pub used_at: u64,
+    pub bytes: u64,
+    pub fate: CleanupFate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct EndedReview {
+    pub thread_id: ThreadId,
+    pub label: String,
+    pub title: String,
+    pub repository: String,
+    pub state: ReviewState,
+    /// What its directory takes on the disk.
+    pub bytes: u64,
+    pub fate: CleanupFate,
+}
+
+/// What cleaning up does with a clone or with the directory of a review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CleanupFate {
+    /// It stays, and why.
+    Kept { reason: String },
+    /// It is deleted from this time on, in milliseconds since the Unix epoch, unless it is
+    /// used before.
+    Due { at: u64 },
+    /// The repository is being cloned.
+    Cloning,
+}
+
+method!(
+    /// Clean up now what the daemon cleans up by itself every few hours: archive the
+    /// reviews whose change is merged or closed, which deletes their directories, and
+    /// delete the clones nothing was reviewed from for as long as the settings say. Only
+    /// what qcc made goes, and nothing with uncommitted work or commits in it. Answered
+    /// when it is done.
+    ReviewCleanup, "review.cleanup", ReviewCleanupParams => ReviewCleanupResult
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewCleanupParams {
+    /// Only what the daemon would delete by itself by now: a review stays for a day after
+    /// its change was seen merged or closed. Absent: that day is not waited for.
+    #[serde(default)]
+    pub only_due: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewCleanupResult {
+    /// Reviews archived, by their labels.
+    pub archived: Vec<CleanedReview>,
+    /// Repositories whose clones were deleted.
+    pub deleted: Vec<String>,
+    pub freed: u64,
+    /// What was tried and stayed: a line each, with the reason.
+    pub kept: Vec<String>,
+    /// Servers and plugins that did not tell how their reviews stand; those stayed.
+    pub unanswered: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct CleanedReview {
+    pub thread_id: ThreadId,
+    pub label: String,
+    pub repository: String,
 }

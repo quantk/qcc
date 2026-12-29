@@ -36,6 +36,20 @@ pub(crate) fn check(settings: &Settings) -> Result<(), String> {
             "the prompt of a pre-review is longer than {PROMPT_MAX_CHARS} characters"
         ));
     }
+    if let Some(dir) = settings.reviews.clones_dir.as_deref().map(Path::new) {
+        // Paths in it are compared with others as they are written.
+        let plain = !dir.components().any(|part| matches!(part, std::path::Component::ParentDir));
+        if !dir.is_absolute() || !plain {
+            return Err(format!(
+                "the folder repositories are cloned into must be an absolute path without `..`, \
+                 not {}",
+                dir.display()
+            ));
+        }
+        if dir.exists() && !dir.is_dir() {
+            return Err(format!("{} is not a folder", dir.display()));
+        }
+    }
     for (name, path) in &settings.programs {
         if name.is_empty() || name.contains('/') {
             return Err(format!("{name:?} is not a program name"));

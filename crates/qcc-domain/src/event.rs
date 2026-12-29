@@ -9,7 +9,7 @@ use crate::interaction::{InteractionRequest, InteractionResolution};
 use crate::item::{Item, ItemTask};
 use crate::prereview::{Finding, PrereviewReport, PrereviewRun};
 use crate::provider::{McpServerStatus, PermissionMode};
-use crate::review::{ThreadQuestion, ThreadReview};
+use crate::review::{ReviewEnded, ThreadQuestion, ThreadReview};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
 use crate::wait::{AgentWait, StoppedTask};
@@ -184,6 +184,11 @@ pub enum EventPayload {
     /// The environment plugin was asked (again) to make the working directory.
     #[serde(rename = "environment/preparing")]
     EnvironmentPreparing,
+
+    /// The repository the directory is made from is being cloned first. Followed by
+    /// `environment/preparing` or `environment/failed`.
+    #[serde(rename = "environment/cloning")]
+    EnvironmentCloning,
 
     /// The working directory exists; the thread works in `cwd` from now on.
     #[serde(rename = "environment/ready")]
@@ -367,6 +372,11 @@ pub enum EventPayload {
     /// The user marked a file of the review as viewed, or took the mark back.
     #[serde(rename = "review/viewed")]
     ReviewFileViewed { path: String, viewed: bool },
+
+    /// The change under review was seen merged or closed on its server, or (without
+    /// `ended`) open again.
+    #[serde(rename = "review/ended")]
+    ReviewEnded { ended: Option<ReviewEnded> },
 
     /// The thread is a question about the review its parent is. A later one replaces it:
     /// the user is done with the answer, or the agent was told of a newer commit.

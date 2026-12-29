@@ -84,11 +84,23 @@ impl Core {
             self.session_failed(id, "the thread's environment was removed".into());
             return;
         }
+        let prompt = match self.wait_for_clone(id, &environment.source_dir, prompt) {
+            Ok(()) => return,
+            Err(prompt) => prompt,
+        };
         if environment.state == EnvironmentState::Failed
             && let Ok(engine) = self.supervisor.engine(id)
         {
             let events = engine.record(EventPayload::EnvironmentPreparing, now_ms());
             self.commit(events);
+        }
+        if environment.fetch.is_some() && !std::path::Path::new(&environment.source_dir).is_dir() {
+            let message = format!(
+                "the repository is not in {} any more; open the change again to get it",
+                environment.source_dir
+            );
+            self.environment_failed(id, message);
+            return;
         }
         let Some(plugin) = self.host.environment(&environment.id).map(|(plugin, _)| plugin.clone())
         else {
@@ -160,7 +172,7 @@ impl Core {
         }
     }
 
-    fn environment_failed(&mut self, id: &ThreadId, message: String) {
+    pub(super) fn environment_failed(&mut self, id: &ThreadId, message: String) {
         if self.isolating.remove(id) {
             if let Ok(engine) = self.supervisor.engine(id) {
                 let events = engine.record(EventPayload::EnvironmentDetached { message }, now_ms());

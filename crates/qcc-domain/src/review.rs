@@ -248,6 +248,20 @@ pub struct ThreadReview {
     /// Files the user marked as viewed, by path, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub viewed: Vec<String>,
+    /// The change is merged or closed: the review is archived some time after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<ReviewEnded>,
+}
+
+/// A change seen to be over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewEnded {
+    pub state: ReviewState,
+    /// When qcc first saw it over, in milliseconds since the Unix epoch.
+    pub seen_at: u64,
+    /// Why the review was not archived when that was last tried: work in its directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
 }
 
 impl ThreadReview {
@@ -267,6 +281,7 @@ impl ThreadReview {
             head: detail.head.clone(),
             base: None,
             viewed: Vec::new(),
+            ended: None,
         }
     }
 

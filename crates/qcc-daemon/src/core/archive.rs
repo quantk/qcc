@@ -199,6 +199,10 @@ impl Core {
         if thread.archived {
             return responder.reply(Ok(archive_result(thread)));
         }
+        // Until its last work, which archiving is not.
+        if let Some(environment) = &thread.environment {
+            self.source_used(&environment.source_dir, thread.updated_at);
+        }
         let held = self.in_transition(id);
         let Ok(engine) = self.supervisor.engine(id) else {
             return responder.reply::<Empty>(Err(thread_not_found(id)));
@@ -264,7 +268,7 @@ impl Core {
     /// The threads under `root` that are not archived, deepest first, with their
     /// parents. An archived thread in between is looked through: what is under it
     /// still belongs to the tree.
-    fn live_descendants(&self, root: &ThreadId) -> Vec<(ThreadId, ThreadId)> {
+    pub(super) fn live_descendants(&self, root: &ThreadId) -> Vec<(ThreadId, ThreadId)> {
         let mut children: HashMap<&ThreadId, Vec<&ThreadId>> = HashMap::new();
         for thread in self.supervisor.threads() {
             if let Some(parent) = &thread.parent {

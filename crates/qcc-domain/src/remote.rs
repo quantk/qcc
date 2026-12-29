@@ -90,6 +90,23 @@ pub fn clone_address(url: &str) -> Result<Remote, &'static str> {
     Ok(remote)
 }
 
+/// `text` without the user and password of each URL in it: the user's own git configuration
+/// may put them there, and git repeats them.
+pub fn without_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        out.push_str(before);
+        let end = after
+            .find(|c: char| c == '/' || c == '\'' || c == '"' || c.is_whitespace())
+            .unwrap_or(after.len());
+        rest = after[..end].rfind('@').map_or(after, |user| &after[user + 1..]);
+    }
+    out.push_str(rest);
+    out
+}
+
 /// `[user@]host:path`, git's shorthand for ssh. A colon after the first slash
 /// makes it a local path.
 fn scp_like(url: &str) -> Option<Remote> {
@@ -186,6 +203,16 @@ mod tests {
         ] {
             assert!(clone_address(url).is_err(), "{url:?}");
         }
+    }
+
+    #[test]
+    fn credentials_in_what_git_says_are_not_repeated() {
+        assert_eq!(
+            without_credentials(
+                "unable to access 'https://me:s3cr@t@host/a': no; see https://x.y/z@1 and ssh://git@h/p"
+            ),
+            "unable to access 'https://host/a': no; see https://x.y/z@1 and ssh://h/p"
+        );
     }
 
     #[test]

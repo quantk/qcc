@@ -178,6 +178,7 @@ impl Core {
                     reuse_branch: p.reuse_branch,
                     checkpoint,
                     fetch,
+                    cloning: false,
                 })
             }
             None if p.base.is_some() => {
@@ -207,7 +208,12 @@ impl Core {
                     .parent
                     .as_ref()
                     .and_then(|parent| self.supervisor.thread(parent)?.project.clone());
+                // Nor is a clone part of a project it lies in, such as the home directory.
+                let of_clone = review.is_some() && self.is_disposable(&p.cwd);
                 inherited.or_else(|| {
+                    if of_clone {
+                        return None;
+                    }
                     qcc_domain::project_of(&self.projects, &p.cwd).map(|project| project.id.clone())
                 })
             }
@@ -482,6 +488,7 @@ impl Core {
             reuse_branch,
             checkpoint: None,
             fetch: None,
+            cloning: false,
         };
         let payload = EventPayload::EnvironmentAttached { environment: attached.clone() };
         let result = self.reconfigure(&thread_id, "where the thread works", |engine, now| {

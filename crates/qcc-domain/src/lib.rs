@@ -74,9 +74,9 @@ pub use provider::{
 };
 pub use review::{
     AskedFinding, CodePlace, EnvironmentFetch, QuotedLine, ReviewAnswers, ReviewApprovals,
-    ReviewChecks, ReviewDetail, ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind,
-    ReviewScope, ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState, ReviewSummary,
-    ReviewVerdict, ThreadQuestion, ThreadReview,
+    ReviewChecks, ReviewDetail, ReviewEnded, ReviewFile, ReviewList, ReviewProblem,
+    ReviewProblemKind, ReviewScope, ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState,
+    ReviewSummary, ReviewVerdict, ThreadQuestion, ThreadReview,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

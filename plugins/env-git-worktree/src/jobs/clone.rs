@@ -87,23 +87,6 @@ tags=$(git -C "$dir" for-each-ref refs/tags | git -C "$dir" hash-object --stdin)
 [ "$tags" = "$(git -C "$dir" config qcc.tags)" ] || keep "its tags are not the ones it was cloned with"
 "#;
 
-/// Hides the user and password of a URL in what git says: the user's own configuration may
-/// put them there.
-fn without_credentials(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("://") {
-        let (before, after) = rest.split_at(at + 3);
-        out.push_str(before);
-        let end = after
-            .find(|c: char| c == '/' || c == '\'' || c == '"' || c.is_whitespace())
-            .unwrap_or(after.len());
-        rest = after[..end].rfind('@').map_or(after, |user| &after[user + 1..]);
-    }
-    out.push_str(rest);
-    out
-}
-
 pub struct Clone {
     pub dir: String,
     addresses: Vec<String>,
@@ -153,7 +136,7 @@ impl Clone {
             return Step::Finish(Ok(Answer::Done));
         }
         let address = &self.addresses[self.tried - 1];
-        self.failures.push(format!("{address}: {}", without_credentials(&exit.reason())));
+        self.failures.push(format!("{address}: {}", remote::without_credentials(&exit.reason())));
         self.next()
     }
 }
@@ -434,15 +417,5 @@ END
         kept("mv HEAD ../HEAD", "true", "cannot tell what is in it");
         let gone = Job::CheckClone(CheckClone::new("/nowhere/api.git".into()));
         assert!(drive(gone).unwrap_err().contains("cannot tell"));
-    }
-
-    #[test]
-    fn credentials_in_what_git_says_are_not_repeated() {
-        assert_eq!(
-            without_credentials(
-                "unable to access 'https://me:s3cr@t@host/a': no; see https://x.y/z@1 and ssh://git@h/p"
-            ),
-            "unable to access 'https://host/a': no; see https://x.y/z@1 and ssh://h/p"
-        );
     }
 }

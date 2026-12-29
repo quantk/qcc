@@ -41,6 +41,7 @@ mod automations;
 mod browser;
 mod checkpoints;
 mod children;
+mod clones;
 mod comments;
 mod configuration;
 mod desktop;
@@ -413,6 +414,9 @@ pub(crate) struct Core {
     /// Threads on their way to the archive. They take no input meanwhile.
     archiving: HashSet<ThreadId>,
     archive_runs: HashMap<u64, archive::ArchiveRun>,
+    /// The repositories cloned for reviews.
+    clones: crate::clones::Clones,
+    cloning: clones::Cloning,
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
     watchers: Vec<Subscriber>,
@@ -614,6 +618,8 @@ impl Core {
             queued,
             archiving: HashSet::new(),
             archive_runs: HashMap::new(),
+            clones: crate::clones::Clones::open(config.review_clones()),
+            cloning: clones::Cloning::default(),
             next_archive_run: 0,
             isolating: HashSet::new(),
             subscribers: HashMap::new(),
@@ -676,6 +682,7 @@ impl Core {
         // Runs missed while the daemon was down are found by the first tick.
         self.arm_automations();
         self.rearm_resumes();
+        self.start_cleaning();
         // Plugins following threads hear of changes from here on.
         self.report_thread_changes();
         while let Some(command) = queue.recv().await {

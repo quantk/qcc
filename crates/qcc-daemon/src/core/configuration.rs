@@ -185,6 +185,7 @@ impl Core {
             settings: self.settings.clone(),
             programs,
             prereview_prompt: ReviewSettings::DEFAULT_PROMPT.to_owned(),
+            review_clones_dir: self.config.review_clones_dir().display().to_string(),
         }
     }
 
@@ -269,14 +270,16 @@ impl Core {
             Some(known) => *known = project.clone(),
             None => self.projects.push(project.clone()),
         }
+        self.adopt_clones();
         let joining: Vec<ThreadId> = self
             .supervisor
             .threads()
             .filter(|thread| thread.project.is_none() && !thread.archived)
             .filter(|thread| {
                 let dir = thread.environment.as_ref().map_or(&thread.cwd, |env| &env.source_dir);
-                qcc_domain::project_of(&self.projects, dir).map(|found| &found.id)
-                    == Some(&project.id)
+                !self.is_disposable(dir)
+                    && qcc_domain::project_of(&self.projects, dir).map(|found| &found.id)
+                        == Some(&project.id)
             })
             .map(|thread| thread.id.clone())
             .collect();

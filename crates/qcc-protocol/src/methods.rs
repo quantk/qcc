@@ -2628,9 +2628,49 @@ pub struct ReviewSettings {
     /// the answer to it. Absent: `SettingsResult::prereview_prompt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// Whether a review is made from the folder of a qcc project that has the repository.
+    /// Otherwise it is made from a clone of qcc's own all the same. Absent: it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_projects: Option<bool>,
+    /// The folder new clones are made in, an absolute path. Those made before stay where
+    /// they are and in use. Absent: `SettingsResult::review_clones_dir`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clones_dir: Option<String>,
+    /// When the directory of a review is deleted, which archives the review. Absent: some
+    /// time after its change is merged or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_worktrees: Option<WorktreeCleanup>,
+    /// The days without a review after which a clone is deleted; 0: never. Absent:
+    /// [`Self::CLONE_DAYS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_clones_after: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WorktreeCleanup {
+    /// Once its change is merged or closed.
+    #[default]
+    Ended,
+    Never,
 }
 
 impl ReviewSettings {
+    pub const CLONE_DAYS: u32 = 30;
+
+    pub fn uses_projects(&self) -> bool {
+        self.use_projects.unwrap_or(true)
+    }
+
+    /// The days an unused clone stays; none: for good.
+    pub fn clone_days(&self) -> Option<u32> {
+        Some(self.delete_clones_after.unwrap_or(Self::CLONE_DAYS)).filter(|days| *days > 0)
+    }
+
+    pub fn deletes_worktrees(&self) -> bool {
+        self.delete_worktrees.unwrap_or_default() == WorktreeCleanup::Ended
+    }
+
     pub const DEFAULT_PROMPT: &'static str = "\
         Review this change as a whole and check it in the code. Point out what is dangerous, \
         wrong or badly designed, and gaps in tests and security. Skip style and trifles. Use \
@@ -2647,11 +2687,18 @@ impl ReviewSettings {
     }
 
     /// A prompt that says no more than the default is not kept: the user gets a better
-    /// default as it comes.
+    /// default as it comes. Neither is another choice that is the default.
     pub fn settle(&mut self) {
         if self.prompt() == Self::DEFAULT_PROMPT {
             self.prompt = None;
         }
+        self.use_projects = self.use_projects.filter(|use_projects| !use_projects);
+        self.clones_dir = self.clones_dir.take().map(|dir| dir.trim().to_owned());
+        self.clones_dir = self.clones_dir.take().filter(|dir| !dir.is_empty());
+        self.delete_worktrees =
+            self.delete_worktrees.filter(|when| *when != WorktreeCleanup::default());
+        self.delete_clones_after =
+            self.delete_clones_after.filter(|days| *days != Self::CLONE_DAYS);
     }
 
     fn is_unset(&self) -> bool {
@@ -2792,6 +2839,9 @@ pub struct SettingsResult {
     pub programs: Vec<ProgramStatus>,
     /// What a pre-review is asked to do unless `ReviewSettings::prompt` says otherwise.
     pub prereview_prompt: String,
+    /// Where repositories are cloned for reviews unless `ReviewSettings::clones_dir` says
+    /// otherwise.
+    pub review_clones_dir: String,
 }
 
 /// What a paired device is given in place of each value of `Settings::providers`'

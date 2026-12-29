@@ -5,6 +5,7 @@
 //! ordering questions. Connections and plugin calls run as separate tasks that talk
 //! to it through a channel.
 
+mod clones;
 mod core;
 mod discover;
 mod handover;
@@ -26,6 +27,9 @@ mod user_file;
 
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 pub use push::PushEndpoints;
@@ -53,6 +57,24 @@ pub struct Config {
     pub isolation: Option<Isolation>,
     /// Which push services notifications to paired devices may be sent through.
     pub push_endpoints: PushEndpoints,
+    /// What time it is for the cleaning up after reviews.
+    pub clock: Clock,
+}
+
+/// The system's time, which tests of things that take days move on.
+#[derive(Debug, Clone, Default)]
+pub struct Clock(Arc<AtomicU64>);
+
+impl Clock {
+    /// Every copy of this clock is that much later from now on.
+    pub fn advance(&self, by: Duration) {
+        self.0.fetch_add(by.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    pub(crate) fn now_ms(&self) -> u64 {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        now.as_millis() as u64 + self.0.load(Ordering::Relaxed)
+    }
 }
 
 impl Config {
@@ -121,6 +143,16 @@ impl Config {
     /// Web Push: the daemon's private key and the subscriptions of paired devices.
     pub fn push(&self) -> PathBuf {
         self.data_dir.join("push.json")
+    }
+
+    /// Where repositories are cloned for reviews, unless the settings name a folder.
+    pub fn review_clones_dir(&self) -> PathBuf {
+        self.data_dir.join("reviews")
+    }
+
+    /// Which repositories were cloned for reviews, wherever they are.
+    pub fn review_clones(&self) -> PathBuf {
+        self.data_dir.join("review-clones.json")
     }
 
     pub fn database(&self) -> PathBuf {

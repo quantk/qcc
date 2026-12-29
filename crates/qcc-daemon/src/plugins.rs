@@ -414,6 +414,7 @@ mod tests {
             terminal_shell: None,
             isolation: None,
             push_endpoints: Default::default(),
+            clock: crate::Clock::default(),
         }
     }
 

@@ -216,6 +216,7 @@ impl Timeline {
             | EventPayload::EnvironmentAttached { .. }
             | EventPayload::EnvironmentDetached { .. }
             | EventPayload::EnvironmentPreparing
+            | EventPayload::EnvironmentCloning
             | EventPayload::EnvironmentReady { .. }
             | EventPayload::EnvironmentFailed { .. }
             | EventPayload::EnvironmentRemoved
@@ -246,6 +247,7 @@ impl Timeline {
             | EventPayload::SkillsChanged { .. }
             | EventPayload::ReviewAttached { .. }
             | EventPayload::ReviewFileViewed { .. }
+            | EventPayload::ReviewEnded { .. }
             | EventPayload::QuestionChanged { .. }
             | EventPayload::PrereviewChanged { .. }
             | EventPayload::PrereviewReported { .. }

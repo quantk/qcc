@@ -529,6 +529,24 @@ export type ChangedFile = {
 	deletions?: number | null,
 };
 
+export type CleanedReview = {
+	thread_id: ThreadId,
+	label: string,
+	repository: string,
+};
+
+/**  What cleaning up does with a clone or with the directory of a review. */
+export type CleanupFate = 
+/**  It stays, and why. */
+{ kind: "kept"; reason: string } | 
+/**
+ *  It is deleted from this time on, in milliseconds since the Unix epoch, unless it is
+ *  used before.
+ */
+{ kind: "due"; at: number } | 
+/**  The repository is being cloned. */
+{ kind: "cloning" };
+
 /**
  *  Lines of a change something is said about. The text finds them again once the code
  *  moved, and tells what they were once it is gone.
@@ -874,6 +892,17 @@ export type DiscoverError = {
 
 export type Empty = Record<string, never>;
 
+export type EndedReview = {
+	thread_id: ThreadId,
+	label: string,
+	title: string,
+	repository: string,
+	state: ReviewState,
+	/**  What its directory takes on the disk. */
+	bytes: number,
+	fate: CleanupFate,
+};
+
 /**  What a thread changed in its environment. */
 export type EnvironmentChanges = {
 	branch?: string | null,
@@ -925,6 +954,8 @@ export type EnvironmentInfo = {
 	checkpoints?: boolean,
 	/**  It can get commits from a remote and make its directory from them. */
 	fetches?: boolean,
+	/**  It can copy a repository from its server for directories to be made from. */
+	clones?: boolean,
 };
 
 export type EnvironmentState = 
@@ -987,6 +1018,11 @@ window: string } |
 { type: "environment/detached"; message: string } | 
 /**  The environment plugin was asked (again) to make the working directory. */
 { type: "environment/preparing" } | 
+/**
+ *  The repository the directory is made from is being cloned first. Followed by
+ *  `environment/preparing` or `environment/failed`.
+ */
+{ type: "environment/cloning" } | 
 /**  The working directory exists; the thread works in `cwd` from now on. */
 { type: "environment/ready"; cwd: string } | { type: "environment/failed"; message: string } | { type: "environment/removed" } | 
 /**
@@ -1087,6 +1123,11 @@ files?: RestoredFiles | null } |
 { type: "review/attached"; review: ThreadReview } | 
 /**  The user marked a file of the review as viewed, or took the mark back. */
 { type: "review/viewed"; path: string; viewed: boolean } | 
+/**
+ *  The change under review was seen merged or closed on its server, or (without
+ *  `ended`) open again.
+ */
+{ type: "review/ended"; ended: ReviewEnded | null } | 
 /**
  *  The thread is a question about the review its parent is. A later one replaces it:
  *  the user is done with the answer, or the agent was told of a newer commit.
@@ -2232,6 +2273,53 @@ export type ReviewChecks = "running" | "passed" | "failed" |
 /**  Neither: cancelled, skipped or waiting for a person to start them. */
 "stopped";
 
+export type ReviewCleanupParams = {
+	/**
+	 *  Only what the daemon would delete by itself by now: a review stays for a day after
+	 *  its change was seen merged or closed. Absent: that day is not waited for.
+	 */
+	only_due?: boolean,
+};
+
+export type ReviewCleanupResult = {
+	/**  Reviews archived, by their labels. */
+	archived: CleanedReview[],
+	/**  Repositories whose clones were deleted. */
+	deleted: string[],
+	freed: number,
+	/**  What was tried and stayed: a line each, with the reason. */
+	kept: string[],
+	/**  Servers and plugins that did not tell how their reviews stand; those stayed. */
+	unanswered: string[],
+};
+
+export type ReviewClone = {
+	id: string,
+	/**  As its server names it: `shop/shop-api`. */
+	repository: string,
+	/**  The server: `gitlab.example.com`. */
+	host: string,
+	/**  The clone itself, a bare repository. */
+	dir: string,
+	/**  Reviews made from it that are not archived. */
+	open_reviews: number,
+	/**  Milliseconds since the Unix epoch. */
+	used_at: number,
+	bytes: number,
+	fate: CleanupFate,
+};
+
+export type ReviewClonesResult = {
+	/**  By repository. */
+	clones: ReviewClone[],
+	/**  Started reviews whose change is merged or closed. */
+	ended: EndedReview[],
+	/**  What the clones take on the disk. */
+	bytes: number,
+	/**  What `review.cleanup` would free, as far as is known without asking the servers. */
+	frees: number,
+};
+
 export type ReviewDeleteQuestionParams = {
 	/**  The question's thread. */
 	thread_id: ThreadId,
@@ -2255,6 +2343,20 @@ export type ReviewDetail = {
 	files_cut?: boolean,
 	/**  How to get the commits. */
 	fetch: EnvironmentFetch,
+	/**
+	 *  Where the repository can be cloned from, as the server says. Checked before use
+	 *  ([`crate::remote::clone_address`]).
+	 */
+	addresses?: string[],
+};
+
+/**  A change seen to be over. */
+export type ReviewEnded = {
+	state: ReviewState,
+	/**  When qcc first saw it over, in milliseconds since the Unix epoch. */
+	seen_at: number,
+	/**  Why the review was not archived when that was last tried: work in its directory. */
+	kept?: string | null,
 };
 
 export type ReviewFile = {
@@ -2278,11 +2380,7 @@ export type ReviewFindResult = {
 
 export type ReviewGetResult = {
 	review: ReviewDetail,
-	/**
-	 *  The folder of a qcc project with its repository. Absent: there is none, and the
-	 *  review cannot be started.
-	 */
-	folder?: string | null,
+	repository: ReviewRepository,
 };
 
 export type ReviewListParams = {
@@ -2299,7 +2397,10 @@ export type ReviewListResult = {
 export type ReviewListScope = 
 /**  Those the user is asked to review and those they opened. */
 "involvingMe" | 
-/**  Every open one of the repositories in the user's qcc projects. */
+/**
+ *  Every open one of the repositories in the user's qcc projects and of those cloned
+ *  for reviews.
+ */
 "inProjects";
 
 export type ReviewPrereviewParams = {
@@ -2330,6 +2431,17 @@ export type ReviewRef = {
 	/**  `ReviewSummary::id`. */
 	id: string,
 };
+
+/**  Where the directory of a review would be made from, if it were started now. */
+export type ReviewRepository = 
+/**  The folder of a qcc project has it. */
+{ kind: "project"; dir: string } | 
+/**  It was cloned for a review before, or is being cloned for one. */
+{ kind: "cloned"; dir: string } | 
+/**  It is cloned first, into a folder of its own in `dir`. */
+{ kind: "toClone"; dir: string } | 
+/**  The review cannot be started: why, and what to do about it. */
+{ kind: "missing"; reason: string };
 
 /**
  *  One server a plugin asked. Its trouble is its own: the others' reviews are listed
@@ -2384,6 +2496,26 @@ export type ReviewSettings = {
 	 *  the answer to it. Absent: `SettingsResult::prereview_prompt`.
 	 */
 	prompt?: string | null,
+	/**
+	 *  Whether a review is made from the folder of a qcc project that has the repository.
+	 *  Otherwise it is made from a clone of qcc's own all the same. Absent: it is.
+	 */
+	use_projects?: boolean | null,
+	/**
+	 *  The folder new clones are made in, an absolute path. Those made before stay where
+	 *  they are and in use. Absent: `SettingsResult::review_clones_dir`.
+	 */
+	clones_dir?: string | null,
+	/**
+	 *  When the directory of a review is deleted, which archives the review. Absent: some
+	 *  time after its change is merged or closed.
+	 */
+	delete_worktrees?: WorktreeCleanup | null,
+	/**
+	 *  The days without a review after which a clone is deleted; 0: never. Absent:
+	 *  [`Self::CLONE_DAYS`].
+	 */
+	delete_clones_after?: number | null,
 };
 
 export type ReviewSource = {
@@ -2435,6 +2567,11 @@ export type ReviewStartParams = {
 };
 
 export type ReviewState = "open" | "merged" | "closed";
+
+export type ReviewStopCloneParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+};
 
 export type ReviewSummary = {
 	/**  Opaque; the plugin finds the review by it. */
@@ -2752,6 +2889,11 @@ export type SettingsResult = {
 	programs: ProgramStatus[],
 	/**  What a pre-review is asked to do unless `ReviewSettings::prompt` says otherwise. */
 	prereview_prompt: string,
+	/**
+	 *  Where repositories are cloned for reviews unless `ReviewSettings::clones_dir` says
+	 *  otherwise.
+	 */
+	review_clones_dir: string,
 };
 
 export type SettingsSetParams = {
@@ -3434,6 +3576,8 @@ export type ThreadEnvironment = {
 	 *  `source_dir`.
 	 */
 	fetch?: EnvironmentFetch | null,
+	/**  While `Pending`: the repository is being cloned into `source_dir` first. */
+	cloning?: boolean,
 };
 
 export type ThreadEvent = {
@@ -3693,6 +3837,8 @@ export type ThreadReview = {
 	base?: string | null,
 	/**  Files the user marked as viewed, by path, sorted. */
 	viewed?: string[],
+	/**  The change is merged or closed: the review is archived some time after. */
+	ended?: ReviewEnded | null,
 };
 
 export type ThreadRewindParams = {
@@ -4351,6 +4497,10 @@ export type WaitedThread = {
 	last_message?: string | null,
 };
 
+export type WorktreeCleanup = 
+/**  Once its change is merged or closed. */
+"ended" | "never";
+
 /** What a paired device is given in place of a value kept on the computer. */
 export const HIDDEN_VALUE_PREFIX = "qcc:hidden:";
 
@@ -4450,6 +4600,9 @@ export type Methods = {
 	"review.ask": { params: ReviewAskParams; result: ThreadResult },
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },
+	"review.stop_clone": { params: ReviewStopCloneParams; result: ThreadResult },
+	"review.clones": { params: Empty; result: ReviewClonesResult },
+	"review.cleanup": { params: ReviewCleanupParams; result: ReviewCleanupResult },
 	"voice.choose": { params: VoiceChoice; result: Empty },
 	"voice.install": { params: VoiceChoice; result: Empty },
 	"voice.stop_install": { params: VoiceChoice; result: Empty },

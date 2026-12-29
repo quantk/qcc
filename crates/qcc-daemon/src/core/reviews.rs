@@ -1,6 +1,7 @@
 //! Changes to review: what plugins with the `reviews` permission list, and the threads
 //! opened from them. Which code host a review is on is the plugin's business; the core
-//! finds the repository among the user's projects and has an environment fetch it.
+//! finds the repository among the user's projects, or has it cloned (see [`super::clones`]),
+//! and has an environment fetch the change.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -19,6 +20,7 @@ use qcc_protocol::methods::{
     ReviewUpdateParams, ThreadResult, ThreadSpawnParams,
 };
 
+use super::clones::Found;
 use super::threads::SpawnOrigin;
 use super::{
     Command, Core, PREPARE_TIMEOUT, Responder, call_environment, environment_error, now_ms,
@@ -34,7 +36,7 @@ fn failed(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::PLUGIN_ERROR, message)
 }
 
-async fn ask(
+pub(super) async fn ask(
     plugin: &PluginHandle,
     request: ReviewRequest,
     limit: Duration,
@@ -46,7 +48,7 @@ async fn ask(
     }
 }
 
-fn wrong_answer(plugin: &PluginHandle, outcome: &Outcome) -> String {
+pub(super) fn wrong_answer(plugin: &PluginHandle, outcome: &Outcome) -> String {
     tracing::warn!(plugin = plugin.id(), ?outcome, "a review request got another answer");
     format!("{} answered something else than it was asked", plugin.id())
 }
@@ -75,20 +77,15 @@ fn folder_with(folders: &[String], remotes: &[String]) -> Option<String> {
     folders.iter().find(|dir| project_key::remote_keys(Path::new(dir)).iter().any(wanted)).cloned()
 }
 
-/// Git's files are read off the core task: a project may be on a slow disk.
-async fn find_folder(folders: Vec<String>, remotes: Vec<String>) -> Option<String> {
-    tokio::task::spawn_blocking(move || folder_with(&folders, &remotes)).await.ok().flatten()
-}
-
-fn no_folder(detail: &ReviewDetail) -> RpcError {
-    RpcError::new(
-        codes::INVALID_PARAMS,
-        format!(
-            "No qcc project has a folder with {}. Clone the repository, add its folder to a \
-             project, and start the review again.",
-            detail.summary.repository
-        ),
-    )
+/// Git's files are read off the core task: a project may be on a slow disk. With
+/// `use_projects` a folder that has the repository is looked for.
+async fn look_into(folders: Vec<String>, remotes: Vec<String>, use_projects: bool) -> Found {
+    let look = move || Found {
+        folder: folder_with(&folders, &remotes).filter(|_| use_projects),
+        remotes: folders.iter().flat_map(|dir| project_key::remote_urls(Path::new(dir))).collect(),
+    };
+    let nothing = || Found { folder: None, remotes: Vec::new() };
+    tokio::task::spawn_blocking(look).await.unwrap_or_else(|_| nothing())
 }
 
 /// Only an open change is reviewed: once merged, it is a part of its target and has no
@@ -118,7 +115,7 @@ impl Core {
         sources
     }
 
-    fn review_source(&self, plugin: &str) -> Result<PluginHandle, RpcError> {
+    pub(super) fn review_source(&self, plugin: &str) -> Result<PluginHandle, RpcError> {
         self.host
             .review_sources()
             .find(|(handle, _)| handle.id() == plugin)
@@ -133,6 +130,8 @@ impl Core {
     pub(super) fn review_list(&self, p: ReviewListParams, responder: Responder) {
         let sources = self.review_sources();
         let folders = self.project_folders();
+        let cloned: Vec<String> =
+            self.clones.all().iter().flat_map(|clone| clone.remotes.clone()).collect();
         tokio::spawn(async move {
             let scope = match p.scope {
                 ReviewListScope::InvolvingMe => ReviewScope::InvolvingMe,
@@ -140,7 +139,7 @@ impl Core {
                     let keys = tokio::task::spawn_blocking(move || {
                         let keys =
                             folders.iter().flat_map(|d| project_key::remote_keys(Path::new(d)));
-                        keys.collect::<BTreeSet<String>>()
+                        keys.chain(cloned).collect::<BTreeSet<String>>()
                     });
                     ReviewScope::InRepositories(
                         keys.await.unwrap_or_default().into_iter().collect(),
@@ -181,13 +180,19 @@ impl Core {
             Err(error) => return responder.reply::<Empty>(Err(error)),
         };
         let folders = self.project_folders();
+        let use_projects = self.settings.reviews.uses_projects();
+        let commands = self.commands.clone();
         tokio::spawn(async move {
             let review = match detail(&plugin, p.id).await {
                 Ok(review) => review,
                 Err(error) => return responder.reply::<Empty>(Err(error)),
             };
-            let folder = find_folder(folders, review.fetch.remotes.clone()).await;
-            responder.reply(Ok(ReviewGetResult { review, folder }));
+            let found = look_into(folders, review.fetch.remotes.clone(), use_projects).await;
+            let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                core.review_state_seen(plugin.id(), &review.summary.id, review.state);
+                let repository = core.review_repository(&review, &found);
+                responder.reply(Ok(ReviewGetResult { review, repository }));
+            })));
         });
     }
 
@@ -246,6 +251,7 @@ impl Core {
             Err(error) => return responder.reply::<Empty>(Err(error)),
         };
         let folders = self.project_folders();
+        let use_projects = self.settings.reviews.uses_projects();
         let commands = self.commands.clone();
         tokio::spawn(async move {
             let detail = match detail(&plugin, p.id.clone()).await {
@@ -255,11 +261,9 @@ impl Core {
             if let Err(error) = check_open_change(&detail) {
                 return responder.reply::<Empty>(Err(error));
             }
-            let Some(folder) = find_folder(folders, detail.fetch.remotes.clone()).await else {
-                return responder.reply::<Empty>(Err(no_folder(&detail)));
-            };
+            let found = look_into(folders, detail.fetch.remotes.clone(), use_projects).await;
             let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
-                responder.reply(core.start_review(p, &detail, folder));
+                responder.reply(core.start_review(p, &detail, found));
             })));
         });
     }
@@ -268,7 +272,7 @@ impl Core {
         &mut self,
         p: ReviewStartParams,
         detail: &ReviewDetail,
-        folder: String,
+        found: Found,
     ) -> Result<ThreadResult, RpcError> {
         let review = ThreadReview::new(p.plugin.clone(), detail);
         // Looked up again, by the id the plugin itself gives: another window may have started
@@ -277,7 +281,10 @@ impl Core {
             if self.review_stands(&thread) {
                 return Ok(ThreadResult { thread });
             }
-            let started = self.reopen_review(&thread, review, detail.fetch.clone(), folder)?;
+            let folder = self.take_repository(detail, found)?;
+            let started = self.reopen_review(&thread, review, detail.fetch.clone(), folder.clone());
+            self.give_up_clone(&folder);
+            let started = started?;
             self.wish_for_prereview(&started.thread.id, p.prereview);
             return self.thread_result(&started.thread.id);
         }
@@ -288,12 +295,14 @@ impl Core {
                      worktree on in the Plugins tab of the settings.",
                 )
             })?;
+        let permission_mode = self.review_mode(&p.provider)?;
+        let folder = self.take_repository(detail, found)?;
         let params = ThreadSpawnParams {
-            permission_mode: self.review_mode(&p.provider)?,
+            permission_mode,
             provider: p.provider,
             model: p.model,
             effort: p.effort,
-            cwd: folder,
+            cwd: folder.clone(),
             environment: Some(environment),
             base: None,
             environment_dir: None,
@@ -310,7 +319,10 @@ impl Core {
             report_to_parent: None,
         };
         let origin = SpawnOrigin::Review(Box::new(review), detail.fetch.clone());
-        let id = self.spawn_thread(params, origin)?.thread.id;
+        let spawned = self.spawn_thread(params, origin);
+        // Unless the thread waits for it.
+        self.give_up_clone(&folder);
+        let id = spawned?.thread.id;
         self.wish_for_prereview(&id, p.prereview);
         self.thread_result(&id)
     }
@@ -368,6 +380,7 @@ impl Core {
             source_dir: folder,
             state: EnvironmentState::Pending,
             fetch: Some(fetch),
+            cloning: false,
             ..environment
         };
         let engine = self.supervisor.engine(&id).map_err(|_| thread_not_found(&id))?;

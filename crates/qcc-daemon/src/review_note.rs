@@ -318,6 +318,7 @@ mod tests {
             head: "bbb".into(),
             base: None,
             viewed: Vec::new(),
+            ended: None,
         }
     }
 

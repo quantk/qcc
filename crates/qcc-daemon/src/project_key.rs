@@ -39,11 +39,16 @@ pub(crate) fn of_dir<'a>(
 /// The normalised URL of every remote of the repository around `dir`: a clone of one's
 /// fork may have the repository itself as another remote. Empty outside git.
 pub(crate) fn remote_keys(dir: &Path) -> Vec<String> {
+    remote_urls(dir).iter().filter_map(|url| Some(remote::parse(url)?.key())).collect()
+}
+
+/// The URLs of the remotes of the repository around `dir`, as its configuration has them.
+pub(crate) fn remote_urls(dir: &Path) -> Vec<String> {
     let Some(repository) = dir.canonicalize().ok().and_then(|dir| Repository::around(&dir)) else {
         return Vec::new();
     };
     let config = std::fs::read_to_string(repository.common.join("config")).unwrap_or_default();
-    remotes(&config).iter().filter_map(|(_, url)| Some(remote::parse(url)?.key())).collect()
+    remotes(&config).into_iter().map(|(_, url)| url).collect()
 }
 
 /// The main checkout of the repository whose linked worktree `dir`, a canonical path,
@@ -69,8 +74,13 @@ struct Repository {
 
 impl Repository {
     /// The repository `dir` lies in: the nearest `.git` up from it, a folder in a
-    /// main checkout, a file (`gitdir: …`) in a worktree.
+    /// main checkout, a file (`gitdir: …`) in a worktree. Or `dir` itself, a bare one.
     fn around(dir: &Path) -> Option<Self> {
+        let is_bare = dir.join("HEAD").is_file()
+            && ["objects", "refs"].iter().all(|name| dir.join(name).is_dir());
+        if is_bare && dir.file_name().is_some_and(|name| name != ".git") {
+            return Some(Self { common: dir.to_path_buf(), root: dir.to_path_buf() });
+        }
         let dot_git = dir.ancestors().map(|dir| dir.join(".git")).find(|path| path.exists())?;
         let git_dir = if dot_git.is_dir() {
             dot_git.clone()

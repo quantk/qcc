@@ -67,6 +67,7 @@ fn main() -> anyhow::Result<()> {
         terminal_shell: args.terminal_shell,
         isolation,
         push_endpoints: PushEndpoints::Public,
+        clock: qcc_daemon::Clock::default(),
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;

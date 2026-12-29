@@ -7909,6 +7909,8 @@ mod reviews {
         let repositories = Repositories::make(dir.path());
         let gitlab = GitLab::start(&repositories.head);
         repositories.served_by(&gitlab);
+        gitlab.served.lock().unwrap().project =
+            json!({ "http_url_to_repo": "http://elsewhere.test/shop/shop-api.git" });
         let before = repositories.state();
         let data = dir.path().join("data");
         let daemon = Daemon::start(&data);

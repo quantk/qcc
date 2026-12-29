@@ -146,7 +146,8 @@ pub(crate) fn settle_check(
         // A claim that cannot be right is not believed: the problem would be seen nowhere.
         let is_there = |known: &&KnownThread| {
             let elsewhere = finding.place.as_ref().zip(known.place.as_ref());
-            elsewhere.is_none_or(|(a, b)| a.same_file(b))
+            // A file that is gone may have been renamed since, which nothing here tells of.
+            elsewhere.is_none_or(|(a, b)| a.same_file(b) || !read.root.join(&b.path).exists())
         };
         let named = one.same_as.as_deref().and_then(by_name).map(|(_, known)| known);
         let of_finding = |id: &String| threads.iter().find(|t| t.finding.as_ref() == Some(id));
@@ -236,6 +237,7 @@ mod tests {
 
     fn settled(json: &str, threads: &[KnownThread], asked: usize, earlier: &[Finding]) -> Settled {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("other.rs"), "").unwrap();
         let changed = Changed::named(vec!["src/a.rs".into()]);
         let discussions: Vec<Discussed> = Vec::new();
         let read = Read {
@@ -299,21 +301,24 @@ mod tests {
     fn a_problem_that_is_known_goes_to_its_thread_and_another_becomes_one() {
         let threads = [
             known("finding:1-1", Some("1-1"), Some("src/a.rs")),
-            known("question:q", None, Some("src/other.rs")),
+            known("question:q", None, Some("other.rs")),
+            known("finding:1-3", None, Some("src/before.rs")),
         ];
         let settled = settled(
             r#"{"threads": [{"id": "T1", "verdict": "looks_fixed", "why": "x"}], "findings": [
                 {"title": "Still no lock", "file": "src/a.rs", "lines": "3", "same_as": "T1"},
                 {"title": "Refreshes twice", "file": "src/a.rs", "lines": "3", "severity": "low", "same_as": "T2"},
+                {"title": "Nobody waits", "file": "src/a.rs", "lines": "4", "same_as": "T3"},
                 {"title": "No limit to it", "text": "Why.", "file": "src/a.rs", "lines": "2", "severity": "high"}
             ]}"#,
             &threads,
             1,
             &[found("1-1", "No lock")],
         );
-        let [(key, check)] = settled.checks.as_slice() else { panic!("{settled:?}") };
+        let [(key, check), (moved, _)] = settled.checks.as_slice() else { panic!("{settled:?}") };
         assert_eq!((key.as_str(), check.verdict), ("finding:1-1", Some(CheckVerdict::Relevant)));
         assert_eq!(check.text, "Still no lock");
+        assert_eq!(moved, "finding:1-3");
         // One said to be of a thread about another file is a problem of its own.
         let new: Vec<_> =
             settled.findings.iter().map(|f| (f.id.as_str(), f.title.as_str())).collect();

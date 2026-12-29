@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""A real GitLab on this machine to try reviews on. See docs/development.md."""
+
+from __future__ import annotations
+
+import argparse
+import shlex
+import socket
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+import access
+import actions
+import seed
+import server
+import state as remembered
+from state import EMPTY, HTTP_PORT, READY, RESETTING, SEEDING, SSH_PORT, Problem, State, say
+
+LAB = Path(__file__).resolve()
+SECRET = "GITLAB_LAB_TOKEN"
+
+
+def known(stage: str = READY) -> State:
+    state = remembered.load()
+    if state is None or (stage == READY and state.stage != READY):
+        raise Problem("the lab is not filled; run `lab seed`")
+    return state
+
+
+def at_work() -> State:
+    state = known()
+    if not server.running():
+        raise Problem("the lab is stopped; run `lab up`")
+    return state
+
+
+def _free(port: int) -> None:
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            raise Problem(f"port {port} is taken; choose others with --port and --ssh-port") from None
+
+
+def up(http_port: int | None = None, ssh_port: int | None = None) -> State:
+    state = remembered.load()
+    there = server.exists()
+    if state is None:
+        if there or server.leftovers():
+            raise Problem("there is a lab nobody has the keys of; run `lab remove`, then `lab seed`")
+        state = State(server.IMAGE, http_port or HTTP_PORT, ssh_port or SSH_PORT)
+    elif (http_port or state.http_port, ssh_port or state.ssh_port) != (state.http_port, state.ssh_port):
+        raise Problem(f"the lab is at {state.url} already; `lab remove` it to move it")
+    if state.image != server.IMAGE:
+        raise Problem("the lab was made with another version of GitLab; run `lab remove`, then `lab seed`")
+    if not there:
+        if state.stage != EMPTY and not server.leftovers():
+            state.stage = EMPTY
+        _free(state.http_port)
+        _free(state.ssh_port)
+        remembered.save(state)
+        server.create(state)
+    if not server.running():
+        server.start()
+    server.wait_ready(state)
+    if state.stage == RESETTING:
+        reset(state)
+    return state
+
+
+def do_up(args: argparse.Namespace) -> None:
+    state = up(args.port, args.ssh_port)
+    say(f"GitLab is at {state.url}" + ("" if state.stage == READY else "; `lab seed` fills it"))
+
+
+def do_seed(_: argparse.Namespace) -> None:
+    state = remembered.load()
+    if state is not None and state.stage == SEEDING:
+        say("the last filling was cut short; starting over")
+        remove()
+    state = up()
+    if state.stage == READY:
+        say("the lab is filled already; `lab reset` puts it back to how it was")
+        return
+    state.stage = SEEDING
+    remembered.save(state)
+    seed.seed(state)
+    # The keys first: the snapshot is of no use without them.
+    remembered.save(state)
+    server.take_snapshot(state)
+    state.stage = READY
+    remembered.save(state)
+    say(f"done: {len(state.requests)} merge requests at {state.url}")
+
+
+def reset(state: State) -> None:
+    say("putting everything back")
+    state.stage = RESETTING
+    remembered.save(state)
+    server.restore_snapshot(state)
+    state.stage = READY
+    remembered.save(state)
+
+
+def do_reset(_: argparse.Namespace) -> None:
+    state = known(EMPTY)
+    if state.stage not in (READY, RESETTING):
+        raise Problem("the lab is not filled; run `lab seed`")
+    if not server.running():
+        server.start()
+        server.wait_ready(state)
+    reset(state)
+    say("the lab is as it was after `lab seed`; people, passwords and tokens are the same")
+
+
+def do_stop(_: argparse.Namespace) -> None:
+    if server.running():
+        server.stop()
+    say("stopped; `lab up` starts it with the same data")
+
+
+def remove() -> None:
+    gone = server.remove()
+    remembered.forget()
+    access.forget()
+    say("removed " + ", ".join(gone) if gone else "there was nothing to remove")
+
+
+def do_status(_: argparse.Namespace) -> None:
+    state = remembered.load()
+    if state is None or not server.exists():
+        print("There is no lab. `lab seed` makes one.")
+        return
+    running = server.running()
+    word = "running" if running and server.answers(state) else "starting" if running else "stopped"
+    print(f"GitLab     {word}, {state.url}, {state.stage}")
+    print(f"Image      {server.IMAGE.split('@')[0]}")
+    print(f"Keys       {remembered.path()}")
+    if running:
+        memory, disk = server.usage()
+        print(f"Memory     {memory}")
+        print(f"Disk       {disk} of data, and the image")
+    if state.people:
+        print(f"People     {', '.join(state.people)}")
+    if word == "running" and state.stage == READY:
+        do_list(argparse.Namespace())
+
+
+def do_list(_: argparse.Namespace) -> None:
+    state = at_work()
+    print(f"\n{'NAME':<24}{'NUMBER':<18}{'STATE':<8}{'AUTHOR':<10}TITLE")
+    for name, request in actions.listed(state):
+        number = request["references"]["full"].split("/")[-1]
+        print(f"{name:<24}{number:<18}{request['state']:<8}{request['author']['username']:<10}{request['title']}")
+
+
+def do_connect(_: argparse.Namespace) -> None:
+    state = at_work()
+    lab = shlex.quote(str(LAB))
+    config = shlex.quote(str(access.write(state, LAB)))
+    helpers = " ".join(
+        f"-c {shlex.quote(f'credential.helper={value}')}" for value in access.helper(LAB)
+    )
+    print(f"""\
+# A qcc of its own, as {seed.REVIEWER}. Nothing here has run. In one terminal, with git that
+# gets into the lab by the lab's own key and token, for the repositories qcc clones itself:
+GIT_CONFIG_GLOBAL={config} ./dev
+
+# In another:
+{lab} token {seed.REVIEWER} | ./dev qcc secret set {SECRET} --global
+./dev qcc plugin set gitlab instances "{state.url} {SECRET}"
+
+# Clones to add to a project. The private one asks this script for the token.
+git clone {state.url}/{seed.GROUP}/tidebook.git
+git clone {state.url}/{seed.GROUP}/quartermaster.git
+git clone {helpers} {state.url}/{seed.GROUP}/gangway.git
+
+# In the browser: {state.url} as {seed.REVIEWER}, with the password that this prints:
+{lab} password {seed.REVIEWER}""")
+
+
+def _key(who: str, what: str) -> str:
+    state = known()
+    if who == "root" and what == "password":
+        return state.root_password
+    if who not in state.people:
+        raise Problem(f"nobody here is called {who}; there are {', '.join(state.people)}")
+    return getattr(state.people[who], what)
+
+
+def do_credential(args: argparse.Namespace) -> None:
+    """The protocol of git's credential helpers; other servers get nothing."""
+    asked = dict(line.rstrip("\n").split("=", 1) for line in sys.stdin if "=" in line)
+    state = known()
+    if args.operation == "get" and f"{asked.get('protocol')}://{asked.get('host')}" == state.url:
+        print(f"username={seed.REVIEWER}\npassword={_key(seed.REVIEWER, 'token')}")
+
+
+def do_discussions(args: argparse.Namespace) -> None:
+    for talk in actions.discussions(actions.Request(at_work(), args.request)):
+        first, *rest = talk["notes"]
+        place = first.get("position") or {}
+        where = f"{place.get('new_path')}:{place.get('new_line') or place.get('old_line')}" if place else "-"
+        print(f"{talk['id'][:8]}  {'open' if actions.is_open(talk) else 'resolved':<9} {where}")
+        for note in [first, *rest]:
+            if not note["system"]:
+                print(f"          {note['author']['username']}: {note['body'].splitlines()[0]}")
+
+
+def _act(args: argparse.Namespace) -> str:
+    request = actions.Request(at_work(), args.request)
+    match args.command:
+        case "push":
+            return actions.push(request, args.how, args.file, args.line, args.count)
+        case "force-push":
+            return actions.force_push(request, args.rebase)
+        case "reply":
+            return actions.reply(request, args.text, args.to)
+        case "resolve":
+            return actions.resolve(request, args.to, not args.reopen)
+        case "merge":
+            return actions.merge(request)
+        case "checks":
+            return actions.set_checks(request, args.state)
+        case event:
+            return actions.set_state(request, event)
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(prog="lab", description=__doc__)
+    commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    def add(name: str, what: str, run) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=what, description=what)
+        command.set_defaults(run=run)
+        return command
+
+    starting = add("up", "start GitLab, creating it the first time", do_up)
+    starting.add_argument("--port", type=int, help=f"HTTP port of a new lab ({HTTP_PORT})")
+    starting.add_argument("--ssh-port", type=int, help=f"SSH port of a new lab ({SSH_PORT})")
+    add("seed", "fill it with people, repositories and merge requests; starts it if need be", do_seed)
+    add("reset", "put everything back to how it was after `seed`", do_reset)
+    add("stop", "stop it and keep the data", do_stop)
+    add("remove", "delete the container and all of its data", lambda _: remove())
+    add("status", "whether it runs, what it takes, and what is in it", do_status)
+    add("list", "the merge requests", do_list)
+    add("connect", "print how to connect a qcc to it", do_connect)
+    for key in ("token", "password"):
+        said = add(key, f"print somebody's {key}", lambda args: print(_key(args.who, args.command)))
+        said.add_argument("who", nargs="?", default=seed.REVIEWER)
+    helper = add("credential", "git's credential helper for the lab", do_credential)
+    helper.add_argument("operation")
+
+    def act(name: str, what: str, run=lambda args: say(_act(args))) -> argparse.ArgumentParser:
+        command = add(name, what, run)
+        command.add_argument("request", help="a name of `lab list`, or a number: tidebook!2")
+        return command
+
+    pushing = act("push", "the author pushes one more commit")
+    how = pushing.add_mutually_exclusive_group()
+    for name, what in {
+        "edit": "rewrite a line (the default)",
+        "shift": "add lines above, so that the others move down",
+        "cut": "take lines away",
+    }.items():
+        how.add_argument(f"--{name}", dest="how", action="store_const", const=name, help=what)
+    pushing.set_defaults(how="edit")
+    pushing.add_argument("--file", help="the first with code the branch added, if not given")
+    pushing.add_argument("--line", type=int, help="the first line it added, or for --shift the top")
+    pushing.add_argument("--count", type=int, default=3, help="how many lines to add or take (3)")
+    forcing = act("force-push", "the author makes all commits one and pushes over them")
+    forcing.add_argument("--rebase", action="store_true", help="rebase onto the target instead")
+    act("discussions", "the discussions of a merge request, with their ids", do_discussions)
+    replying = act("reply", "the author answers in a discussion")
+    replying.add_argument("text")
+    resolving = act("resolve", "the author resolves a discussion")
+    resolving.add_argument("--reopen", action="store_true", help="the other way round")
+    for command in (replying, resolving):
+        command.add_argument("--to", metavar="ID", help="the last open one of the reviewer, if not given")
+    checking = act("checks", "report other checks of its last commit")
+    checking.add_argument("state", choices=["running", "success", "failed", "canceled"])
+    act("merge", f"the maintainer ({seed.MAINTAINER}) merges it")
+    act("close", "the author closes it")
+    act("reopen", "the author opens it again")
+    return top
+
+
+def main() -> int:
+    args = parser().parse_args()
+    started = time.monotonic()
+    try:
+        # These only read, and git may ask for a credential while another command runs.
+        if args.command in ("token", "password", "credential", "connect", "list", "discussions", "status"):
+            args.run(args)
+        else:
+            with remembered.alone():
+                args.run(args)
+                if args.command in ("up", "seed", "reset", "stop"):
+                    say(f"took {time.monotonic() - started:.0f} s")
+    except Problem as problem:
+        say(str(problem))
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

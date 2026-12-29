@@ -1142,8 +1142,11 @@ files?: RestoredFiles | null } |
 { type: "review/prereview_report"; report: PrereviewReport } | 
 /**  The user put a finding of the pre-review aside, or took it back. */
 { type: "review/finding_dismissed"; finding: Finding; dismissed: boolean } | 
-/**  The user hid what the pre-review found from the diff, or shows it again. */
-{ type: "review/findings_hidden"; hidden: boolean } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
+/**
+ *  The user chose which findings of the pre-review are shown: none if `hidden`, else all
+ *  but those as serious as `severities`.
+ */
+{ type: "review/findings_hidden"; hidden: boolean; severities?: Severity[] } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
 
 /**  What a read file holds, as far as it is shown. */
 export type FileContent = 
@@ -2479,7 +2482,10 @@ export type ReviewSetFindingDismissedParams = {
 export type ReviewSetFindingsHiddenParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
+	/**  All of them; `severities` stay for when they are shown again. */
 	hidden: boolean,
+	/**  Those as serious as these. */
+	severities?: Severity[],
 };
 
 export type ReviewSetQuestionDoneParams = {
@@ -3753,8 +3759,13 @@ export type ThreadPrereview = {
 	 *  later run that finds the same leaves it aside.
 	 */
 	dismissed?: Finding[],
-	/**  The findings are not shown in the diff and in the list of files. */
+	/**  No finding is shown but for those the user asked about. */
 	hidden?: boolean,
+	/**
+	 *  Findings as serious as these are not shown either. Kept while all are `hidden`, to go
+	 *  back to.
+	 */
+	hidden_severities?: Severity[],
 };
 
 /**

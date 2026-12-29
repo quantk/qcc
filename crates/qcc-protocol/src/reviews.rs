@@ -3,7 +3,7 @@
 
 use qcc_domain::{
     CodePlace, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState,
-    ReviewSummary, ThreadId,
+    ReviewSummary, Severity, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -170,7 +170,7 @@ pub struct ReviewSetFindingDismissedParams {
 }
 
 method!(
-    /// Hide what the pre-review found from the diff, or show it again.
+    /// Choose which findings of the pre-review are shown.
     ReviewSetFindingsHidden, "review.set_findings_hidden",
     ReviewSetFindingsHiddenParams => ThreadResult
 );
@@ -179,7 +179,11 @@ method!(
 pub struct ReviewSetFindingsHiddenParams {
     /// The review's thread.
     pub thread_id: ThreadId,
+    /// All of them; `severities` stay for when they are shown again.
     pub hidden: bool,
+    /// Those as serious as these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub severities: Vec<Severity>,
 }
 
 method!(

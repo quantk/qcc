@@ -429,10 +429,14 @@ impl Core {
         &mut self,
         p: ReviewSetFindingsHiddenParams,
     ) -> Result<ThreadResult, RpcError> {
-        if self.reviewed(&p.thread_id)?.hidden != p.hidden {
-            let payload = EventPayload::FindingsHidden { hidden: p.hidden };
-            self.record_prereview(&p.thread_id, payload);
+        let ReviewSetFindingsHiddenParams { thread_id, hidden, mut severities } = p;
+        severities.sort_unstable();
+        severities.dedup();
+        let now = self.reviewed(&thread_id)?;
+        if now.hidden != hidden || now.hidden_severities != severities {
+            let payload = EventPayload::FindingsHidden { hidden, severities };
+            self.record_prereview(&thread_id, payload);
         }
-        self.thread_result(&p.thread_id)
+        self.thread_result(&thread_id)
     }
 }

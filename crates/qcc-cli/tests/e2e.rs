@@ -8538,10 +8538,17 @@ mod reviews {
 
         let dismiss = json!({ "thread_id": review, "finding": "1-3", "dismissed": true });
         call(&daemon, "review.set_finding_dismissed", dismiss).unwrap();
-        let hide = json!({ "thread_id": review, "hidden": true });
-        call(&daemon, "review.set_findings_hidden", hide).unwrap();
-        let kept = daemon.thread(&review)["prereview"].clone();
+        let hide = |hidden: bool, severities: Value| {
+            let these = json!({ "thread_id": review, "hidden": hidden, "severities": severities });
+            call(&daemon, "review.set_findings_hidden", these).unwrap()["thread"]["prereview"]
+                .clone()
+        };
+        let less = hide(false, json!(["low", "medium", "low"]));
+        assert!(less["hidden"].is_null());
+        assert_eq!(less["hidden_severities"], json!(["medium", "low"]));
+        let kept = hide(true, json!(["low"]));
         assert_eq!(kept["hidden"], true);
+        assert_eq!(kept["hidden_severities"], json!(["low"]));
         assert_eq!(kept["dismissed"][0]["id"], "1-3");
         let cwd = daemon.thread(&review)["cwd"].as_str().unwrap().to_owned();
         assert_eq!(git(Path::new(&cwd), &["status", "--porcelain"]), "");

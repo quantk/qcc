@@ -23,9 +23,13 @@ pub struct ThreadPrereview {
     /// later run that finds the same leaves it aside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed: Vec<Finding>,
-    /// The findings are not shown in the diff and in the list of files.
+    /// No finding is shown but for those the user asked about.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Findings as serious as these are not shown either. Kept while all are `hidden`, to go
+    /// back to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_severities: Vec<Severity>,
 }
 
 impl ThreadPrereview {
@@ -199,6 +203,17 @@ mod tests {
             fine: Vec::new(),
             unchecked: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_review_from_before_severities_were_hidden_reads_as_it_was() {
+        let kept = r#"{"runs":1,"hidden":true}"#;
+        let prereview: ThreadPrereview = serde_json::from_str(kept).unwrap();
+        assert!(prereview.hidden && prereview.hidden_severities.is_empty());
+        assert_eq!(serde_json::to_string(&prereview).unwrap(), kept);
+        let event = r#"{"type":"review/findings_hidden","hidden":true}"#;
+        let payload: crate::EventPayload = serde_json::from_str(event).unwrap();
+        assert_eq!(serde_json::to_string(&payload).unwrap(), event);
     }
 
     #[test]

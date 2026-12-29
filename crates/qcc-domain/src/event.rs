@@ -7,7 +7,7 @@ use crate::attachment::Attachment;
 use crate::ids::{InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId};
 use crate::interaction::{InteractionRequest, InteractionResolution};
 use crate::item::{Item, ItemTask};
-use crate::prereview::{Finding, PrereviewReport, PrereviewRun};
+use crate::prereview::{Finding, PrereviewReport, PrereviewRun, Severity};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{ReviewEnded, ThreadQuestion, ThreadReview};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
@@ -399,9 +399,14 @@ pub enum EventPayload {
     #[serde(rename = "review/finding_dismissed")]
     FindingDismissed { finding: Finding, dismissed: bool },
 
-    /// The user hid what the pre-review found from the diff, or shows it again.
+    /// The user chose which findings of the pre-review are shown: none if `hidden`, else all
+    /// but those as serious as `severities`.
     #[serde(rename = "review/findings_hidden")]
-    FindingsHidden { hidden: bool },
+    FindingsHidden {
+        hidden: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        severities: Vec<Severity>,
+    },
 
     #[serde(rename = "interaction/requested")]
     InteractionRequested {

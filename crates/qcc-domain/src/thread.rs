@@ -644,8 +644,10 @@ impl Thread {
             EventPayload::FindingDismissed { finding, dismissed } => {
                 self.prereview.get_or_insert_default().set_dismissed(finding, *dismissed);
             }
-            EventPayload::FindingsHidden { hidden } => {
-                self.prereview.get_or_insert_default().hidden = *hidden;
+            EventPayload::FindingsHidden { hidden, severities } => {
+                let prereview = self.prereview.get_or_insert_default();
+                prereview.hidden = *hidden;
+                prereview.hidden_severities.clone_from(severities);
             }
             EventPayload::ReviewFileViewed { path, viewed } => {
                 if let Some(review) = &mut self.review {

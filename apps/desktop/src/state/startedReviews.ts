@@ -68,6 +68,7 @@ export type RowTone = { tone: StatusTone; label: string };
 function toneOf(thread: Thread, seen: Seen): RowTone {
   if (thread.review && !thread.archived) {
     if (thread.environment?.cloning) return { tone: "running", label: "Cloning the repository" };
+    if (thread.environment?.state === "failed") return { tone: "failed", label: "Its files could not be got" };
     const phase = prereviewPhase(thread);
     if (phase === "refused") return { tone: "failed", label: "The pre-review did not start" };
     if (phase === "getting") return { tone: "running", label: "Getting the files" };

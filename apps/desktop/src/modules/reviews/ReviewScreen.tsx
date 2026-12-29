@@ -296,7 +296,7 @@ function NewCommits({ threadId, review }: { threadId: ThreadId; review: ThreadRe
 
 /** Without the words of the timeline before it: the title says what failed. */
 function failureOf(notice: string): string {
-  const text = notice.replace(/^Environment failed: /, "");
+  const text = notice.replace(/^(Environment failed|cannot prepare the working directory): /, "");
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
@@ -305,6 +305,7 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
   const [error, setError] = useState<string | null>(null);
   const agent = useApp(reviewAgent);
   const said = timeline?.entries.findLast((entry) => entry.kind === "notice" && entry.level === "error");
+  const [what, ...details] = (error ?? (said?.kind === "notice" ? failureOf(said.text) : "")).split("\n");
   const retry = async () => {
     setTrying(true);
     setError(null);
@@ -321,7 +322,16 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
     <Middle>
       <EmptyState icon={TriangleAlertIcon} title={`${review.label} could not be opened`}>
         <span className="flex flex-col items-center gap-3">
-          <span className="wrap-anywhere whitespace-pre-line">{error ?? (said?.kind === "notice" ? failureOf(said.text) : null)}</span>
+          <span className="wrap-anywhere">{what}</span>
+          {details.length > 0 && (
+            <span className="flex w-full flex-col gap-1.5 rounded-control bg-muted px-3 py-2 text-left text-compact">
+              {details.map((line, index) => (
+                <span key={index} className="wrap-anywhere">
+                  {line}
+                </span>
+              ))}
+            </span>
+          )}
           <Button variant="outline" size="sm" disabled={trying} onClick={() => void retry()}>
             {trying ? "Trying…" : "Try again"}
           </Button>

@@ -191,6 +191,15 @@ describe("how a review stands", () => {
     expect(groupSummary([threads["128"]!, threads["9"]!], {}, threads)).toMatchObject({ threads: 2, waiting: 1, unread: 1 });
   });
 
+  it("fails with its files, though the pre-review still waits for them", () => {
+    const run = { started_at: 1, state: { kind: "waiting" } };
+    const lost = review("128", { prereview: { run }, environment: { state: "failed" } } as unknown as Partial<Thread>);
+    expect(tone(byId(lost))).toBe("failed");
+    expect(reviewStage(lost, byId(lost), undefined)).toBeNull();
+    const cloning = review("9", { environment: { state: "pending", cloning: true } } as unknown as Partial<Thread>);
+    expect(rowTone(cloning, byId(cloning), {})).toEqual({ tone: "running", label: "Cloning the repository" });
+  });
+
   it("says of a pre-review that could not start", () => {
     const refused = { prereview: { run: { started_at: 1, state: { kind: "refused", message: "no agent" } } } } as unknown as Partial<Thread>;
     expect(tone(byId(review("128", refused)))).toBe("failed");

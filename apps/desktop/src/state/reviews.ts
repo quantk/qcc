@@ -166,7 +166,7 @@ export function startPlace({ review, repository }: ReviewGetResult): { text: str
     case "project":
       return { text: "Opens in a worktree of its own, made from your project's", path: repository.dir };
     case "cloned":
-      return { text: `Opens in a worktree of its own. ${review.summary.repository} is cloned already, in`, path: repository.dir };
+      return { text: `${review.summary.repository} is cloned already, in`, path: repository.dir };
     case "toClone":
       return { text: `First clones ${review.summary.repository}, once for all its reviews, into`, path: repository.dir };
     case "missing":

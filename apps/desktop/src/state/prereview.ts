@@ -27,7 +27,7 @@ export type PrereviewPhase =
 export function prereviewPhase(thread: Thread): PrereviewPhase {
   const run = thread.prereview?.run;
   if (!run) return "none";
-  if (run.state.kind === "waiting") return "getting";
+  if (run.state.kind === "waiting") return thread.environment?.state === "failed" ? "refused" : "getting";
   if (run.state.kind !== "running") return run.state.kind;
   const attention = attentionOf(thread);
   if (attention === "waiting") return "waiting";

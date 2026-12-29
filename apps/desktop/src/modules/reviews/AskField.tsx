@@ -265,13 +265,15 @@ function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: 
           >
             Let the agent write
           </Button>
-          <Cancel review={thread.id} disabled={sending} />
-          <Button variant="outline" size="sm" disabled={!idle || !typed || !to.target} onClick={() => begin("send")}>
-            <SendIcon /> Send now
-          </Button>
-          <Button size="sm" disabled={!idle || !typed} title="Only you see it until you send it (Ctrl+Enter)" onClick={save}>
-            Save draft
-          </Button>
+          <div className="flex items-center gap-2">
+            <Cancel review={thread.id} disabled={sending} />
+            <Button variant="outline" size="sm" disabled={!idle || !typed || !to.target} onClick={() => begin("send")}>
+              <SendIcon /> Send now
+            </Button>
+            <Button size="sm" disabled={!idle || !typed} title="Only you see it until you send it (Ctrl+Enter)" onClick={save}>
+              Save draft
+            </Button>
+          </div>
         </div>
       </>
     ),

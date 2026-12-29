@@ -2374,6 +2374,10 @@ export type ReviewDetail = {
 	http_server?: string | null,
 };
 
+export type ReviewEndPromptParams = {
+	thread_id: ThreadId,
+};
+
 /**  A change seen to be over. */
 export type ReviewEnded = {
 	state: ReviewState,
@@ -2643,6 +2647,14 @@ export type ReviewUpdateParams = {
 };
 
 export type ReviewVerdict = "approved" | "changesRequested" | "commented";
+
+export type ReviewWritePromptParams = {
+	provider: ProviderId,
+	model?: string | null,
+	effort?: string | null,
+	/**  The whole message to the agent. */
+	text: string,
+};
 
 /**  A saved state of an environment's work: a commit, for git. */
 export type Revision = {
@@ -4645,6 +4657,8 @@ export type Methods = {
 	"review.ask": { params: ReviewAskParams; result: ThreadResult },
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },
+	"review.write_prompt": { params: ReviewWritePromptParams; result: ThreadResult },
+	"review.end_prompt": { params: ReviewEndPromptParams; result: Empty },
 	"review.stop_clone": { params: ReviewStopCloneParams; result: ThreadResult },
 	"review.clones": { params: Empty; result: ReviewClonesResult },
 	"review.cleanup": { params: ReviewCleanupParams; result: ReviewCleanupResult },

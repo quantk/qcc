@@ -11,23 +11,23 @@ use qcc_protocol::methods::{
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewAsk,
-    ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewFind, ReviewGet, ReviewList,
-    ReviewPrereview, ReviewSetFindingDismissed, ReviewSetFindingsHidden, ReviewSetQuestionDone,
-    ReviewSetViewed, ReviewStart, ReviewStopClone, ReviewUpdate, SecretAnswer, SecretAsk,
-    SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete,
-    SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume,
-    ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink,
-    ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
-    ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadReadFileRange,
-    ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind, ThreadRewindPreview,
-    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode,
-    ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop,
-    ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
-    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
-    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
-    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceAudio, VoiceCancel,
-    VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen, VoiceStatus, VoiceStopInstall,
-    VoiceTranscribe, VoiceUninstall,
+    ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewEndPrompt, ReviewFind, ReviewGet,
+    ReviewList, ReviewPrereview, ReviewSetFindingDismissed, ReviewSetFindingsHidden,
+    ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopClone, ReviewUpdate,
+    ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet,
+    SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive,
+    ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
+    ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate,
+    ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
+    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
+    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
+    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
+    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
+    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
+    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
+    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen,
+    VoiceStatus, VoiceStopInstall, VoiceTranscribe, VoiceUninstall,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -503,6 +503,15 @@ impl Core {
             },
             ReviewAsk::NAME => match params::<ReviewAsk>(raw) {
                 Ok(p) => self.review_ask(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewWritePrompt::NAME => {
+                let result =
+                    params::<ReviewWritePrompt>(raw).and_then(|p| self.review_write_prompt(p));
+                responder.reply(result);
+            }
+            ReviewEndPrompt::NAME => match params::<ReviewEndPrompt>(raw) {
+                Ok(p) => self.review_end_prompt(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ReviewStopClone::NAME => {

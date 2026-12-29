@@ -26,6 +26,8 @@ pub(super) enum SpawnOrigin {
     /// A review of this change, whose commits its environment gets first.
     Review(Box<ThreadReview>, EnvironmentFetch),
     Question(Box<NewQuestion>),
+    /// The agent that writes the prompt of the pre-review.
+    PromptHelper,
 }
 
 use super::questions::NewQuestion;
@@ -63,6 +65,7 @@ impl Core {
                 title = Some(format!("{} {}", change.label, change.title));
                 (review, fetch) = (Some(*change), Some(commits));
             }
+            SpawnOrigin::PromptHelper => title = Some("The prompt of reviews".to_owned()),
             SpawnOrigin::Question(asked) => {
                 let NewQuestion { question: about, text, note, fork: from } = *asked;
                 p.prompt = Some(text);

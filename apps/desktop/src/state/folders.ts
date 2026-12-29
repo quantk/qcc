@@ -51,7 +51,8 @@ export function recentFolders(
 ): string[] {
   const latest = new Map<string, number>();
   for (const thread of Object.values(threads)) {
-    if (isOfReview(thread, threads)) continue;
+    // A hidden one works where qcc or a plugin put it.
+    if (thread.hidden || isOfReview(thread, threads)) continue;
     const folder = folderOf(thread).replace(/\/+$/, "");
     if (!folder) continue;
     latest.set(folder, Math.max(latest.get(folder) ?? 0, thread.updated_at));

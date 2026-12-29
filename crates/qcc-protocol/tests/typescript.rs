@@ -130,6 +130,8 @@ fn generate() -> String {
         .method::<ReviewAsk>()
         .method::<ReviewSetQuestionDone>()
         .method::<ReviewDeleteQuestion>()
+        .method::<ReviewWritePrompt>()
+        .method::<ReviewEndPrompt>()
         .method::<ReviewStopClone>()
         .method::<ReviewClones>()
         .method::<ReviewCleanup>()

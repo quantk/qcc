@@ -136,6 +136,9 @@ impl Core {
             let events = engine.set_permission_mode(permission_mode, now_ms());
             self.commit(events);
         }
+        // What it writes is for every project: neither the memory of one nor what an agent
+        // can do in qcc belongs in there.
+        let bare = self.writes_prompt(&thread);
         let extra_dirs = self.extra_dirs(&thread);
         let mcp_servers = self.thread_mcp(id);
         let resume = thread.provider_session.filter(|_| capabilities.resume);
@@ -173,9 +176,14 @@ impl Core {
             .host
             .plugins()
             .iter()
-            .filter(|plugin| plugin.permissions().session_context)
+            .filter(|plugin| plugin.permissions().session_context && !bare)
             .cloned()
             .collect();
+        let skills = if bare {
+            Vec::new()
+        } else {
+            self.session_skills(&thread.skills_enabled, &thread.skills_disabled)
+        };
         let start = SessionStart {
             thread: id.clone(),
             cwd: thread.cwd,
@@ -186,10 +194,10 @@ impl Core {
             prompt,
             permission_mode,
             env: self.session_env(id),
-            skills: self.session_skills(&thread.skills_enabled, &thread.skills_disabled),
+            skills,
             extra_dirs,
             mcp_servers,
-            native_memory: true,
+            native_memory: !(bare && capabilities.native_memory == NativeMemory::Switchable),
             context: Vec::new(),
         };
         let provider = thread.provider;

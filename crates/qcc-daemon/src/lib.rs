@@ -150,6 +150,11 @@ impl Config {
         self.data_dir.join("reviews")
     }
 
+    /// Where the agent that writes the prompt of reviews runs: an empty directory.
+    pub fn prompt_helper_dir(&self) -> PathBuf {
+        self.data_dir.join("review-prompt")
+    }
+
     /// Which repositories were cloned for reviews, wherever they are.
     pub fn review_clones(&self) -> PathBuf {
         self.data_dir.join("review-clones.json")

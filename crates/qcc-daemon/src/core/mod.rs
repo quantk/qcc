@@ -54,6 +54,7 @@ mod limits;
 mod mcp;
 mod output;
 mod prereviews;
+mod prompt_helper;
 mod push;
 mod questions;
 mod remote;
@@ -683,6 +684,7 @@ impl Core {
         self.arm_automations();
         self.rearm_resumes();
         self.start_cleaning();
+        self.end_left_prompts();
         // Plugins following threads hear of changes from here on.
         self.report_thread_changes();
         while let Some(command) = queue.recv().await {

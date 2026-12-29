@@ -36,6 +36,9 @@ impl Core {
     /// the proxy with the thread's own proxy token, and only while qcc is signed in.
     pub(super) fn thread_mcp(&self, id: &ThreadId) -> Vec<McpServer> {
         let Some(thread) = self.supervisor.thread(id) else { return Vec::new() };
+        if self.writes_prompt(thread) {
+            return Vec::new();
+        }
         self.settings
             .mcp_servers
             .iter()

@@ -263,6 +263,37 @@ pub struct ReviewDeleteQuestionParams {
 }
 
 method!(
+    /// Have an agent write the prompt of the pre-review (`ReviewSettings::prompt`), as `text`
+    /// tells it. It is a hidden thread in an empty directory, in the strictest mode the agent
+    /// has, without MCP servers and what plugins add to a session. Its answer is what the
+    /// agent says last; `thread.send` asks further. The settings stay as they are.
+    /// `review.end_prompt` ends it, as does an hour without work or a restart of the daemon.
+    ReviewWritePrompt, "review.write_prompt", ReviewWritePromptParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewWritePromptParams {
+    pub provider: ProviderId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The whole message to the agent.
+    pub text: String,
+}
+
+method!(
+    /// End a thread of `review.write_prompt`, stopping its agent if it is at work. It is
+    /// archived. Nothing happens to one that ended before.
+    ReviewEndPrompt, "review.end_prompt", ReviewEndPromptParams => crate::methods::Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewEndPromptParams {
+    pub thread_id: ThreadId,
+}
+
+method!(
     /// Stop cloning the repository of a review that waits for it. The review stays, failed,
     /// and `review.start` tries again. Other reviews waiting for the same clone still get
     /// it. Nothing happens to a review that waits for no clone.

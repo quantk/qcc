@@ -8813,6 +8813,62 @@ mod reviews {
         daemon.stop();
     }
 
+    #[test]
+    fn the_prompt_is_written_by_a_hidden_agent_that_sees_no_code_and_goes_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let mut daemon = Daemon::start(&data);
+        assert!(daemon.qcc(&["mcp", "add", "docs", "--", "true"]).ok);
+        let write = |daemon: &Daemon, text: &str| {
+            let params = json!({ "provider": "echo", "model": "echo-2", "text": text });
+            let made = call(daemon, "review.write_prompt", params)?;
+            Ok::<String, String>(made["thread"]["id"].as_str().unwrap().to_owned())
+        };
+        let end = |daemon: &Daemon, id: &str| {
+            call(daemon, "review.end_prompt", json!({ "thread_id": id }))
+        };
+        assert!(write(&daemon, "  ").is_err());
+
+        let helper = write(&daemon, "/mcp").unwrap();
+        assert!(!answered(&daemon, &helper).contains("docs"));
+        let thread = daemon.thread(&helper);
+        assert_eq!(thread["hidden"], true);
+        assert_eq!(thread["permission_mode"], "read-only");
+        assert_eq!(thread["model"], "echo-2");
+        let cwd = PathBuf::from(thread["cwd"].as_str().unwrap());
+        assert!(cwd.starts_with(&data) && cwd.read_dir().unwrap().next().is_none(), "{cwd:?}");
+        assert!(!daemon.qcc(&["thread", "list"]).stdout.contains(&helper));
+        // Asked further, in the same conversation, with no skills of qcc's.
+        assert!(daemon.qcc(&["thread", "send", &helper, "/skills"]).ok);
+        assert!(!answered(&daemon, &helper).contains("qcc-"), "{}", answered(&daemon, &helper));
+        let kept = daemon.qcc(&["settings", "show", "--json"]).json();
+        assert!(kept["settings"].get("reviews").is_none(), "{kept:#}");
+
+        end(&daemon, &helper).unwrap();
+        assert_eq!(daemon.thread(&helper)["archived"], true);
+        end(&daemon, &helper).unwrap();
+        // Also one at work, and one whose session is only starting; never another thread.
+        let working = write(&daemon, "/slow one two three four five six seven eight").unwrap();
+        end(&daemon, &working).unwrap();
+        assert_eq!(daemon.thread(&working)["archived"], true);
+        let other = daemon.spawn("/mcp");
+        assert!(answered(&daemon, &other).contains("docs"), "another thread has the server");
+        assert!(end(&daemon, &other).is_err());
+
+        // One the daemon was stopped under is of no use to anybody.
+        let left = write(&daemon, "hello").unwrap();
+        answered(&daemon, &left);
+        daemon.stop();
+        daemon = Daemon::start(&data);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while daemon.thread(&left)["archived"] != true {
+            assert!(Instant::now() < deadline, "it stayed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(daemon.thread(&other)["archived"] != true);
+        daemon.stop();
+    }
+
     /// Repositories no project has: cloned by qcc and cleaned up again.
     mod clones {
         use super::*;

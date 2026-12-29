@@ -2,8 +2,8 @@
 //! (permission `reviews`), and the threads opened to review them.
 
 use qcc_domain::{
-    CodePlace, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState,
-    ReviewSummary, Severity, ThreadId,
+    CodePlace, CommentTarget, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo,
+    ReviewState, ReviewSummary, Severity, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -261,6 +261,111 @@ pub struct ReviewDeleteQuestionParams {
     /// The question's thread.
     pub thread_id: ThreadId,
 }
+
+method!(
+    /// Say something to the author of the change about a finding of the pre-review or a
+    /// question. The review's agent writes a draft (`Thread::review_comments`) in a hidden
+    /// thread like those of questions; how far it is, that thread tells. A comment put aside
+    /// comes back with the text it had. Nothing is sent. What the comment is about is no
+    /// longer put away, as saying something and passing over it exclude each other.
+    ReviewDraftComment, "review.draft_comment", ReviewDraftCommentParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewDraftCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub about: ReviewCommentAbout,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewCommentAbout {
+    /// By `Finding::id`.
+    Finding(String),
+    /// The question's thread.
+    Question(ThreadId),
+}
+
+/// A comment of a review, by `ReviewComment::id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewCommentRef {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub comment: String,
+}
+
+method!(
+    /// Take back the wish to say it. The text stays, for `review.draft_comment` to bring
+    /// back.
+    ReviewPutCommentAside, "review.put_comment_aside", ReviewCommentRef => ThreadResult
+);
+
+method!(
+    /// Have the agent write the draft another way, or try again.
+    ReviewRewriteComment, "review.rewrite_comment", ReviewRewriteCommentParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewRewriteCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub comment: String,
+    /// What the user wants changed, in their words. Absent: what was asked for last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub how: Option<String>,
+}
+
+method!(
+    /// Stop the agent that writes a draft. Without a text to go back to, the comment is
+    /// put aside.
+    ReviewStopComment, "review.stop_comment", ReviewCommentRef => ThreadResult
+);
+
+method!(
+    /// Set the text of a draft. It wins over what the agent is writing, which is stopped.
+    ReviewEditComment, "review.edit_comment", ReviewEditCommentParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewEditCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub comment: String,
+    /// Markdown.
+    pub text: String,
+}
+
+method!(
+    /// Take a draft back to the text it had before. The text it has now comes round again
+    /// after the oldest one.
+    ReviewRestoreComment, "review.restore_comment", ReviewCommentRef => ThreadResult
+);
+
+method!(
+    /// Send a draft to the author, as the user, without asking again: `head`, `text` and
+    /// `target` are what the user sees, and a draft or a review that is something else by
+    /// now is not sent. Answered once it is on its way; what became of it is in
+    /// `ReviewComment::state`. One that is on its way already is not sent twice.
+    ReviewSendComment, "review.send_comment", ReviewSendCommentParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSendCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub comment: String,
+    /// `ThreadReview::head`.
+    pub head: String,
+    pub text: String,
+    pub target: CommentTarget,
+}
+
+method!(
+    /// Look on the server for a comment that may have arrived (`unsure`). Answered when that
+    /// is done; what came of it is in `ReviewComment::state`.
+    ReviewCheckComment, "review.check_comment", ReviewCommentRef => ThreadResult
+);
 
 method!(
     /// Have an agent write the prompt of the pre-review (`ReviewSettings::prompt`), as `text`

@@ -11,14 +11,16 @@ use qcc_protocol::methods::{
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewAsk,
-    ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewEndPrompt, ReviewFind, ReviewGet,
-    ReviewList, ReviewPrereview, ReviewSetFindingDismissed, ReviewSetFindingsHidden,
-    ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopClone, ReviewUpdate,
-    ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet,
-    SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive,
-    ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
-    ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate,
-    ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
+    ReviewCheckComment, ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewDraftComment,
+    ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList, ReviewPrereview,
+    ReviewPutCommentAside, ReviewRestoreComment, ReviewRewriteComment, ReviewSendComment,
+    ReviewSetFindingDismissed, ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed,
+    ReviewStart, ReviewStopClone, ReviewStopComment, ReviewUpdate, ReviewWritePrompt, SecretAnswer,
+    SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet,
+    SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
+    ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
+    ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
+    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
     ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
     ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
     ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
@@ -509,6 +511,45 @@ impl Core {
             },
             ReviewAsk::NAME => match params::<ReviewAsk>(raw) {
                 Ok(p) => self.review_ask(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewPutCommentAside::NAME => {
+                let result = params::<ReviewPutCommentAside>(raw)
+                    .and_then(|p| self.review_put_comment_aside(p));
+                responder.reply(result);
+            }
+            ReviewRewriteComment::NAME => {
+                let result = params::<ReviewRewriteComment>(raw)
+                    .and_then(|p| self.review_rewrite_comment(p));
+                responder.reply(result);
+            }
+            ReviewDraftComment::NAME => {
+                let result =
+                    params::<ReviewDraftComment>(raw).and_then(|p| self.review_draft_comment(p));
+                responder.reply(result);
+            }
+            ReviewStopComment::NAME => {
+                let result =
+                    params::<ReviewStopComment>(raw).and_then(|p| self.review_stop_comment(p));
+                responder.reply(result);
+            }
+            ReviewEditComment::NAME => {
+                let result =
+                    params::<ReviewEditComment>(raw).and_then(|p| self.review_edit_comment(p));
+                responder.reply(result);
+            }
+            ReviewRestoreComment::NAME => {
+                let result = params::<ReviewRestoreComment>(raw)
+                    .and_then(|p| self.review_restore_comment(p));
+                responder.reply(result);
+            }
+            ReviewSendComment::NAME => {
+                let result =
+                    params::<ReviewSendComment>(raw).and_then(|p| self.review_send_comment(p));
+                responder.reply(result);
+            }
+            ReviewCheckComment::NAME => match params::<ReviewCheckComment>(raw) {
+                Ok(p) => self.review_check_comment(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ReviewWritePrompt::NAME => {

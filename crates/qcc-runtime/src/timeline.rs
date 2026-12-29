@@ -249,6 +249,7 @@ impl Timeline {
             | EventPayload::ReviewFileViewed { .. }
             | EventPayload::ReviewEnded { .. }
             | EventPayload::QuestionChanged { .. }
+            | EventPayload::ReviewCommentChanged { .. }
             | EventPayload::PrereviewChanged { .. }
             | EventPayload::PrereviewReported { .. }
             | EventPayload::FindingDismissed { .. }

@@ -27,7 +27,7 @@ use crate::review_note;
 
 /// How long a question that is just starting or stopping may take before it is given
 /// up to delete it, and how often it is looked at.
-const DELETE_PATIENCE: Duration = Duration::from_secs(30);
+pub(super) const DELETE_PATIENCE: Duration = Duration::from_secs(30);
 const DELETE_LOOK: Duration = Duration::from_millis(200);
 
 /// A question as its thread is made.
@@ -164,7 +164,6 @@ impl Core {
     ) -> Result<ThreadResult, RpcError> {
         let id = &p.thread_id;
         let (thread, review) = self.review_in_use(id)?;
-        let permission_mode = self.question_mode(&thread.provider)?;
         let finding = match &p.finding {
             Some(finding) => Some(self.finding(id, finding)?),
             None => None,
@@ -184,10 +183,24 @@ impl Core {
         let question = ThreadQuestion {
             place,
             finding,
+            comment: None,
             head: review.head.clone(),
             done: false,
             deleted: false,
         };
+        let fork = self.review_fork(id)?;
+        self.spawn_question(id, NewQuestion { question, text, note, fork })
+    }
+
+    /// A hidden thread that works for the reader of the review `id`: in its directory, by
+    /// its agent, in the mode the settings give reviews.
+    pub(super) fn spawn_question(
+        &mut self,
+        id: &ThreadId,
+        question: NewQuestion,
+    ) -> Result<ThreadResult, RpcError> {
+        let (thread, _) = self.review_in_use(id)?;
+        let permission_mode = self.question_mode(&thread.provider)?;
         let params = ThreadSpawnParams {
             provider: thread.provider.clone(),
             cwd: thread.cwd.clone(),
@@ -210,14 +223,12 @@ impl Core {
             // The answer is for the user, who sees it.
             report_to_parent: Some(false),
         };
-        let fork = self.review_fork(id)?;
-        let question = NewQuestion { question, text, note, fork };
         self.spawn_thread(params, SpawnOrigin::Question(Box::new(question)))
     }
 
     /// The latest turn of the review's conversation, if the agent questions go to had it
     /// and can fork from it.
-    fn review_fork(&self, id: &ThreadId) -> Result<Option<ForkStart>, RpcError> {
+    pub(super) fn review_fork(&self, id: &ThreadId) -> Result<Option<ForkStart>, RpcError> {
         let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
         let events = self
             .store
@@ -313,7 +324,7 @@ impl Core {
         })
     }
 
-    fn question(&self, id: &ThreadId) -> Result<&ThreadQuestion, RpcError> {
+    pub(super) fn question(&self, id: &ThreadId) -> Result<&ThreadQuestion, RpcError> {
         let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
         thread.question.as_ref().ok_or_else(|| {
             invalid(format!("thread {id} is not a question about a change under review"))
@@ -329,10 +340,13 @@ impl Core {
             let question = ThreadQuestion { done: p.done, ..question.clone() };
             self.record_question(&p.thread_id, question);
         }
+        if p.done {
+            self.pass_over_question(&p.thread_id);
+        }
         self.thread_result(&p.thread_id)
     }
 
-    fn record_question(&mut self, id: &ThreadId, question: ThreadQuestion) {
+    pub(super) fn record_question(&mut self, id: &ThreadId, question: ThreadQuestion) {
         if let Ok(engine) = self.supervisor.engine(id) {
             let events = engine.record(EventPayload::QuestionChanged { question }, now_ms());
             self.commit(events);
@@ -348,12 +362,18 @@ impl Core {
         if let Err(error) = self.question(&p.thread_id) {
             return responder.reply::<Empty>(Err(error));
         }
+        self.pass_over_question(&p.thread_id);
         self.delete_question(p.thread_id, DELETE_PATIENCE, responder);
     }
 
     /// A session cannot be stopped while it starts, which is just when a question asked
     /// by mistake is deleted: that is waited out.
-    fn delete_question(&mut self, id: ThreadId, patience: Duration, responder: Responder) {
+    pub(super) fn delete_question(
+        &mut self,
+        id: ThreadId,
+        patience: Duration,
+        responder: Responder,
+    ) {
         if !self.in_transition(&id) || patience.is_zero() {
             if let Ok(question) = self.question(&id).cloned() {
                 self.record_question(&id, ThreadQuestion { deleted: true, ..question });

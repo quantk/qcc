@@ -2699,7 +2699,9 @@ impl ReviewSettings {
     pub const DEFAULT_PROMPT: &'static str = "\
         Review this change as a whole and check it in the code. Point out what is dangerous, \
         wrong or badly designed, and gaps in tests and security. Skip style and trifles. Use \
-        your skills where they fit.";
+        your skills where they fit. Asked for a comment to the author, write one to three \
+        sentences: first what will break, then what you suggest, in the language the merge \
+        request is discussed in.";
 
     /// A prompt of nothing but blanks is none.
     pub fn prompt(&self) -> &str {

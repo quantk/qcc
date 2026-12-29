@@ -9,12 +9,14 @@
 //! - [`client`]: the GitLab API every feature uses: the token, URLs, errors;
 //! - [`merge_requests`]: the "Merge requests" panel;
 //! - [`review`]: a merge request reviewed in that panel;
-//! - [`inbox`]: the merge requests for the app's list of reviews.
+//! - [`inbox`]: the merge requests for the app's list of reviews;
+//! - [`comments`]: what the user says to an author from there.
 //!
 //! Another feature is a module of its own with a [`qcc_forge::Source`] and a
 //! tracker here, which the hooks below pass events on to.
 
 mod client;
+mod comments;
 mod inbox;
 mod merge_requests;
 mod review;
@@ -23,6 +25,7 @@ use qcc_forge::{Tracker, instances, tracker};
 use qcc_plugin_sdk::prelude::*;
 
 use client::FORGE;
+use comments::Comments;
 use inbox::Inbox;
 use merge_requests::MergeRequests;
 use review::{Env, Review};
@@ -31,6 +34,7 @@ struct Gitlab {
     merge_requests: Tracker<MergeRequests>,
     review: Review,
     inbox: Inbox,
+    comments: Comments,
 }
 
 impl Default for Gitlab {
@@ -39,6 +43,7 @@ impl Default for Gitlab {
             merge_requests: Tracker::new(MergeRequests),
             review: Review::default(),
             inbox: Inbox::default(),
+            comments: Comments::default(),
         }
     }
 }
@@ -111,7 +116,7 @@ impl Plugin for Gitlab {
         vec![instances::setting_field(
             &FORGE,
             tracker::SETTING,
-            "Each GitLab: its base URL, and the secret with its token (read_api scope; api to write review comments). \
+            "Each GitLab: its base URL, and the secret with its token (read_api scope; api to send comments). \
              Tokens other than GITLAB_TOKEN must be named GITLAB_…",
         )]
     }
@@ -133,6 +138,7 @@ impl Plugin for Gitlab {
         let Some(response) = self.inbox.on_http_response(&mut self.merge_requests, response) else {
             return;
         };
+        let Some(response) = self.comments.on_http_response(response) else { return };
         if let Some(response) = self.merge_requests.on_http_response(response) {
             let _ = self.review.on_http_response(&mut Daemon, response);
         }
@@ -164,6 +170,17 @@ impl Reviews for Gitlab {
 
     fn states(&mut self, ids: Vec<String>) -> Result<Reply<Vec<(String, ReviewState)>>, String> {
         self.inbox.states(&mut self.merge_requests, &ids)
+    }
+
+    fn comment(&mut self, comment: NewReviewComment) -> Result<Reply<CommentOutcome>, String> {
+        self.comments.send(&self.merge_requests.instances()?, comment)
+    }
+
+    fn find_comment(
+        &mut self,
+        comment: LostReviewComment,
+    ) -> Result<Reply<Option<PostedComment>>, String> {
+        self.comments.find(&self.merge_requests.instances()?, comment)
     }
 }
 

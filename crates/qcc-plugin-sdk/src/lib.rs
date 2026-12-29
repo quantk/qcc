@@ -104,17 +104,18 @@ pub use bindings::qcc::plugin::{
 
 use types::{
     AgentCommand, AgentFolder, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo,
-    CommandResult, Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint,
+    CommandResult, CommentOutcome, Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint,
     EnvironmentClone, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare,
     EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate,
     EnvironmentUpdated, Event, HttpResponse, InteractionAnswer, InteractionOption,
-    McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport, OpenRecording, OptionKind,
-    Outcome, ProviderInfo, ProviderModels, ProviderRequest, Recognizer, RecordingAudio,
-    ReviewDetail, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo, ReviewState,
-    SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread,
-    SkillInfo, SkillRef, TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
-    TokenUsage, TranscribeRequest, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus,
-    UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
+    LostReviewComment, McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport,
+    NewReviewComment, OpenRecording, OptionKind, Outcome, PostedComment, ProviderInfo,
+    ProviderModels, ProviderRequest, Recognizer, RecordingAudio, ReviewDetail, ReviewList,
+    ReviewQuery, ReviewRequest, ReviewSourceInfo, ReviewState, SessionContext, SessionOpening,
+    SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef, TaskStop,
+    ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
+    TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
+    UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -493,6 +494,21 @@ pub trait Reviews {
     /// How the reviews with these ids stand; leave out those the server did not tell of
     /// for sure. Deferred: [`Outcome::ReviewStates`].
     fn states(&mut self, ids: Vec<String>) -> Result<Reply<Vec<(String, ReviewState)>>, String>;
+
+    /// Send a comment to the author. An error, now or in [`completions`], says for certain
+    /// that nothing was sent. Deferred: [`Outcome::ReviewComment`].
+    fn comment(&mut self, _comment: NewReviewComment) -> Result<Reply<CommentOutcome>, String> {
+        Err("comments cannot be sent from here".into())
+    }
+
+    /// Whether a comment nobody knows the fate of arrived. Deferred:
+    /// [`Outcome::ReviewCommentFound`].
+    fn find_comment(
+        &mut self,
+        _comment: LostReviewComment,
+    ) -> Result<Reply<Option<PostedComment>>, String> {
+        Err("comments cannot be looked up from here".into())
+    }
 }
 
 /// Shell commands a read-only session may run: they only look. Every bridge that
@@ -1055,6 +1071,12 @@ pub mod __private {
                     }
                     ReviewRequest::States(ids) => {
                         reviews.states(ids).map(|r| reply(r, Outcome::ReviewStates))
+                    }
+                    ReviewRequest::Comment(comment) => {
+                        reviews.comment(comment).map(|r| reply(r, Outcome::ReviewComment))
+                    }
+                    ReviewRequest::FindComment(comment) => {
+                        reviews.find_comment(comment).map(|r| reply(r, Outcome::ReviewCommentFound))
                     }
                 }
             }

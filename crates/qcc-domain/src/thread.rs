@@ -8,6 +8,7 @@ use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
 use crate::prereview::ThreadPrereview;
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{EnvironmentFetch, ThreadQuestion, ThreadReview};
+use crate::review_comment::ReviewComment;
 use crate::usage::ThreadUsage;
 use crate::wait::{AgentWait, StoppedTask};
 
@@ -393,6 +394,10 @@ pub struct Thread {
     /// What the review's agent found in the change, once it was asked to look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prereview: Option<ThreadPrereview>,
+    /// What the user says to the author of the change under review, sent or not, in the
+    /// order it was begun.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_comments: Vec<ReviewComment>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -420,6 +425,7 @@ impl Thread {
                 | EventPayload::ReviewFileViewed { .. }
                 | EventPayload::ReviewEnded { .. }
                 | EventPayload::QuestionChanged { .. }
+                | EventPayload::ReviewCommentChanged { .. }
                 | EventPayload::FindingDismissed { .. }
                 | EventPayload::FindingsHidden { .. }
         ) {
@@ -635,6 +641,13 @@ impl Thread {
             }
             EventPayload::ReviewAttached { review } => self.review = Some(review.clone()),
             EventPayload::QuestionChanged { question } => self.question = Some(question.clone()),
+            EventPayload::ReviewCommentChanged { comment } => {
+                let known = self.review_comments.iter_mut().find(|known| known.id == comment.id);
+                match known {
+                    Some(known) => known.clone_from(comment),
+                    None => self.review_comments.push(ReviewComment::clone(comment)),
+                }
+            }
             EventPayload::PrereviewChanged { run } => {
                 self.prereview.get_or_insert_default().set_run(run.as_ref());
             }
@@ -762,6 +775,7 @@ mod tests {
             review: None,
             question: None,
             prereview: None,
+            review_comments: Vec::new(),
         }
     }
 

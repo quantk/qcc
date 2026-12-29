@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.28.0;
+package qcc:plugin@0.29.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1666,6 +1666,82 @@ interface types {
     /// the user has started, to clean up after those that are over: spare the server.
     /// Answered with `review-states`.
     states(list<string>),
+    /// Send a comment to the author of a change, as the user. Answered with
+    /// `review-comment`; fail only when it is certain that nothing was sent.
+    comment(new-review-comment),
+    /// Look for a comment nobody knows the fate of. Answered with
+    /// `review-comment-found`; fail when the server does not tell.
+    find-comment(lost-review-comment),
+  }
+
+  record new-review-comment {
+    /// `id` of the review.
+    id: string,
+    /// The commit the user reads. Look at the change first, and send nothing when it has
+    /// another one by now or is no longer open.
+    head: string,
+    /// Markdown the user saw and agreed to: they mean every word to be read by the
+    /// author. Where the server would take a line for a command to itself, see to it that
+    /// it does not.
+    text: string,
+    target: comment-target,
+  }
+
+  variant comment-target {
+    lines(comment-lines),
+    file(comment-file),
+    /// The change as a whole.
+    change,
+  }
+
+  /// One line, or several one after another in the diff.
+  record comment-lines {
+    path: string,
+    /// Where a renamed file was.
+    old-path: option<string>,
+    first: diff-line,
+    last: diff-line,
+  }
+
+  record comment-file {
+    path: string,
+    old-path: option<string>,
+  }
+
+  /// A removed line has only an `old` number, an added one only a `new`.
+  record diff-line {
+    old: option<u32>,
+    new: option<u32>,
+  }
+
+  variant comment-outcome {
+    posted(posted-comment),
+    /// Not sent: the change has another latest commit than `head`.
+    behind,
+    /// Not sent: the change is in this state.
+    over(review-state),
+    /// Not sent: the server has no such lines or file in the change. In its words.
+    misplaced(string),
+    /// It may have arrived: the connection broke, the server failed. Why, in a sentence.
+    unsure(string),
+  }
+
+  record posted-comment {
+    /// In the server's terms, unique within the review.
+    id: string,
+    /// Opens it in a browser.
+    url: string,
+  }
+
+  record lost-review-comment {
+    /// `id` of the review.
+    id: string,
+    /// As it was given in `new-review-comment`.
+    text: string,
+    /// When it was sent, in milliseconds since the Unix epoch by the user's computer.
+    since: u64,
+    /// Ids of the comments that are known to be others.
+    known: list<string>,
   }
 
   record review-query {
@@ -1961,6 +2037,9 @@ interface types {
     /// The ids asked about and how they stand. Leave out those the server did not tell
     /// of for sure: a review is deleted once it is over.
     review-states(list<tuple<string, review-state>>),
+    review-comment(comment-outcome),
+    /// Absent when the server has no such comment.
+    review-comment-found(option<posted-comment>),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

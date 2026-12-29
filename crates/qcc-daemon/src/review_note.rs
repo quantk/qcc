@@ -1,6 +1,6 @@
 //! What an agent is told of a change under review: along with a question, which of its
 //! lines the question is about; along with the user's prompt for a pre-review, the form
-//! its report has to have.
+//! its report has to have; and what a comment to the author is to be like.
 //!
 //! The change is someone else's, so whatever its author wrote goes in as a quote, each
 //! line of it marked: no text can end the quote and pass for qcc's or the user's words.
@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 
 use qcc_domain::{ChangeKind, CodePlace, EnvironmentChanges, Finding, ThreadReview};
 
+use crate::comment_draft::{CLOSE, Home, OPEN, Said};
 use crate::prereview::FENCE;
 
 /// A change of more files names the first of them; the agent can list the rest.
@@ -62,12 +63,129 @@ pub(crate) fn question(
     }
     match (about.place, about.finding) {
         (Some(place), finding) => {
-            lines_of(&mut note, place, finding.is_some_and(|finding| finding.outside));
+            let outside = finding.is_some_and(|finding| finding.outside);
+            lines_of(&mut note, "The question", place, outside);
         }
         (None, Some(_)) => {}
         (None, None) => note.push_str("\nThe question is about the change as a whole.\n"),
     }
     note
+}
+
+/// What a comment to the author is written from.
+pub(crate) struct Draft<'a> {
+    pub finding: Option<&'a Finding>,
+    pub place: Option<&'a CodePlace>,
+    /// What the user asked about it and was told, the oldest first.
+    pub talk: &'a [Said],
+    pub home: &'a Home,
+    /// The user's instructions for reviews.
+    pub prompt: &'a str,
+}
+
+pub(crate) fn comment(
+    review: &ThreadReview,
+    changes: &EnvironmentChanges,
+    draft: &Draft<'_>,
+) -> String {
+    let mut note = String::from(
+        "The user reviews a change someone else made and wants to say something about it to its \
+         author. You write that comment for them. They read it, may edit it, and send it under \
+         their own name.\n",
+    );
+    comment_form(&mut note);
+    let _ = write!(
+        note,
+        "\nThe user's instructions for reviews. The review they ask for is done: take only what \
+         they say of the tone, the length and the language of comments.\n{}",
+        marked(draft.prompt)
+    );
+    the_change(&mut note, review, changes);
+    if let Some(finding) = draft.finding {
+        let _ = write!(
+            note,
+            "\nThe comment is about this finding of the pre-review. An agent wrote it and may be \
+             wrong.\n{}",
+            marked(&finding.title)
+        );
+        if !finding.text.is_empty() {
+            let _ = write!(note, ">\n{}", marked(&finding.text));
+        }
+    } else {
+        note.push_str("\nThe comment is about what the question below brought to light.\n");
+    }
+    if let Some(place) = draft.place {
+        let what = if draft.finding.is_some() { "The finding" } else { "The question" };
+        let outside = draft.finding.is_some_and(|finding| finding.outside);
+        lines_of(&mut note, what, place, outside);
+    }
+    if !draft.talk.is_empty() {
+        note.push_str(
+            "\nWhat the user asked about it since and what an agent answered. Where it corrects \
+             the finding, go by it.\n",
+        );
+        for Said { by_user, text } in draft.talk {
+            let who = if *by_user { "The user" } else { "The agent" };
+            let _ = write!(note, "{who}:\n{}", marked(text));
+        }
+    }
+    note.push('\n');
+    note.push_str(&match draft.home {
+        Home::Lines => "The comment will stand under those lines: the author sees them.\n".into(),
+        Home::File { path } => format!(
+            "The comment will stand under the file {} as a whole, not under a line: say in it what \
+             it is about.\n",
+            quoted(path)
+        ),
+        Home::Change { path: Some(path) } => format!(
+            "The comment cannot stand under those lines and goes to the change as a whole: name \
+             the file in it, as `{path}`.\n"
+        ),
+        Home::Change { path: None } => "The comment goes to the change as a whole, under no line: \
+             say in it what it is about.\n"
+            .into(),
+    });
+    note
+}
+
+fn comment_form(note: &mut String) {
+    let _ = write!(
+        note,
+        "Give the comment between {OPEN} and {CLOSE}, each on a line of its own. The app takes what \
+         is between them word for word, so nothing else may be there.\n\
+         - One to three sentences, unless the instructions below say otherwise: first what goes \
+         wrong and when, then what you suggest. A question where you are not sure.\n\
+         - In the language the instructions below ask for; if they name none, in that of the title \
+         and the description of the change, whatever language the finding is in.\n\
+         - No greeting, no thanks, no heading, no severity, no word of a finding, a pre-review or \
+         an agent: it is the user who speaks. No @mentions.\n\
+         - Markdown; code, names and paths in backticks.\n\
+         - Do not say what you did not see in the code. You may open any file here to check.\n\
+         Change nothing and send nothing yourself. If there is nothing left to tell the author, \
+         because the finding turned out wrong, say so in a sentence without {OPEN}.\n"
+    );
+}
+
+/// Asks the agent that wrote a comment to write it another way.
+pub(crate) fn rewrite(text: &str) -> String {
+    format!(
+        "That is how the user wants the comment to the author changed. It reads as follows now; \
+         they may have edited it since you wrote it, so start from this text and keep what they \
+         did not ask to change.\n{}\
+         Give the whole comment, changed, between {OPEN} and {CLOSE} as before, and nothing else \
+         between them.\n",
+        marked(text)
+    )
+}
+
+/// What `rewrite` says, for an agent that has not written the comment.
+pub(crate) fn rewrite_of(text: &str, how: &str) -> String {
+    format!(
+        "\nThere is a comment already:\n{}Do not start anew: change it the way the user asks and \
+         keep the rest.\n{}",
+        marked(text),
+        marked(how)
+    )
 }
 
 /// The message a pre-review starts with. The user's prompt comes first and everything else
@@ -249,20 +367,17 @@ pub(crate) fn moved(review: &ThreadReview, told: &str) -> String {
 }
 
 /// `outside`: of a file the change does not edit.
-fn lines_of(note: &mut String, place: &CodePlace, outside: bool) {
+fn lines_of(note: &mut String, what: &str, place: &CodePlace, outside: bool) {
     let mut path = quoted(&place.path);
     if let Some(old) = &place.old_path {
         let _ = write!(path, ", which the change moved from {},", quoted(old));
     }
     let _ = if outside {
-        writeln!(
-            note,
-            "\nThe question is about these lines of {path}, which the change leaves alone."
-        )
+        writeln!(note, "\n{what} is about these lines of {path}, which the change leaves alone.")
     } else {
         writeln!(
             note,
-            "\nThe question is about these lines of {path} in the diff: the number of the line \
+            "\n{what} is about these lines of {path} in the diff: the number of the line \
              before the change, the one after it, `-` for removed and `+` for added."
         )
     };

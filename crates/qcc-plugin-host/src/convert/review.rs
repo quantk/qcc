@@ -1,9 +1,10 @@
 //! Changes to review on code hosts.
 
 use qcc_domain::{
-    EnvironmentFetch, ReviewAnswers, ReviewApprovals, ReviewChecks, ReviewDetail, ReviewFile,
-    ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope, ReviewServer, ReviewStanding,
-    ReviewState, ReviewSummary, ReviewVerdict,
+    CommentOutcome, CommentTarget, DiffLine, EnvironmentFetch, PostedComment, ReviewAnswers,
+    ReviewApprovals, ReviewChecks, ReviewDetail, ReviewFile, ReviewList, ReviewProblem,
+    ReviewProblemKind, ReviewScope, ReviewServer, ReviewStanding, ReviewState, ReviewSummary,
+    ReviewVerdict,
 };
 
 use super::change_kind;
@@ -22,7 +23,42 @@ pub(super) fn request(request: ReviewRequest) -> wit::ReviewRequest {
         ReviewRequest::Get { id } => wit::ReviewRequest::Get(id),
         ReviewRequest::Find { url } => wit::ReviewRequest::Find(url),
         ReviewRequest::States { ids } => wit::ReviewRequest::States(ids),
+        ReviewRequest::Comment { id, head, text, target } => {
+            let target = comment_target(target);
+            wit::ReviewRequest::Comment(wit::NewReviewComment { id, head, text, target })
+        }
+        ReviewRequest::FindComment { id, text, since, known } => {
+            wit::ReviewRequest::FindComment(wit::LostReviewComment { id, text, since, known })
+        }
     }
+}
+
+fn comment_target(target: CommentTarget) -> wit::CommentTarget {
+    let line = |DiffLine { old, new }| wit::DiffLine { old, new };
+    match target {
+        CommentTarget::Lines { path, old_path, first, last } => {
+            let (first, last) = (line(first), line(last));
+            wit::CommentTarget::Lines(wit::CommentLines { path, old_path, first, last })
+        }
+        CommentTarget::File { path, old_path } => {
+            wit::CommentTarget::File(wit::CommentFile { path, old_path })
+        }
+        CommentTarget::Change => wit::CommentTarget::Change,
+    }
+}
+
+pub(super) fn comment_outcome(outcome: wit::CommentOutcome) -> CommentOutcome {
+    match outcome {
+        wit::CommentOutcome::Posted(comment) => CommentOutcome::Posted(posted(comment)),
+        wit::CommentOutcome::Behind => CommentOutcome::Behind,
+        wit::CommentOutcome::Over(now) => CommentOutcome::Over(state(now)),
+        wit::CommentOutcome::Misplaced(message) => CommentOutcome::Misplaced(message),
+        wit::CommentOutcome::Unsure(message) => CommentOutcome::Unsure(message),
+    }
+}
+
+pub(super) fn posted(comment: wit::PostedComment) -> PostedComment {
+    PostedComment { id: comment.id, url: comment.url }
 }
 
 pub(super) fn list(list: wit::ReviewList) -> ReviewList {

@@ -30,7 +30,7 @@ use crate::project_key;
 
 /// A plugin asks its servers for many reviews one by one, and may be told to wait.
 const LIST_TIMEOUT: Duration = Duration::from_secs(90);
-const ONE_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const ONE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn failed(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::PLUGIN_ERROR, message)
@@ -521,6 +521,7 @@ impl Core {
                 let events = engine.record(EventPayload::ReviewAttached { review }, now_ms());
                 self.commit(events);
             }
+            self.comments_moved(id);
         }
         self.thread_result(id)
     }

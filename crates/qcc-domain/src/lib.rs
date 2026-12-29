@@ -27,6 +27,7 @@ pub mod project;
 pub mod provider;
 pub mod remote;
 pub mod review;
+pub mod review_comment;
 pub mod secret;
 pub mod stats;
 pub mod thread;
@@ -77,6 +78,10 @@ pub use review::{
     ReviewChecks, ReviewDetail, ReviewEnded, ReviewFile, ReviewList, ReviewProblem,
     ReviewProblemKind, ReviewScope, ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState,
     ReviewSummary, ReviewVerdict, ThreadQuestion, ThreadReview,
+};
+pub use review_comment::{
+    CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
+    CommentTarget, CommentWriting, DiffLine, PostedComment, ReviewComment,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

@@ -297,6 +297,37 @@ pub fn parse_discussions(body: &[u8]) -> Result<Vec<Discussion>, String> {
         .collect())
 }
 
+/// One of the notes of a merge request, whichever discussion it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainNote {
+    pub id: u64,
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+/// The answer to [`notes_url`].
+pub fn parse_notes(body: &[u8]) -> Result<Vec<PlainNote>, String> {
+    #[derive(Deserialize)]
+    struct Raw {
+        id: u64,
+        #[serde(default)]
+        body: String,
+        author: Option<RawUser>,
+        #[serde(default)]
+        created_at: String,
+    }
+    let raw: Vec<Raw> = serde_json::from_slice(body)
+        .map_err(|error| format!("GitLab answered with something else than comments: {error}"))?;
+    let plain = |note: Raw| PlainNote {
+        id: note.id,
+        author: note.author.map(|user| user.username).unwrap_or_default(),
+        body: note.body,
+        created_at: note.created_at,
+    };
+    Ok(raw.into_iter().map(plain).collect())
+}
+
 /// What `GET /personal_access_tokens/self` says: whether the token can write.
 pub fn can_write(body: &[u8]) -> Option<bool> {
     #[derive(Deserialize)]
@@ -326,6 +357,12 @@ pub fn changes_url(base: &str, project: &str, iid: u64) -> String {
 
 pub fn discussions_url(base: &str, project: &str, iid: u64, page: u32) -> String {
     format!("{}/discussions?per_page=100&page={page}", mr_url(base, project, iid))
+}
+
+/// The newest first.
+pub fn notes_url(base: &str, project: &str, iid: u64, page: u32) -> String {
+    let order = "sort=desc&order_by=created_at";
+    format!("{}/notes?{order}&per_page=100&page={page}", mr_url(base, project, iid))
 }
 
 pub fn token_url(base: &str) -> String {

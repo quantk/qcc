@@ -48,7 +48,8 @@
 //! | `/context`           | reports a made-up breakdown of its context window            |
 //! | `/say <text>`        | answers with the text as it is, up to a line `---`; after a  |
 //! |                      | line `===` comes the answer to the next message, whatever it |
-//! |                      | is, also in a later session                                  |
+//! |                      | is, also in a later session and in a fork; one that begins   |
+//! |                      | with `/` is done as a command                                |
 //! | `/limits <percent>`  | reports its account's 5-hour window spent that much (`42`)   |
 //! | `/limit-hit <secs>`  | reports its 5-hour window exhausted, starting over in        |
 //! |                      | `<secs>` seconds, and the turn fails with a usage-limit error |
@@ -535,6 +536,11 @@ impl Session {
     }
 }
 
+/// Where the answer to the next message of a session is kept.
+fn due_key(session: &str) -> String {
+    format!("say/{session}")
+}
+
 fn describe_attachment(attachment: &Attachment) -> String {
     let how = match &attachment.data {
         Some(data) => format!("image, {} bytes inline", data.len()),
@@ -558,17 +564,21 @@ impl Echo {
         if session.turn.is_some() {
             return Err("a turn is already running".into());
         }
-        let (command, rest) = match prompt.trim().split_once(char::is_whitespace) {
-            Some((command, rest)) => (command, rest.trim()),
-            None => (prompt.trim(), ""),
-        };
         session.prompt = Some(prompt.to_owned());
         let mut out = vec![Delta::TurnOpen];
-        let due = format!("say/{}", session.id);
-        if let Some(reply) = kv::get(&due).ok().flatten() {
+        let due = due_key(&session.id);
+        let reply = kv::get(&due).ok().flatten();
+        if reply.is_some() {
             kv::remove(&due)?;
-            let reply = String::from_utf8_lossy(&reply).into_owned();
-            out.extend([text(reply.clone()), text_close(), session.usage(prompt, &reply)]);
+        }
+        let reply = reply.map(|reply| String::from_utf8_lossy(&reply).into_owned());
+        let asked = reply.as_deref().filter(|reply| reply.starts_with('/')).unwrap_or(prompt);
+        let (command, rest) = match asked.trim().split_once(char::is_whitespace) {
+            Some((command, rest)) => (command, rest.trim()),
+            None => (asked.trim(), ""),
+        };
+        if let Some(reply) = reply.as_ref().filter(|reply| !reply.starts_with('/')) {
+            out.extend([text(reply.clone()), text_close(), session.usage(prompt, reply)]);
             out.push(completed());
             session.mark_points(&mut out);
             return deltas::emit(thread, &out);
@@ -1112,6 +1122,9 @@ impl Provider for Echo {
                 history.truncate(kept);
                 let id = format!("echo-{}-fork-{kept}", start.thread);
                 save_history(&id, &history);
+                if let Some(reply) = kv::get(&due_key(resume)).ok().flatten() {
+                    kv::put(&due_key(&id), &reply)?;
+                }
                 (id, history)
             }
             (None, Some(_)) => return Err("a fork needs the session it forks".into()),

@@ -6,6 +6,7 @@
 //! to it through a channel.
 
 mod clones;
+mod comment_draft;
 mod core;
 mod discover;
 mod handover;

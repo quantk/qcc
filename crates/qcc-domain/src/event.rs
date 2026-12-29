@@ -10,6 +10,7 @@ use crate::item::{Item, ItemTask};
 use crate::prereview::{Finding, PrereviewReport, PrereviewRun, Severity};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{ReviewEnded, ThreadQuestion, ThreadReview};
+use crate::review_comment::ReviewComment;
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
 use crate::wait::{AgentWait, StoppedTask};
@@ -382,6 +383,10 @@ pub enum EventPayload {
     /// the user is done with the answer, or the agent was told of a newer commit.
     #[serde(rename = "review/question")]
     QuestionChanged { question: ThreadQuestion },
+
+    /// A comment to the author of the change was begun, or became this.
+    #[serde(rename = "review/comment")]
+    ReviewCommentChanged { comment: Box<ReviewComment> },
 
     /// A pre-review was asked for, went on to its next step, or was taken back before it
     /// began (absent).

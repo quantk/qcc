@@ -23,6 +23,7 @@ use qcc_plugin_sdk::prelude::*;
 use crate::client::{self, FORGE};
 use crate::merge_requests::{MergeRequests, api as requests};
 use crate::review::{self, api as review_api};
+pub use api::time;
 use api::{Extras, MergeRequest, Talk};
 use standing::{Discussion, Reading};
 
@@ -192,7 +193,7 @@ fn kind_of(status: u16) -> ReviewProblemKind {
     if matches!(status, 401 | 403) { ReviewProblemKind::Setup } else { ReviewProblemKind::Trouble }
 }
 
-fn token_of(instance: &Instance) -> Result<String, ReviewProblem> {
+pub fn token_of(instance: &Instance) -> Result<String, ReviewProblem> {
     match secrets::get(&instance.secret, None) {
         Ok(Some(token)) => Ok(token),
         Ok(None) => Err(problem(
@@ -214,7 +215,7 @@ fn id_of(instance: &Instance, project: &str, iid: u64) -> String {
     format!("{}/{project}!{iid}", instance.url)
 }
 
-fn by_id<'a>(instances: &'a [Instance], id: &'a str) -> Option<(&'a Instance, &'a str, u64)> {
+pub fn by_id<'a>(instances: &'a [Instance], id: &'a str) -> Option<(&'a Instance, &'a str, u64)> {
     let (project_url, iid) = id.rsplit_once('!')?;
     let iid = iid.parse().ok()?;
     instances.iter().find_map(|instance| {

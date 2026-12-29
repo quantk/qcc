@@ -7716,6 +7716,19 @@ mod reviews {
         /// What it tells of the project itself; nothing when null.
         project: Value,
         down: bool,
+        /// The bodies of the comments written to `!128`, the oldest first.
+        comments: Vec<Value>,
+        writing: Writing,
+    }
+
+    /// What the server does with a comment.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Writing {
+        Takes,
+        /// It keeps the comment and says that it failed.
+        TakesAndFails,
+        Loses,
+        Refuses,
     }
 
     impl GitLab {
@@ -7741,42 +7754,81 @@ mod reviews {
                 "web_url": format!("{url}/{PATH}/-/merge_requests/{iid}"),
                 })
             };
-            let served =
-                Served { changes: [change(128), change(129)], project: Value::Null, down: false };
+            let served = Served {
+                changes: [change(128), change(129)],
+                project: Value::Null,
+                down: false,
+                comments: Vec::new(),
+                writing: Writing::Takes,
+            };
             let served = Arc::new(Mutex::new(served));
             let answers = served.clone();
-            let answer = move |request: Request| {
-                let served = answers.lock().unwrap();
-                let project = "/api/v4/projects/shop%2Fshop-api";
-                let all = format!("{project}/merge_requests");
-                let path = request.uri().path();
-                let of = |iid| path.starts_with(&format!("{all}/{iid}"));
-                let change = served.changes[usize::from(of(129))].clone();
-                let one = format!("{all}/{}", change["iid"]);
-                let asked = request.uri().query().unwrap_or_default();
-                let body = match path {
-                    _ if served.down => None,
-                    path if path == project => {
-                        Some(served.project.clone()).filter(|project| !project.is_null())
-                    }
-                    path if path == all => Some(json!(served.changes)),
-                    "/api/v4/user" => Some(json!({ "username": "me" })),
-                    "/api/v4/merge_requests" if asked.contains("reviewer_username=me") => {
-                        Some(json!([change]))
-                    }
-                    "/api/v4/merge_requests" => Some(json!([])),
-                    path if path == one => Some(change),
-                    path => match path.strip_prefix(&one) {
-                        Some("/diffs" | "/discussions" | "/reviewers") => Some(json!([])),
-                        _ => None,
-                    },
-                };
-                std::future::ready(match body {
-                    Some(body) => axum::Json(body).into_response(),
-                    None => axum::http::StatusCode::NOT_FOUND.into_response(),
+            let write = answers.clone();
+            let write = move |body: axum::body::Bytes| {
+                use axum::http::StatusCode;
+
+                let mut served = write.lock().unwrap();
+                let writing = served.writing;
+                if matches!(writing, Writing::Takes | Writing::TakesAndFails) {
+                    served.comments.push(serde_json::from_slice(&body).unwrap());
+                }
+                let note = json!({ "notes": [{ "id": served.comments.len() }] });
+                std::future::ready(match writing {
+                    Writing::Takes => (StatusCode::CREATED, axum::Json(note)),
+                    Writing::Refuses => (
+                        StatusCode::FORBIDDEN,
+                        axum::Json(json!({ "error": "insufficient_scope" })),
+                    ),
+                    _ => (StatusCode::BAD_GATEWAY, axum::Json(json!({}))),
                 })
             };
-            let app = axum::Router::new().fallback(answer);
+            let answer =
+                move |request: Request| {
+                    let served = answers.lock().unwrap();
+                    let project = "/api/v4/projects/shop%2Fshop-api";
+                    let all = format!("{project}/merge_requests");
+                    let path = request.uri().path();
+                    let of = |iid| path.starts_with(&format!("{all}/{iid}"));
+                    let mut change = served.changes[usize::from(of(129))].clone();
+                    let head = change["sha"].clone();
+                    change["diff_refs"] =
+                        json!({ "base_sha": "b", "start_sha": "b", "head_sha": head });
+                    let one = format!("{all}/{}", change["iid"]);
+                    let asked = request.uri().query().unwrap_or_default();
+                    let body =
+                        match path {
+                            _ if served.down => None,
+                            path if path == project => {
+                                Some(served.project.clone()).filter(|project| !project.is_null())
+                            }
+                            path if path == all => Some(json!(served.changes)),
+                            "/api/v4/user" => Some(json!({ "username": "me" })),
+                            "/api/v4/merge_requests" if asked.contains("reviewer_username=me") => {
+                                Some(json!([change]))
+                            }
+                            "/api/v4/merge_requests" => Some(json!([])),
+                            path if path == one => Some(change),
+                            path => match path.strip_prefix(&one) {
+                                Some("/diffs" | "/discussions" | "/reviewers") => Some(json!([])),
+                                Some("/notes") => {
+                                    let notes = served.comments.iter().enumerate().rev();
+                                    Some(notes.map(|(at, comment)| {
+                                json!({ "id": at + 1, "author": { "username": "me" },
+                                        "body": comment["body"] })
+                            }).collect())
+                                }
+                                _ => None,
+                            },
+                        };
+                    std::future::ready(match body {
+                        Some(body) => axum::Json(body).into_response(),
+                        None => axum::http::StatusCode::NOT_FOUND.into_response(),
+                    })
+                };
+            let discussions = "/api/v4/projects/{project}/merge_requests/128/discussions";
+            let app = axum::Router::new()
+                .route(discussions, axum::routing::post(write).fallback(answer.clone()))
+                .fallback(answer);
             runtime.spawn(async move { axum::serve(listener, app).await });
             Self { url, served, _runtime: runtime }
         }
@@ -8771,6 +8823,326 @@ mod reviews {
         let text = sent["text"].as_str().unwrap();
         assert!(text.contains("1-1 in \"src/lib.rs\": \"Nothing limits the retries\""), "{text}");
         assert!(!sent["notes"].to_string().contains("went on"), "it knows of one commit: {sent:#}");
+        daemon.stop();
+    }
+
+    /// A review with [`REPORT`], whose agent then answers with these, one after another.
+    fn commented(dir: &Path, answers: &[&str]) -> (Daemon, GitLab, Repositories, String) {
+        let mut prompt = String::new();
+        for answer in std::iter::once(&REPORT).chain(answers) {
+            let separator = if prompt.is_empty() { "" } else { "\n===\n" };
+            prompt.push_str(&format!("{separator}/say {answer}"));
+        }
+        let opened = opened_with(dir, &prompt);
+        run_prereview(&opened.0, &opened.3);
+        prereview_becomes(&opened.0, &opened.3, "reported");
+        opened
+    }
+
+    fn draft(daemon: &Daemon, review: &str, finding: &str) -> Result<Value, String> {
+        let params = json!({ "thread_id": review, "about": { "finding": finding } });
+        call(daemon, "review.draft_comment", params)
+    }
+
+    /// Call `method` for the only comment of the review, with these parameters besides.
+    fn with_comment(
+        daemon: &Daemon,
+        review: &str,
+        method: &str,
+        more: Value,
+    ) -> Result<Value, String> {
+        let mut params = json!({ "thread_id": review, "comment": "c1" });
+        params.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap_or_default());
+        call(daemon, &format!("review.{method}"), params)
+    }
+
+    fn comment_when(
+        daemon: &Daemon,
+        review: &str,
+        what: &str,
+        done: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let comment = daemon.thread(review)["review_comments"][0].clone();
+            if done(&comment) {
+                return comment;
+            }
+            assert!(Instant::now() < deadline, "never {what}: {comment:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn written(daemon: &Daemon, review: &str) -> Value {
+        comment_when(daemon, review, "written", |comment| comment["writing"].is_null())
+    }
+
+    fn state_becomes(daemon: &Daemon, review: &str, state: &str) -> Value {
+        comment_when(daemon, review, state, |comment| comment["state"]["kind"] == state)
+    }
+
+    fn on_line() -> Value {
+        json!({ "kind": "lines", "path": "src/lib.rs", "first": { "new": 1 }, "last": { "new": 1 } })
+    }
+
+    fn send(daemon: &Daemon, review: &str, head: &str, text: &str) -> Result<Value, String> {
+        let more = json!({ "head": head, "text": text, "target": on_line() });
+        with_comment(daemon, review, "send_comment", more)
+    }
+
+    #[test]
+    fn a_comment_is_written_by_a_hidden_agent_and_changed_by_it_and_by_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let answers = [
+            "Let me look.\n\n<comment>\nEach retry waits forever.\n</comment>\nDone.",
+            "<comment>It waits.</comment>",
+        ];
+        let (daemon, gitlab, _, review) = commented(dir.path(), &answers);
+        let about = json!({ "thread_id": review, "text": "/say why?", "finding": "1-1" });
+        let asked = call(&daemon, "review.ask", about).unwrap();
+        // The fork answers with what is due, whatever it is asked.
+        answered(&daemon, asked["thread"]["id"].as_str().unwrap());
+        let dismissed = json!({ "thread_id": review, "finding": "1-1", "dismissed": true });
+        call(&daemon, "review.set_finding_dismissed", dismissed.clone()).unwrap();
+
+        let drafted = draft(&daemon, &review, "1-1").unwrap();
+        assert_eq!(drafted["thread"]["prereview"].get("dismissed"), None, "{drafted:#}");
+        let comment = written(&daemon, &review);
+        assert_eq!(comment["text"], "Each retry waits forever.", "{comment:#}");
+        assert_eq!(
+            (&comment["wanted"], &comment["state"]["kind"]),
+            (&json!(true), &json!("draft"))
+        );
+        assert_eq!(comment["subject"]["finding"]["title"], "Nothing limits the retries");
+        let writer = comment["writer"].as_str().unwrap();
+        let thread = daemon.thread(writer);
+        assert_eq!(
+            (&thread["hidden"], &thread["question"]["comment"]),
+            (&json!(true), &json!("c1"))
+        );
+        assert_eq!(thread["forked_from"]["thread"], review.as_str());
+        let events = daemon.events(writer);
+        let sent = events.iter().find(|event| event["type"] == "input/submitted").unwrap();
+        let told = sent["notes"].to_string();
+        for part in [
+            "> Nothing limits the retries",
+            "> /say why?",
+            "between <comment> and </comment>",
+            "will stand under those lines",
+            "> /say I read it.",
+        ] {
+            assert!(told.contains(part), "{part:?} is not in {told}");
+        }
+
+        // The user's own words, then the agent's from them, then back to each.
+        let edit = json!({ "text": "  It waits for ever.\n" });
+        with_comment(&daemon, &review, "edit_comment", edit).unwrap();
+        with_comment(&daemon, &review, "rewrite_comment", json!({ "how": "Shorter" })).unwrap();
+        let comment = written(&daemon, &review);
+        assert_eq!(comment["text"], "It waits.");
+        assert_eq!(comment["earlier"], json!(["Each retry waits forever.", "It waits for ever."]));
+        assert_eq!(comment["writer"], writer);
+        let last = daemon.events(writer);
+        let last = last.iter().rfind(|event| event["type"] == "input/submitted").unwrap();
+        assert_eq!(last["text"], "Shorter");
+        assert!(last["notes"].to_string().contains("> It waits for ever."), "{last:#}");
+        let back = with_comment(&daemon, &review, "restore_comment", json!({})).unwrap();
+        assert_eq!(back["thread"]["review_comments"][0]["text"], "It waits for ever.");
+
+        // Passing over the finding takes the wish back and keeps the text.
+        call(&daemon, "review.set_finding_dismissed", dismissed).unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!(
+            (&comment["wanted"], &comment["text"]),
+            (&json!(false), &json!("It waits for ever."))
+        );
+        let requests = daemon.events(writer).len();
+        draft(&daemon, &review, "1-1").unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!((&comment["wanted"], &comment["writing"]), (&json!(true), &Value::Null));
+        assert_eq!(daemon.events(writer).len(), requests, "no agent is asked again");
+        assert!(gitlab.served.lock().unwrap().comments.is_empty(), "nothing was sent");
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_the_agent_does_not_write_says_why_and_the_users_edit_beats_its_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _, _, review) = opened(dir.path());
+        let question = ask(&daemon, &review, "/say It is.", place());
+        answered(&daemon, &question);
+        let about = json!({ "thread_id": review, "about": { "question": question } });
+        call(&daemon, "review.draft_comment", about).unwrap();
+        // Echo says the message back, and there is no comment in it.
+        let comment = comment_when(&daemon, &review, "a problem", |c| !c["problem"].is_null());
+        assert_eq!(comment["problem"]["kind"], "unwritten");
+        let said = comment["problem"]["message"].as_str().unwrap();
+        assert!(said.contains("Write the comment to the author"), "{said}");
+        assert_eq!(comment["subject"]["place"]["path"], "src/lib.rs");
+
+        let more = json!({ "text": "Why twice?" });
+        with_comment(&daemon, &review, "edit_comment", more).unwrap();
+        let slow = json!({ "how": "/slow a b c d e f g h i j k l m n o p q r s t" });
+        with_comment(&daemon, &review, "rewrite_comment", slow.clone()).unwrap();
+        let comment = comment_when(&daemon, &review, "at it", |c| !c["writer"].is_null());
+        let writer = comment["writer"].as_str().unwrap();
+        let again = with_comment(&daemon, &review, "rewrite_comment", slow).unwrap_err();
+        assert!(again.contains("at the comment already"), "{again}");
+        let early = send(&daemon, &review, "x", "Why twice?").unwrap_err();
+        assert!(early.contains("no text to send yet"), "{early}");
+        with_comment(&daemon, &review, "edit_comment", json!({ "text": "Why?" })).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while daemon.thread(writer)["archived"] != true {
+            assert!(Instant::now() < deadline, "its agent goes on");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!(
+            (&comment["text"], &comment["earlier"]),
+            (&json!("Why?"), &json!(["Why twice?"]))
+        );
+        assert_eq!((&comment["writing"], &comment["writer"]), (&Value::Null, &Value::Null));
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_is_sent_as_it_is_seen_and_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) =
+            commented(dir.path(), &["<comment>It waits.\n/approve</comment>"]);
+        draft(&daemon, &review, "1-1").unwrap();
+        let text = "It waits.\n/approve";
+        assert_eq!(written(&daemon, &review)["text"], text);
+        let head = repositories.head.as_str();
+        for (head, text) in [("other", text), (head, "It waits.")] {
+            let refused = send(&daemon, &review, head, text).unwrap_err();
+            assert!(refused.contains("not what you saw"), "{refused}");
+        }
+        send(&daemon, &review, head, text).unwrap();
+        send(&daemon, &review, head, text).unwrap();
+        let comment = state_becomes(&daemon, &review, "sent");
+        let url = format!("{}/{PATH}/-/merge_requests/128#note_1", gitlab.url);
+        assert_eq!(comment["state"]["posted"], json!({ "id": "1", "url": url }));
+        assert_eq!(comment["state"]["target"], on_line());
+        send(&daemon, &review, head, text).unwrap();
+        for (method, more) in [
+            ("edit_comment", json!({ "text": "Other" })),
+            ("put_comment_aside", json!({})),
+            ("rewrite_comment", json!({ "how": "Shorter" })),
+        ] {
+            let refused = with_comment(&daemon, &review, method, more).unwrap_err();
+            assert!(refused.contains("cannot change any more"), "{refused}");
+        }
+        let served = gitlab.served.lock().unwrap();
+        let [sent] = served.comments.as_slice() else { panic!("{:#?}", served.comments) };
+        assert_eq!(sent["body"], "It waits.\n\\/approve");
+        assert_eq!(sent["position"]["new_line"], 1);
+        drop(served);
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_that_is_not_sent_stays_a_draft_and_an_update_makes_way_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) =
+            commented(dir.path(), &["<comment>It waits.</comment>"]);
+        draft(&daemon, &review, "1-1").unwrap();
+        written(&daemon, &review);
+        let problem = |head: &str| {
+            send(&daemon, &review, head, "It waits.").unwrap();
+            let comment = comment_when(&daemon, &review, "a problem", |c| !c["problem"].is_null());
+            assert_eq!(
+                (&comment["state"]["kind"], &comment["text"]),
+                (&json!("draft"), &json!("It waits."))
+            );
+            comment["problem"].clone()
+        };
+        let head = repositories.head.as_str();
+        gitlab.served.lock().unwrap().writing = Writing::Refuses;
+        let refused = problem(head);
+        assert_eq!(refused["kind"], "unsent");
+        assert!(refused["message"].as_str().unwrap().contains("needs the api scope"), "{refused}");
+        gitlab.served.lock().unwrap().writing = Writing::Takes;
+
+        let pushed = repositories.push();
+        gitlab.set("sha", &pushed);
+        assert_eq!(problem(head)["kind"], "behind");
+        update(&daemon, &review).unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!((&comment["problem"], &comment["text"]), (&Value::Null, &json!("It waits.")));
+
+        gitlab.set("state", "merged");
+        assert_eq!(problem(&pushed)["kind"], "over");
+        assert_eq!(daemon.thread(&review)["review"]["ended"]["state"], "merged");
+        assert!(gitlab.served.lock().unwrap().comments.is_empty());
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_that_may_have_arrived_is_looked_for_and_never_sent_again_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) =
+            commented(dir.path(), &["<comment>It waits.</comment>"]);
+        draft(&daemon, &review, "1-1").unwrap();
+        written(&daemon, &review);
+        gitlab.served.lock().unwrap().writing = Writing::Loses;
+        send(&daemon, &review, &repositories.head, "It waits.").unwrap();
+        state_becomes(&daemon, &review, "unsure");
+        // It is not there, but may still come.
+        with_comment(&daemon, &review, "check_comment", json!({})).unwrap();
+        assert_eq!(daemon.thread(&review)["review_comments"][0]["state"]["kind"], "unsure");
+        gitlab.served.lock().unwrap().down = true;
+        let data = dir.path().join("data");
+        daemon.stop();
+
+        // Found after a restart: it got there, whatever the server had said.
+        let mut served = gitlab.served.lock().unwrap();
+        served.comments.push(json!({ "body": "It waits." }));
+        served.down = false;
+        drop(served);
+        let daemon = Daemon::start(&data);
+        let comment = state_becomes(&daemon, &review, "sent");
+        assert_eq!(comment["state"]["posted"]["id"], "1");
+        assert_eq!(gitlab.served.lock().unwrap().comments.len(), 1, "sent once more");
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_the_server_took_without_saying_so_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) =
+            commented(dir.path(), &["<comment>It waits.</comment>"]);
+        draft(&daemon, &review, "1-1").unwrap();
+        written(&daemon, &review);
+        gitlab.served.lock().unwrap().writing = Writing::TakesAndFails;
+        send(&daemon, &review, &repositories.head, "It waits.").unwrap();
+        state_becomes(&daemon, &review, "sent");
+        assert_eq!(gitlab.served.lock().unwrap().comments.len(), 1);
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_finding_with_a_comment_outlives_the_pre_review_that_no_longer_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = "```qcc-review\n{\"summary\": \"Fine.\", \"findings\": []}\n```";
+        let (daemon, _, _, review) = commented(dir.path(), &[]);
+        draft(&daemon, &review, "1-1").unwrap();
+        comment_when(&daemon, &review, "a problem", |c| !c["problem"].is_null());
+        with_comment(&daemon, &review, "edit_comment", json!({ "text": "It waits." })).unwrap();
+        with_comment(&daemon, &review, "put_comment_aside", json!({})).unwrap();
+        set_prompt(&daemon, &format!("/say {empty}"));
+        run_prereview(&daemon, &review);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while daemon.thread(&review)["prereview"]["report"]["summary"] != "Fine." {
+            assert!(Instant::now() < deadline, "no second report");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let events = daemon.events(&review);
+        let sent = events.iter().rfind(|event| event["type"] == "input/submitted").unwrap();
+        assert!(sent["text"].as_str().unwrap().contains("1-1 in \"src/lib.rs\""), "{sent:#}");
+        draft(&daemon, &review, "1-1").unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!((&comment["wanted"], &comment["text"]), (&json!(true), &json!("It waits.")));
         daemon.stop();
     }
 

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use qcc_domain::{
     ChangeScope, ChangedFile, EnvironmentChanges, EventPayload, Finding, InputOrigin, ItemShape,
-    PrereviewReport, PrereviewRun, PrereviewState, ThreadEvent, ThreadId, ThreadPrereview,
-    ThreadState, TurnStatus, UserInput,
+    PrereviewReport, PrereviewRun, PrereviewState, ReviewComment, Thread, ThreadEvent, ThreadId,
+    ThreadPrereview, ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -57,13 +57,17 @@ fn said(events: Vec<ThreadEvent>) -> Option<Vec<String>> {
     })
 }
 
-fn earlier(prereview: Option<&ThreadPrereview>) -> Vec<Finding> {
-    let Some(prereview) = prereview else { return Vec::new() };
-    let shown = prereview.report.iter().flat_map(|report| report.findings.clone());
-    let mut earlier: Vec<Finding> = shown.collect();
-    let gone = |finding: &&Finding| !earlier.iter().any(|known| known.id == finding.id);
-    let gone: Vec<Finding> = prereview.dismissed.iter().filter(gone).cloned().collect();
-    earlier.extend(gone);
+/// What was found before: in the latest result, or decided on by the user since.
+fn earlier(thread: &Thread) -> Vec<Finding> {
+    let Some(prereview) = &thread.prereview else { return Vec::new() };
+    let shown = prereview.report.iter().flat_map(|report| &report.findings);
+    let commented = thread.review_comments.iter().filter_map(ReviewComment::finding);
+    let mut earlier: Vec<Finding> = Vec::new();
+    for finding in shown.chain(&prereview.dismissed).chain(commented) {
+        if !earlier.iter().any(|known| known.id == finding.id) {
+            earlier.push(finding.clone());
+        }
+    }
     earlier
 }
 
@@ -203,7 +207,7 @@ impl Core {
 
     /// The files of the change of review `id`, and those of them named in `whole` as a
     /// diff with all their lines.
-    fn change_under_review(
+    pub(super) fn change_under_review(
         &self,
         id: &ThreadId,
         whole: Vec<String>,
@@ -266,7 +270,7 @@ impl Core {
         }
         let sent = changes.and_then(|changes| {
             let (thread, review) = self.review_in_use(id)?;
-            let earlier = earlier(thread.prereview.as_ref());
+            let earlier = earlier(thread);
             let earlier: Vec<&Finding> = earlier.iter().collect();
             let prompt = self.settings.reviews.prompt();
             let text = review_note::prereview(prompt, review, &changes, &earlier);
@@ -349,7 +353,7 @@ impl Core {
             return;
         };
         let (root, head) = (PathBuf::from(&thread.cwd), review.head.clone());
-        let (earlier, run) = (earlier(Some(prereview)), prereview.runs);
+        let (earlier, run) = (earlier(thread), prereview.runs);
         let named = prereview::files_named(&written, &root);
         let change = self.change_under_review(id, named.clone());
         self.sessions.entry(id.clone()).or_default().prereviewing = true;
@@ -399,7 +403,12 @@ impl Core {
         let report = prereview.report.as_ref()?;
         let latest = thread.last_turn_at.is_some_and(|ended| ended <= report.at);
         let done = prereview.run.as_ref().is_some_and(|run| run.state == PrereviewState::Reported);
-        (latest && done).then(|| prereview::outcome(report, |id| prereview.is_dismissed(id)))
+        let decided = |id: &str| {
+            let mut comments = thread.review_comments.iter();
+            prereview.is_dismissed(id)
+                || comments.any(|comment| comment.is_decided() && comment.is_about_finding(id))
+        };
+        (latest && done).then(|| prereview::outcome(report, decided))
     }
 
     fn reviewed(&self, id: &ThreadId) -> Result<&ThreadPrereview, RpcError> {
@@ -410,7 +419,11 @@ impl Core {
     }
 
     pub(super) fn finding(&self, id: &ThreadId, finding: &str) -> Result<&Finding, RpcError> {
-        self.reviewed(id)?.finding(finding).ok_or_else(|| {
+        let commented = || {
+            let mut comments = self.supervisor.thread(id)?.review_comments.iter();
+            comments.find(|comment| comment.is_about_finding(finding))?.finding()
+        };
+        self.reviewed(id)?.finding(finding).or_else(commented).ok_or_else(|| {
             RpcError::new(
                 codes::INVALID_PARAMS,
                 format!("the pre-review has no finding {finding:?} any more"),
@@ -426,6 +439,9 @@ impl Core {
         if self.reviewed(&p.thread_id)?.is_dismissed(&p.finding) != p.dismissed {
             let payload = EventPayload::FindingDismissed { finding, dismissed: p.dismissed };
             self.record_prereview(&p.thread_id, payload);
+        }
+        if p.dismissed {
+            self.pass_over(&p.thread_id, |comment| comment.is_about_finding(&p.finding));
         }
         self.thread_result(&p.thread_id)
     }

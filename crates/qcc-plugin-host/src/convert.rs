@@ -851,6 +851,12 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         wit::Outcome::ReviewStates(states) => Outcome::ReviewStates(
             states.into_iter().map(|(id, state)| (id, review::state(state))).collect(),
         ),
+        wit::Outcome::ReviewComment(outcome) => {
+            Outcome::ReviewComment(review::comment_outcome(outcome))
+        }
+        wit::Outcome::ReviewCommentFound(found) => {
+            Outcome::ReviewCommentFound(found.map(review::posted))
+        }
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,
     }

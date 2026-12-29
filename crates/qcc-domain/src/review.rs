@@ -394,6 +394,10 @@ pub struct ThreadQuestion {
     /// Asked of what the pre-review found there. The answer belongs to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finding: Option<AskedFinding>,
+    /// Its agent writes this comment of the review ([`crate::ReviewComment::id`]) rather
+    /// than answers the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
     /// The commit the agent was last told is in the directory.
     pub head: String,
     /// The user has what they wanted to know.

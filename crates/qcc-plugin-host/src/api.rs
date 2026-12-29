@@ -2,12 +2,12 @@
 //! crate.
 
 use qcc_domain::{
-    AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, DeliverMode,
-    DiffSide, EnvironmentChanges, EnvironmentFetch, EnvironmentInfo, InteractionResolution,
-    LineComment, McpServer, ModelInfo, MovedFile, NativeMemory, NativeMemoryReport, PermissionMode,
-    ProjectKey, ProviderId, ProviderInfo, RateLimits, ReviewDetail, ReviewList, ReviewScope,
-    ReviewSourceInfo, SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState,
-    TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
+    AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, CommentOutcome,
+    CommentTarget, DeliverMode, DiffSide, EnvironmentChanges, EnvironmentFetch, EnvironmentInfo,
+    InteractionResolution, LineComment, McpServer, ModelInfo, MovedFile, NativeMemory,
+    NativeMemoryReport, PermissionMode, PostedComment, ProjectKey, ProviderId, ProviderInfo,
+    RateLimits, ReviewDetail, ReviewList, ReviewScope, ReviewSourceInfo, SettingField, SkillInfo,
+    SkillRef, Thread, ThreadId, ThreadState, TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,6 +137,23 @@ pub enum ReviewRequest {
     Find { url: String },
     /// Answered with [`Outcome::ReviewStates`].
     States { ids: Vec<String> },
+    /// Answered with [`Outcome::ReviewComment`]. An error means that nothing was sent.
+    Comment {
+        id: String,
+        /// The commit the user reads.
+        head: String,
+        text: String,
+        target: CommentTarget,
+    },
+    /// Answered with [`Outcome::ReviewCommentFound`].
+    FindComment {
+        id: String,
+        text: String,
+        /// Milliseconds since the Unix epoch.
+        since: u64,
+        /// Ids of the comments that are known to be others.
+        known: Vec<String>,
+    },
 }
 
 /// One way of a plugin to turn speech into text.
@@ -752,4 +769,6 @@ pub enum Outcome {
     ReviewFound(Option<String>),
     /// How the reviews asked about stand, by id; those not told of for sure are missing.
     ReviewStates(Vec<(String, qcc_domain::ReviewState)>),
+    ReviewComment(CommentOutcome),
+    ReviewCommentFound(Option<PostedComment>),
 }

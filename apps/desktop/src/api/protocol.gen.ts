@@ -672,6 +672,23 @@ export type CommentListResult = {
 	comments: LineComment[],
 };
 
+export type CommentProblem = {
+	kind: CommentProblemKind,
+	message: string,
+};
+
+export type CommentProblemKind = 
+/**  The agent gave no text. */
+"unwritten" | 
+/**  The change has newer commits than the review. */
+"behind" | 
+/**  The change is merged or closed. */
+"over" | 
+/**  The code host has no such lines or file in the change. */
+"misplaced" | 
+/**  It was not sent for any other reason. */
+"unsent";
+
 export type CommentResolveParams = {
 	comment_ids: CommentId[],
 	/**  What was done about them. */
@@ -681,6 +698,39 @@ export type CommentResolveParams = {
 
 export type CommentResult = {
 	comment: LineComment,
+};
+
+export type CommentState = { kind: "draft" } | 
+/**
+ *  It is on its way. Kept before the request goes out, so that a daemon that stops
+ *  meanwhile knows of it.
+ */
+{ kind: "sending"; at: number; target: CommentTarget } | 
+/**  It was sent, and nobody told whether it arrived. */
+{ kind: "unsure"; at: number; target: CommentTarget; message: string } | { kind: "sent"; at: number; target: CommentTarget; posted: PostedComment };
+
+/**
+ *  What a comment is about, as it read when the comment was begun: a later pre-review may
+ *  not have the finding.
+ */
+export type CommentSubject = { kind: "finding"; finding: Finding } | 
+/**  A question about the change and its answer. */
+{ kind: "question"; thread: ThreadId; place?: CodePlace | null };
+
+/**  Where in the change a comment stands. */
+export type CommentTarget = { kind: "lines"; 
+/**  As the change leaves the file, or as it was named if the change deletes it. */
+path: string; 
+/**  Where the file was before, if the change moves it. */
+old_path?: string | null; first: DiffLine; last: DiffLine } | { kind: "file"; path: string; old_path?: string | null } | 
+/**  The change as a whole. */
+{ kind: "change" };
+
+export type CommentWriting = {
+	/**  Milliseconds since the Unix epoch. */
+	since: number,
+	/**  How the user wants the text changed. Absent: it is the first one. */
+	how?: string | null,
 };
 
 export type CommentsUpdatedNotification = {
@@ -869,6 +919,12 @@ export type DesktopSlot = "views" | "views.foot" | "sidebar" | "thread.tabs" | "
 export type DesktopUpdatedNotification = {
 	subscription: number,
 	settings: DesktopSettings,
+};
+
+/**  A line of a diff: a removed one has only an `old` number, an added one only a `new`. */
+export type DiffLine = {
+	old?: number | null,
+	new?: number | null,
 };
 
 /**  Which side of a diff a line number counts on. */
@@ -1148,6 +1204,8 @@ files?: RestoredFiles | null } |
  *  the user is done with the answer, or the agent was told of a newer commit.
  */
 { type: "review/question"; question: ThreadQuestion } | 
+/**  A comment to the author of the change was begun, or became this. */
+{ type: "review/comment"; comment: ReviewComment } | 
 /**
  *  A pre-review was asked for, went on to its next step, or was taken back before it
  *  began (absent).
@@ -1805,6 +1863,13 @@ export type PluginsUpdatedNotification = {
 	plugins: PluginInfo[],
 };
 
+/**  A comment as the code host has it. */
+export type PostedComment = {
+	/**  In the code host's terms. */
+	id: string,
+	url: string,
+};
+
 export type PrereviewReport = {
 	/**  The commit it is about. */
 	head: string,
@@ -2361,6 +2426,42 @@ export type ReviewClonesResult = {
 	frees: number,
 };
 
+/**  A comment to the author of the change a thread is a review of. */
+export type ReviewComment = {
+	/**  Unique in the review. */
+	id: string,
+	subject: CommentSubject,
+	/**  The user wants it said. One put aside keeps its text, to come back with it. */
+	wanted: boolean,
+	/**  Markdown, as it is sent. Empty until the agent wrote it. */
+	text?: string,
+	/**  The texts it had before, the latest last. */
+	earlier?: string[],
+	/**  The hidden thread whose agent writes it. */
+	writer?: ThreadId | null,
+	/**
+	 *  The agent was asked for a text and has not given one: it is at it, or there is a
+	 *  `problem`. How far it is, and what is in its way, is its thread's to tell.
+	 */
+	writing?: CommentWriting | null,
+	state: CommentState,
+	/**  Why the latest try to write or send it came to nothing. */
+	problem?: CommentProblem | null,
+};
+
+export type ReviewCommentAbout = 
+/**  By `Finding::id`. */
+({ finding: string }) & { question?: never } | 
+/**  The question's thread. */
+({ question: ThreadId }) & { finding?: never };
+
+/**  A comment of a review, by `ReviewComment::id`. */
+export type ReviewCommentRef = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	comment: string,
+};
+
 export type ReviewDeleteQuestionParams = {
 	/**  The question's thread. */
 	thread_id: ThreadId,
@@ -2393,6 +2494,20 @@ export type ReviewDetail = {
 	 *  the only one cloned from over plain http.
 	 */
 	http_server?: string | null,
+};
+
+export type ReviewDraftCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	about: ReviewCommentAbout,
+};
+
+export type ReviewEditCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	comment: string,
+	/**  Markdown. */
+	text: string,
 };
 
 export type ReviewEndPromptParams = {
@@ -2491,6 +2606,24 @@ export type ReviewRepository =
 { kind: "toClone"; dir: string } | 
 /**  The review cannot be started: why, and what to do about it. */
 { kind: "missing"; reason: string };
+
+export type ReviewRewriteCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	comment: string,
+	/**  What the user wants changed, in their words. Absent: what was asked for last. */
+	how?: string | null,
+};
+
+export type ReviewSendCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	comment: string,
+	/**  `ThreadReview::head`. */
+	head: string,
+	text: string,
+	target: CommentTarget,
+};
 
 /**
  *  One server a plugin asked. Its trouble is its own: the others' reviews are listed
@@ -3478,6 +3611,11 @@ export type Thread = {
 	question?: ThreadQuestion | null,
 	/**  What the review's agent found in the change, once it was asked to look. */
 	prereview?: ThreadPrereview | null,
+	/**
+	 *  What the user says to the author of the change under review, sent or not, in the
+	 *  order it was begun.
+	 */
+	review_comments?: ReviewComment[],
 };
 
 /**
@@ -3832,6 +3970,11 @@ export type ThreadQuestion = {
 	place?: CodePlace | null,
 	/**  Asked of what the pre-review found there. The answer belongs to it. */
 	finding?: AskedFinding | null,
+	/**
+	 *  Its agent writes this comment of the review ([`crate::ReviewComment::id`]) rather
+	 *  than answers the user.
+	 */
+	comment?: string | null,
 	/**  The commit the agent was last told is in the directory. */
 	head: string,
 	/**  The user has what they wanted to know. */
@@ -4685,6 +4828,14 @@ export type Methods = {
 	"review.ask": { params: ReviewAskParams; result: ThreadResult },
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },
+	"review.draft_comment": { params: ReviewDraftCommentParams; result: ThreadResult },
+	"review.put_comment_aside": { params: ReviewCommentRef; result: ThreadResult },
+	"review.rewrite_comment": { params: ReviewRewriteCommentParams; result: ThreadResult },
+	"review.stop_comment": { params: ReviewCommentRef; result: ThreadResult },
+	"review.edit_comment": { params: ReviewEditCommentParams; result: ThreadResult },
+	"review.restore_comment": { params: ReviewCommentRef; result: ThreadResult },
+	"review.send_comment": { params: ReviewSendCommentParams; result: ThreadResult },
+	"review.check_comment": { params: ReviewCommentRef; result: ThreadResult },
 	"review.write_prompt": { params: ReviewWritePromptParams; result: ThreadResult },
 	"review.end_prompt": { params: ReviewEndPromptParams; result: Empty },
 	"review.stop_clone": { params: ReviewStopCloneParams; result: ThreadResult },

@@ -12,7 +12,7 @@ Open it with `Ctrl+,` or its button at the foot of the sidebar. Tabs are on the 
 | General | Appearance and behaviour |
 | Notifications | [Notifications on this device](remote-access.md#notifications-on-a-phone); only in a remote browser |
 | Agents | Which agents are offered and what their new threads start with |
-| Reviews | The [permission mode of reviews](reviews.md#what-it-may-do-unasked) |
+| Reviews | The [permission mode of reviews](reviews.md#what-it-may-do-unasked) and the [prompt of the pre-review](reviews.md#what-the-agent-is-asked) |
 | Plugins | Each plugin, its permissions and settings |
 | Layout | [Block layout](#block-layout) |
 | Keyboard | [Vim mode](keyboard.md#vim-mode) and the list of keys |

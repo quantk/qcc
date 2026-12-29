@@ -5,7 +5,9 @@ in full, in a working copy of its own. The list comes from plugins that serve a 
 bundled one is [`gitlab`](gitlab.md#the-list-of-reviews). The icon is above the threads, and its
 number counts the reviews where the next move is yours.
 
-Reading costs nothing: no agent runs until you [ask something](#asking-about-the-change).
+An agent can look through the change [before you do](#pre-review) and answer your
+[questions](#asking-about-the-change) as you read. It runs only when you ask for one of these: the
+list, the preview and new commits cost nothing.
 
 ## The list
 
@@ -29,9 +31,15 @@ says so above the list and does not hide the others; what it said last stays.
 
 ## Starting a review
 
-**Start review** finds the repository among the folders of your projects by their git remotes,
-fetches the commits and makes a thread with a [worktree](projects-and-worktrees.md#worktree) that
-holds the change. It works for changes from forks too.
+Two buttons under the preview open the change:
+
+- **Start review** opens it and starts the [pre-review](#pre-review). The agent, model and effort for
+  it stand beside the button; it is the same choice as in the header of a review.
+- **Open without pre-review** only opens it. No agent runs.
+
+qcc finds the repository among the folders of your projects by their git remotes, fetches the commits
+and makes a thread with a [worktree](projects-and-worktrees.md#worktree) that holds the change. It
+works for changes from forks too.
 
 - Your checkout stays as it is: its files, branch, uncommitted work, local and remote-tracking
   branches. The commits are kept under `refs/qcc/reviews/` until the thread is archived.
@@ -46,6 +54,74 @@ holds the change. It works for changes from forks too.
 The thread is a usual one: it has the mark `review` in the sidebar, belongs to the project, and is
 archived from its [menu](desktop.md#thread-menu), which deletes the worktree.
 
+## Pre-review
+
+The agent reads the whole change before you do and says what to look at. **Pre-review** is the first
+item over the tree of files, and a review started with one opens there. While the agent works you see
+what it is doing and can stop it, read the diff and ask questions: they do not wait for it.
+
+The result has:
+
+- **What it does**, and what it touches, files the change leaves alone included;
+- **Look at these**: the findings, the most serious first. Each has a severity (high, medium, low), a
+  kind (bug, architecture, tests, security, question…), its lines, and whether the agent saw it in the
+  code or guesses;
+- what **looked fine** and what was **not checked**. If there are no findings, the page says so, and
+  how far the agent looked.
+
+With a finding you can:
+
+- **Open** it in the code. There each one is a line under the lines it is about; the arrow unfolds it;
+- **Ask** about it. The agent is told which finding you mean, and the answer stays under it;
+- **dismiss** it (the cross). It goes from the code and moves to the end of the page, where **Bring
+  back** returns it.
+
+A file in the tree has the mark of its most serious finding. **Hide findings** in the header clears
+the code and the tree of them, to read with your own eyes first; it is remembered for the review.
+Nothing of this is sent to the author.
+
+A finding about lines that are not there is kept, without a place in the code, and says which lines the
+agent named. One about a file the change does not edit opens that file. Both are only on the
+Pre-review page, with the questions about them.
+
+**Run again** replaces the result with a new one. What you dismissed stays dismissed if the agent
+finds it again: it is told what was found before, and qcc compares the lines, the kind and the words
+of the title. A finding told quite differently may still come back. The result before stays until the
+new one is there, also if the new run fails. After an [update](#new-commits) nothing runs by itself:
+the page says which commit the result is about.
+
+If the run failed, was stopped or hit a usage limit, the page says so and lets you run it again; when
+[continuing after a limit](context-and-limits.md#resuming-after-a-limit) is on, it goes on by itself.
+If the agent did not answer in the form qcc reads, you see its answer as it is, with **Ask for the
+report again**: the agent writes the same findings down anew, without reading the change a second
+time.
+
+The result, what you dismissed and whether findings are hidden are kept with the review: they outlive a
+restart and are archived with it.
+
+### What the agent is asked
+
+The prompt is in Settings → **Reviews**, one for all agents, and holds from the next run on. **Default**
+brings back the text qcc comes with, and an empty prompt means that text. From the command line:
+
+```sh
+qcc settings reviews --prompt "Look for races and leaks first."
+qcc settings reviews --prompt-file review-prompt.md     # `--prompt -` reads stdin
+qcc settings reviews --prompt default
+```
+
+It is your usual agent, with its [skills](skills.md), [MCP servers](mcp.md) and the repository's
+`AGENTS.md`, and it decides itself which skills to use. To have a certain one, name it in the prompt or
+begin the prompt with its `/command`.
+
+qcc adds the rest after your prompt, in the same message, so a command at its start does not lose it:
+what the change is, the word to change nothing and to send nothing, and the form of the answer. A skill
+with a report of its own does not get in the way: the agent is told to put that report into qcc's form.
+
+The run is the first turn of the review's own thread, in the
+[permission mode of reviews](#what-it-may-do-unasked). Later questions are forks of it, so the agent
+knows the change already.
+
 ## Reading the change
 
 The review fills the window. On the left is the tree of changed files: folders fold, the field
@@ -58,7 +134,8 @@ from its target, so what the target got since is not in it. It is the diff of th
 **Viewed** in a file's header folds the file and ticks it in the tree; the bar under the tree counts
 them. The marks are kept with the thread and outlive a restart.
 
-In a narrow window the preview and the tree take turns with what they stand beside.
+In a narrow window the preview and the tree take turns with what they stand beside, and a button over
+the diff goes to the pre-review and back.
 
 ## Asking about the change
 
@@ -67,6 +144,7 @@ Ask an agent about the code where you read it:
 - **Lines**: drag over their numbers, or click one and Shift-click another. Removed lines work too.
 - **A name or a piece of a line**: select its text.
 - **The whole change**: the button in the header.
+- **A finding** of the [pre-review](#pre-review): **Ask** on it, in the code or on its page.
 
 A field opens under the lines. Type a question, or take a ready one (**Explain**, **Who calls
 this?**, **What breaks?**, **How was it before?**). Enter asks, Shift+Enter makes a new line, Esc
@@ -88,8 +166,8 @@ Files with questions have a mark in the tree.
 
 ### Which agent answers
 
-The agent, model and effort are chosen in the review's header and remembered for the next review;
-until you choose, they are what a new thread would start with. Questions asked already stay with the
+The agent, model and effort are chosen in the review's header, or beside **Start review**, and
+remembered for the next review; until you choose, they are what a new thread would start with. Questions asked already stay with the
 agent they were asked.
 
 Every question is a thread of its own, hidden from the list, in the directory of the review. It
@@ -111,8 +189,8 @@ qcc settings reviews --permission-mode ask      # `default` goes back to auto
 ```
 
 It is `auto` until you choose another: the agent's own reviewer decides, and you are not asked. The
-setting holds for new reviews and for every question asked from then on, in reviews started earlier
-too. A question asked before keeps its mode.
+setting holds for every pre-review run and every question asked from then on, in reviews started
+earlier too. A question asked before keeps its mode.
 
 - An agent without the mode gets the nearest stricter one it has: with `auto`, Antigravity and
   DeepSeek Harness run in `accept-edits`, opencode and Cursor in `ask`. The settings and the field you
@@ -133,15 +211,17 @@ the diff is counted from where the branch parts from its target now.
 
 - **Viewed** stays on the files whose changes are the same, even if they moved to other lines, and
   goes from the rest.
-- Questions follow their lines by their text. If the lines are gone, the question is marked
-  **Outdated** and stands at the head of its file, with the code it was about. An answer given before
-  the update names its commit; when you ask further, the agent is told of the new one.
-- While a question is being answered or waits for you, the update is refused: wait, or stop it.
+- Questions and findings follow their lines by their text. If the lines are gone, they are marked
+  **Outdated** and stand at the head of its file, with the code they were about. An answer given
+  before the update names its commit; when you ask further, the agent is told of the new one.
+- While the pre-review runs, or a question is being answered or waits for you, the update is refused: wait, or stop it.
 - If something in the directory is not committed, or commits were made there, it is refused too, and
   nothing is touched. The same if the commits cannot be fetched: the review goes on at the old one.
 
 ## Limits
 
+- The pre-review is an agent's opinion. It misses things, and a finding "seen in code" is so by the
+  agent's own word.
 - Comments are not written from this screen. The review in the
   [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can.
 - A renamed file shows as one deleted and one added.

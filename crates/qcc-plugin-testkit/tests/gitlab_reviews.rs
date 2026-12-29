@@ -443,6 +443,7 @@ fn one_merge_request_with_its_files_and_the_way_to_its_commits() {
     assert_eq!(detail.fetch.head_ref, "refs/merge-requests/128/head");
     assert_eq!(detail.fetch.base_ref, "refs/heads/main");
     assert_eq!(detail.fetch.commit, HEAD);
+    assert_eq!(detail.fetch.rename_similarity, Some(30), "as GitLab finds renames itself");
 
     let error = get(&bench, "https://gitlab.com/a/b!1").unwrap_err();
     assert!(error.contains("No token for gitlab.com"), "{error}");

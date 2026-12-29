@@ -93,6 +93,7 @@ original directory.
 ```sh
 qcc thread spawn --provider claude-code --env git-worktree --prompt '…' --follow
 qcc thread changes <thread-id>     # which files changed relative to the base
+                                   # (R  old -> new: a renamed file, one file as in the app)
 qcc thread diff <thread-id>        # everything as one patch: commits, uncommitted work and new files
 qcc thread diff <thread-id> src/a.rs src/b.rs   # only these files (paths as in thread changes)
 qcc thread diff <thread-id> --uncommitted        # only what is not committed yet
@@ -106,6 +107,8 @@ qcc thread archive <thread-id>     # release the session, delete the worktree, r
                                    # (and the threads started under it; --no-descendants: only this one)
 ```
 
+- `thread diff` is a patch any tool applies: a renamed file is deleted in one place and added in the
+  other there. `thread changes --json` gives such a file as one, with its `old_path`.
 - Directory: `<data>/environments/git-worktree/<thread-id>/<repository-name>`. A thread started
   from a subdirectory works in the same subdirectory of its copy. `--env-dir` and `--branch` put
   the worktree where you say, on a branch you name: see

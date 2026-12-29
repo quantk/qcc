@@ -7855,6 +7855,22 @@ mod reviews {
             git(&author, &["rev-parse", "HEAD"]).trim().to_owned()
         }
 
+        /// The author leaves `src/lib.rs` as it was and gives it another name.
+        fn push_renamed(&self) -> String {
+            let author = self.server.with_file_name("again");
+            let to = author.to_str().unwrap();
+            let server = self.server.to_str().unwrap();
+            git(self.server.parent().unwrap(), &["clone", "--quiet", server, to]);
+            git(&author, &["fetch", "--quiet", "origin", "refs/merge-requests/128/head"]);
+            git(&author, &["checkout", "--quiet", "FETCH_HEAD"]);
+            git(&author, &["checkout", "--quiet", "origin/main", "--", "src/lib.rs"]);
+            git(&author, &["mv", "src/lib.rs", "src/deliver.rs"]);
+            git(&author, &["commit", "--quiet", "--message", "a better name"]);
+            let change = "HEAD:refs/merge-requests/128/head";
+            git(&author, &["push", "--quiet", "origin", change]);
+            git(&author, &["rev-parse", "HEAD"]).trim().to_owned()
+        }
+
         fn state(&self) -> [String; 3] {
             [
                 git(&self.checkout, &["status", "--porcelain", "--branch"]),
@@ -8337,10 +8353,53 @@ mod reviews {
         assert!(all.contains("With backoff") && all.contains(&since), "{all}");
         let new = ask(&daemon, &review, "/notes", place());
         let all = answered(&daemon, &new);
-        assert!(all.contains(&format!("git diff {} {head}", base.trim())), "{all}");
+        assert!(all.contains(&format!("git diff -M {} {head}", base.trim())), "{all}");
         assert!(!all.contains(&since), "a new question knows no other commit: {all}");
         assert!(daemon.qcc(&["thread", "archive", &review]).ok);
         assert!(!Path::new(&cwd).exists());
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_renamed_file_is_one_file_of_the_change_with_both_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = opened(dir.path());
+        let asked = ask(&daemon, &review, "why?", place());
+        answered(&daemon, &asked);
+        view(&daemon, &review, "src/lib.rs");
+        view(&daemon, &review, "src/retry.rs");
+        let head = repositories.push_renamed();
+        gitlab.set("sha", &head);
+        let updated = update(&daemon, &review).unwrap();
+        assert_eq!(updated["viewed"], json!(["src/retry.rs"]));
+
+        let changes = daemon.qcc(&["thread", "changes", &review]);
+        assert!(
+            changes.stdout.contains("R  src/lib.rs -> src/deliver.rs  +0 -0"),
+            "{}",
+            changes.stdout
+        );
+        let files = daemon.qcc(&["thread", "changes", &review, "--json"]).json();
+        let files = files["changes"]["files"].as_array().unwrap().clone();
+        assert_eq!(files.len(), 2, "{files:#?}");
+        assert_eq!(files[0]["old_path"], "src/lib.rs");
+        // Who does not ask for renames gets the change as a patch that applies anywhere.
+        let plain = call(&daemon, "thread.changes", json!({ "thread_id": review })).unwrap();
+        assert_eq!(plain["changes"]["files"].as_array().unwrap().len(), 3, "{plain:#}");
+        let patch = daemon.qcc(&["thread", "diff", &review]).stdout;
+        assert!(patch.contains("deleted file mode") && !patch.contains("rename"), "{patch}");
+        let moved = json!([{ "path": "src/deliver.rs", "old_path": "src/lib.rs" }]);
+        let diff = json!({ "thread_id": review, "paths": ["src/deliver.rs"], "moved": moved });
+        assert_eq!(call(&daemon, "thread.diff", diff).unwrap()["diff"], "");
+
+        assert_eq!(daemon.thread(&asked)["question"]["place"], place());
+        let lines = json!([{ "old": 1, "new": 1, "text": "fn deliver() {}" }]);
+        let place = json!({ "path": "src/deliver.rs", "old_path": "src/lib.rs", "lines": lines });
+        let question = ask(&daemon, &review, "/notes", place.clone());
+        let told = answered(&daemon, &question);
+        assert!(told.contains("R \"src/lib.rs\" -> \"src/deliver.rs\""), "{told}");
+        assert!(told.contains("which the change moved from \"src/lib.rs\""), "{told}");
+        assert_eq!(daemon.thread(&question)["question"]["place"]["old_path"], "src/lib.rs");
         daemon.stop();
     }
 

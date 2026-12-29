@@ -233,6 +233,10 @@ the plugin. Plain `http` is used only for a server named here with `http://`, an
 port: a GitLab on `http://127.0.0.1:8929` has to have that as its `external_url`, or the address it
 tells is refused.
 
+GitLab takes two files for one renamed when they are 30 percent alike, git by itself when they are 50.
+A review follows GitLab. Beyond a thousand files gone and a thousand new, GitLab may still find
+renames that the review [does not look for](side-panel.md#renamed-files).
+
 Each list has the hundred updated last, and **All open** reads at most forty repositories; the screen
 says when something was left out. The lists are kept for a minute, and the discussions of a merge
 request until it is updated, gets new commits, has more comments or resolved discussions than

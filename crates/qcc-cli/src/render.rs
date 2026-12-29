@@ -399,6 +399,7 @@ pub fn changes(changes: &EnvironmentChanges) -> String {
     }
     for file in &changes.files {
         let kind = match file.kind {
+            _ if file.old_path.is_some() => 'R',
             ChangeKind::Added => 'A',
             ChangeKind::Modified => 'M',
             ChangeKind::Deleted => 'D',
@@ -408,7 +409,8 @@ pub fn changes(changes: &EnvironmentChanges) -> String {
             (Some(additions), Some(deletions)) => format!("  +{additions} -{deletions}"),
             _ => String::new(),
         };
-        lines.push(format!("{kind}  {}{stat}", file.path));
+        let from = file.old_path.as_ref().map(|old| format!("{old} -> ")).unwrap_or_default();
+        lines.push(format!("{kind}  {from}{}{stat}", file.path));
     }
     if !changes.revisions.is_empty() {
         lines.push(String::new());

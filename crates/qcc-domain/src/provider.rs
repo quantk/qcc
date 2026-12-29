@@ -351,12 +351,35 @@ pub enum ChangeKind {
 pub struct ChangedFile {
     /// Relative to the root of the environment.
     pub path: String,
+    /// Where a file that moved was; its kind is `Modified` then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
     pub kind: ChangeKind,
-    /// Line counts; absent for binary files and untracked ones.
+    /// Line counts; absent for binary files and untracked ones. Both are 0 for a file that
+    /// only moved, whatever is in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additions: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletions: Option<u32>,
+}
+
+impl ChangedFile {
+    /// It is somewhere else and otherwise as it was.
+    pub fn only_moved(&self) -> bool {
+        self.old_path.is_some() && (self.additions, self.deletions) == (Some(0), Some(0))
+    }
+
+    pub fn moved(&self) -> Option<MovedFile> {
+        let old_path = self.old_path.clone()?;
+        Some(MovedFile { path: self.path.clone(), old_path })
+    }
+}
+
+/// A changed file that is not where it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct MovedFile {
+    pub path: String,
+    pub old_path: String,
 }
 
 /// What a thread changed in its environment.

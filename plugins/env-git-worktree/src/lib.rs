@@ -325,21 +325,26 @@ impl Environment for Worktrees {
 
     fn changes(&mut self, query: EnvironmentQuery) -> Result<Reply<EnvironmentChanges>, String> {
         if query.inspect {
-            let job = jobs::Inspect::new(query.cwd, false, query.paths, query.scope);
+            let job = jobs::Inspect::new(query.cwd, false, query.paths, query.scope)
+                .renames(query.renames);
             return self.begin(query.thread, Job::Inspect(job));
         }
         let record = known(&query.thread)?;
-        self.begin(query.thread, Job::Changes(jobs::Changes::new(record, query.paths, query.scope)))
+        let job = jobs::Changes::new(record, query.paths, query.scope).renames(query.renames);
+        self.begin(query.thread, Job::Changes(job))
     }
 
     fn diff(&mut self, query: EnvironmentQuery) -> Result<Reply<EnvironmentDiff>, String> {
+        let moved = query.moved;
         if query.inspect {
             let job = jobs::Inspect::new(query.cwd, true, query.paths, query.scope)
+                .moved(moved)
                 .whole_files(query.full);
             return self.begin(query.thread, Job::Inspect(job));
         }
         let record = known(&query.thread)?;
-        let job = jobs::Diff::new(record, query.paths, query.scope).whole_files(query.full);
+        let job =
+            jobs::Diff::new(record, query.paths, query.scope).moved(moved).whole_files(query.full);
         self.begin(query.thread, Job::Diff(job))
     }
 

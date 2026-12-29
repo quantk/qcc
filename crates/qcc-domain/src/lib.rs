@@ -67,10 +67,10 @@ pub use project::{
 pub use provider::{
     AgentCommand, AgentFolder, AgentProgram, AgentSkill, ChangeKind, ChangeScope, ChangedFile,
     CommandInfo, CommandParam, DeliverMode, EnvironmentChanges, EnvironmentInfo, ForkSupport,
-    McpServer, McpServerStatus, McpState, McpTransport, ModelInfo, NativeMemory, PermissionMode,
-    ProviderCapabilities, ProviderInfo, Record, Revision, SettingColumn, SettingColumnKind,
-    SettingField, SettingKind, SkillInfo, SkillOrigin, SkillRef, UiPlacement, UiScope, UiViewInfo,
-    plausible_icon, records,
+    McpServer, McpServerStatus, McpState, McpTransport, ModelInfo, MovedFile, NativeMemory,
+    PermissionMode, ProviderCapabilities, ProviderInfo, Record, Revision, SettingColumn,
+    SettingColumnKind, SettingField, SettingKind, SkillInfo, SkillOrigin, SkillRef, UiPlacement,
+    UiScope, UiViewInfo, plausible_icon, records,
 };
 pub use review::{
     AskedFinding, CodePlace, EnvironmentFetch, QuotedLine, ReviewAnswers, ReviewApprovals,

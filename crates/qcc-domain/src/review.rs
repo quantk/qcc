@@ -228,6 +228,10 @@ pub struct EnvironmentFetch {
     pub base_ref: String,
     /// The commit expected at `head_ref`.
     pub commit: String,
+    /// How much alike, in percent, the server wants two files to be to show them as one
+    /// that moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rename_similarity: Option<u32>,
 }
 
 /// A description longer than this is cut: it is kept with the thread, and every
@@ -332,6 +336,10 @@ pub struct QuotedLine {
 pub struct CodePlace {
     /// As `thread.changes` names it.
     pub path: String,
+    /// Where the file was before the change, if the change moves it. Removed lines are
+    /// from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
     /// In the order of the diff, one after another.
     pub lines: Vec<QuotedLine>,
     /// The few lines above and below them in the diff, which tell apart lines that
@@ -348,6 +356,15 @@ pub struct CodePlace {
 impl CodePlace {
     pub const MAX_LINES: usize = 500;
     const MAX_BYTES: usize = 100_000;
+
+    /// Both are in one file, though the change moved it between the two.
+    pub fn same_file(&self, other: &Self) -> bool {
+        let was = |a: &Self, b: &Self| a.old_path.as_ref() == Some(&b.path);
+        self.path == other.path
+            || was(self, other)
+            || was(other, self)
+            || (self.old_path.is_some() && self.old_path == other.old_path)
+    }
 
     /// Why it cannot stand for a place in a change.
     pub fn problem(&self) -> Option<&'static str> {
@@ -406,7 +423,23 @@ mod tests {
 
     fn place(lines: Vec<QuotedLine>) -> CodePlace {
         let (before, after) = (Vec::new(), Vec::new());
-        CodePlace { path: "a.rs".into(), lines, before, after, selected: None }
+        CodePlace { path: "a.rs".into(), old_path: None, lines, before, after, selected: None }
+    }
+
+    #[test]
+    fn a_file_is_the_same_wherever_the_change_moved_it() {
+        let at = |path: &str, old: Option<&str>| CodePlace {
+            path: path.into(),
+            old_path: old.map(str::to_owned),
+            ..place(Vec::new())
+        };
+        let moved = at("new.rs", Some("old.rs"));
+        for same in [&moved, &at("new.rs", None), &at("old.rs", None), &at("x.rs", Some("old.rs"))]
+        {
+            assert!(moved.same_file(same) && same.same_file(&moved), "{same:?}");
+        }
+        assert!(!moved.same_file(&at("other.rs", Some("new.rs.bak"))));
+        assert!(!at("a.rs", None).same_file(&at("b.rs", None)));
     }
 
     #[test]

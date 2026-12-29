@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.27.0;
+package qcc:plugin@0.28.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1241,6 +1241,10 @@ interface types {
     /// The commit expected at `head-ref`. When the ref moved on, an older commit
     /// still there is used; one that is gone fails the request.
     commit: string,
+    /// How much alike, in percent, the server wants a file that is gone and a new one to
+    /// be to show them as one that moved. Followed by `changes`, so that the change reads
+    /// as it does there. Absent: as the environment does it.
+    rename-similarity: option<u32>,
   }
 
   /// How the work of an environment goes back to the directory it was made from.
@@ -1330,6 +1334,17 @@ interface types {
     /// For `diff`: each file whole, its unchanged lines as context around the
     /// changes, instead of a few lines around each change. `changes` ignores it.
     full: bool,
+    /// For `changes`: tell a file that moved as one, with its `old-path`. Otherwise it is
+    /// one deleted and one added.
+    renames: bool,
+    /// For `diff`: those of `paths` that `changes` gave an `old-path`. Each is compared
+    /// with the file it was there, also when that no longer looks like the one it was.
+    moved: list<moved-file>,
+  }
+
+  record moved-file {
+    path: string,
+    old-path: string,
   }
 
   /// Which part of a thread's work `changes` and `diff` tell.
@@ -1404,8 +1419,12 @@ interface types {
   record changed-file {
     /// Relative to the root of the environment.
     path: string,
+    /// Where a file that moved was; its kind is `modified` then. Only told when asked for
+    /// with `renames`.
+    old-path: option<string>,
     kind: change-kind,
-    /// Line counts; absent for binary files and files not yet tracked.
+    /// Line counts; absent for binary files and files not yet tracked. Both are 0 for a
+    /// file that only moved, whatever is in it.
     additions: option<u32>,
     deletions: option<u32>,
   }

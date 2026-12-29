@@ -4,10 +4,10 @@ use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Automation, AutomationId, AutomationRun, AutomationSpec,
     ChangeScope, ChangedFile, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
     EnvironmentInfo, IconColor, InteractionId, InteractionResolution, ItemId, LineComment,
-    LiveOutput, McpTransport, ModelInfo, PermissionMode, Project, ProjectIcon, ProjectId,
-    ProviderId, ProviderInfo, ProviderLimits, ReviewSourceInfo, SecretBackend, SecretInfo,
-    SecretScope, SettingField, Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId,
-    TurnStatus, UiViewInfo, UsageBucket,
+    LiveOutput, McpTransport, ModelInfo, MovedFile, PermissionMode, Project, ProjectIcon,
+    ProjectId, ProviderId, ProviderInfo, ProviderLimits, ReviewSourceInfo, SecretBackend,
+    SecretInfo, SecretScope, SettingField, Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket,
+    TurnId, TurnStatus, UiViewInfo, UsageBucket,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -748,6 +748,9 @@ pub struct ThreadChangesParams {
     /// Which part of the work; all of it when absent.
     #[serde(default, skip_serializing_if = "ChangeScope::is_all")]
     pub scope: ChangeScope,
+    /// Tell a file that moved as one, with its `old_path`, not as one deleted and one added.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub renames: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1037,7 +1040,8 @@ fn is_zero(value: &u32) -> bool {
 
 method!(
     /// Everything a thread changed in its environment, as one unified diff; with
-    /// `paths`, only those files.
+    /// `paths`, only those files. A file that moved is deleted in one place and added in
+    /// the other, unless it is in `moved`.
     ThreadDiff, "thread.diff", ThreadDiffParams => ThreadDiffResult
 );
 
@@ -1049,6 +1053,10 @@ pub struct ThreadDiffParams {
     /// crowded out of a diff cut short by the others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
+    /// Those of `paths` that `thread.changes` gave an `old_path`: each is compared with the
+    /// file that was there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<MovedFile>,
     /// Which part of the work; all of it when absent.
     #[serde(default, skip_serializing_if = "ChangeScope::is_all")]
     pub scope: ChangeScope,

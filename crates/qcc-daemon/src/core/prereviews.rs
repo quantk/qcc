@@ -2,11 +2,10 @@
 //! ends with a report. The report is read once the agent is done, put on the lines of the
 //! change and kept in the journal; the conversation stays for questions to go on from.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use qcc_domain::{
-    ChangeScope, EnvironmentChanges, EventPayload, Finding, InputOrigin, ItemShape,
+    ChangeScope, ChangedFile, EnvironmentChanges, EventPayload, Finding, InputOrigin, ItemShape,
     PrereviewReport, PrereviewRun, PrereviewState, ThreadEvent, ThreadId, ThreadPrereview,
     ThreadState, TurnStatus, UserInput,
 };
@@ -22,7 +21,7 @@ use super::{
     Command, Core, QUERY_TIMEOUT, Responder, call_environment, environment_error, now_ms,
     thread_not_found,
 };
-use crate::prereview::{self, Written};
+use crate::prereview::{self, Changed, Written};
 use crate::review_note;
 
 /// An answer that is no report is kept with the review as it is; one longer than this is
@@ -230,18 +229,26 @@ impl Core {
                 cwd: cwd.clone(),
                 inspect,
                 scope: scope.clone(),
+                renames: true,
             };
             let changes = match ask(changes).await? {
                 Outcome::EnvironmentChanges(changes) => changes,
                 other => return Err(wrong(other)),
             };
+            // One that only moved has no diff.
+            let named = changes.files.iter().filter(|file| !file.only_moved()).filter(|file| {
+                whole.contains(&file.path)
+                    || file.old_path.as_ref().is_some_and(|old| whole.contains(old))
+            });
+            let named: Vec<&ChangedFile> = named.collect();
             // No paths would be all of them.
-            let there = |path: &String| changes.files.iter().any(|file| &file.path == path);
-            let paths: Vec<String> = whole.into_iter().filter(there).collect();
-            if paths.is_empty() {
+            if named.is_empty() {
                 return Ok((changes, String::new()));
             }
-            let diff = EnvironmentRequest::Diff { thread, cwd, inspect, paths, scope, full: true };
+            let paths = named.iter().map(|file| file.path.clone()).collect();
+            let moved = named.iter().filter_map(|file| file.moved()).collect();
+            let full = true;
+            let diff = EnvironmentRequest::Diff { thread, cwd, inspect, paths, moved, scope, full };
             match ask(diff).await? {
                 Outcome::EnvironmentDiff { diff, .. } => Ok((changes, diff)),
                 other => Err(wrong(other)),
@@ -349,13 +356,11 @@ impl Core {
         let (id, commands) = (id.clone(), self.commands.clone());
         tokio::spawn(async move {
             let (changed, diff) = match change.await {
-                Ok((changes, diff)) => {
-                    (changes.files.into_iter().map(|file| file.path).collect(), diff)
-                }
+                Ok((changes, diff)) => (Changed::of(changes.files), diff),
                 // The findings are worth more than their places.
                 Err(error) => {
                     tracing::warn!(thread = %id, error = error.message, "no lines for a pre-review");
-                    (named.into_iter().collect::<HashSet<String>>(), String::new())
+                    (Changed::named(named), String::new())
                 }
             };
             let settled = tokio::task::spawn_blocking(move || {

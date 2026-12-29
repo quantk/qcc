@@ -1104,8 +1104,11 @@ pub(crate) async fn run(
         }
 
         ThreadCommand::Changes { thread, scope } => {
-            let params =
-                ThreadChangesParams { thread_id: ThreadId::new(thread), scope: scope.scope() };
+            let params = ThreadChangesParams {
+                thread_id: ThreadId::new(thread),
+                scope: scope.scope(),
+                renames: true,
+            };
             let result = client.call::<ThreadChanges>(params).await?;
             if json {
                 print_json(&result)?;
@@ -1211,6 +1214,7 @@ pub(crate) async fn run(
             let params = ThreadDiffParams {
                 thread_id: ThreadId::new(thread),
                 paths,
+                moved: Vec::new(),
                 scope: scope.scope(),
                 full,
             };

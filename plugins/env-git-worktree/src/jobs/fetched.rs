@@ -2,11 +2,11 @@
 //! checkout it is made from keeps its files, its branches and its remote-tracking refs.
 
 use qcc_domain::remote;
-use qcc_plugin_sdk::types::EnvironmentFetch;
+use qcc_plugin_sdk::types::{EnvironmentFetch, MovedFile};
 
 use super::{
-    Answer, Cmd, Exit, GIT_TIMEOUT_MS, OUTPUT_LIMIT, Record, Step, allow_bare, git, git_worktree,
-    join,
+    Answer, Cmd, Exit, FILES_LIMIT, GIT_TIMEOUT_MS, OUTPUT_LIMIT, RENAME_LIMIT, RENAMES_TIMEOUT_MS,
+    Record, SIMILARITY, Step, allow_bare, git, git_worktree, join, parse_moved, renames_arg,
 };
 
 /// A large repository over a slow line.
@@ -25,6 +25,8 @@ mod tag {
     pub const UNDO_REFS: u32 = 5;
     pub const MOVE: u32 = 6;
     pub const BARE: u32 = 7;
+    pub const MOVED_BEFORE: u32 = 8;
+    pub const MOVED_NOW: u32 = 9;
 }
 
 /// Gets the two refs under names of the thread's own, checks that the commit asked for
@@ -65,8 +67,9 @@ echo "base=$start"
 /// it would be lost, and prints NUL-separated the files whose changes read the same as
 /// before. The commits it held keep a ref: an agent told of them may ask what changed since.
 /// `$1` checkout, `$2` worktree, `$3` prefix of the thread's refs, `$4` and `$5` the base
-/// and the commit until now, `$6` and `$7` the new ones, then the files. A refusal of
-/// its own exits with 3.
+/// and the commit until now, `$6` and `$7` the new ones, then the files, each as three: its
+/// path and the ones it moved from in the change until now and in the new one, empty where
+/// it did not. A refusal of its own exits with 3.
 ///
 /// `head` is moved before the files, so that whenever this is cut short, `HEAD` is one of
 /// the commits it takes for its own.
@@ -96,15 +99,22 @@ fi
 # The changes of a file without what moving them along changes: line numbers and the
 # names of its versions. `--binary` has the content of binary files in it.
 changes() {
-  git -C "$top" --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --no-renames --binary     "$1" "$2" -- "$3" | sed -e '/^index /d' -e 's/^@@ .*/@@/' | git -C "$top" hash-object --stdin
+  if [ -z "$4" ]; then
+    git -C "$top" --literal-pathspecs diff --no-ext-diff --no-textconv --no-color --no-renames \
+      --binary "$1" "$2" -- "$3"
+  else
+    printf 'from %s\n' "$4"
+    git -C "$top" diff --no-ext-diff --no-textconv --no-color --binary "$1:$4" "$2:$3"
+  fi | sed -e '/^index /d' -e 's/^@@ .*/@@/' | git -C "$top" hash-object --stdin
 }
 nothing=$(git -C "$top" hash-object --stdin </dev/null)
 same=()
-for path in "$@"; do
-  now=$(changes "$new_base" "$new_commit" "$path")
-  if [ "$now" != "$nothing" ] && [ "$now" = "$(changes "$base" "$commit" "$path")" ]; then
-    same+=("$path")
+while [ $# -gt 0 ]; do
+  now=$(changes "$new_base" "$new_commit" "$1" "$3")
+  if [ "$now" != "$nothing" ] && [ "$now" = "$(changes "$base" "$commit" "$1" "$2")" ]; then
+    same+=("$1")
   fi
+  shift 3
 done
 git -C "$top" update-ref "$refs/head" "$new_commit"
 if ! git -C "$tree" -c core.hooksPath=/dev/null checkout --quiet --detach --no-overwrite-ignore   --no-recurse-submodules "$new_commit"; then
@@ -267,6 +277,7 @@ impl Fetched {
             named: false,
             reused: false,
             fetched: Some(fetch.commit.clone()),
+            similarity: fetch.rename_similarity,
         };
         Self { thread, source, root, fetch, record, failure: None }
     }
@@ -345,6 +356,11 @@ pub struct Update {
     paths: Vec<String>,
     /// The commit and the base the worktree had.
     before: (String, String),
+    similarity: u32,
+    /// Commands that look for renames and are not done.
+    asked: u8,
+    /// The files that moved, in the change until now and in the new one.
+    moved: [Option<Vec<MovedFile>>; 2],
 }
 
 impl Update {
@@ -358,7 +374,42 @@ impl Update {
             return Err("only a change that was fetched to be read can be updated".into());
         };
         let before = (commit, record.base.clone());
-        Ok(Self { thread, record, fetch, paths, before })
+        let similarity = fetch.rename_similarity.unwrap_or(SIMILARITY);
+        let moved = [None, None];
+        Ok(Self { thread, record, fetch, paths, before, similarity, asked: 2, moved })
+    }
+
+    fn find_moved(&self, tag: u32, base: &str, commit: &str) -> Cmd {
+        let renames = renames_arg(Some(self.similarity));
+        let args = ["diff", &renames, RENAME_LIMIT, "--raw", "-z", "--diff-filter=R", base, commit];
+        let mut cmd = allow_bare(git(tag, &self.record.toplevel, &args));
+        (cmd.limit, cmd.timeout_ms) = (FILES_LIMIT, RENAMES_TIMEOUT_MS);
+        cmd
+    }
+
+    fn move_on(&self) -> Cmd {
+        let refs = refs_of(&self.thread);
+        let Record { toplevel, worktree, base, .. } = &self.record;
+        let (old_commit, old_base) = &self.before;
+        let mut args: Vec<&str> =
+            vec![toplevel, worktree, &refs, old_base, old_commit, base, &self.fetch.commit];
+        let from = |moved: &'_ Option<Vec<MovedFile>>, path: &str| -> String {
+            let moved = moved.iter().flatten().find(|file| file.path == path);
+            moved.map(|file| file.old_path.clone()).unwrap_or_default()
+        };
+        let known = self.moved.iter().all(Option::is_some);
+        let files: Vec<[String; 3]> = self
+            .paths
+            .iter()
+            .map(|path| {
+                // One change with its renames and one without do not compare.
+                let [before, now] = [0, 1]
+                    .map(|at| if known { from(&self.moved[at], path) } else { String::new() });
+                [path.clone(), before, now]
+            })
+            .collect();
+        args.extend(files.iter().flatten().map(String::as_str));
+        bash(tag::MOVE, MOVE_SCRIPT, &args, GIT_TIMEOUT_MS)
     }
 
     pub(super) fn start(&mut self) -> Step {
@@ -375,17 +426,35 @@ impl Update {
                 let next = format!("{refs}/next");
                 get_commits(&exit, &self.record.toplevel, &self.fetch, &next)
             }
-            tag::FETCH => fetched_base(&exit).map(|base| {
-                self.record.base = base;
-                self.record.fetched = Some(self.fetch.commit.clone());
-                let Record { toplevel, worktree, base, .. } = &self.record;
-                let (old_commit, old_base) = &self.before;
-                let mut args =
-                    vec![toplevel, worktree, &refs, old_base, old_commit, base, &self.fetch.commit];
-                args.extend(&self.paths);
-                let args: Vec<&str> = args.into_iter().map(String::as_str).collect();
-                bash(tag::MOVE, MOVE_SCRIPT, &args, GIT_TIMEOUT_MS)
-            }),
+            tag::FETCH => match fetched_base(&exit) {
+                Ok(base) => {
+                    self.record.base = base;
+                    self.record.fetched = Some(self.fetch.commit.clone());
+                    self.record.similarity = self.fetch.rename_similarity;
+                    if self.paths.is_empty() {
+                        return Step::Run(vec![self.move_on()]);
+                    }
+                    let (old_commit, old_base) = &self.before;
+                    return Step::Run(vec![
+                        self.find_moved(tag::MOVED_BEFORE, old_base, old_commit),
+                        self.find_moved(tag::MOVED_NOW, &self.record.base, &self.fetch.commit),
+                    ]);
+                }
+                Err(error) => Err(error),
+            },
+            tag::MOVED_BEFORE | tag::MOVED_NOW => {
+                let found = if exit.ok() && !exit.truncated {
+                    Some(parse_moved(&exit.stdout))
+                } else {
+                    None
+                };
+                self.moved[usize::from(tag == tag::MOVED_NOW)] = found;
+                self.asked -= 1;
+                if self.asked > 0 {
+                    return Step::Wait;
+                }
+                Ok(self.move_on())
+            }
             _ if exit.ok() => {
                 let unchanged = super::nul_separated(&exit.stdout);
                 return Step::Finish(Ok(Answer::Updated {
@@ -404,6 +473,7 @@ impl Update {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
 
@@ -497,6 +567,7 @@ echo "$head $start"
                 head_ref: "refs/merge-requests/7/head".into(),
                 base_ref: "refs/heads/main".into(),
                 commit: self.head.clone(),
+                rename_similarity: None,
             }
         }
 
@@ -548,15 +619,15 @@ echo "$head $start"
         execute: impl Fn(&Cmd) -> Exit,
     ) -> Result<Answer, String> {
         let mut step = job.start();
+        let mut running = VecDeque::new();
         loop {
             match step {
-                Step::Run(commands) => {
-                    let [cmd] = commands.as_slice() else { panic!("one at a time: {commands:?}") };
-                    step = job.on_exit(cmd.tag, execute(cmd));
-                }
+                Step::Run(commands) => running.extend(commands),
                 Step::Finish(answer) => return answer,
-                other => panic!("stuck at {other:?}"),
+                Step::Wait => {}
             }
+            let cmd = running.pop_front().expect("something to wait for");
+            step = job.on_exit(cmd.tag, execute(&cmd));
         }
     }
 
@@ -740,6 +811,64 @@ echo "$first $base $(git rev-parse HEAD)"
         assert!(pushed.update(pushed.next.clone()).is_ok());
         drive(Job::Remove(Remove::new("thr_1".into(), record, false))).unwrap();
         assert_eq!(sh(&scratch.app(), "git for-each-ref refs/qcc"), "");
+    }
+
+    /// The author renames files as well: `kept` the same way as before, `again` to a third
+    /// name, `first` only now, and `edited` with another edit.
+    const PUSH_MOVED: &str = r#"
+set -euo pipefail
+cd author
+git checkout --quiet --detach main
+for name in kept again first edited; do seq -f "$name %g" 20 >$name.txt; done
+git add .; git commit --quiet -m files; git push --quiet origin HEAD:main; start=$(git rev-parse HEAD)
+mkdir "to here"; git mv kept.txt "to here/kept.txt"; echo more >>"to here/kept.txt"
+git mv again.txt second.txt; echo more >>second.txt; echo more >>first.txt
+git mv edited.txt changed.txt; echo more >>changed.txt
+git commit --quiet -am first; git push --quiet --force origin HEAD:refs/merge-requests/7/head
+first=$(git rev-parse HEAD)
+git checkout --quiet --detach "$start"
+{ echo 'a line of the target'; cat kept.txt; } >m; mv m kept.txt
+git commit --quiet -am target; git push --quiet origin HEAD:main
+mkdir -p "to here"; git mv kept.txt "to here/kept.txt"; echo more >>"to here/kept.txt"
+git mv again.txt third.txt; echo more >>third.txt; git mv first.txt moved.txt; echo more >>moved.txt
+git mv edited.txt changed.txt; echo another >>changed.txt
+git commit --quiet -am second
+echo "$first $(git rev-parse HEAD)"
+"#;
+
+    #[test]
+    fn a_file_renamed_as_it_was_before_is_still_the_same_after_an_update() {
+        let mut scratch = scratch("moved");
+        let out = sh(&scratch.dir, PUSH_MOVED);
+        let (first, second) = out.trim().split_once(' ').unwrap();
+        scratch.head = first.into();
+        let record = scratch.open(&scratch.app(), scratch.fetch()).unwrap();
+        let push = "cd author; git push --quiet --force origin HEAD:refs/merge-requests/7/head";
+        sh(&scratch.dir, push);
+        let next = EnvironmentFetch { commit: second.into(), ..scratch.fetch() };
+        let viewed = ["to here/kept.txt", "second.txt", "first.txt", "changed.txt"];
+        let viewed = viewed.map(str::to_owned).to_vec();
+        let update = Update::new("thr_1".into(), record, next, viewed).unwrap();
+        let Ok(Answer::Updated { unchanged, .. }) = drive(Job::Update(update)) else {
+            panic!("not updated")
+        };
+        assert_eq!(unchanged, ["to here/kept.txt"]);
+    }
+
+    #[test]
+    fn an_update_that_cannot_look_for_renames_goes_on_without() {
+        let pushed = pushed("unsearched");
+        let slow = |cmd: &Cmd| match cmd.tag {
+            tag::MOVED_NOW => Exit { timed_out: true, ..Exit::default() },
+            _ => execute(cmd),
+        };
+        let paths = vec!["again.txt".to_owned(), "same.txt".to_owned()];
+        let update =
+            Update::new("thr_1".into(), pushed.record.clone(), pushed.next.clone(), paths).unwrap();
+        let Ok(Answer::Updated { unchanged, .. }) = drive_with(Job::Update(update), slow) else {
+            panic!("not updated")
+        };
+        assert_eq!(unchanged, ["same.txt"]);
     }
 
     #[test]

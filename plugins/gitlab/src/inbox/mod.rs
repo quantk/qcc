@@ -33,6 +33,8 @@ const REQUEST_TIMEOUT_MS: u64 = 20_000;
 const DEADLINE_MS: u64 = 45_000;
 /// An answer this fresh is given again without asking the servers.
 const FRESH: Duration = Duration::from_secs(60);
+/// Gitaly runs `git diff --find-renames=30%`, where git itself takes 50%.
+const RENAME_SIMILARITY: u32 = 30;
 /// Repositories whose open merge requests are listed at once.
 const MAX_REPOSITORIES: usize = 40;
 
@@ -1062,6 +1064,7 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
             head_ref: format!("refs/merge-requests/{}/head", request.iid),
             base_ref: format!("refs/heads/{}", request.target_branch),
             commit: head,
+            rename_similarity: Some(RENAME_SIMILARITY),
         },
         addresses,
         http_server: http_server(&server.instance),

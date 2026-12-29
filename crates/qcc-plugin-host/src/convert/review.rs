@@ -127,6 +127,7 @@ pub(super) fn detail(detail: wit::ReviewDetail) -> ReviewDetail {
             head_ref: detail.fetch.head_ref,
             base_ref: detail.fetch.base_ref,
             commit: detail.fetch.commit,
+            rename_similarity: detail.fetch.rename_similarity,
         },
         addresses: detail.addresses,
         http_server: detail.http_server,
@@ -139,5 +140,6 @@ pub(super) fn fetch_to_wit(fetch: EnvironmentFetch) -> wit::EnvironmentFetch {
         head_ref: fetch.head_ref,
         base_ref: fetch.base_ref,
         commit: fetch.commit,
+        rename_similarity: fetch.rename_similarity,
     }
 }

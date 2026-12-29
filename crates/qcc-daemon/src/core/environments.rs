@@ -1,5 +1,5 @@
 use qcc_domain::{
-    ChangeScope, EnvironmentState, EventPayload, ThreadEnvironment, ThreadId, UserInput,
+    ChangeScope, EnvironmentState, EventPayload, MovedFile, ThreadEnvironment, ThreadId, UserInput,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome, PluginError, PluginHandle};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -9,6 +9,19 @@ use super::{
     Command, Core, PREPARE_TIMEOUT, QUERY_TIMEOUT, REMOVE_TIMEOUT, Responder, call_environment,
     environment_error, now_ms, thread_not_found,
 };
+
+/// What to tell of a thread's changes.
+pub(super) enum Query {
+    /// `renames`: a file that moved is one file.
+    Files { renames: bool },
+    /// Of `paths`, all when empty.
+    Diff { paths: Vec<String>, moved: Vec<MovedFile>, full: bool },
+}
+
+impl Query {
+    /// The whole work as one patch, for whoever knows of no renames.
+    pub(super) const PATCH: Self = Self::Diff { paths: Vec::new(), moved: Vec::new(), full: false };
+}
 
 impl Core {
     /// Check what a request says about where an environment works. Only an
@@ -227,14 +240,13 @@ impl Core {
         Ok((plugin.clone(), info.id.clone(), thread.cwd.clone(), true))
     }
 
-    /// `thread.changes`, or with `diff` (the paths to diff, all when empty, and
-    /// whether whole files) `thread.diff`, of the part of the work `scope` names:
-    /// answered by an environment plugin, off the core task.
+    /// `thread.changes` or `thread.diff` of the part of the work `scope` names: answered
+    /// by an environment plugin, off the core task.
     pub(super) fn environment_query(
         &mut self,
         id: &ThreadId,
         scope: ChangeScope,
-        diff: Option<(Vec<String>, bool)>,
+        of: Query,
         responder: Responder,
     ) {
         let (plugin, environment, cwd, inspect) = match self.changes_source(id) {
@@ -242,11 +254,13 @@ impl Core {
             Err(error) => return responder.reply::<Empty>(Err(error)),
         };
         let thread = id.clone();
-        let request = match diff {
-            Some((paths, full)) => {
-                EnvironmentRequest::Diff { thread, cwd, inspect, paths, scope, full }
+        let request = match of {
+            Query::Diff { paths, moved, full } => {
+                EnvironmentRequest::Diff { thread, cwd, inspect, paths, moved, scope, full }
             }
-            None => EnvironmentRequest::Changes { thread, cwd, inspect, scope },
+            Query::Files { renames } => {
+                EnvironmentRequest::Changes { thread, cwd, inspect, scope, renames }
+            }
         };
         tokio::spawn(async move {
             match call_environment(plugin, environment, request, QUERY_TIMEOUT).await {

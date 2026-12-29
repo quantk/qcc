@@ -4,10 +4,12 @@
 mod place;
 mod report;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use qcc_domain::{CodePlace, Finding, PrereviewReport, QuotedLine, Severity, Touched};
+use qcc_domain::{
+    ChangeKind, ChangedFile, CodePlace, Finding, PrereviewReport, QuotedLine, Severity, Touched,
+};
 
 pub(crate) use report::{FENCE, Written, read};
 
@@ -18,14 +20,45 @@ pub(crate) struct Read<'a> {
     /// The directory with the change.
     pub root: &'a Path,
     pub head: String,
-    /// The files the change edits, as `thread.changes` names them.
-    pub changed: &'a HashSet<String>,
+    pub changed: &'a Changed,
     /// Whole files of the change with a finding in them, as a diff.
     pub diff: &'a str,
     pub earlier: &'a [Finding],
     /// `PrereviewRun::number`.
     pub run: u32,
     pub now: u64,
+}
+
+/// The files the change edits, as `thread.changes` names them.
+#[derive(Default)]
+pub(crate) struct Changed {
+    files: HashMap<String, ChangedFile>,
+    /// Where a file was that moved, to where it is.
+    moved: HashMap<String, String>,
+}
+
+impl Changed {
+    pub fn of(files: Vec<ChangedFile>) -> Self {
+        let moved = files.iter().filter_map(ChangedFile::moved);
+        let moved = moved.map(|file| (file.old_path, file.path)).collect();
+        Self { files: files.into_iter().map(|file| (file.path.clone(), file)).collect(), moved }
+    }
+
+    /// Only their names are known.
+    pub fn named(paths: Vec<String>) -> Self {
+        let file = |path| ChangedFile {
+            path,
+            old_path: None,
+            kind: ChangeKind::Modified,
+            additions: None,
+            deletions: None,
+        };
+        Self::of(paths.into_iter().map(file).collect())
+    }
+
+    fn contains(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
 }
 
 /// The files the report has findings in, by every name they may have in the change.
@@ -44,15 +77,23 @@ fn bare(path: &str) -> Option<&str> {
     path.strip_prefix("a/").or(path.strip_prefix("b/"))
 }
 
+struct Known {
+    path: String,
+    /// Named by where the file was before the change.
+    before: bool,
+}
+
 /// The file an agent means by `name`.
-fn known_path(name: &str, root: &Path, changed: &HashSet<String>) -> Option<String> {
+fn known_path(name: &str, root: &Path, changed: &Changed) -> Option<Known> {
     let path = place::relative(root, name)?;
-    let there = |path: &str| changed.contains(path) || place::is_file(root, path);
-    if there(&path) {
-        return Some(path);
-    }
-    let bare = bare(&path)?;
-    there(bare).then(|| bare.to_owned())
+    let known = |path: &str| {
+        if changed.contains(path) || place::is_file(root, path) {
+            return Some(Known { path: path.to_owned(), before: false });
+        }
+        let now = changed.moved.get(path)?;
+        Some(Known { path: now.clone(), before: true })
+    };
+    known(&path).or_else(|| known(bare(&path)?))
 }
 
 pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
@@ -62,15 +103,19 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
     let mut next = 0;
     let mut findings = Vec::new();
     for finding in written.findings {
-        let path = finding.file.as_deref().and_then(|name| known_path(name, root, changed));
-        let outside = path.as_ref().is_some_and(|path| !changed.contains(path));
-        let place = path.as_ref().zip(finding.lines).and_then(|(path, lines)| {
-            if outside {
-                place::place(path, &place::lines_of_file(root, path)?, lines, false)
-            } else {
-                in_diff(path, files.get(path)?, lines, finding.before)
-            }
-        });
+        let known = finding.file.as_deref().and_then(|name| known_path(name, root, changed));
+        let outside = known.as_ref().is_some_and(|known| !changed.contains(&known.path));
+        let place =
+            known.as_ref().zip(finding.lines).and_then(|(Known { path, before }, lines)| {
+                let file = changed.files.get(path);
+                // The diff has no lines of a file the change leaves alone or only moves.
+                let place = if file.is_none_or(ChangedFile::only_moved) {
+                    place::place(path, &place::lines_of_file(root, path)?, lines, false)
+                } else {
+                    in_diff(path, files.get(path)?, lines, finding.before || *before)
+                };
+                Some(CodePlace { old_path: file.and_then(|file| file.old_path.clone()), ..place? })
+            });
         let mut settled = Finding {
             id: String::new(),
             outside: outside && place.is_some(),
@@ -96,9 +141,9 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
     let touches = written.touches.into_iter().map(|(name, what)| {
         let known = known_path(&name, root, changed);
         Touched {
-            changed: known.as_ref().is_some_and(|path| changed.contains(path)),
+            changed: known.as_ref().is_some_and(|known| changed.contains(&known.path)),
             found: known.is_some(),
-            path: known.unwrap_or(name),
+            path: known.map_or(name, |known| known.path),
             what,
         }
     });
@@ -133,15 +178,14 @@ fn same(
         let elsewhere = finding.place.as_ref().zip(known.place.as_ref());
         // A finding put aside by mistake is never seen again, so a claim that cannot be
         // right is not believed.
-        written.same_as.as_ref() == Some(&known.id)
-            && elsewhere.is_none_or(|(a, b)| a.path == b.path)
+        written.same_as.as_ref() == Some(&known.id) && elsewhere.is_none_or(|(a, b)| a.same_file(b))
     });
     let alike = || {
         free().find(|known| {
             let words = likeness(&finding.title, &known.title);
             match (&finding.place, &known.place) {
                 (Some(now), Some(then)) => {
-                    now.path == then.path
+                    now.same_file(then)
                         && overlap(now, then)
                         && (words >= 0.5 || (words >= 0.25 && finding.kind == known.kind))
                 }
@@ -205,7 +249,7 @@ diff --git a/src/a.rs b/src/a.rs
 
     struct Change {
         dir: tempfile::TempDir,
-        changed: HashSet<String>,
+        changed: Changed,
     }
 
     impl Change {
@@ -214,7 +258,7 @@ diff --git a/src/a.rs b/src/a.rs
             std::fs::create_dir_all(dir.path().join("src")).unwrap();
             std::fs::write(dir.path().join("src/a.rs"), "fn get() {\n    refresh();\n}\n").unwrap();
             std::fs::write(dir.path().join("src/user.rs"), "a::get();\n").unwrap();
-            Self { dir, changed: HashSet::from(["src/a.rs".to_owned()]) }
+            Self { dir, changed: Changed::named(vec!["src/a.rs".into()]) }
         }
 
         fn settled(&self, findings: &str, run: u32, earlier: &[Finding]) -> Vec<Finding> {
@@ -263,6 +307,70 @@ diff --git a/src/a.rs b/src/a.rs
             texts,
             [("1-3", "a::get();", true), ("1-2", "lock();", false), ("1-1", "refresh();", false)]
         );
+    }
+
+    fn moved(old_path: &str, path: &str, lines: u32) -> ChangedFile {
+        ChangedFile {
+            path: path.into(),
+            old_path: Some(old_path.into()),
+            kind: ChangeKind::Modified,
+            additions: Some(lines),
+            deletions: Some(lines),
+        }
+    }
+
+    #[test]
+    fn a_finding_may_name_a_moved_file_by_either_path() {
+        let mut change = Change::new();
+        change.changed = Changed::of(vec![moved("lib/get.rs", "src/a.rs", 1)]);
+        let found = change.settled(
+            &[finding("Gone", "a/lib/get.rs", 2, ""), finding("Slow", "src/a.rs", 2, "")].join(","),
+            1,
+            &[],
+        );
+        let places: Vec<_> = found
+            .iter()
+            .map(|found| found.place.as_ref().unwrap())
+            .map(|at| (at.path.as_str(), at.old_path.as_deref(), at.lines[0].text.trim()))
+            .collect();
+        // What is said of the old name is about the file as it was.
+        assert_eq!(
+            places,
+            [
+                ("src/a.rs", Some("lib/get.rs"), "lock();"),
+                ("src/a.rs", Some("lib/get.rs"), "refresh();"),
+            ]
+        );
+        assert!(found.iter().all(|finding| !finding.outside));
+    }
+
+    #[test]
+    fn a_finding_in_a_file_that_only_moved_is_on_its_own_lines() {
+        let mut change = Change::new();
+        change.changed = Changed::of(vec![moved("lib/user.rs", "src/user.rs", 0)]);
+        for name in ["lib/user.rs", "src/user.rs"] {
+            let found = &change.settled(&finding("Racy", name, 1, ""), 1, &[])[0];
+            let place = found.place.as_ref().unwrap();
+            assert_eq!(place.path, "src/user.rs", "{name}");
+            assert_eq!(place.old_path.as_deref(), Some("lib/user.rs"), "{name}");
+            assert_eq!(place.lines[0].text, "a::get();", "{name}");
+            assert!(!found.outside, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_finding_is_the_same_after_its_file_moved() {
+        let mut change = Change::new();
+        change.changed = Changed::named(vec!["lib/get.rs".into()]);
+        std::fs::create_dir_all(change.dir.path().join("lib")).unwrap();
+        let mut first =
+            change.settled(&finding("Threads refresh at once", "src/a.rs", 2, ""), 1, &[]);
+        let place = first[0].place.as_mut().unwrap();
+        place.path = "lib/get.rs".into();
+        change.changed = Changed::of(vec![moved("lib/get.rs", "src/a.rs", 1)]);
+        let again =
+            change.settled(&finding("Threads refresh at once", "src/a.rs", 2, ""), 2, &first);
+        assert_eq!(again[0].id, "1-1");
     }
 
     #[test]

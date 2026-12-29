@@ -135,6 +135,7 @@ impl Core {
             cwd,
             inspect: false,
             scope: ChangeScope::All,
+            renames: true,
         };
         let commands = self.commands.clone();
         tokio::spawn(async move {

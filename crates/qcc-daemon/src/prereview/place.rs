@@ -60,8 +60,45 @@ fn file_name(name: &str) -> Option<String> {
     if name == "/dev/null" {
         return None;
     }
-    let name = name.strip_prefix('"').and_then(|name| name.strip_suffix('"')).unwrap_or(name);
-    Some(name.strip_prefix("a/").or(name.strip_prefix("b/")).unwrap_or(name).to_owned())
+    let name = unquoted(name);
+    Some(name.strip_prefix("a/").or(name.strip_prefix("b/")).unwrap_or(&name).to_owned())
+}
+
+/// Git writes a name with anything but plain ASCII in it as a C string.
+fn unquoted(name: &str) -> String {
+    let Some(inner) = name.strip_prefix('"').and_then(|name| name.strip_suffix('"')) else {
+        return name.to_owned();
+    };
+    let mut bytes = Vec::with_capacity(inner.len());
+    let mut rest = inner.bytes().peekable();
+    while let Some(byte) = rest.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let Some(escaped) = rest.next() else { break };
+        bytes.push(match escaped {
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            b'0'..=b'7' => {
+                let mut value = escaped - b'0';
+                for _ in 0..2 {
+                    let Some(digit) = rest.next_if(|byte| (b'0'..=b'7').contains(byte)) else {
+                        break;
+                    };
+                    value = value.wrapping_mul(8).wrapping_add(digit - b'0');
+                }
+                value
+            }
+            other => other,
+        });
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// `@@ -38,14 +38,14 @@`: where each side starts and how many lines of it follow.
@@ -92,6 +129,7 @@ pub(crate) fn place(
     let texts = |lines: &[QuotedLine]| lines.iter().map(|line| line.text.clone()).collect();
     let place = CodePlace {
         path: path.to_owned(),
+        old_path: None,
         lines: lines[first..=last].to_vec(),
         before: texts(&lines[first.saturating_sub(AROUND)..first]),
         after: texts(&lines[last + 1..lines.len().min(last + 1 + AROUND)]),
@@ -195,6 +233,15 @@ new file mode 100644
         assert_eq!(place("src/a.rs", a, (1, 2), false).unwrap().lines.len(), 4);
         assert_eq!(texts(&place("gone.rs", &files["gone.rs"], (1, 1), true).unwrap()), ["gone"]);
         assert_eq!(texts(&place("new.rs", &files["new.rs"], (1, 9), false).unwrap()), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_name_is_read_as_git_writes_it() {
+        let name = |name: &str| file_name(name).unwrap();
+        assert_eq!(name("b/src/a b.rs\t"), "src/a b.rs");
+        assert_eq!(name(r#""b/d/b \303\274.txt""#), "d/b ü.txt");
+        assert_eq!(name(r#""a/tab\there \"and\\ there""#), "tab\there \"and\\ there");
+        assert_eq!(name("b/not \"quoted\""), "not \"quoted\"");
     }
 
     #[test]

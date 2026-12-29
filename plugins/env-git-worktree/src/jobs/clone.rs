@@ -261,6 +261,7 @@ END
                 head_ref: "refs/merge-requests/7/head".into(),
                 base_ref: "refs/heads/main".into(),
                 commit: self.head.clone(),
+                rename_similarity: None,
             };
             let root = self.dir.join("data").to_str().unwrap().into();
             let job = Fetched::new(thread.into(), self.clone_dir(), root, fetch);

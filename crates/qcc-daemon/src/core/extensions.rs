@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::environments::Query;
 use super::{
     Command, Core, PROVIDER_QUERY_TIMEOUT, QUERY_TIMEOUT, Responder, Watch, notify, owns_kind,
     thread_not_found,
@@ -389,7 +390,7 @@ impl Core {
     fn plugin_diff(&mut self, plugin: &str, thread: ThreadId, request: u64) -> Result<(), String> {
         let asker = self.host.plugin(plugin).cloned().ok_or("the plugin is not loaded")?;
         let (responder, answer) = Responder::internal();
-        self.environment_query(&thread, ChangeScope::All, Some((Vec::new(), false)), responder);
+        self.environment_query(&thread, ChangeScope::All, Query::PATCH, responder);
         tokio::spawn(async move {
             let answer = match answer.await {
                 Ok(Ok(value)) => serde_json::from_value::<ThreadDiffResult>(value)
@@ -411,7 +412,8 @@ impl Core {
     ) -> Result<(), String> {
         let asker = self.host.plugin(plugin).cloned().ok_or("the plugin is not loaded")?;
         let (responder, answer) = Responder::internal();
-        self.environment_query(&thread, ChangeScope::All, None, responder);
+        let files = Query::Files { renames: false };
+        self.environment_query(&thread, ChangeScope::All, files, responder);
         tokio::spawn(async move {
             let answer = match answer.await {
                 Ok(Ok(value)) => serde_json::from_value::<ThreadChangesResult>(value)

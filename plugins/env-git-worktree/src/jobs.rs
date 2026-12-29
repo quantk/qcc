@@ -3,11 +3,13 @@
 
 mod clone;
 mod fetched;
+#[cfg(test)]
+mod renames;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use qcc_plugin_sdk::types::{
-    ChangeKind, ChangeScope, ChangedFile, EnvironmentChanges, Revision, RevisionRange,
+    ChangeKind, ChangeScope, ChangedFile, EnvironmentChanges, MovedFile, Revision, RevisionRange,
 };
 use serde_json::{Value, json};
 
@@ -197,6 +199,8 @@ pub struct Record {
     /// The commit of someone else's change, got from the remote and checked out on no
     /// branch (`branch` is empty). Such a worktree is for reading.
     pub fetched: Option<String>,
+    /// `EnvironmentFetch::rename_similarity` of that change.
+    pub similarity: Option<u32>,
 }
 
 impl Record {
@@ -222,6 +226,9 @@ impl Record {
         if let Some(commit) = &self.fetched {
             value["fetched"] = Value::String(commit.clone());
         }
+        if let Some(similarity) = self.similarity {
+            value["similarity"] = Value::from(similarity);
+        }
         value.to_string().into_bytes()
     }
 
@@ -240,6 +247,10 @@ impl Record {
             named: flag("named"),
             reused: flag("reused"),
             fetched: field("fetched"),
+            similarity: value
+                .get("similarity")
+                .and_then(Value::as_u64)
+                .and_then(|percent| percent.try_into().ok()),
         })
     }
 }
@@ -542,6 +553,7 @@ impl Prepare {
             named: false,
             reused: false,
             fetched: None,
+            similarity: None,
         };
         Self {
             thread,
@@ -1016,6 +1028,8 @@ pub struct Inspect {
     diff: bool,
     paths: Vec<String>,
     scope: ChangeScope,
+    renames: bool,
+    moved: Vec<MovedFile>,
     full: bool,
     inner: Option<Box<Job>>,
 }
@@ -1025,7 +1039,20 @@ const TOPLEVEL_OF: u32 = u32::MAX;
 
 impl Inspect {
     pub fn new(cwd: String, diff: bool, paths: Vec<String>, scope: ChangeScope) -> Self {
-        Self { cwd, diff, paths, scope, full: false, inner: None }
+        let moved = Vec::new();
+        Self { cwd, diff, paths, scope, renames: false, moved, full: false, inner: None }
+    }
+
+    #[must_use]
+    pub fn renames(mut self, renames: bool) -> Self {
+        self.renames = renames;
+        self
+    }
+
+    #[must_use]
+    pub fn moved(mut self, moved: Vec<MovedFile>) -> Self {
+        self.moved = moved;
+        self
     }
 
     #[must_use]
@@ -1060,13 +1087,15 @@ impl Inspect {
             named: false,
             reused: false,
             fetched: None,
+            similarity: None,
         };
         let paths = std::mem::take(&mut self.paths);
         let scope = std::mem::replace(&mut self.scope, ChangeScope::All);
         let mut inner = Box::new(if self.diff {
-            Job::Diff(Diff::new(record, paths, scope).whole_files(self.full))
+            let moved = std::mem::take(&mut self.moved);
+            Job::Diff(Diff::new(record, paths, scope).moved(moved).whole_files(self.full))
         } else {
-            Job::Changes(Changes::new(record, paths, scope))
+            Job::Changes(Changes::new(record, paths, scope).renames(self.renames))
         });
         let step = inner.start();
         self.inner = Some(inner);
@@ -1075,6 +1104,23 @@ impl Inspect {
 }
 
 const NO_RENAMES: &str = "--no-renames";
+
+/// What git takes by default.
+const SIMILARITY: u32 = 50;
+
+/// Every file that is gone may be compared with every new one: the time goes up with the
+/// product of the two. With more than this of both, git's default, only those are paired
+/// that read the same or alone have their name. Given to git, so that the user's
+/// `diff.renameLimit` does not make one change read in two ways.
+const RENAME_LIMIT: &str = "-l1000";
+
+/// Within the limit very large files still take minutes. Then they are told without renames.
+const RENAMES_TIMEOUT_MS: u64 = 20 * 1000;
+
+/// How git is asked for renames; `None` for none.
+fn renames_arg(similarity: Option<u32>) -> String {
+    similarity.map_or_else(|| NO_RENAMES.to_owned(), |percent| format!("-M{}%", percent.min(100)))
+}
 
 fn untracked(tag: u32, worktree: &str, paths: &[String]) -> Cmd {
     only(git(tag, worktree, &["ls-files", "-z", "--others", "--exclude-standard"]), paths)
@@ -1098,34 +1144,51 @@ fn nul_separated(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-pub fn parse_name_status(bytes: &[u8]) -> Vec<(ChangeKind, String)> {
-    let parts = nul_separated(bytes);
-    parts
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[status, path]| {
-            let kind = match status.as_str() {
-                "A" => ChangeKind::Added,
-                "D" => ChangeKind::Deleted,
-                _ => ChangeKind::Modified,
-            };
-            (kind, path.clone())
-        })
-        .collect()
+/// `git diff --raw --numstat -z`: a record of each file, then the counts of each.
+pub fn parse_changes(bytes: &[u8]) -> Vec<ChangedFile> {
+    let mut parts = nul_separated(bytes).into_iter().peekable();
+    let mut files: Vec<ChangedFile> = Vec::new();
+    let mut same = HashSet::new();
+    while let Some(record) = parts.next_if(|part| part.starts_with(':')) {
+        let status = record.rsplit(' ').next().unwrap_or_default();
+        let old_path = if status.starts_with('R') { parts.next() } else { None };
+        let Some(path) = parts.next() else { break };
+        if status == "R100" {
+            same.insert(path.clone());
+        }
+        let kind = match status {
+            "A" => ChangeKind::Added,
+            "D" => ChangeKind::Deleted,
+            _ => ChangeKind::Modified,
+        };
+        files.push(ChangedFile { path, old_path, kind, additions: None, deletions: None });
+    }
+    let mut counts = HashMap::new();
+    while let Some(entry) = parts.next() {
+        let mut fields = entry.splitn(3, '\t');
+        let (Some(additions), Some(deletions), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        // A file that moved has both of its paths after this.
+        let path = if path.is_empty() { parts.nth(1).unwrap_or_default() } else { path.to_owned() };
+        // Binary files have dashes for counts.
+        counts.insert(path, (additions.parse().ok(), deletions.parse().ok()));
+    }
+    for file in &mut files {
+        (file.additions, file.deletions) = match counts.get(&file.path).copied() {
+            Some((None, None)) if same.contains(&file.path) => (Some(0), Some(0)),
+            counted => counted.unwrap_or_default(),
+        };
+    }
+    files
 }
 
-/// Binary files have dashes for counts.
-pub fn parse_numstat(bytes: &[u8]) -> Vec<(String, Option<u32>, Option<u32>)> {
-    nul_separated(bytes)
-        .into_iter()
-        .filter_map(|entry| {
-            let mut fields = entry.splitn(3, '\t');
-            let additions = fields.next()?.parse().ok();
-            let deletions = fields.next()?.parse().ok();
-            Some((fields.next()?.to_owned(), additions, deletions))
-        })
-        .collect()
+/// `git diff --raw -z --diff-filter=R`: where each file is that moved, and where it was.
+pub fn parse_moved(bytes: &[u8]) -> Vec<MovedFile> {
+    let moved = |file: ChangedFile| Some(MovedFile { path: file.path, old_path: file.old_path? });
+    parse_changes(bytes).into_iter().filter_map(moved).collect()
 }
 
 /// Without `to` the scope ends at the working tree, whose new files then count too.
@@ -1189,13 +1252,15 @@ pub fn parse_log(bytes: &[u8]) -> Vec<Revision> {
 }
 
 mod changes {
-    pub const NAMES: u32 = 0;
-    pub const STATS: u32 = 1;
-    pub const UNTRACKED: u32 = 2;
-    pub const BRANCH: u32 = 3;
-    pub const LOG: u32 = 4;
-    pub const COUNT: usize = 5;
+    pub const FILES: u32 = 0;
+    pub const UNTRACKED: u32 = 1;
+    pub const BRANCH: u32 = 2;
+    pub const LOG: u32 = 3;
+    pub const COUNT: usize = 4;
 }
+
+/// A record and the counts of each file are some 100 bytes and its paths.
+const FILES_LIMIT: usize = 4 * OUTPUT_LIMIT;
 
 const MAX_REVISIONS: usize = 300;
 
@@ -1203,12 +1268,32 @@ pub struct Changes {
     record: Record,
     paths: Vec<String>,
     scope: ChangeScope,
+    renames: bool,
     exits: Vec<Option<Exit>>,
 }
 
 impl Changes {
     pub fn new(record: Record, paths: Vec<String>, scope: ChangeScope) -> Self {
-        Self { record, paths, scope, exits: vec![None; changes::COUNT] }
+        Self { record, paths, scope, renames: false, exits: vec![None; changes::COUNT] }
+    }
+
+    #[must_use]
+    pub fn renames(mut self, renames: bool) -> Self {
+        self.renames = renames;
+        self
+    }
+
+    fn files(&self, ends: &Ends) -> Cmd {
+        let similarity = self.renames.then(|| self.record.similarity.unwrap_or(SIMILARITY));
+        let renames = renames_arg(similarity);
+        let mut args = vec!["diff", &renames, RENAME_LIMIT, "--raw", "--numstat", "-z"];
+        args.extend(ends.args());
+        let mut cmd = only(git(changes::FILES, &self.record.worktree, &args), &self.paths);
+        cmd.limit = FILES_LIMIT;
+        if self.renames {
+            cmd.timeout_ms = RENAMES_TIMEOUT_MS;
+        }
+        cmd
     }
 
     fn start(&mut self) -> Step {
@@ -1218,16 +1303,11 @@ impl Changes {
             Err(error) => return Step::Finish(Err(error)),
         };
         let (worktree, base, paths) = (&self.record.worktree, &self.record.base, &self.paths);
-        let diff = |tag, how| {
-            let mut args = vec!["diff", NO_RENAMES, how, "-z"];
-            args.extend(ends.args());
-            only(git(tag, worktree, &args), paths)
-        };
         let log_range = format!("{base}..HEAD");
         let max = format!("--max-count={MAX_REVISIONS}");
         // A merge of another branch is one commit here, not every commit it brought.
         let log = ["log", "--first-parent", &max, "-z", "--format=%H%x1f%ct%x1f%s", &log_range];
-        let mut run = vec![diff(NAMES, "--name-status"), diff(STATS, "--numstat")];
+        let mut run = vec![self.files(&ends)];
         if ends.untracked() {
             run.push(untracked(UNTRACKED, worktree, paths));
         } else {
@@ -1240,6 +1320,13 @@ impl Changes {
 
     fn on_exit(&mut self, tag: u32, exit: Exit) -> Step {
         use changes::*;
+        if tag == FILES && exit.timed_out && self.renames {
+            self.renames = false;
+            return match Ends::of(&self.scope, &self.record.base) {
+                Ok(ends) => Step::Run(vec![self.files(&ends)]),
+                Err(error) => Step::Finish(Err(error)),
+            };
+        }
         if let Some(slot) = self.exits.get_mut(tag as usize) {
             *slot = Some(exit);
         }
@@ -1251,20 +1338,15 @@ impl Changes {
         if let Some(failed) = exits[..BRANCH as usize].iter().find(|exit| !exit.ok()) {
             return Step::Finish(Err(format!("git: {}", failed.reason())));
         }
-        let stats: HashMap<String, (Option<u32>, Option<u32>)> =
-            parse_numstat(&exits[STATS as usize].stdout)
-                .into_iter()
-                .map(|(name, additions, deletions)| (name, (additions, deletions)))
-                .collect();
-        let mut files: Vec<ChangedFile> = parse_name_status(&exits[NAMES as usize].stdout)
-            .into_iter()
-            .map(|(kind, path)| {
-                let (additions, deletions) = stats.get(&path).copied().unwrap_or_default();
-                ChangedFile { additions, deletions, path, kind }
-            })
-            .collect();
+        let mut files = parse_changes(&exits[FILES as usize].stdout);
         files.extend(nul_separated(&exits[UNTRACKED as usize].stdout).into_iter().map(|path| {
-            ChangedFile { path, kind: ChangeKind::Untracked, additions: None, deletions: None }
+            ChangedFile {
+                path,
+                old_path: None,
+                kind: ChangeKind::Untracked,
+                additions: None,
+                deletions: None,
+            }
         }));
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let branch = exits[BRANCH as usize].text().trim().to_owned();
@@ -1519,7 +1601,8 @@ fn restored_files(out: &str) -> Vec<ChangedFile> {
             _ => ChangeKind::Modified,
         };
         let (additions, deletions) = counts.get(path).copied().unwrap_or_default();
-        files.push(ChangedFile { path: path.to_owned(), kind, additions, deletions });
+        let path = path.to_owned();
+        files.push(ChangedFile { path, old_path: None, kind, additions, deletions });
     }
     files
 }
@@ -1628,6 +1711,13 @@ mod diff {
     pub const TRACKED: u32 = 0;
     pub const UNTRACKED: u32 = 1;
     pub const NEW_FILE: u32 = 2;
+    pub const MOVED: u32 = 3;
+}
+
+/// A file whose diff takes a command of its own.
+enum Alone {
+    New(String),
+    Moved(MovedFile),
 }
 
 /// More context than any file has, so each file's hunks merge into one. Far below
@@ -1635,16 +1725,18 @@ mod diff {
 const WHOLE_FILE_CONTEXT: &str = "--unified=100000000";
 
 /// New files are diffed against nothing, one by one, because git only diffs what it
-/// tracks.
+/// tracks. One that moved is diffed against the file it was: among a few of the files git
+/// would pair them another way than among all.
 pub struct Diff {
     record: Record,
     paths: Vec<String>,
+    moved: Vec<MovedFile>,
     scope: ChangeScope,
     full: bool,
     tracked: Option<Exit>,
     untracked: Option<Exit>,
-    /// New files still to diff, last first.
-    pending: Vec<String>,
+    /// Still to diff, last first.
+    pending: Vec<Alone>,
     out: String,
     truncated: bool,
 }
@@ -1654,6 +1746,7 @@ impl Diff {
         Self {
             record,
             paths,
+            moved: Vec::new(),
             scope,
             full: false,
             tracked: None,
@@ -1662,6 +1755,14 @@ impl Diff {
             out: String::new(),
             truncated: false,
         }
+    }
+
+    /// Those of the paths that are not where they were.
+    #[must_use]
+    pub fn moved(mut self, moved: Vec<MovedFile>) -> Self {
+        self.paths.retain(|path| !moved.iter().any(|file| &file.path == path));
+        self.moved = moved;
+        self
     }
 
     /// Each changed file whole, as the context of one hunk. The size limit stays: a
@@ -1677,6 +1778,11 @@ impl Diff {
             Ok(ends) => ends,
             Err(error) => return Step::Finish(Err(error)),
         };
+        self.pending =
+            std::mem::take(&mut self.moved).into_iter().rev().map(Alone::Moved).collect();
+        if self.paths.is_empty() && !self.pending.is_empty() {
+            return self.next_file();
+        }
         let worktree = &self.record.worktree;
         let mut args = vec!["diff", "--no-color", "--no-ext-diff", NO_RENAMES];
         if self.full {
@@ -1709,25 +1815,49 @@ impl Diff {
         if self.truncated {
             self.pending.clear();
         }
-        let Some(path) = self.pending.pop() else {
+        let Some(file) = self.pending.pop() else {
             return Step::Finish(Ok(Answer::Diff {
                 diff: std::mem::take(&mut self.out),
                 truncated: self.truncated,
             }));
         };
-        let mut cmd = git(
-            diff::NEW_FILE,
-            &self.record.worktree,
-            &["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", &path],
-        );
+        let mut cmd = match file {
+            Alone::New(path) => git(
+                diff::NEW_FILE,
+                &self.record.worktree,
+                &["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", &path],
+            ),
+            Alone::Moved(file) => match self.against_old(&file) {
+                Ok(cmd) => cmd,
+                Err(error) => return Step::Finish(Err(error)),
+            },
+        };
         cmd.limit = DIFF_LIMIT;
         Step::Run(vec![cmd])
+    }
+
+    fn against_old(&self, MovedFile { path, old_path }: &MovedFile) -> Result<Cmd, String> {
+        let ends = Ends::of(&self.scope, &self.record.base)?;
+        let mut args = vec!["diff", "--no-color", "--no-ext-diff"];
+        if self.full {
+            args.push(WHOLE_FILE_CONTEXT);
+        }
+        let old = format!("{}:{old_path}", ends.from);
+        args.push(&old);
+        let new = ends.to.map(|to| format!("{to}:{path}"));
+        args.extend(new.as_deref());
+        let cmd = git(diff::MOVED, &self.record.worktree, &args);
+        // Without a commit to end at, the file as it is in the worktree.
+        Ok(if new.is_some() { cmd } else { only(cmd, std::slice::from_ref(path)) })
     }
 
     fn on_exit(&mut self, tag: u32, exit: Exit) -> Step {
         match tag {
             diff::TRACKED => self.tracked = Some(exit),
             diff::UNTRACKED => self.untracked = Some(exit),
+            diff::MOVED if !exit.ok() && !exit.truncated => {
+                return Step::Finish(Err(format!("git diff: {}", exit.reason())));
+            }
             _ => {
                 // `--no-index` exits with 1 when the files differ, which they do.
                 self.append(&exit);
@@ -1751,9 +1881,8 @@ impl Diff {
             files.truncate(MAX_UNTRACKED_DIFFS);
             self.truncated = true;
         }
-        files.reverse();
         self.append(&tracked);
-        self.pending = files;
+        self.pending.splice(0..0, files.into_iter().rev().map(Alone::New));
         self.next_file()
     }
 }
@@ -1792,6 +1921,7 @@ mod tests {
             named: false,
             reused: false,
             fetched: None,
+            similarity: None,
         }
     }
 
@@ -2238,6 +2368,8 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         assert_eq!(step, Step::Finish(Err("git worktree remove: fatal: permission denied".into())));
     }
 
+    const ONE_FILE: &str = ":100644 100644 aaaa bbbb M\0src/a.rs\x001\t1\tsrc/a.rs\0";
+
     #[test]
     fn changes_join_names_stats_and_untracked_files() {
         let mut job = Changes::new(record(), Vec::new(), ChangeScope::All);
@@ -2245,13 +2377,14 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         assert_eq!(job.on_exit(changes::BRANCH, out("qcc/thr_1\n")), Step::Wait);
         let log = "f00d\x1f1700000000\x1fFix the parser\0beef\x1f1690000000\x1fAdd a parser\0";
         assert_eq!(job.on_exit(changes::LOG, out(log)), Step::Wait);
-        assert_eq!(
-            job.on_exit(changes::NAMES, out("M\0src/a.rs\0A\0img.png\0D\0old.txt\0")),
-            Step::Wait
-        );
         assert_eq!(job.on_exit(changes::UNTRACKED, out("notes.md\0")), Step::Wait);
-        let step =
-            job.on_exit(changes::STATS, out("3\t1\tsrc/a.rs\0-\t-\timg.png\x000\t7\told.txt\0"));
+        let files = [
+            ":100644 100644 aaaa bbbb M\0src/a.rs\0",
+            ":000000 100644 0000 cccc A\0img.png\0",
+            ":100644 000000 dddd 0000 D\0old.txt\0",
+            "3\t1\tsrc/a.rs\0-\t-\timg.png\x000\t7\told.txt\0",
+        ];
+        let step = job.on_exit(changes::FILES, out(&files.concat()));
         let Step::Finish(Ok(Answer::Changes(changes))) = step else { panic!("{step:?}") };
         assert_eq!(changes.branch.as_deref(), Some("qcc/thr_1"));
         assert_eq!(changes.base.as_deref(), Some("abc123"));
@@ -2291,9 +2424,8 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         assert_eq!(next[0].args.last().map(String::as_str), Some("HEAD"));
         job.on_exit(changes::BRANCH, out("main\n"));
         job.on_exit(changes::LOG, out(""));
-        job.on_exit(changes::NAMES, out("M\0src/a.rs\0"));
         job.on_exit(changes::UNTRACKED, out(""));
-        let step = job.on_exit(changes::STATS, out("1\t1\tsrc/a.rs\0"));
+        let step = job.on_exit(changes::FILES, out(ONE_FILE));
         let Step::Finish(Ok(Answer::Changes(changes))) = step else { panic!("{step:?}") };
         assert_eq!(
             (changes.branch.as_deref(), changes.base.as_deref()),
@@ -2317,8 +2449,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         job.start();
         job.on_exit(changes::BRANCH, out("HEAD\n"));
         job.on_exit(changes::LOG, failed("fatal: bad object abc123"));
-        job.on_exit(changes::NAMES, failed("fatal: bad object abc123"));
-        job.on_exit(changes::STATS, failed("fatal: bad object abc123"));
+        job.on_exit(changes::FILES, failed("fatal: bad object abc123"));
         let step = job.on_exit(changes::UNTRACKED, out(""));
         assert_eq!(step, Step::Finish(Err("git: fatal: bad object abc123".into())));
     }
@@ -2351,13 +2482,13 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         let mut job = Changes::new(record(), Vec::new(), range(Some("f00d"), Some("beef")));
         let first = run(job.start());
         assert_eq!(first.len(), changes::COUNT - 1);
-        assert_eq!(first[0].args[2..], ["diff", NO_RENAMES, "--name-status", "-z", "f00d", "beef"]);
+        let diff = ["diff", NO_RENAMES, RENAME_LIMIT, "--raw", "--numstat", "-z", "f00d", "beef"];
+        assert_eq!(first[0].args[2..], diff);
         assert!(first.iter().all(|cmd| cmd.tag != changes::UNTRACKED));
         assert_eq!(first.last().unwrap().args.last().unwrap(), "abc123..HEAD");
         job.on_exit(changes::BRANCH, out("qcc/thr_1\n"));
         job.on_exit(changes::LOG, out(""));
-        job.on_exit(changes::NAMES, out("M\0src/a.rs\0"));
-        let step = job.on_exit(changes::STATS, out("1\t0\tsrc/a.rs\0"));
+        let step = job.on_exit(changes::FILES, out(ONE_FILE));
         let Step::Finish(Ok(Answer::Changes(changes))) = step else { panic!("{step:?}") };
         assert_eq!(changes.files.len(), 1);
 
@@ -2425,7 +2556,7 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         let mut job = Changes::new(record(), paths, ChangeScope::All);
         let first = run(job.start());
         assert!(
-            first[..3].iter().all(|cmd| cmd.args.ends_with(&["src/*.rs".into(), "new.txt".into()]))
+            first[..2].iter().all(|cmd| cmd.args.ends_with(&["src/*.rs".into(), "new.txt".into()]))
         );
     }
 

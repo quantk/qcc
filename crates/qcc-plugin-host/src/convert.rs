@@ -11,7 +11,7 @@ use qcc_domain::{
     ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam, DeliverMode, Delta,
     EnvironmentChanges, EnvironmentInfo, InteractionOption, InteractionRequest,
     InteractionResolution, ItemKey, ItemShape, ItemStatus, ItemTask, McpServer, McpServerStatus,
-    McpState, McpTransport, ModelInfo, OptionKind, PermissionMode, ProviderCapabilities,
+    McpState, McpTransport, ModelInfo, MovedFile, OptionKind, PermissionMode, ProviderCapabilities,
     ProviderInfo, ReviewSourceInfo, Revision, Role, SkillInfo, TextChannel, ThreadId, ThreadState,
     TokenUsage, TranscriptEntry, TurnStatus, UiPlacement, UiScope, UiViewInfo, UsageSnapshot,
     UserInput,
@@ -586,6 +586,7 @@ fn changes_to_wit(changes: EnvironmentChanges) -> wit::EnvironmentChanges {
             .into_iter()
             .map(|file| wit::ChangedFile {
                 path: file.path,
+                old_path: file.old_path,
                 kind: match file.kind {
                     ChangeKind::Added => wit::ChangeKind::Added,
                     ChangeKind::Modified => wit::ChangeKind::Modified,
@@ -1139,7 +1140,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                             force,
                         })
                     }
-                    EnvironmentRequest::Changes { thread, cwd, inspect, scope } => {
+                    EnvironmentRequest::Changes { thread, cwd, inspect, scope, renames } => {
                         wit::EnvironmentRequest::Changes(wit::EnvironmentQuery {
                             thread: thread.0,
                             cwd,
@@ -1147,18 +1148,31 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                             paths: Vec::new(),
                             scope: change_scope(scope),
                             full: false,
+                            renames,
+                            moved: Vec::new(),
                         })
                     }
-                    EnvironmentRequest::Diff { thread, cwd, inspect, paths, scope, full } => {
-                        wit::EnvironmentRequest::Diff(wit::EnvironmentQuery {
-                            thread: thread.0,
-                            cwd,
-                            inspect,
-                            paths,
-                            scope: change_scope(scope),
-                            full,
-                        })
-                    }
+                    EnvironmentRequest::Diff {
+                        thread,
+                        cwd,
+                        inspect,
+                        paths,
+                        moved,
+                        scope,
+                        full,
+                    } => wit::EnvironmentRequest::Diff(wit::EnvironmentQuery {
+                        thread: thread.0,
+                        cwd,
+                        inspect,
+                        paths,
+                        scope: change_scope(scope),
+                        full,
+                        renames: false,
+                        moved: moved
+                            .into_iter()
+                            .map(|MovedFile { path, old_path }| wit::MovedFile { path, old_path })
+                            .collect(),
+                    }),
                     EnvironmentRequest::Deliver { thread, cwd, mode } => {
                         wit::EnvironmentRequest::Deliver(wit::EnvironmentDeliver {
                             thread: thread.0,
@@ -1215,6 +1229,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
 fn changed_file(file: wit::ChangedFile) -> ChangedFile {
     ChangedFile {
         path: file.path,
+        old_path: file.old_path,
         kind: change_kind(file.kind),
         additions: file.additions,
         deletions: file.deletions,

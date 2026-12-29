@@ -4,7 +4,7 @@
 use qcc_domain::{
     AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, DeliverMode,
     DiffSide, EnvironmentChanges, EnvironmentFetch, EnvironmentInfo, InteractionResolution,
-    LineComment, McpServer, ModelInfo, NativeMemory, NativeMemoryReport, PermissionMode,
+    LineComment, McpServer, ModelInfo, MovedFile, NativeMemory, NativeMemoryReport, PermissionMode,
     ProjectKey, ProviderId, ProviderInfo, RateLimits, ReviewDetail, ReviewList, ReviewScope,
     ReviewSourceInfo, SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState,
     TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
@@ -289,6 +289,8 @@ pub enum EnvironmentRequest {
         /// `cwd` is the thread's own directory, not one of the plugin's environments.
         inspect: bool,
         scope: ChangeScope,
+        /// A file that moved as one, not as one deleted and one added.
+        renames: bool,
     },
     Diff {
         thread: ThreadId,
@@ -297,6 +299,8 @@ pub enum EnvironmentRequest {
         inspect: bool,
         /// Only these files; every file when empty.
         paths: Vec<String>,
+        /// Those of `paths` that moved.
+        moved: Vec<MovedFile>,
         scope: ChangeScope,
         /// Whole files as context, not a few lines around each change.
         full: bool,

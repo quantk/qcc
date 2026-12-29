@@ -32,6 +32,7 @@ use qcc_protocol::methods::{
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
 
+use super::environments::Query;
 use super::{Core, Responder, Subscriber, params};
 use crate::plugins;
 
@@ -317,7 +318,12 @@ impl Core {
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ThreadChanges::NAME => match params::<ThreadChanges>(raw) {
-                Ok(p) => self.environment_query(&p.thread_id, p.scope, None, responder),
+                Ok(p) => self.environment_query(
+                    &p.thread_id,
+                    p.scope,
+                    Query::Files { renames: p.renames },
+                    responder,
+                ),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ThreadPaths::NAME => match params::<ThreadPaths>(raw) {
@@ -352,7 +358,7 @@ impl Core {
                 Ok(p) => self.environment_query(
                     &p.thread_id,
                     p.scope,
-                    Some((p.paths, p.full)),
+                    Query::Diff { paths: p.paths, moved: p.moved, full: p.full },
                     responder,
                 ),
                 Err(error) => responder.reply::<Empty>(Err(error)),

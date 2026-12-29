@@ -191,7 +191,7 @@ at a thread's changes when its agent is done and comments on them:
   diff` shows it; the environment that knows may take a while, so the answer comes later to
   `Plugin::on_thread_diff` with the id `diff` returned. `threads::changes` does the same for the
   list of changed files with their line counts, branch and base (`qcc thread changes`), answered
-  to `Plugin::on_thread_changes`.
+  to `Plugin::on_thread_changes`. Both tell a renamed file as one deleted and one added.
 - **Skills of a thread** (`threads`): `threads::set_skill` turns one of the plugin's own skills on or
   off in a thread, the way the user can. **Agents** (`threads`): `threads::providers` lists them,
   and `threads::models(provider, refresh)` asks which models one offers, as `qcc provider models`
@@ -356,7 +356,8 @@ and the app know nothing of the host: the plugin gives its name and a mark of tw
   `fetch`, the way to its commits, and `addresses`, where the repository can be cloned from, by `ssh`
   or `https`, without credentials. If the user's settings name the server with `http://`, put its
   `host:port` in `http_server`: `http` addresses are taken on that server alone. Fill it from the
-  settings, never from an answer.
+  settings, never from an answer. `fetch.rename_similarity` is how much alike, in percent, the server
+  wants two files to be to show them as one renamed: with it the review has the same files as there.
 - `Reviews::find` tells which review a link points to, or none.
 - `Reviews::states` tells which of the given reviews are open, merged or closed, so that the daemon can
   clean up after those that are over. Leave out what the server did not say: what is left out is kept.
@@ -373,6 +374,11 @@ gets `EnvironmentUpdate` (`Environment::update`) with the new `fetch` and the fi
 it moves the directory to the new commit, all or nothing, refuses if work done there would be lost,
 and answers with `EnvironmentUpdated`, the new base and the ones of those files whose changes stayed
 the same.
+
+Asked for the changes with `renames`, an environment tells a file that moved as one, `modified` with an
+`old_path`, and with no added or deleted lines if it only moved. The diff of such a file is asked for
+with both of its paths, in `moved`, and is that of the two versions. Without `renames` and `moved` it is
+one file deleted and one added: patches, plugins and checkpoints rely on that.
 
 An environment that also declares `clones` makes a copy of a whole repository when no project has it
 (`Environment::clone_repository`), in an empty folder the daemon made: from the first of the

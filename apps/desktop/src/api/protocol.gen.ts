@@ -523,8 +523,13 @@ to?: string | null };
 export type ChangedFile = {
 	/**  Relative to the root of the environment. */
 	path: string,
+	/**  Where a file that moved was; its kind is `Modified` then. */
+	old_path?: string | null,
 	kind: ChangeKind,
-	/**  Line counts; absent for binary files and untracked ones. */
+	/**
+	 *  Line counts; absent for binary files and untracked ones. Both are 0 for a file that
+	 *  only moved, whatever is in it.
+	 */
 	additions?: number | null,
 	deletions?: number | null,
 };
@@ -554,6 +559,11 @@ export type CleanupFate =
 export type CodePlace = {
 	/**  As `thread.changes` names it. */
 	path: string,
+	/**
+	 *  Where the file was before the change, if the change moves it. Removed lines are
+	 *  from there.
+	 */
+	old_path?: string | null,
 	/**  In the order of the diff, one after another. */
 	lines: QuotedLine[],
 	/**
@@ -935,6 +945,11 @@ export type EnvironmentFetch = {
 	base_ref: string,
 	/**  The commit expected at `head_ref`. */
 	commit: string,
+	/**
+	 *  How much alike, in percent, the server wants two files to be to show them as one
+	 *  that moved.
+	 */
+	rename_similarity?: number | null,
 };
 
 export type EnvironmentInfo = {
@@ -1598,6 +1613,12 @@ export type ModelInfo = {
 	efforts?: string[],
 	/**  The level the model runs at when none is chosen. */
 	default_effort?: string | null,
+};
+
+/**  A changed file that is not where it was. */
+export type MovedFile = {
+	path: string,
+	old_path: string,
 };
 
 /**
@@ -3544,6 +3565,8 @@ export type ThreadChangesParams = {
 	thread_id: ThreadId,
 	/**  Which part of the work; all of it when absent. */
 	scope?: ChangeScope,
+	/**  Tell a file that moved as one, with its `old_path`, not as one deleted and one added. */
+	renames?: boolean,
 };
 
 export type ThreadChangesResult = {
@@ -3572,6 +3595,11 @@ export type ThreadDiffParams = {
 	 *  crowded out of a diff cut short by the others.
 	 */
 	paths?: string[],
+	/**
+	 *  Those of `paths` that `thread.changes` gave an `old_path`: each is compared with the
+	 *  file that was there.
+	 */
+	moved?: MovedFile[],
 	/**  Which part of the work; all of it when absent. */
 	scope?: ChangeScope,
 	/**

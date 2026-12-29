@@ -429,6 +429,8 @@ const INHERITED_ENV: &[&str] = &[
     "NIX_SSL_CERT_FILE",
     // git reaches a server with the keys the user has loaded.
     "SSH_AUTH_SOCK",
+    // And with the helpers and ssh of the configuration they chose. It is only a path.
+    "GIT_CONFIG_GLOBAL",
 ];
 
 /// Where the user says a program lives, by the name plugins run it by. Shared by
@@ -819,6 +821,38 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    /// Runs itself again: only a new process can have another environment.
+    #[test]
+    fn git_reads_the_configuration_the_user_chose() {
+        const CHOSEN: &str = "/chosen/gitconfig";
+        if std::env::var_os("GIT_CONFIG_GLOBAL").is_none_or(|path| path != CHOSEN) {
+            let again = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "services::tests::git_reads_the_configuration_the_user_chose"])
+                .env("GIT_CONFIG_GLOBAL", CHOSEN)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&again.stdout);
+            assert!(again.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _process = OsProcesses::default()
+            .spawn(
+                SpawnOptions {
+                    program: "sh".into(),
+                    args: vec!["-c".into(), "echo \"$GIT_CONFIG_GLOBAL\"".into()],
+                    env: vec![],
+                    cwd: None,
+                    workload: None,
+                },
+                Arc::new(move |output| {
+                    let _ = tx.send(output);
+                }),
+            )
+            .unwrap();
+        assert_eq!(rx.recv().unwrap(), ProcessOutput::Stdout(format!("{CHOSEN}\n").into_bytes()));
     }
 
     #[test]

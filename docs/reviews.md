@@ -61,7 +61,8 @@ While it is cloned the review says so and has **Stop**. A clone that was stopped
 short by a restart is deleted, and **Try again** starts anew.
 
 - **Access** is what git has on this computer: an ssh key, its agent or a credential helper. The
-  [token of the plugin](gitlab.md#setting-it-up) is not used and gets nowhere near git. Nothing asks
+  [token of the plugin](gitlab.md#setting-it-up) is not used and gets nowhere near git. A git
+  configuration named by `GIT_CONFIG_GLOBAL` counts if the daemon was started with it. Nothing asks
   for a password: without access the review shows what git said. `git ls-remote <address>` in a
   terminal tells whether git gets in.
 - **The address** comes from the server. qcc uses the way you reach that server in your projects, else

@@ -16,6 +16,7 @@ import { type Direction, STEP_KEYS, StepButton, useStepKeys } from "./stepKeys";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 const NO_COMMENTS: readonly LineComment[] = [];
 const NO_FILES: readonly ChangedFile[] = [];
@@ -288,8 +289,19 @@ export function NoteCard(props: {
   );
 }
 
-export function NoteHead({ children }: { children: ReactNode }) {
-  return <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{children}</div>;
+/** `sticks`: stays in sight over a long card, under the header of the file it is in. */
+export function NoteHead({ children, sticks = false }: { children: ReactNode; sticks?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-1.5 text-xs text-muted-foreground",
+        sticks && "sticky top-(--note-top,0px) z-[2] -mx-2.5 -my-1.5 rounded-t-md bg-card px-2.5 py-1.5 [container-type:scroll-state]",
+      )}
+    >
+      {children}
+      {sticks && <span aria-hidden className="absolute inset-x-0 bottom-0 hidden h-px bg-border [@container_scroll-state(stuck:top)]:block" />}
+    </div>
+  );
 }
 
 function CommentCard(props: { thread: Thread; comment: LineComment; label?: string; flashed?: boolean }) {

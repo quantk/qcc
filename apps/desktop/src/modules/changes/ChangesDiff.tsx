@@ -89,6 +89,9 @@ const LEAD_LINES = 4;
 /** As `estimateRowHeight` guesses it. */
 const FILE_HEADER = 31;
 
+/** Where the head of a long note is stuck: under the header of its file. */
+const NOTE_TOP = { "--note-top": `${FILE_HEADER}px` } as CSSProperties;
+
 /** Clearance for the file header stuck over the view: a header plus a line. */
 const UNDER_HEADER = FILE_HEADER + LINE_HEIGHT;
 
@@ -558,6 +561,7 @@ export function ChangesDiff({
         tabIndex={0}
         // The background makes the scrolled layer opaque, so Chromium scrolls it off the main thread.
         className="min-h-0 flex-1 overflow-auto bg-background outline-none [overflow-anchor:none]"
+        style={NOTE_TOP}
         onScroll={remember}
         onPointerDown={picking.onPointerDown}
         onMouseDown={picking.onMouseDown}
@@ -602,7 +606,7 @@ export function ChangesDiff({
             if (item.index === 0) {
               return (
                 <div key={item.key} data-index={0} ref={virtualizer.measureElement} className="absolute top-0 left-0 w-full" style={place}>
-                  <div className="sticky left-0 py-1.5 font-sans text-sm leading-normal" style={pinned}>
+                  <div className="sticky left-0 py-1.5 font-sans text-sm leading-normal [--note-top:0px]" style={pinned}>
                     {lead}
                   </div>
                 </div>
@@ -642,7 +646,8 @@ export function ChangesDiff({
                 data-index={item.index}
                 ref={virtualizer.measureElement}
                 className="absolute top-0 left-0 w-full font-sans leading-normal"
-                style={place}
+                // What is stuck inside a note reckons with its `top`, and knows nothing of a transform.
+                style={row.kind === "head" || row.kind === "below" ? { top: item.start } : place}
               >
                 <div className="sticky left-0" style={pinned}>
                   <PinnedRow

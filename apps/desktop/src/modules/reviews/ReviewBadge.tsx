@@ -1,4 +1,4 @@
-import { EyeIcon, ScanSearchIcon } from "lucide-react";
+import { EyeIcon, MessageCircleQuestionIcon, ScanSearchIcon } from "lucide-react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { reviewLine, reviewStage } from "../../state/startedReviews";
@@ -19,8 +19,12 @@ export function ReviewBadge({ thread }: { thread: Thread }) {
           className="inline-flex items-center gap-0.5 text-xs text-muted-foreground tabular-nums"
           title={reviewLine(thread, threads, size)}
         >
-          {stage.kind === "asks" && "asks you"}
-          {stage.kind === "looking" && "looking…"}
+          {stage.kind === "asks" && <MessageCircleQuestionIcon aria-label="Asks you" className="size-3" />}
+          {stage.kind === "looking" && (
+            <>
+              <ScanSearchIcon aria-label="Pre-review" className="size-3" />…
+            </>
+          )}
           {stage.kind === "viewed" && (
             <>
               <EyeIcon className="size-3" />

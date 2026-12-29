@@ -220,7 +220,7 @@ export function Sidebar() {
               {groups.length === 0 && (
                 <p className="hint">
                   {reviews
-                    ? "No review is started. Pick a change on the Reviews screen and press Start review, or open it without a pre-review: it is listed here until you archive it."
+                    ? "No review is started. Start one on the Reviews screen: it stands here until you archive it."
                     : "No threads yet."}
                 </p>
               )}

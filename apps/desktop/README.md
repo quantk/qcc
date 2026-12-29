@@ -273,6 +273,16 @@ with the sidebar's buttons (`shell/ViewButton.tsx`), the `railItem`s, and the `r
 `sidebarFootItem`s. The `sidebar` slot's sections are not shown there. The sidebar unmounts, so
 what it should come back with lives outside it (the search's query, where the list was scrolled).
 
+### Threads or reviews
+
+The list of the sidebar shows either the threads or the started reviews (`SidebarMode` in
+`state/startedReviews.ts`). The mode is not kept: `sidebarMode()` derives it from what is open and
+from the layout, so every way of getting somewhere sets it. A thread is of a review when it or one of
+its ancestors has `review`. Whatever walks the list as the user sees it (keys, "next thread") takes
+its threads from `listedThreads(state, mode, prefs)`; what must find anything (search, palette) goes
+over all of them. The groups of reviews have keys of their own (`reviews/…`), so what is folded or
+pinned in one mode does not change the other.
+
 ### Settings in the daemon
 
 The layout and the other preferences (widths, scales, editor, example plugins, ignored
@@ -343,7 +353,9 @@ section's id, or one of `GENERAL_TAB`, `AGENTS_TAB`, `PLUGINS_TAB`, `LAYOUT_TAB`
 
 A screen is a button in the sidebar, so a block gives an `icon` (a lucide component;
 plugin blocks get a generic one) and may give `useBadge`, a count on the button or, on a tab of the
-panel, a `dot` (a hook, called while the button is drawn). Whether a screen's
+panel, a `dot` (a hook, called while the button is drawn). A `mark` beside the count is a dot in the
+button's lower corner with its own line in the tooltip, for what waits behind the screen: the state
+of the started reviews on Reviews. Whether a screen's
 button stands in the top row or at the foot with setup and preferences is not a
 property of the block but its slot, `views` or `views.foot`, so the user can move it.
 The navigation module binds `Alt+1`…`Alt+9` to the screens in the order of their

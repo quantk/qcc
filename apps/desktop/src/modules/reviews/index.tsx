@@ -7,7 +7,7 @@ import { badgeLabel, entriesOf, myMove } from "../../state/reviews";
 import { REVIEWS_VIEW, reviewsMark } from "../../state/startedReviews";
 import { useApp } from "../../state/store";
 import type { UiModule, ViewBadge } from "../../ui/registry";
-import { useSidebarMode } from "../../ui/sidebarMode";
+import { leaveReviews, sidebarModeNow, useSidebarMode } from "../../ui/sidebarMode";
 import { ReviewBadge } from "./ReviewBadge";
 import { ReviewScreen } from "./ReviewScreen";
 import { ReviewsView } from "./ReviewsView";
@@ -51,6 +51,12 @@ export const reviewsModule: UiModule = {
       order: 5,
       when: (thread) => Boolean(thread.review),
       render: ReviewBadge,
+    });
+    ui.command({
+      id: "reviews.leave",
+      title: "Back from the reviews to the threads",
+      enabled: () => sidebarModeNow() === "reviews",
+      run: leaveReviews,
     });
     return watchReviews();
   },

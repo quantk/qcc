@@ -68,7 +68,8 @@ The **Usage limits** section at the bottom of the sidebar shows
 
 ## Thread list
 
-The sidebar lists every thread, one line each, grouped by project or folder.
+The sidebar lists every thread, one line each, grouped by project or folder. Reviews you started are
+listed instead of them while you are at the [reviews](reviews.md#started-reviews), and only there.
 
 ### Status dot
 
@@ -111,8 +112,8 @@ the agent and how long ago it was active.
 
 - **Find**: the field at the top ("Find a thread", `Ctrl+Shift+F`; on a phone the magnifier; "Find a
   thread…" in the palette) searches every thread, archived ones too, by title, folder and worktree
-  base; words may come in any order. Results are one flat list, title matches first. `Esc` clears
-  it.
+  base; words may come in any order. Results are a flat list, title matches first, with the
+  [reviews](reviews.md#started-reviews) counted apart. `Esc` clears it.
 - **Pin**: "Pin to the top" in a thread's menu puts it first among its siblings. The pin button of a
   group heading puts the project or folder first. Pins are kept in this window.
 - **Archived** threads are hidden. The switch at the bottom of the sidebar shows them in every group

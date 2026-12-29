@@ -108,8 +108,8 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
   const moved = now && now.state === "open" && now.head !== review.head && thread.environment?.state === "ready";
   return (
     <>
-      {/* One line down to where the tree goes. The widths leave room for one more button with a label. */}
-      <header className="flex min-h-header flex-none items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2 @max-[759px]/review:flex-wrap">
+      {/* One line, or on a phone two. The widths leave room for one more button with a label. */}
+      <header className="flex min-h-header flex-none items-center gap-x-3 gap-y-1 border-b py-2 pr-3 pl-2 @max-[559px]/review:flex-wrap">
         <Button variant="ghost" size="sm" className="flex-none" onClick={() => store().openView(REVIEWS_VIEW)}>
           <ArrowLeftIcon /> Reviews
         </Button>
@@ -131,28 +131,30 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
         <span className="min-w-0 max-w-2/5 @max-[1279px]/review:hidden">
           <Branches source={review.source_branch} target={review.target_branch} />
         </span>
-        {thread.environment?.state === "ready" && (
-          <>
-            <span className="flex min-w-0 items-center gap-1">
-              <ModelChip {...context} />
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              title="Ask about the whole change"
-              onClick={() => {
-                show("diff");
-                moveAskDraft(threadId, null, true);
-              }}
-            >
-              <MessageCircleQuestionIcon />
-              <span className="@max-[1099px]/review:sr-only">Ask about the whole change</span>
-            </Button>
-            {openFindings(thread.prereview).length > 0 && <HideFindings thread={thread} />}
-          </>
-        )}
-        <OpenOutside url={review.url} name={service} />
-        {panel !== null && <PanelToggle open={panel} />}
+        <div className="contents @max-[559px]/review:flex @max-[559px]/review:w-full @max-[559px]/review:items-center @max-[559px]/review:gap-2">
+          {thread.environment?.state === "ready" && (
+            <>
+              <span className="flex min-w-0 items-center gap-1">
+                <ModelChip {...context} />
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                title="Ask about the whole change"
+                onClick={() => {
+                  show("diff");
+                  moveAskDraft(threadId, null, true);
+                }}
+              >
+                <MessageCircleQuestionIcon />
+                <span className="@max-[1099px]/review:sr-only">Ask about the whole change</span>
+              </Button>
+              {openFindings(thread.prereview).length > 0 && <HideFindings thread={thread} />}
+            </>
+          )}
+          <OpenOutside url={review.url} name={service} />
+          {panel !== null && <PanelToggle open={panel} />}
+        </div>
       </header>
       {moved && <NewCommits key={review.head} threadId={threadId} review={review} />}
     </>
@@ -172,7 +174,7 @@ function HideFindings({ thread }: { thread: Thread }) {
       onClick={() => void store().setFindingsHidden(thread.id, !hidden)}
     >
       {hidden ? <EyeIcon /> : <EyeOffIcon />}
-      <span className="@max-[1099px]/review:sr-only">{label}</span>
+      <span className="@max-[1199px]/review:sr-only">{label}</span>
     </Button>
   );
 }

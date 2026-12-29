@@ -2,8 +2,9 @@
 
 The **Reviews** screen lists the changes of others that wait for your review, and opens one to read
 in full, in a working copy of its own. The list comes from plugins that serve a code host; the
-bundled one is [`gitlab`](gitlab.md#the-list-of-reviews). The icon is above the threads, and its
-number counts the reviews where the next move is yours.
+bundled one is [`gitlab`](gitlab.md#the-list-of-reviews). The icon is above the threads: its number
+counts the reviews where the next move is yours, and a dot under the number tells of
+[those you started](#started-reviews).
 
 An agent can look through the change [before you do](#pre-review) and answer your
 [questions](#asking-about-the-change) as you read. It runs only when you ask for one of these: the
@@ -51,8 +52,33 @@ works for changes from forks too.
   could not be fetched, the thread says why and offers **Try again**.
 - A merged or closed change is not opened.
 
-The thread is a usual one: it has the mark `review` in the sidebar, belongs to the project, and is
-archived from its [menu](desktop.md#thread-menu), which deletes the worktree.
+## Started reviews
+
+A started review is a thread, and the sidebar keeps these apart from the others. While the Reviews
+screen or any review is open, it lists the started reviews; anywhere else, the other threads. Opening
+a review from a notification, a link or with [Back](desktop.md#back-and-forward) switches it too.
+**← Threads** over the list (in the collapsed sidebar the arrow under the screens, in the palette
+"Back from the reviews to the threads") returns to where you were before the reviews.
+
+It is the same [list](desktop.md#thread-list): projects, folding, pins, the archived switch and the
+[menu](desktop.md#thread-menu). Folds, pinned projects and the archived shown are remembered for the
+reviews separately. The search looks through both, with what the list shows first. Threads that the
+agent of a review starts stand under it.
+
+- **The dot** of a row is the most pressing of the review and the questions asked in it: blue if one
+  waits for your answer, red if one failed, green if something finished and you have not opened the
+  review since, amber while the agent works.
+- **At the end** of a row is how far the review is: a question mark when the agent asks you
+  something, `…` while the pre-review runs, else how many files you viewed (`2/4`), or, before the
+  first, how many findings there are. Hover the title for all of it.
+- **The icon of Reviews** has the same blue, red or green dot in its lower corner when some review
+  needs you, wherever you are; its tooltip names them.
+
+**Archive** in the menu deletes the worktree. If the review was open, you come to the Reviews screen.
+
+If you [hide](settings.md#block-layout) the Reviews button or move it out of the screens, the started
+reviews stand among the threads again, with the mark `review`. On a phone, **Started** on the Reviews
+screen opens their list, and the **Threads** tab goes back to the threads.
 
 ## Pre-review
 

@@ -3,7 +3,7 @@
 
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { ChangedFile, CodePlace, Finding, ReviewCommentAbout, Thread, ThreadId } from "../../api/protocol.gen";
+import type { ChangedFile, CodePlace, Finding, ReviewComment, ReviewCommentAbout, Thread, ThreadId } from "../../api/protocol.gen";
 import { askDraft, isTyped, moveAskDraft, setAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import type { ChangesState, ThreadChangesReader } from "../../state/changes";
 import { shownDiffs } from "../../state/changes";
@@ -16,7 +16,7 @@ import { type Fold, type Noted, type Talks, arrangeNotes, foldOf, hasNews, isSho
 import { isDismissed, isElsewhere, leftFindings } from "../../state/prereview";
 import { type Standing, noteStanding } from "../../state/questionPlaces";
 import { placeNow, questionsNow } from "../../state/renames";
-import { commentIn, commentMark, destinationOf, isCommented, isDecided, isOnMind, needsUser } from "../../state/reviewComments";
+import { type Destination, commentIn, commentMark, destinationOf, isCommented, isDecided, isOnMind, needsUser } from "../../state/reviewComments";
 import { questionsOf } from "../../state/reviewQuestions";
 import { store, useApp } from "../../state/store";
 import type { DiffAddon } from "../../ui/kit";
@@ -51,6 +51,8 @@ export type Notes = {
   standings: ReadonlyMap<ThreadId, Standing>;
   go: (question: Thread) => void;
   links: FindingLinks;
+  /** Where a comment goes in the change as it is now. */
+  destination: (comment: ReviewComment) => Destination;
   steps: {
     /** The findings shown in the diff, in its order. */
     stops: readonly FindingStop[];
@@ -263,6 +265,19 @@ export function useNotes(props: {
       standing: noteStanding(state, finding.place, finding),
       head: gone ? undefined : prereview?.report?.head,
     });
+  const destination = (comment: ReviewComment): Destination => {
+    const { subject } = comment;
+    if (subject.kind === "finding") {
+      const now = reported.get(subject.finding.id);
+      return commentOn(now ?? subject.finding, !now).to;
+    }
+    const asked = questions.find(({ id }) => id === subject.thread);
+    const note = notes.find((note) => holds(note, subject.thread));
+    const { place, standing } = note ?? { place: subject.place, standing: noteStanding(state, subject.place) };
+    const outside = isOutside(undefined, asked ? [asked] : []);
+    const fresh = asked?.question?.head === thread.review?.head;
+    return destinationOf({ label: thread.review?.label ?? "the change", state, place, outside, standing, fresh, comment });
+  };
   /** On to the next finding that is left, from the card that was skipped. */
   const goOn = ({ id, place, standing }: Pick<Note, "id" | "place" | "standing">) => {
     const fileAt = new Map(paths.map((path, index) => [path, index]));
@@ -476,6 +491,7 @@ export function useNotes(props: {
     questions,
     standings,
     go,
+    destination,
     steps: { stops, isSettled, elsewhere, gone, isOpen: (id) => isOpen(id, talks.get(id) ?? []), go: stepTo },
     links: {
       goToFinding: (finding) => {

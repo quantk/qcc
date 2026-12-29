@@ -1,7 +1,9 @@
-import { ArrowRightIcon, CircleCheckIcon, CircleDashedIcon, CircleSlashIcon, CircleXIcon, ExternalLinkIcon, ThumbsUpIcon } from "lucide-react";
+import { ArrowRightIcon, CircleCheckIcon, CircleDashedIcon, CircleSlashIcon, CircleXIcon, ExternalLinkIcon, LoaderCircleIcon, RefreshCwIcon, ThumbsUpIcon } from "lucide-react";
+import { useState } from "react";
 
-import type { ReviewApprovals, ReviewChecks, ReviewSourceInfo } from "../../api/protocol.gen";
+import type { ReviewApprovals, ReviewChecks, ReviewSourceInfo, ThreadId } from "../../api/protocol.gen";
 import { approvalsLine } from "../../state/reviews";
+import { store } from "../../state/store";
 import { openExternal } from "../../ui/kit/openExternal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,5 +68,42 @@ export function OpenOutside({ url, name }: { url: string; name?: string }) {
     <Button variant="ghost" size="icon-sm" className="flex-none text-muted-foreground" title={label} aria-label={label} onClick={() => openExternal(url)}>
       <ExternalLinkIcon />
     </Button>
+  );
+}
+
+/** As the user knows a commit. */
+export const shortCommit = (commit: string): string => commit.slice(0, 7);
+
+/** Brings the review to the latest commit of its change, or says next to it why not. */
+export function UpdateButton({ threadId, size = "xs", done }: { threadId: ThreadId; size?: "xs" | "sm"; done?: () => void }) {
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const update = async () => {
+    setUpdating(true);
+    setError(null);
+    const refused = await store().updateReview(threadId);
+    setError(refused);
+    setUpdating(false);
+    if (refused === null) done?.();
+  };
+  return (
+    <>
+      <Button
+        variant="outline"
+        size={size}
+        className="text-foreground"
+        title="Fetch the new commits and show the change as it is now. Files that did not change stay viewed"
+        disabled={updating}
+        onClick={() => void update()}
+      >
+        {updating ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
+        {updating ? "Updating…" : "Update"}
+      </Button>
+      {error && (
+        <p className="basis-full whitespace-pre-line text-destructive wrap-anywhere" role="alert">
+          Not updated: {error}
+        </p>
+      )}
+    </>
   );
 }

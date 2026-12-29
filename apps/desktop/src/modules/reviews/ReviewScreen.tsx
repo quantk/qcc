@@ -1,18 +1,19 @@
 // A thread opened for a review: what its agent made of the change, if it was asked to, and the
 // change in full. The conversation itself is not shown.
 
-import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, RefreshCwIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
 import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
 import { arrangeNotes, opensByItself, talkState, talksOf } from "../../state/findingTalks";
 import { tabsOf } from "../../state/openTabs";
-import { prereviewStatus } from "../../state/prereview";
+import { isElsewhere, prereviewStatus } from "../../state/prereview";
 import type { Standing } from "../../state/questionPlaces";
 import { pathNow, reviewNow } from "../../state/renames";
 import { commentIn, isDecided } from "../../state/reviewComments";
 import { questionsOf } from "../../state/reviewQuestions";
+import { outgoing, sendingNews } from "../../state/reviewSending";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
@@ -23,15 +24,18 @@ import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
 import { ModelChip } from "../thread-controls/ModelSelect";
 import { FindingsBar } from "./FindingsBar";
-import { Branches, ChecksMark, OpenOutside } from "./parts";
+import { ApproveButton } from "./ApproveButton";
+import { Branches, ChecksMark, OpenOutside, UpdateButton, shortCommit } from "./parts";
 import { Prereview } from "./Prereview";
 import { type CardComment, CommentDraft } from "./CommentDraft";
 import { FindingCard } from "./findings";
 import { QuestionCard } from "./QuestionCard";
 import { ReadOnlyContext } from "./readOnly";
 import { ReviewFiles } from "./ReviewFiles";
+import { SendComments } from "./SendComments";
 import { reviews, useReviews } from "./reader";
 import { FindingTalk } from "./talk";
+import { type Approval, useApproval } from "./useApproval";
 import { type ReviewPane, useNotes } from "./useNotes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,13 +69,25 @@ export function ReviewScreen(context: ThreadContext) {
   const { thread, timeline } = context;
   const { review, environment } = thread;
   const [pane, show] = usePane(thread);
+  const approval = useApproval(thread);
+  const [sending, setSending] = useSendWindow(thread);
   if (!review) return null;
   const waits = thread.prereview?.run?.state.kind === "waiting";
   return (
     <div className="@container/review flex min-h-0 flex-1 flex-col">
-      <Head context={context} review={review} show={show} />
+      <Head context={context} review={review} show={show} approval={approval} send={() => setSending(true)} />
       {environment?.state === "ready" ? (
-        <Change key={review.head} thread={thread} review={review} timeline={timeline} pane={pane} show={show} />
+        <Change
+          key={review.head}
+          thread={thread}
+          review={review}
+          timeline={timeline}
+          pane={pane}
+          show={show}
+          approval={approval}
+          sending={sending}
+          setSending={setSending}
+        />
       ) : environment?.state === "removed" ? (
         <FilesGone thread={thread} review={review} timeline={timeline} />
       ) : environment?.state === "failed" ? (
@@ -88,6 +104,24 @@ export function ReviewScreen(context: ThreadContext) {
       )}
     </div>
   );
+}
+
+/**
+ * Whether the window that sends the comments is open. It closes once all of it is done, and opens
+ * again if what it sent came to something else meanwhile.
+ */
+function useSendWindow(thread: Thread): [boolean, (open: boolean) => void] {
+  const { id, review_submission: submission } = thread;
+  const [open, setOpen] = useState<ThreadId | null>(null);
+  const seen = useRef<{ id: ThreadId; at: number } | null>(null);
+  useEffect(() => {
+    if (submission?.state.kind === "sending") seen.current = { id, at: submission.at };
+    else if (submission && seen.current?.id === id && seen.current.at === submission.at) {
+      seen.current = null;
+      setOpen(sendingNews(thread, { label: "", service: "" }, false).length > 0 ? id : null);
+    }
+  }, [thread, id, submission]);
+  return [open === id, useCallback((on) => setOpen(on ? id : null), [id])];
 }
 
 function Cloning({ thread, review, waits }: { thread: Thread; review: ThreadReview; waits: boolean }) {
@@ -227,12 +261,21 @@ function useNowOnServer({ plugin, id, head }: ThreadReview) {
   return (useReviews().details.get(reviewKey({ plugin, id })) ?? NO_DETAIL).result?.review;
 }
 
-function Head({ context, review, show }: { context: ThreadContext; review: ThreadReview; show: (pane: ReviewPane) => void }) {
+function Head(props: {
+  context: ThreadContext;
+  review: ThreadReview;
+  show: (pane: ReviewPane) => void;
+  approval: Approval;
+  /** Opens the window with the comments. */
+  send: () => void;
+}) {
+  const { context, review, show, approval, send } = props;
   const { thread } = context;
   const threadId: ThreadId = thread.id;
   const panel = useApp((state) => (tabsOf(state.threadTabs, threadId).open.length > 0 ? store().panelShown() : null));
   const now = useNowOnServer(review);
-  const service = useApp((state) => state.allPlugins.find((info) => info.id === review.plugin)?.review_source?.name);
+  const source = useApp((state) => state.allPlugins.find((info) => info.id === review.plugin)?.review_source);
+  const service = source?.name;
   const moved = now && now.state === "open" && now.head !== review.head && thread.environment?.state === "ready";
   return (
     <>
@@ -275,8 +318,10 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
                 }}
               >
                 <MessageCircleQuestionIcon />
-                <span className="@max-[1099px]/review:sr-only">Ask about the whole change</span>
+                <span className="@max-[1279px]/review:sr-only">Ask about the whole change</span>
               </Button>
+              <ApproveButton key={review.head} thread={thread} review={review} approval={approval} service={service ?? review.plugin} />
+              {source?.submits && <SendButton thread={thread} send={send} />}
             </>
           )}
           <OpenOutside url={review.url} name={service} />
@@ -288,39 +333,35 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
   );
 }
 
-function NewCommits({ threadId, review }: { threadId: ThreadId; review: ThreadReview }) {
-  const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const update = async () => {
-    setUpdating(true);
-    setError(null);
-    setError(await store().updateReview(threadId));
-    setUpdating(false);
-  };
+/** Nothing while there is nothing to send. */
+function SendButton({ thread, send }: { thread: Thread; send: () => void }) {
+  const threads = useApp((state) => state.threads);
+  const count = outgoing(thread, threads).ready.length;
+  const sending = thread.review_submission?.state.kind === "sending";
+  if (count === 0 && !sending) return null;
   return (
-    <div className="flex flex-none flex-col gap-1 border-b bg-muted px-4 py-1.5 text-compact text-muted-foreground" role="status">
-      <div className="flex items-center gap-2">
-        <InfoIcon aria-hidden className="size-3.5 flex-none" />
-        <span className="min-w-0">
-          {review.label} has newer commits than the one shown, <code>{review.head.slice(0, 8)}</code>.
+    <Button size="sm" onClick={send} aria-label={sending ? "Sending the comments" : `Send comments: ${count}`}>
+      {sending ? (
+        <>
+          <LoaderCircleIcon className="animate-spin" /> Sending…
+        </>
+      ) : (
+        <span>
+          Send<span className="@max-[559px]/review:hidden"> comments</span> · {count}
         </span>
-        <Button
-          variant="outline"
-          size="xs"
-          className="text-foreground"
-          title="Fetch them and show the change as it is now. Files that did not change stay viewed"
-          disabled={updating}
-          onClick={() => void update()}
-        >
-          {updating ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
-          {updating ? "Updating…" : "Update"}
-        </Button>
-      </div>
-      {error && (
-        <p className="pl-5.5 whitespace-pre-line text-destructive wrap-anywhere" role="alert">
-          Not updated: {error}
-        </p>
       )}
+    </Button>
+  );
+}
+
+function NewCommits({ threadId, review }: { threadId: ThreadId; review: ThreadReview }) {
+  return (
+    <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted px-4 py-1.5 text-compact text-muted-foreground" role="status">
+      <InfoIcon aria-hidden className="size-3.5 flex-none" />
+      <span className="min-w-0">
+        {review.label} has newer commits than the one shown, <code>{shortCommit(review.head)}</code>.
+      </span>
+      <UpdateButton threadId={threadId} />
     </div>
   );
 }
@@ -379,8 +420,11 @@ function Change(props: {
   timeline: Timeline | undefined;
   pane: ReviewPane;
   show: (pane: ReviewPane) => void;
+  approval: Approval;
+  sending: boolean;
+  setSending: (open: boolean) => void;
 }) {
-  const { review, timeline, pane, show } = props;
+  const { review, timeline, pane, show, approval, sending, setSending } = props;
   const { reader, state, changes, error, loading, totals } = useChanges(props.thread);
   const thread = useMemo(() => reviewNow(changes?.files ?? [], props.thread), [changes, props.thread]);
   const viewed = useMemo(() => new Set(review.viewed), [review.viewed]);
@@ -388,7 +432,7 @@ function Change(props: {
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const scrolled = useRef(0);
-  const { notes, select, lead, questions, standings, go, links, steps } = useNotes({ thread, reader, state, diff, show });
+  const { notes, select, lead, questions, standings, go, links, steps, destination } = useNotes({ thread, reader, state, diff, show });
   // The field for the whole change opens over the diff, wherever that was scrolled to.
   const wide = useAskDraft(thread.id)?.place === null;
   useEffect(() => {
@@ -470,6 +514,20 @@ function Change(props: {
       <nav aria-label="Changed files" className="hidden w-64 flex-none flex-col border-r bg-muted @min-[760px]/review:flex @min-[1100px]/review:w-72">
         {tree(() => {})}
       </nav>
+      <SendComments
+        open={sending}
+        close={() => setSending(false)}
+        thread={thread}
+        review={review}
+        approval={approval}
+        to={destination}
+        talks={links.talks}
+        goToFinding={(finding) => {
+          setSending(false);
+          if (isElsewhere(finding)) show("prereview");
+          else links.goToFinding(finding);
+        }}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Beside a narrow diff there is no room for the tree: it opens over it. */}
         <div className="flex flex-none items-center gap-2 border-b px-3 py-1.5 @min-[760px]/review:hidden">

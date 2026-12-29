@@ -1,7 +1,7 @@
 // The comment to the author, in the card of what it is about: the agent writes it, the user
 // changes it and sends it.
 
-import { LoaderCircleIcon, PencilIcon, RefreshCwIcon, SendIcon, Undo2Icon } from "lucide-react";
+import { LoaderCircleIcon, PencilIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CommentState, ReviewComment, Thread } from "../../api/protocol.gen";
@@ -16,6 +16,7 @@ import { openExternal } from "../../ui/kit/openExternal";
 import { relativeTime, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
+import { UpdateButton } from "./parts";
 import { useReadOnly } from "./readOnly";
 import { StateBadge } from "./talk";
 import { Badge } from "@/components/ui/badge";
@@ -92,7 +93,7 @@ function Head({ children, actions }: { children: ReactNode; actions?: ReactNode 
   );
 }
 
-function Trouble({ children, tone = "text-destructive", action }: { children: ReactNode; tone?: string; action?: ReactNode }) {
+export function Trouble({ children, tone = "text-destructive", action }: { children: ReactNode; tone?: string; action?: ReactNode }) {
   return (
     <div className={cn("flex flex-wrap items-start gap-2 text-compact", tone)} role="alert">
       <span className="min-w-0 flex-1 basis-48 whitespace-pre-wrap wrap-anywhere">{children}</span>
@@ -109,7 +110,7 @@ function Draft({ review, comment, to }: { review: Thread; comment: ReviewComment
   const { text = "", earlier = [], problem } = comment;
   const busy = writing !== null && writing !== "failed";
   const edit = () => {
-    if (editing) void save(key, review, comment);
+    if (editing) void saveText(key, review, comment);
     else updateTalkDraft(key, { text, from: text, entered: true, focus: true });
   };
   return (
@@ -156,9 +157,17 @@ function Draft({ review, comment, to }: { review: Thread; comment: ReviewComment
   );
 }
 
+const saves = new Map<string, Promise<void>>();
+
+/** What is typed under `key` becomes the text of the comment. Where it does not, the field stays open and says why. */
+export function saveText(key: string, review: Thread, comment: ReviewComment): Promise<void> {
+  const saving = saves.get(key) ?? save(key, review, comment).finally(() => saves.delete(key));
+  saves.set(key, saving);
+  return saving;
+}
+
 async function save(key: string, review: Thread, comment: ReviewComment) {
-  const { text, from, sending } = talkDraft(key);
-  if (sending) return;
+  const { text, from } = talkDraft(key);
   const next = text.trim();
   let error: string | null = null;
   // The agent may have changed it meanwhile, and nothing typed is nothing to put in place of that.
@@ -169,7 +178,7 @@ async function save(key: string, review: Thread, comment: ReviewComment) {
   updateTalkDraft(key, error ? { sending: false, error } : { text: "", from: undefined, entered: false, sending: false, error: undefined });
 }
 
-function Editor({ draftKey, review, comment }: { draftKey: string; review: Thread; comment: ReviewComment }) {
+export function Editor({ draftKey, review, comment }: { draftKey: string; review: Thread; comment: ReviewComment }) {
   const { text, focus, sending, error } = useTalkDraft(draftKey);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -178,7 +187,7 @@ function Editor({ draftKey, review, comment }: { draftKey: string; review: Threa
     field.current.setSelectionRange(field.current.value.length, field.current.value.length);
     updateTalkDraft(draftKey, { focus: false });
   }, [focus, draftKey]);
-  const done = () => void save(draftKey, review, comment);
+  const done = () => void saveText(draftKey, review, comment);
   return (
     <>
       <Textarea
@@ -258,32 +267,11 @@ function Writing(props: { review: Thread; comment: ReviewComment; writer: Thread
 }
 
 function NotSent({ review, problem }: { review: Thread; problem: NonNullable<ReviewComment["problem"]> }) {
-  const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const update = async () => {
-    setUpdating(true);
-    setError(null);
-    setError(await store().updateReview(review.id));
-    setUpdating(false);
-  };
   const moved = problem.kind === "behind" || problem.kind === "over";
   return (
-    <>
-      <Trouble
-        tone={moved ? "text-warning" : undefined}
-        action={
-          moved && (
-            <Button variant="outline" size="xs" className="text-foreground" disabled={updating} onClick={() => void update()}>
-              {updating ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
-              {updating ? "Updating…" : "Update"}
-            </Button>
-          )
-        }
-      >
-        {sentence(problem.message)}
-      </Trouble>
-      {error && <Trouble>Not updated: {error}</Trouble>}
-    </>
+    <Trouble tone={moved ? "text-warning" : undefined} action={moved && <UpdateButton threadId={review.id} />}>
+      {sentence(problem.message)}
+    </Trouble>
   );
 }
 

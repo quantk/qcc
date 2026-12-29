@@ -12,6 +12,7 @@ import type {
   AutomationId,
   AutomationRun,
   AutomationSpec,
+  BegunComment,
   CommandRunParams,
   CommandRunResult,
   CommentAddParams,
@@ -35,9 +36,12 @@ import type {
   ProviderId,
   ProviderLimits,
   ProviderLimitsError,
+  ReviewApproval,
+  ReviewApproveResult,
   ReviewAskParams,
   ReviewCommentAbout,
   ReviewSendCommentParams,
+  ReviewSubmitParams,
   ReviewStartParams,
   SendMode,
   Settings,
@@ -1357,6 +1361,40 @@ export class AppStore {
   /** Whether it arrived comes with the thread; a refusal means that nothing was sent. */
   sendComment(params: ReviewSendCommentParams): Promise<string | null> {
     return this.orRefusal(() => this.api.call("review.send_comment", params));
+  }
+
+  /** What came of it comes with the thread; a refusal means that nothing was sent. */
+  submitReview(params: ReviewSubmitParams): Promise<string | null> {
+    return this.orRefusal(() => this.api.call("review.submit", params));
+  }
+
+  /** The comments the user began on the code host's own site. */
+  async reviewBegun(threadId: ThreadId): Promise<{ begun: BegunComment[] } | { error: string }> {
+    try {
+      const { comments } = await this.api.call("review.begun", { thread_id: threadId });
+      return { begun: comments };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  async reviewApproval(threadId: ThreadId): Promise<{ approval: ReviewApproval } | { error: string }> {
+    try {
+      return { approval: await this.api.call("review.approval", { thread_id: threadId }) };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  /** Approves of the commit `head`, or without one takes the approval back. */
+  async decideReview(threadId: ThreadId, head: string | null): Promise<ReviewApproveResult> {
+    try {
+      return await (head === null
+        ? this.api.call("review.take_back_approval", { thread_id: threadId })
+        : this.api.call("review.approve", { thread_id: threadId, head }));
+    } catch (error) {
+      return { outcome: { kind: "refused", message: errorMessage(error) } };
+    }
   }
 
   private async orRefusal(call: () => Promise<{ thread: Thread }>): Promise<string | null> {

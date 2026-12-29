@@ -77,6 +77,13 @@ describe("what an agent said of a thread", () => {
   });
 });
 
+describe("a problem found in the new commits", () => {
+  it("is a finding as any other, and news from the start", () => {
+    expect(only({}, { added: [finding("c1-1")], additions: 1 })).toMatchObject({ id: "c1-1", status: "open", news: true });
+    expect(only({ seen: { "finding:c1-1": { at: 9, head: "bbb" } } }, { added: [finding("c1-1")] }).news).toBe(false);
+  });
+});
+
 describe("the check of all threads", () => {
   it("tells how far it is", () => {
     expect(progressLine(run({ step: { kind: "preparing" } }))).toBe("Looking for newer commits…");

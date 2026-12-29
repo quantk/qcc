@@ -95,7 +95,7 @@ export function ThreadCard(props: CardProps) {
           </Button>
           <WhereLabel thread={thread} service={service} className={listed && !opened ? "@min-[760px]/review:w-32" : undefined} />
           {finding && <SeverityBadge severity={finding.severity} />}
-          <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground @max-[559px]/review:order-last @max-[559px]/review:basis-full", opened && "basis-60")}>
+          <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground @max-[559px]/review:order-last @max-[559px]/review:basis-full", opened && "basis-80")}>
             {news && <StatusDot tone="waiting" title="New since you looked" />}
             <button
               type="button"
@@ -106,12 +106,12 @@ export function ThreadCard(props: CardProps) {
               {name}
             </button>
           </span>
-          <span className="flex min-w-0 flex-none items-center gap-2 @max-[559px]/review:ml-auto">
+          <span className={cn("flex min-w-0 flex-none items-center gap-2 @max-[559px]/review:ml-auto", opened && "ml-auto")}>
             <StateBadge state={talkState(questions)} short />
             {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
             <PlaceMarks {...props} />
             {listed && <PlaceName thread={thread} standing={standing} show={show} />}
-            <span className={cn("flex flex-none justify-end empty:hidden", labelled && !opened && "@min-[760px]/review:min-w-24 @min-[760px]/review:empty:flex")}>
+            <span className={cn("flex flex-none justify-end empty:hidden", labelled && listed && !opened && !closed && "@min-[760px]/review:min-w-24 @min-[760px]/review:empty:flex")}>
               <CheckLabel thread={thread} />
             </span>
             {since.map((what) => (

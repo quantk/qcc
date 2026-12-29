@@ -73,17 +73,28 @@ export function placeInWhole(view: DiffFile, range: LineRange, whole: DiffFile |
   return { ...picked, old_path: whole.oldPath, lines: quoted, before: kept?.before, after: kept?.after };
 }
 
+/** What the numbers of a place are of: the commit shown, the one the view begins at, or another. */
+export type Numbers = "now" | "then" | null;
+
 /**
  * Where a thread stands in the view; null when it does not, though its file may be there. `whole`:
- * where it stands in the whole change. `fresh`: the numbers in `place` are those of the commit shown.
+ * where it stands in the whole change, which has no lines for it once the author took them away:
+ * the view still shows them go.
  */
-export function standingInView(view: ChangesState, path: string | null, place: CodePlace | null, whole: Standing, fresh: boolean): Standing | null {
+export function standingInView(view: ChangesState, path: string | null, place: CodePlace | null, whole: Standing, numbers: Numbers): Standing | null {
   if (path === null || !view.changes?.files.some((file) => file.path === path)) return null;
   const file = shownFile(shownDiffs(view).get(path));
   const lines = whole.at === "lines" ? whole.lines : place?.lines;
   if (lines && lines.length > 0) {
-    if (!file) return whole.at === "head" ? whole : { at: "unread" };
-    const found = lines.every((line) => line.new == null) ? place && findOnly(file, place) : whole.at === "lines" || fresh ? numbered(file, lines) : null;
+    if (!file) return { at: "unread" };
+    const removed = lines.every((line) => line.new == null);
+    const found = removed
+      ? place && findOnly(file, place)
+      : whole.at === "lines" || numbers === "now"
+        ? numbered(file, lines)
+        : numbers === "then"
+          ? leftAt(file, lines)
+          : null;
     if (found) return { at: "lines", range: found, lines: quotedAt(file, found) };
   }
   return whole.at === "head" ? whole : null;
@@ -92,6 +103,15 @@ export function standingInView(view: ChangesState, path: string | null, place: C
 function numbered({ lines }: DiffFile, quoted: readonly QuotedLine[]): LineRange | null {
   const numbers = quoted.flatMap((line) => line.new ?? []);
   const at = (number: number | undefined) => lines.findIndex((line) => isNumbered(line) && line.newNo === number);
+  const [from, to] = [at(numbers[0]), at(numbers.at(-1))];
+  return from < 0 || to < from ? null : { from, to };
+}
+
+/** By the numbers they had, and the text: what the target brought may have moved them. */
+function leftAt({ lines }: DiffFile, quoted: readonly QuotedLine[]): LineRange | null {
+  const numbers = quoted.filter((line) => line.new != null);
+  const at = (wanted: QuotedLine | undefined) =>
+    lines.findIndex(({ kind, oldNo, text }) => (kind === "del" || kind === "context") && oldNo === wanted?.new && text === wanted?.text);
   const [from, to] = [at(numbers[0]), at(numbers.at(-1))];
   return from < 0 || to < from ? null : { from, to };
 }

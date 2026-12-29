@@ -174,10 +174,11 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   const reported = prereview?.report;
   /** The commit the numbers of its lines are of, as far as it is known. */
   const headOf = useCallback(
-    ({ finding, asked, gone, own, questions }: ReviewThread): string | undefined => {
+    ({ finding, asked, gone, own, questions, discussion }: ReviewThread): string | undefined => {
       const id = finding?.id ?? asked?.id;
       if (id !== undefined) return !gone && reported?.findings?.some((one) => one.id === id) ? reported.head : undefined;
-      return own?.subject.kind === "own" ? own.subject.head : questions[0]?.question?.head;
+      if (own?.subject.kind === "own") return own.subject.head;
+      return questions.find(({ question }) => question?.place)?.question?.head ?? discussion?.discussion.place?.head ?? undefined;
     },
     [reported],
   );
@@ -186,7 +187,10 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     if (!since) return list.filter(({ standing }) => standing.at !== "lead");
     return list.flatMap((one): PlacedThread[] => {
       const { thread, path, standing: whole } = one;
-      const standing = standingInView(since.state, path, placeNow(files, thread.place), whole, headOf(thread) === shownHead);
+      const { scope } = since.state;
+      const head = headOf(thread);
+      const numbers = head === undefined ? null : head === shownHead ? "now" : scope.kind === "since" && head === scope.revision ? "then" : null;
+      const standing = standingInView(since.state, path, placeNow(files, thread.place), whole, numbers);
       return standing ? [{ ...one, standing }] : [];
     });
   }, [since, list, files, headOf, shownHead]);
@@ -218,7 +222,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     const file = picked && picked.place === draft?.place ? shownFileOf(draftPath) : undefined;
     const range = file && findPlace(file, picked!.seen);
     if (range) return { at: "lines", range, lines: quotedAt(file, range) };
-    return standingInView(since.state, draftPath, draftPlace ?? null, draftStanding, true);
+    return standingInView(since.state, draftPath, draftPlace ?? null, draftStanding, "now");
   }, [draftStanding, draftPath, draftPlace, draft?.place, since, picked, shownFileOf]);
 
   useEffect(() => {

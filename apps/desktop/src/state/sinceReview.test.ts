@@ -86,26 +86,37 @@ const place = (line: string) => placeOf(file(WHOLE), at(file(WHOLE), line));
 
 describe("a thread in what is new", () => {
   it("stands under its lines, by the numbers they have", () => {
-    expect(standingInView(view, "a.ts", place("two"), lines("two"), false)).toMatchObject({ at: "lines", lines: [{ new: 3 }] });
-    expect(standingInView(view, "a.ts", place("one"), lines("one"), false)).toMatchObject({ at: "lines", lines: [{ new: 2 }] });
+    expect(standingInView(view, "a.ts", place("two"), lines("two"), null)).toMatchObject({ at: "lines", lines: [{ new: 3 }] });
+    expect(standingInView(view, "a.ts", place("one"), lines("one"), null)).toMatchObject({ at: "lines", lines: [{ new: 2 }] });
   });
 
   it("is not there when its lines or its file are not", () => {
-    expect(standingInView(view, "a.ts", place("three"), lines("three"), true)).toBeNull();
-    expect(standingInView(view, "a.ts", place("gone"), lines("gone"), true)).toBeNull();
-    expect(standingInView(view, "b.ts", place("two"), lines("two"), true)).toBeNull();
-    expect(standingInView(view, null, null, { at: "lead", outdated: false }, true)).toBeNull();
+    expect(standingInView(view, "a.ts", place("three"), lines("three"), "now")).toBeNull();
+    expect(standingInView(view, "a.ts", place("gone"), lines("gone"), "now")).toBeNull();
+    expect(standingInView(view, "b.ts", place("two"), lines("two"), "now")).toBeNull();
+    expect(standingInView(view, null, null, { at: "lead", outdated: false }, "now")).toBeNull();
+  });
+
+  it("stands under its lines as the author took them away", () => {
+    const outdated: Standing = { at: "head", why: "outdated" };
+    const said = (line: string, number: number) => ({ path: "a.ts", lines: [{ new: number, text: line }] });
+    const range = at(file(SINCE), "draft");
+    expect(standingInView(view, "a.ts", said("draft", 3), outdated, "then")).toMatchObject({ at: "lines", range, lines: [{ old: 3 }] });
+    expect(standingInView(view, "a.ts", said("draft", 3), { at: "lead", outdated: true }, "then")).toMatchObject({ at: "lines", range });
+    // By another commit the numbers say nothing, and another text is another line.
+    expect(standingInView(view, "a.ts", said("draft", 3), outdated, null)).toEqual(outdated);
+    expect(standingInView(view, "a.ts", said("other", 3), outdated, "then")).toEqual(outdated);
   });
 
   it("stands over the file when it is about lines that are no more", () => {
     const outdated: Standing = { at: "head", why: "outdated" };
-    expect(standingInView(view, "a.ts", place("three"), outdated, false)).toEqual(outdated);
+    expect(standingInView(view, "a.ts", place("three"), outdated, null)).toEqual(outdated);
   });
 
   it("is under a line of the view alone if it was said of this commit", () => {
     const said = { path: "a.ts", lines: [{ new: 4, text: "a" }] };
-    expect(standingInView(view, "a.ts", said, { at: "lead", outdated: true }, true)).toMatchObject({ at: "lines" });
-    expect(standingInView(view, "a.ts", said, { at: "lead", outdated: true }, false)).toBeNull();
+    expect(standingInView(view, "a.ts", said, { at: "lead", outdated: true }, "now")).toMatchObject({ at: "lines" });
+    expect(standingInView(view, "a.ts", said, { at: "lead", outdated: true }, null)).toBeNull();
   });
 });
 

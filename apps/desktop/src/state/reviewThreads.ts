@@ -304,8 +304,11 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   };
 }
 
-/** Of the first pre-review everything is new. The number of the run is what its id begins with. */
-const isLater = ({ id }: Finding): boolean => Number.parseInt(id, 10) > 1;
+/**
+ * Of the first pre-review everything is new. The number of the run is what its id begins with,
+ * and `c` what a check added.
+ */
+const isLater = ({ id }: Finding): boolean => id.startsWith("c") || Number.parseInt(id, 10) > 1;
 
 function titleOf({ finding, asked, own, questions, comments, discussion }: Group): string {
   const named = finding ?? asked;

@@ -15,7 +15,7 @@ import {
   severities,
   severityLabel,
 } from "../../state/prereview";
-import { readUpTo } from "../../state/reviewChecks";
+import { isUnderWay as isCheckUnderWay, readUpTo, wholeRun } from "../../state/reviewChecks";
 import { workLine } from "../../state/reviewQuestions";
 import { type PlaceFilter, NOTHING_KEPT, firstLine, isIn } from "../../state/reviewThreads";
 import { failureText } from "../../state/selectors";
@@ -58,7 +58,9 @@ export function ReviewPage(
   const [memory] = useState(() => new Map<string, unknown>());
   const run = useRun(thread);
   const report = thread.prereview?.report;
-  const read = readUpTo(thread, useApp((state) => state.discussions[thread.id]) ?? NOTHING_KEPT);
+  const kept = useApp((state) => state.discussions[thread.id]) ?? NOTHING_KEPT;
+  const check = wholeRun(kept);
+  const isBehind = report != null && readUpTo(thread, kept) !== review.head && !(check && isCheckUnderWay(check));
 
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -82,7 +84,7 @@ export function ReviewPage(
           {view.tab === "open" && (
             <>
               {phase === "none" && !report ? !readOnly && <NotRun run={run} /> : <State thread={thread} phase={phase} work={work} run={run} memory={memory} />}
-              {report && read !== review.head && <Moved run={run} idle={!isUnderWay(phase)} />}
+              {isBehind && <Moved run={run} idle={!isUnderWay(phase)} />}
               {report && <About thread={thread} report={report} settled={phase === "reported"} run={run} jump={jump} work={work} memory={memory} />}
               {!report && phase !== "none" && !isUnderWay(phase) && work.steps.length > 0 && <Did thread={thread} work={work} memory={memory} />}
             </>

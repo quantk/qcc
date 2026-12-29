@@ -1,6 +1,6 @@
 // Threads compared with the code by an agent: what it said of one, and the check of them all.
 
-import { InfoIcon, RefreshCwIcon, XIcon } from "lucide-react";
+import { InfoIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import type { CheckRun, CheckVerdict, CodePlace, QuotedLine, Thread, ThreadCheck, ThreadId } from "../../api/protocol.gen";
@@ -63,7 +63,7 @@ export function CheckButton({ review, thread, press, named = false }: { review: 
   if (run && isUnderWay(run)) return <StopButton quiet what="checking this thread" onStop={() => void store().stopCheck(review, about)} />;
   return (
     <IconAction label="Check this thread" keys={CHECK_KEY} blocked={checking ? ALREADY : undefined} tip="Check this thread" name={named ? "Check" : undefined} press={press}>
-      <RefreshCwIcon className="size-3.5" />
+      <RotateCwIcon className="size-3.5" />
     </IconAction>
   );
 }
@@ -221,7 +221,7 @@ export function CheckAll({ thread, open }: { thread: Thread; open: number }) {
               />
             }
           >
-            <RefreshCwIcon /> Check all
+            <RotateCwIcon /> Check all
           </TooltipTrigger>
           <TooltipContent>{blocked ? plan.blocked : plan.does}</TooltipContent>
         </Tooltip>

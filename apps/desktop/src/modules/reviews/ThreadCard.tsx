@@ -89,13 +89,13 @@ export function ThreadCard(props: CardProps) {
   return (
     <NoteCard ref={card} id={id} settled={!opened && closed && since.length === 0 && check?.verdict !== "relevant"} flashed={here} onPointerDown={touched} onKeyDown={readOnly ? undefined : onKeyDown}>
       <NoteHead sticks={opened}>
-        <div className={cn("flex min-w-0 flex-1 items-center gap-2 @max-[559px]/review:flex-wrap", listed && "min-h-8", opened && "flex-wrap")}>
+        <div className={cn("flex min-w-0 flex-1 items-center gap-2 @max-[759px]/review:flex-wrap", listed && "min-h-8", opened && "flex-wrap")}>
           <Button variant="ghost" size="icon-xs" className="flex-none" aria-expanded={opened} title={opened ? "Fold the thread" : "Show the thread"} aria-label={opened ? "Fold the thread" : "Show the thread"} onClick={() => open(!opened)}>
             <Chevron />
           </Button>
           <WhereLabel thread={thread} service={service} className={listed && !opened ? "@min-[760px]/review:w-32" : undefined} />
           {finding && <SeverityBadge severity={finding.severity} />}
-          <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground @max-[559px]/review:order-last @max-[559px]/review:basis-full", opened && "basis-80")}>
+          <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground @max-[759px]/review:order-last @max-[759px]/review:basis-full", opened && "basis-80")}>
             {news && <StatusDot tone="waiting" title="New since you looked" />}
             <button
               type="button"
@@ -106,7 +106,7 @@ export function ThreadCard(props: CardProps) {
               {name}
             </button>
           </span>
-          <span className={cn("flex min-w-0 flex-none items-center gap-2 @max-[559px]/review:ml-auto", opened && "ml-auto")}>
+          <span className={cn("flex min-w-0 flex-none items-center gap-2 @max-[759px]/review:ml-auto", opened && "ml-auto")}>
             <StateBadge state={talkState(questions)} short />
             {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
             <PlaceMarks {...props} />

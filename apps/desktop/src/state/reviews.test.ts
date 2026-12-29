@@ -145,7 +145,7 @@ describe("starting", () => {
     const place = (repository: ReviewRepository) => startPlace({ review: detail, repository });
     expect(place({ kind: "project", dir: "/src/api" })).toEqual({ text: expect.stringContaining("your project's"), path: "/src/api" });
     expect(place({ kind: "toClone", dir: "/data/reviews" })).toEqual({ text: expect.stringContaining("First clones shop/api"), path: "/data/reviews" });
-    expect(place({ kind: "cloned", dir: "/data/reviews/api-1/api.git" })?.text).toContain("shop/api is cloned already");
+    expect(place({ kind: "cloned", dir: "/data/reviews/api-1/api.git" })?.text, "also while it is being cloned").toBe("Uses qcc's clone of shop/api, in");
     expect(place({ kind: "missing", reason: "" })).toBeNull();
   });
 

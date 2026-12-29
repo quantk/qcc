@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { Item, Thread, ThreadEvent } from "../api/protocol.gen";
 import {
   exchangesOf,
-  fileQuestions,
   questionState,
   questionsOf,
   workLine,
@@ -80,20 +79,6 @@ describe("questionState", () => {
     expect(state({ question: { head: "abc", done: true } })).toBe("done");
     expect(state({ question: { head: "abc", done: true }, status: "active" })).toBe("working");
     expect(state({ question: { head: "abc", done: true }, last_turn_status: "failed" })).toBe("done");
-  });
-
-  it("marks a file by the question that needs the user most", () => {
-    const about = (path: string) => ({ head: "abc", place: { path, lines: [] } });
-    const files = fileQuestions([
-      thread("1", { question: about("a.rs") }),
-      thread("2", { question: about("a.rs"), last_turn_status: "failed" }),
-      thread("3", { question: { ...about("b.rs"), done: true } }),
-      thread("4"),
-    ]);
-    expect([...files].map(([path, { count, state, first }]) => [path, count, state, first.id])).toEqual([
-      ["a.rs", 2, "failed", "2"],
-      ["b.rs", 1, "done", "3"],
-    ]);
   });
 });
 

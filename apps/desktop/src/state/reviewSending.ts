@@ -1,11 +1,10 @@
 // The comments of a review sent together: which can go, what is left without a word, and what
 // came of the latest try. The daemon keeps the comments and the try with the review.
 
-import type { CommentTarget, Finding, ReviewComment, Thread } from "../api/protocol.gen";
+import type { CommentTarget, ReviewComment, Thread } from "../api/protocol.gen";
 import { plural } from "../util/format";
-import { type Talks } from "./findingTalks";
-import { dismissedFindings, leftFindings } from "./prereview";
 import { isDecided, writingState } from "./reviewComments";
+import { type ReviewThread, isLeft, skippedFindings } from "./reviewThreads";
 import type { AppState } from "./store";
 
 export type Outgoing = {
@@ -27,26 +26,23 @@ export function outgoing({ review_comments: comments }: Pick<Thread, "review_com
   return { ready: drafts.filter(isReady), unwritten: drafts.filter((comment) => !isReady(comment)) };
 }
 
-/** Findings the user neither decided about nor asked about. */
-export function unseenFindings(thread: Thread, talks: Talks): readonly Finding[] {
-  return leftFindings(thread).filter(({ id }) => !talks.has(id));
+/** `2 threads wait for your word, 3 findings skipped`, or null when there is neither. */
+export function unsaidLine(thread: Pick<Thread, "prereview">, threads: readonly ReviewThread[]): string | null {
+  const [left, skipped] = [threads.filter(isLeft).length, skippedFindings(threads, thread).length];
+  if (left === 0) return skipped === 0 ? null : `${plural(skipped, "finding")} skipped`;
+  return `${leftWords(left)}${skipped === 0 ? "" : `, ${plural(skipped, "finding")} skipped`}`;
 }
 
-/** `2 findings not looked at, 3 skipped`, or null when there is neither. */
-export function unsaidLine(thread: Thread, talks: Talks): string | null {
-  const [unseen, skipped] = [unseenFindings(thread, talks).length, dismissedFindings(thread.prereview).length];
-  if (unseen === 0) return skipped === 0 ? null : `${plural(skipped, "finding")} skipped`;
-  return `${unseenWords(unseen)}${skipped === 0 ? "" : `, ${skipped} skipped`}`;
-}
-
-export const unseenWords = (count: number): string => `${plural(count, "finding")} not looked at`;
+export const leftWords = (count: number): string => `${plural(count, "thread")} ${count === 1 ? "waits" : "wait"} for your word`;
 
 /** What the button is going to do, in full. */
 export const sendLabel = (count: number, approve: boolean): string => `Send ${plural(count, "comment")}${approve ? " and approve" : ""}`;
 
-/** Where a comment goes: `src/a.ts:31`. */
-export function targetLabel(target: CommentTarget, change: string): string {
+/** Where a comment goes: `src/a.ts:31`. `answered`: whom an answer is to. */
+export function targetLabel(target: CommentTarget, change: string, answered?: string): string {
   switch (target.kind) {
+    case "discussion":
+      return answered ? `Reply to ${answered}` : "Reply in the discussion";
     case "change":
       return `${change} as a whole`;
     case "file":

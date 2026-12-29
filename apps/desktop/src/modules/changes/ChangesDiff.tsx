@@ -41,7 +41,7 @@ import {
   searchChanges,
   stepHit,
 } from "../../state/diffSearch";
-import type { DiffView } from "../../state/findingNav";
+import type { DiffView } from "../../state/threadNav";
 import { type ChangesFocus, focusRow } from "../../state/focus";
 import { onlyMoved, pathLabel, pathNow } from "../../state/renames";
 import {

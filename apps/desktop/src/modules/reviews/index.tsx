@@ -9,7 +9,7 @@ import { useApp } from "../../state/store";
 import type { UiModule, ViewBadge } from "../../ui/registry";
 import { leaveReviews, sidebarModeNow, useSidebarMode } from "../../ui/sidebarMode";
 import { STEP_KEYS } from "../changes/stepKeys";
-import { canStep, stepFinding } from "./FindingsBar";
+import { canStep, stepThread } from "./ThreadsBar";
 import { ReviewBadge } from "./ReviewBadge";
 import { ReviewScreen } from "./ReviewScreen";
 import { ReviewsView } from "./ReviewsView";
@@ -60,8 +60,8 @@ export const reviewsModule: UiModule = {
       enabled: () => sidebarModeNow() === "reviews",
       run: leaveReviews,
     });
-    ui.command({ id: "reviews.next-finding", title: "Next finding of the review", keys: STEP_KEYS.next, enabled: canStep, run: () => stepFinding(1) });
-    ui.command({ id: "reviews.previous-finding", title: "Previous finding of the review", keys: STEP_KEYS.previous, enabled: canStep, run: () => stepFinding(-1) });
+    ui.command({ id: "reviews.next-finding", title: "Next thread of the review", keys: STEP_KEYS.next, enabled: canStep, run: () => stepThread(1) });
+    ui.command({ id: "reviews.previous-finding", title: "Previous thread of the review", keys: STEP_KEYS.previous, enabled: canStep, run: () => stepThread(-1) });
     return watchReviews();
   },
 };

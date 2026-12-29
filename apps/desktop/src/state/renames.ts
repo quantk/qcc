@@ -104,7 +104,7 @@ const NO_COMMENTS: readonly ReviewComment[] = [];
 
 function commentNow(files: readonly ChangedFile[], comment: ReviewComment): ReviewComment {
   const { subject } = comment;
-  if (subject.kind === "question") {
+  if (subject.kind !== "finding") {
     const place = placeNow(files, subject.place);
     return place === subject.place ? comment : { ...comment, subject: { ...subject, place } };
   }

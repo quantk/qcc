@@ -1,17 +1,20 @@
-// Where the questions of a review stand in its diff as it is now.
+// Where the threads of a review stand in its diff as it is now.
 
-import type { AskedFinding, CodePlace, QuotedLine } from "../api/protocol.gen";
+import type { AskedFinding, CodePlace, DiffLine, KeptDiscussion, QuotedLine } from "../api/protocol.gen";
 import { type ChangesState, isBinary, shownDiffs } from "./changes";
 import { type LineRange, findPlace, quotedAt } from "./codePlace";
 import { shownFile } from "./diffRows";
-import { onlyMoved } from "./renames";
+import type { DiffFile } from "./diff";
+import { fileNow, onlyMoved, placeNow } from "./renames";
 
 export type Standing =
   /** Under these lines of its file, with the numbers they have now. */
   | { at: "lines"; range: LineRange; lines: QuotedLine[] }
   /** The file is changed, but its diff has no such lines, is cut short before them, or is none: the file only moved. */
   | { at: "head"; why: "outdated" | "cut" | "moved" }
-  /** The file is no longer part of the change, or the question is about the whole of it. */
+  /** It is about the file as a whole, or about lines of a commit newer than the one shown. */
+  | { at: "head"; why: "file" | "newer" }
+  /** The file is no longer part of the change, or the thread is about the whole of it. */
   | { at: "lead"; outdated: boolean }
   /** The diff of the file is not read yet. */
   | { at: "unread" }
@@ -47,4 +50,39 @@ export function noteStanding(state: ChangesState, place: CodePlace | null | unde
 
 export function isOutdated(standing: Standing | undefined): boolean {
   return standing?.at === "head" ? standing.why === "outdated" : standing?.at === "lead" && standing.outdated;
+}
+
+export const isNewer = (standing: Standing | undefined): boolean => standing?.at === "head" && standing.why === "newer";
+
+/** The commits the numbers of a discussion are read by. */
+export type Commits = {
+  /** The one under review. */
+  shown: string | undefined;
+  /** The latest there was as the discussions were read. */
+  latest: string | null | undefined;
+};
+
+/** A discussion has the numbers of its lines; what they read is known once the review was at their commit. */
+export function discussionStanding(state: ChangesState, { discussion: { place }, code }: KeptDiscussion, { shown, latest }: Commits): Standing {
+  if (!place) return { at: "lead", outdated: false };
+  const files = state.changes?.files ?? [];
+  const found = code ? standingOf(state, placeNow(files, code)) : null;
+  if (found && !isOutdated(found)) return found;
+  const file = fileNow(files, place);
+  const newer = place.head != null && place.head === latest && place.head !== shown;
+  if (!file) return { at: "lead", outdated: state.changes !== null && !newer };
+  if (!place.lines) return { at: "head", why: "file" };
+  if (newer) return { at: "head", why: "newer" };
+  if (code || place.head !== shown) return { at: "head", why: "outdated" };
+  const diff = shownFile(shownDiffs(state).get(file.path));
+  if (!diff) return { at: "unread" };
+  const range = numbered(diff, place.lines);
+  return range ? { at: "lines", range, lines: quotedAt(diff, range) } : { at: "head", why: "cut" };
+}
+
+function numbered({ lines }: DiffFile, [first, last]: [DiffLine, DiffLine]): LineRange | null {
+  const at = (wanted: DiffLine) =>
+    lines.findIndex(({ kind, oldNo, newNo }) => (wanted.new != null ? kind !== "del" && newNo === wanted.new : kind === "del" && oldNo === wanted.old));
+  const [from, to] = [at(first), at(last)];
+  return from < 0 || to < from ? null : { from, to };
 }

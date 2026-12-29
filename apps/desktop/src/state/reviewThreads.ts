@@ -1,0 +1,363 @@
+// The threads of a review: what the pre-review found, what the user asked and what people say on
+// the code host. A finding or a question whose comment was sent is one thread with the discussion
+// the comment began.
+
+import type {
+  AskedFinding,
+  CodePlace,
+  Finding,
+  KeptDiscussion,
+  KeptDiscussions,
+  ReviewComment,
+  ReviewCommentAbout,
+  Severity,
+  Thread,
+  ThreadId,
+} from "../api/protocol.gen";
+import { type FindingFilter, passes } from "./findingFilter";
+import { isLive, talkState } from "./reviewTalks";
+import { dismissedFindings, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severities } from "./prereview";
+import { isDecided, needsUser } from "./reviewComments";
+import type { QuestionState } from "./reviewQuestions";
+import { threadTitle } from "./selectors";
+
+/** Who can read it: everybody on the code host, or the user alone, who may have begun a comment. */
+export type Where = "host" | "draft" | "here";
+
+/** `note`: a plain comment on the code host, which nobody can resolve. */
+export type ThreadStatus = "open" | "closed" | "note";
+
+/** What came of a closed thread since. */
+export type Since = "changed" | "replied";
+
+export type ReviewThread = {
+  /** Of its card; the same once a comment sent from it became a discussion. */
+  id: string;
+  /** What the user is said to have looked at. */
+  about: ReviewCommentAbout;
+  finding?: Finding;
+  /** The finding a later pre-review does not have, of which nothing but this is left. */
+  asked?: AskedFinding;
+  /** The latest pre-review does not have the finding. */
+  gone: boolean;
+  questions: readonly Thread[];
+  discussion?: KeptDiscussion;
+  /** Begun by the user and not sent, or not known to have arrived. */
+  drafts: readonly ReviewComment[];
+  /** Sent, and not in the discussion as it was last read. */
+  sent: readonly ReviewComment[];
+  place: CodePlace | null;
+  title: string;
+  /** Who began it, if that is not the user or their agent. */
+  author?: string;
+  status: ThreadStatus;
+  where: Where;
+  /** Of a closed one. */
+  since: readonly Since[];
+  /** Something in it the user has not seen. */
+  news: boolean;
+  /** Closed, and what came of it since was not looked at. */
+  unlooked: boolean;
+  /** It is to be told to the daemon that the user looks at it. */
+  unmarked: boolean;
+};
+
+const NO_THREADS: readonly Thread[] = [];
+export const NOTHING_KEPT: KeptDiscussions = {};
+
+const findingKey = (id: string) => `finding:${id}`;
+const questionKey = (id: ThreadId) => `question:${id}`;
+const discussionKey = (id: string) => `discussion:${id}`;
+
+type Group = {
+  key: string;
+  finding?: Finding;
+  asked?: AskedFinding;
+  gone: boolean;
+  questions: Thread[];
+  comments: ReviewComment[];
+  discussion?: KeptDiscussion;
+};
+
+type Reviewed = Pick<Thread, "prereview" | "review_comments" | "review">;
+
+const postedIn = ({ state }: ReviewComment): string | null => (state.kind === "sent" ? (state.posted.discussion ?? null) : null);
+
+/** Every thread there is. `peeked`: gone to, so it is there whatever is left of it. */
+export function reviewThreads(props: {
+  review: Reviewed;
+  questions: readonly Thread[];
+  kept: KeptDiscussions;
+  peeked?: string | null;
+}): ReviewThread[] {
+  const { review, questions, kept, peeked = null } = props;
+  const { prereview, review_comments: comments = [] } = review;
+  const discussions = new Map(kept.discussions?.map((one) => [one.discussion.id, one]));
+  const groups = new Map<string, Group>();
+  const group = (key: string): Group => {
+    const known = groups.get(key) ?? { key, gone: false, questions: [], comments: [] };
+    groups.set(key, known);
+    return known;
+  };
+  for (const finding of prereview?.report?.findings ?? []) group(findingKey(finding.id)).finding = finding;
+  const ofFinding = (id: string, asked?: AskedFinding, finding?: Finding): Group => {
+    const known = group(findingKey(id));
+    if (known.finding) return known;
+    known.gone = true;
+    known.asked ??= asked;
+    known.finding = finding;
+    return known;
+  };
+
+  // A discussion stands in one thread: with what the user sent it from, else with the finding the
+  // agent says it is about, else by itself.
+  const owners = new Map<string, Group>();
+  const own = (discussion: string | null | undefined, owner: Group) => {
+    const found = discussion ? discussions.get(discussion) : undefined;
+    if (!discussion || !found || owner.discussion || owners.has(discussion)) return;
+    owner.discussion = found;
+    owners.set(discussion, owner);
+  };
+  const asked = new Map<ThreadId, Group>();
+  for (const question of questions) {
+    const { finding, discussion } = question.question ?? {};
+    if (!finding && discussion && discussions.has(discussion)) continue;
+    const into = finding ? ofFinding(finding.id, finding) : group(questionKey(question.id));
+    into.questions.push(question);
+    asked.set(question.id, into);
+  }
+  for (const comment of comments) {
+    const { subject } = comment;
+    if (subject.kind === "discussion") continue;
+    if (!isDecided(comment)) {
+      // Put aside just now: its card is not to go from under the hand.
+      if (subject.kind === "finding" && subject.finding.id === peeked) ofFinding(peeked, undefined, subject.finding);
+      continue;
+    }
+    const into = subject.kind === "finding" ? ofFinding(subject.finding.id, undefined, subject.finding) : (asked.get(subject.thread) ?? group(questionKey(subject.thread)));
+    into.comments.push(comment);
+    own(postedIn(comment), into);
+  }
+  for (const finding of prereview?.report?.findings ?? []) own(finding.discussion, group(findingKey(finding.id)));
+  const ofDiscussion = (id: string): Group => {
+    const owner = owners.get(id) ?? group(discussionKey(id));
+    owner.discussion ??= discussions.get(id);
+    return owner;
+  };
+  for (const id of discussions.keys()) ofDiscussion(id);
+  for (const question of questions) {
+    const { finding, discussion } = question.question ?? {};
+    if (!finding && discussion && discussions.has(discussion)) ofDiscussion(discussion).questions.push(question);
+  }
+  for (const comment of comments) {
+    if (comment.subject.kind !== "discussion" || !isDecided(comment)) continue;
+    // Of one deleted on the code host only what was not sent is left to the user.
+    if (!discussions.has(comment.subject.discussion) && comment.state.kind === "sent") continue;
+    ofDiscussion(comment.subject.discussion).comments.push(comment);
+  }
+
+  return [...groups.values()].flatMap((one) => (isLeftOver(one, review, peeked) ? [] : [threadOf(one, review, kept)]));
+}
+
+/** A finding that is no more and that the user was through with. */
+function isLeftOver({ key, gone, questions, comments, discussion }: Group, { prereview }: Reviewed, peeked: string | null): boolean {
+  if (!gone || comments.length > 0 || discussion) return false;
+  const id = key.slice(findingKey("").length);
+  return id !== peeked && (questions.length === 0 || (isDismissed(prereview, id) && talkState(questions) === "done"));
+}
+
+function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): ReviewThread {
+  const { key, finding, asked, gone, questions, discussion } = group;
+  const id = key.startsWith("discussion:") ? key : key.slice(key.indexOf(":") + 1);
+  const said = discussion?.discussion;
+  const notes = said?.notes ?? [];
+  const sent = group.comments.filter(({ state }) => state.kind === "sent" && !notes.some(({ id }) => id === state.posted.id));
+  const drafts = group.comments.filter((comment) => comment.state.kind !== "sent");
+  const isPublic = said !== undefined || group.comments.some(({ state }) => state.kind !== "draft");
+  const where = isPublic ? "host" : drafts.length > 0 ? "draft" : "here";
+
+  const findingId = finding?.id ?? asked?.id;
+  const own = findingId === undefined ? questions[0] && questionKey(questions[0].id) : findingKey(findingId);
+  const canClose = said?.resolution != null;
+  const closed = canClose
+    ? said.resolution?.resolved === true
+    : findingId !== undefined
+      ? isDismissed(review.prereview, findingId)
+      : talkState(questions) === "done";
+  const status = closed ? "closed" : said && !canClose && !own ? "note" : "open";
+
+  const looks = [said && discussionKey(said.id), own].flatMap((name) => (name && kept.seen?.[name] ? [kept.seen[name]] : []));
+  const looked = Math.max(0, ...looks.map(({ at = 0 }) => at));
+  const until = (said && kept.seen?.[discussionKey(said.id)]?.until) ?? 0;
+  const answered = Math.max(0, ...questions.map((question) => (question.last_turn_status ? (question.last_turn_at ?? 0) : 0)));
+  const theirs = notes.findLast((note) => !note.mine)?.at ?? 0;
+  const mine = notes.findLast((note) => note.mine)?.at ?? 0;
+  const newAnswer = looked > 0 && answered > looked && !isLive(talkState(questions));
+  const news = theirs > until || newAnswer || (!gone && finding !== undefined && looked === 0 && !closed && isLater(finding));
+
+  const how = closed ? kept.closed?.[canClose ? discussionKey(said!.id) : (own ?? "")] : undefined;
+  const replied = how !== undefined && theirs > Math.max(how.at, mine);
+  const since: Since[] = [...(how?.changed ? (["changed"] as const) : []), ...(replied ? (["replied"] as const) : [])];
+  const head = review.review?.head;
+  const lastSeen = looks.toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
+  const seenHere = looked > 0 && lastSeen?.head === head;
+
+  const [first] = group.comments;
+  const place =
+    finding?.place ??
+    questions.find(({ question }) => question?.place)?.question?.place ??
+    (first && first.subject.kind !== "finding" ? first.subject.place : null) ??
+    discussion?.code ??
+    null;
+  const opening = notes[0];
+  const foreign = !own && opening && !opening.mine ? opening.author : undefined;
+  return {
+    id,
+    about: said ? { discussion: said.id } : findingId !== undefined ? { finding: findingId } : { question: id },
+    finding,
+    asked,
+    gone,
+    questions: questions.length > 0 ? questions : NO_THREADS,
+    discussion,
+    drafts,
+    sent,
+    place,
+    title: titleOf(group),
+    ...(foreign ? { author: foreign } : {}),
+    status,
+    where,
+    since,
+    news,
+    unlooked: (replied && theirs > until) || (how?.changed === true && !seenHere),
+    unmarked: news || !seenHere,
+  };
+}
+
+/** Of the first pre-review everything is new. The number of the run is what its id begins with. */
+const isLater = ({ id }: Finding): boolean => Number.parseInt(id, 10) > 1;
+
+function titleOf({ finding, asked, questions, comments, discussion }: Group): string {
+  const named = finding ?? asked;
+  if (named) return plainTitle(named);
+  if (questions[0] && questions[0].question?.discussion == null) return threadTitle(questions[0]);
+  return firstLine(discussion?.discussion.notes[0]?.text ?? comments[0]?.text ?? "") || "Your comment";
+}
+
+/** The first line that says something, without its Markdown. */
+export function firstLine(text: string): string {
+  const line = text.split("\n").find((line) => /[\p{L}\p{N}]/u.test(line) && !line.startsWith("```")) ?? text.trim();
+  return line
+    .replace(/^[\s>#*+-]+/, "")
+    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replaceAll(/[`*]/g, "")
+    .trim();
+}
+
+/** What the user has not dealt with: the next word in it is theirs. */
+export function isLeft(thread: ReviewThread): boolean {
+  const { status, where, discussion, finding, news } = thread;
+  if (status !== "open" || thread.drafts.length > 0) return false;
+  if (where === "host") return thread.sent.length === 0 && discussion?.discussion.notes.at(-1)?.mine === false;
+  return (finding !== undefined && !thread.gone) || news;
+}
+
+/** Which severities are shown is about findings nothing else is said of. */
+export function isShown(thread: ReviewThread, filter: FindingFilter, peeked: string | null): boolean {
+  const { finding, status, where, questions } = thread;
+  if (!finding || thread.gone || thread.id === peeked || passes(filter, finding)) return true;
+  const state = talkState(questions);
+  return status === "closed" ? isLive(state) : where !== "here" || state !== null;
+}
+
+/** The last one who wrote there but for the user: whom an answer is to. */
+export function answersTo({ discussion }: ReviewThread): string | undefined {
+  return discussion?.discussion.notes.findLast((note) => !note.mine)?.author;
+}
+
+/** How many messages the code host has. */
+export const messagesThere = ({ discussion, sent }: ReviewThread): number => (discussion?.discussion.notes.length ?? 0) + sent.length;
+
+/** How many the user and the agent wrote to each other. */
+export function messagesHere(questions: readonly Thread[]): number {
+  return questions.reduce((sum, { usage, status, queued_inputs: queued = 0 }) => {
+    const { turns_completed: answered = 0, turns_failed: failed = 0, turns_interrupted: stopped = 0 } = usage ?? {};
+    const asked = answered + failed + stopped + (status === "active" ? 1 : 0) + queued;
+    return sum + Math.max(1, asked) + answered;
+  }, 0);
+}
+
+/** `resolve`: everybody sees it closed. `skip`: only the user does. */
+export type Closing = { how: "resolve" | "skip"; closed: boolean; blocked?: string };
+
+const NOT_YET: Partial<Record<QuestionState, string>> = {
+  working: "The agent is still answering: skip it after that",
+  waiting: "The agent waits for your answer: answer or stop it first",
+  limited: "The agent goes on when the usage limit resets: skip it after that",
+};
+
+/** Null when there is nothing the user can close it by. */
+export function closingOf(thread: ReviewThread): Closing | null {
+  const { discussion, status, questions, finding, where } = thread;
+  const closed = status === "closed";
+  if (discussion?.discussion.resolution) return discussion.discussion.may_resolve ? { how: "resolve", closed } : null;
+  if (!closed && where === "host" && !discussion) return null;
+  if (!finding && !thread.asked && questions.length === 0) return null;
+  const state = talkState(questions);
+  return { how: "skip", closed, ...(closed || state === null || !NOT_YET[state] ? {} : { blocked: NOT_YET[state] }) };
+}
+
+/** Unfolded before the user folds or unfolds it: something in it waits for them. */
+export const opensByItself = ({ drafts, questions, status }: ReviewThread): boolean =>
+  drafts.some(needsUser) || (status !== "closed" && talkState(questions) === "waiting");
+
+export type PlaceFilter = "all" | "host" | "here";
+
+export const isIn = (filter: PlaceFilter, { where }: ReviewThread): boolean => filter === "all" || (filter === "host") === (where === "host");
+
+/** How the review stands, in a word or two. */
+export function reviewStatus(review: Thread, threads: readonly ReviewThread[]): string {
+  const phase = prereviewPhase(review);
+  if (isUnderWay(phase) || phase === "limited") return prereviewStatus(review);
+  const open = threads.filter(({ status }) => status === "open").length;
+  return open > 0 ? `${open} open` : threads.length > 0 ? "none open" : "";
+}
+
+export type FileMark = {
+  count: number;
+  /** Where a press leads: what is new, then the most serious. */
+  first: ReviewThread;
+  worst?: Severity;
+  state: QuestionState | null;
+  news: boolean;
+};
+
+/** What each file has of the open threads. */
+export function fileMarks(threads: readonly { thread: ReviewThread; path: string | null }[]): Map<string, FileMark> {
+  const files = new Map<string, ReviewThread[]>();
+  for (const { thread, path } of threads) {
+    if (path === null || (thread.status !== "open" && !thread.news)) continue;
+    files.set(path, [...(files.get(path) ?? []), thread]);
+  }
+  const rank = ({ news, finding }: ReviewThread) => (news ? 0 : 10) + (finding ? severities.indexOf(finding.severity) : 5);
+  return new Map(
+    [...files].map(([path, here]) => {
+      const undecided = here.flatMap((thread) => (thread.finding && isLeft(thread) ? [thread.finding.severity] : []));
+      return [
+        path,
+        {
+          count: here.length,
+          first: here.toSorted((a, b) => rank(a) - rank(b))[0]!,
+          worst: severities.find((severity) => undecided.includes(severity)),
+          state: talkState(here.flatMap(({ questions }) => questions)),
+          news: here.some(({ news }) => news),
+        },
+      ];
+    }),
+  );
+}
+
+/** Findings of the latest result the user put aside: a thread for each. */
+export function skippedFindings(threads: readonly ReviewThread[], review: Pick<Thread, "prereview">): readonly ReviewThread[] {
+  const skipped = new Set(dismissedFindings(review.prereview).map(({ id }) => id));
+  return threads.filter(({ finding, status, where }) => status === "closed" && where !== "host" && finding && skipped.has(finding.id));
+}

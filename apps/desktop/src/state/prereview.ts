@@ -1,7 +1,7 @@
 // What the agent of a review found in the change before the user read it. The projection of the
 // review's thread keeps the result, and tells how a run of it is going.
 
-import type { Finding, PrereviewReport, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
+import type { Finding, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
 import { plural } from "../util/format";
 import { waitsForReset } from "./resume";
 import { isCommented } from "./reviewComments";
@@ -95,25 +95,6 @@ export function dismissedFindings(prereview: ThreadPrereview | null | undefined)
   return prereview?.report?.findings?.filter((finding) => isDismissed(prereview, finding.id)) ?? NONE;
 }
 
-/** About no lines of the diff: it stands on the Pre-review screen alone. */
-export const isElsewhere = (finding: Finding): boolean => !finding.place || Boolean(finding.outside);
-
-/** How many findings each file has, and the most serious of them. */
-export function fileFindings(findings: readonly Finding[]): Map<string, { count: number; worst: Finding }> {
-  const files = new Map<string, { count: number; worst: Finding }>();
-  for (const finding of findings) {
-    const { place, severity } = finding;
-    if (!place) continue;
-    const known = files.get(place.path);
-    if (!known) files.set(place.path, { count: 1, worst: finding });
-    else {
-      known.count += 1;
-      if (severities.indexOf(severity) < severities.indexOf(known.worst.severity)) known.worst = finding;
-    }
-  }
-  return files;
-}
-
 /** Agents name code in titles as in Markdown, and a title is a line of plain text. */
 export const plainTitle = ({ title }: { title: string }): string => title.replaceAll("`", "");
 
@@ -121,13 +102,6 @@ export const plainTitle = ({ title }: { title: string }): string => title.replac
 export function kindLabel({ kind }: Finding): string {
   const words = (kind ?? "").replaceAll(/[_-]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** Said of a result that finds nothing, with how far that goes. */
-export function emptyVerdict(report: PrereviewReport): string {
-  return report.unchecked?.length
-    ? "The agent found nothing to point out in what it checked. What it left out is below."
-    : "The agent found nothing to point out. It did not say what it left unchecked.";
 }
 
 export type PrereviewWork = {

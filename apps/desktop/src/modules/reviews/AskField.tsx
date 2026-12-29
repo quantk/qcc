@@ -70,11 +70,12 @@ export function focusAskField(): boolean {
   return field !== null;
 }
 
-async function ask(review: ThreadId, text: string, preset: boolean) {
+async function ask(review: ThreadId, text: string, preset: boolean, asked: (question: ThreadId) => void) {
   const draft = askDraft(review);
   if (!draft || draft.sending || !text.trim()) return;
   setAskDraft(review, { ...draft, sending: true, error: undefined });
   const answer = await store().ask({ thread_id: review, text: text.trim(), place: draft.place });
+  if ("thread" in answer) asked(answer.thread.id);
   const typed = askDraft(review)?.text ?? "";
   if ("error" in answer) setAskDraft(review, { ...draft, text: typed, error: answer.error });
   // What was typed when a ready question was picked instead is still to be asked.
@@ -82,7 +83,7 @@ async function ask(review: ThreadId, text: string, preset: boolean) {
 }
 
 /** The field a question about a change is typed in, under the lines it is about. */
-export function AskField({ thread, draft }: { thread: Thread; draft: AskDraft }) {
+export function AskField({ thread, draft, asked }: { thread: Thread; draft: AskDraft; asked: (question: ThreadId) => void }) {
   const { place, text, sending = false } = draft;
   const field = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -124,17 +125,17 @@ export function AskField({ thread, draft }: { thread: Thread; draft: AskDraft })
             close();
           } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            if (!problem) void ask(thread.id, text, false);
+            if (!problem) void ask(thread.id, text, false, asked);
           }
         }}
       />
-      <Presets place={place !== null} disabled={sending || Boolean(problem)} ask={(preset) => void ask(thread.id, preset, true)} />
+      <Presets place={place !== null} disabled={sending || Boolean(problem)} ask={(preset) => void ask(thread.id, preset, true, asked)} />
       <div className="flex items-center gap-2">
         <AskTerms about={about} mode={mode} error={problem ?? draft.error} />
         <Button variant="ghost" size="sm" onClick={close}>
           Cancel
         </Button>
-        <Button size="sm" disabled={!text.trim() || sending || Boolean(problem)} onClick={() => void ask(thread.id, text, false)}>
+        <Button size="sm" disabled={!text.trim() || sending || Boolean(problem)} onClick={() => void ask(thread.id, text, false, asked)}>
           {sending ? "Asking…" : "Ask"}
         </Button>
       </div>

@@ -1,59 +1,55 @@
 import { describe, expect, it } from "vitest";
 
-import type { Finding } from "../api/protocol.gen";
+import type { CodePlace } from "../api/protocol.gen";
 import type { DiffFile } from "./diff";
-import { type DiffView, type FindingStop, type Gone, findingStops, goneTo, nextLeft, positionIn } from "./findingNav";
+import { type DiffView, type ThreadStop, type Gone, threadStops, goneTo, nextLeft, positionIn } from "./threadNav";
 import type { Standing } from "./questionPlaces";
 
 const PATHS = ["a.rs", "b.rs", "c.rs"];
 
-const about = (id: string, path: string, line = 1): Finding => ({
+const about = (id: string, path: string, line = 1): { id: string; place: CodePlace } => ({
   id,
-  title: id,
-  severity: "low",
-  kind: "bug",
-  seen: true,
   place: { path, lines: [{ new: line, text: "x" }] },
 });
 const lines = (to: number): Standing => ({ at: "lines", range: { from: to, to }, lines: [] });
 const file = (...numbers: number[]) => ({ lines: numbers.map((newNo) => ({ kind: "add", text: "x", newNo })) }) as unknown as DiffFile;
 
-const order = (shown: { finding: Finding; standing: Standing }[], files: Record<string, DiffFile> = {}) =>
-  findingStops(PATHS, shown, (path) => files[path]).map(({ finding }) => finding.id);
+const order = (shown: (ReturnType<typeof about> & { standing: Standing })[], files: Record<string, DiffFile> = {}) =>
+  threadStops(PATHS, shown, (path) => files[path]).map(({ id }) => id);
 
-describe("the order of findings", () => {
+describe("the order of threads", () => {
   it("is that of the files and the lines, not of how serious they are", () => {
     const shown = [
-      { finding: about("c", "c.rs"), standing: lines(0) },
-      { finding: about("a2", "a.rs"), standing: lines(7) },
-      { finding: about("a1", "a.rs"), standing: lines(3) },
-      { finding: about("a1 too", "a.rs"), standing: lines(3) },
-      { finding: about("head", "a.rs"), standing: { at: "head", why: "outdated" } as const },
+      { ...about("c", "c.rs"), standing: lines(0) },
+      { ...about("a2", "a.rs"), standing: lines(7) },
+      { ...about("a1", "a.rs"), standing: lines(3) },
+      { ...about("a1 too", "a.rs"), standing: lines(3) },
+      { ...about("head", "a.rs"), standing: { at: "head", why: "outdated" } as const },
     ];
     expect(order(shown)).toEqual(["head", "a1", "a1 too", "a2", "c"]);
   });
 
   it("puts those of a file that is not read by their numbers, and a folded one between its neighbours", () => {
     const unread = { at: "unread" } as const;
-    expect(order([{ finding: about("30", "b.rs", 30), standing: unread }, { finding: about("9", "b.rs", 9), standing: unread }])).toEqual(["9", "30"]);
+    expect(order([{ ...about("30", "b.rs", 30), standing: unread }, { ...about("9", "b.rs", 9), standing: unread }])).toEqual(["9", "30"]);
     const shown = [
-      { finding: about("after", "a.rs", 90), standing: lines(2) },
-      { finding: about("folded", "a.rs", 42), standing: { at: "folded" } as const },
-      { finding: about("before", "a.rs", 2), standing: lines(1) },
+      { ...about("after", "a.rs", 90), standing: lines(2) },
+      { ...about("folded", "a.rs", 42), standing: { at: "folded" } as const },
+      { ...about("before", "a.rs", 2), standing: lines(1) },
     ];
     expect(order(shown, { "a.rs": file(1, 2, 90) })).toEqual(["before", "folded", "after"]);
   });
 
   it("begins with those whose file is not in the diff any more", () => {
-    const gone = { finding: about("gone", "z.rs"), standing: { at: "lead", outdated: true } as const };
-    expect(order([{ finding: about("a", "a.rs"), standing: lines(0) }, gone])).toEqual(["gone", "a"]);
+    const gone = { ...about("gone", "z.rs"), standing: { at: "lead", outdated: true } as const };
+    expect(order([{ ...about("a", "a.rs"), standing: lines(0) }, gone])).toEqual(["gone", "a"]);
   });
 });
 
 // Rows: 0 the header of a.rs, 1-20 its lines and cards, 30 the header of b.rs (viewed, so folded),
 // 33 the header of c.rs with its lines after.
-const stop = (id: string, path: string, at: number): FindingStop => ({
-  finding: about(id, path),
+const stop = (id: string, path: string, at: number): ThreadStop => ({
+  id,
   path,
   file: PATHS.indexOf(path),
   at,
@@ -71,11 +67,11 @@ const view = (top: number, middle: number, seeking: string | null = null): DiffV
 
 const from = (looking: DiffView, gone: Gone | null = null, open: string[] = [], stops = STOPS) => {
   const { previous, current, next } = positionIn(stops, looking, gone, (id) => open.includes(id));
-  const id = (index: number) => stops[index]?.finding.id ?? null;
+  const id = (index: number) => stops[index]?.id ?? null;
   return [id(previous), id(current), id(next)];
 };
 
-describe("the next finding", () => {
+describe("the next thread", () => {
   it("is the first at the start, and the ends lead to each other", () => {
     expect(from(view(-1, 4))).toEqual(["5", null, "1"]);
     expect(from(view(38, 60), goneTo(STOPS[4]!))).toEqual(["4", "5", "1"]);
@@ -107,16 +103,16 @@ describe("the next finding", () => {
   });
 
   it("goes on from where one stood that is hidden now", () => {
-    const left = STOPS.filter(({ finding }) => finding.id !== "2");
+    const left = STOPS.filter(({ id }) => id !== "2");
     expect(from(view(5, 20), goneTo(STOPS[1]!), ["1"], left)).toEqual(["1", null, "3"]);
     expect(from(view(34, 50), goneTo(STOPS[1]!), [], left)).toEqual(["4", null, "5"]);
   });
 });
 
-describe("after a skip", () => {
+describe("after one is closed", () => {
   const after = (from: { id: string; file: number; at: number }, skipped: string[] = [], stops = STOPS) =>
-    nextLeft(stops, from, (id) => skipped.includes(id))?.finding.id ?? null;
-  const of = (index: number) => ({ id: STOPS[index]!.finding.id, file: STOPS[index]!.file, at: STOPS[index]!.at });
+    nextLeft(stops, from, (id) => skipped.includes(id))?.id ?? null;
+  const of = (index: number) => ({ id: STOPS[index]!.id, file: STOPS[index]!.file, at: STOPS[index]!.at });
 
   it("comes the next finding that is left, in the order of the steps", () => {
     expect(after(of(0))).toBe("2");
@@ -126,13 +122,13 @@ describe("after a skip", () => {
 
   it("goes through a file that only moved, whose findings all stand at its head", () => {
     const moved = { at: "head", why: "moved" } as const;
-    const stops = findingStops(
+    const stops = threadStops(
       PATHS,
       [
-        { finding: about("before", "a.rs"), standing: lines(3) },
-        { finding: about("one", "b.rs", 17), standing: moved },
-        { finding: about("two", "b.rs", 16), standing: moved },
-        { finding: about("last", "c.rs"), standing: lines(0) },
+        { ...about("before", "a.rs"), standing: lines(3) },
+        { ...about("one", "b.rs", 17), standing: moved },
+        { ...about("two", "b.rs", 16), standing: moved },
+        { ...about("last", "c.rs"), standing: lines(0) },
       ],
       () => undefined,
     );

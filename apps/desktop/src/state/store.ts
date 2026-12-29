@@ -36,6 +36,7 @@ import type {
   ProviderId,
   ProviderLimits,
   ProviderLimitsError,
+  KeptDiscussions,
   ReviewApproval,
   ReviewApproveResult,
   ReviewAskParams,
@@ -278,6 +279,9 @@ export type AppState = {
   /** Skills plugins offer; whether one is off lives in the settings. */
   skills: readonly SkillStatus[];
   agentSkills: Readonly<Record<ProviderId, AgentSkillList>>;
+  /** What people say on the code host about the change of a review, and what the user saw of its
+   *  threads. Loaded on demand (`readDiscussions`), then kept current by the daemon. */
+  discussions: Readonly<Record<ThreadId, KeptDiscussions>>;
   /** Resolved ones too, oldest first. Loaded on demand (`loadComments`), then kept
    * current by the daemon. */
   comments: Readonly<Record<ThreadId, readonly LineComment[]>>;
@@ -351,6 +355,7 @@ export class AppStore {
     expanded: {},
     skills: [],
     agentSkills: {},
+    discussions: {},
     comments: {},
     uiChanges: {},
     limits: {},
@@ -506,6 +511,9 @@ export class AppStore {
       if (notification.params.subscription === this.watch) {
         this.set({ uiChanges: noteUiChange(this.state.uiChanges, notification.params) });
       }
+    } else if (notification.method === "review.discussions_changed") {
+      const { subscription, thread_id } = notification.params;
+      if (subscription === this.watch && this.state.discussions[thread_id]) void this.readDiscussions(thread_id);
     } else if (notification.method === "comments.updated") {
       const { subscription, thread_id, comments } = notification.params;
       if (subscription === this.watch) this.setComments(thread_id, comments);
@@ -1376,6 +1384,34 @@ export class AppStore {
     } catch (error) {
       return { error: errorMessage(error) };
     }
+  }
+
+  /** `fresh`: as the code host has them now. What came of asking it is in the answer. */
+  async readDiscussions(threadId: ThreadId, fresh = false): Promise<void> {
+    try {
+      this.keepDiscussions(threadId, await this.api.call("review.discussions", { thread_id: threadId, fresh }));
+    } catch (error) {
+      const problem = errorMessage(error);
+      this.keepDiscussions(threadId, { ...this.state.discussions[threadId], problem });
+    }
+  }
+
+  /** Closes a discussion for everybody on the code host, or opens it again. */
+  async resolveDiscussion(threadId: ThreadId, discussion: string, resolved: boolean): Promise<boolean> {
+    const params = { thread_id: threadId, discussion, resolved };
+    const kept = await this.attempt(() => this.api.call("review.resolve", params));
+    if (kept) this.keepDiscussions(threadId, kept);
+    return Boolean(kept);
+  }
+
+  /** The user looks at that thread of the review. */
+  async seeReviewThread(threadId: ThreadId, about: ReviewCommentAbout): Promise<void> {
+    const kept = await this.attempt(() => this.api.call("review.see", { thread_id: threadId, about }));
+    if (kept) this.keepDiscussions(threadId, kept);
+  }
+
+  private keepDiscussions(threadId: ThreadId, kept: KeptDiscussions) {
+    this.set({ discussions: { ...this.state.discussions, [threadId]: kept } });
   }
 
   async reviewApproval(threadId: ThreadId): Promise<{ approval: ReviewApproval } | { error: string }> {

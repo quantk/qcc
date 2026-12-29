@@ -1,15 +1,14 @@
 // Every comment that is ready, sent to the author at once, with the approval of the change if the
 // user wants it. What is on the screen is what goes, and nothing besides.
 
-import { ChevronRightIcon, LoaderCircleIcon, PencilIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, LoaderCircleIcon, MessageSquareTextIcon, PencilIcon, XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
-import type { BegunComment, Finding, ReviewComment, Thread, ThreadReview } from "../../api/protocol.gen";
+import type { BegunComment, ReviewComment, Thread, ThreadReview } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
-import type { Talks } from "../../state/findingTalks";
-import { dismissedFindings, plainTitle } from "../../state/prereview";
 import type { Destination } from "../../state/reviewComments";
-import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine, unseenFindings } from "../../state/reviewSending";
+import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "../../state/reviewSending";
+import { type ReviewThread, answersTo, isLeft, skippedFindings } from "../../state/reviewThreads";
 import { store, useApp } from "../../state/store";
 import { Markdown } from "../../ui/kit";
 import { plural, sentence } from "../../util/format";
@@ -32,8 +31,8 @@ type Props = {
   approval: Approval;
   /** Where a comment goes in the change as it is now. */
   to: (comment: ReviewComment) => Destination;
-  talks: Talks;
-  goToFinding: (finding: Finding) => void;
+  threads: readonly ReviewThread[];
+  goTo: (thread: string) => void;
   close: () => void;
 };
 
@@ -71,13 +70,13 @@ function useBegun(thread: Thread, sending: boolean): Begun & { read: () => void 
 /** The text is edited here and in the card alike, but one field at a time has the focus. */
 const editKey = (review: Thread, comment: ReviewComment): string => `${talkKey(review.id, comment.id)}/window`;
 
-function Window({ asked, thread, review, approval, to, talks, goToFinding, close }: Props) {
-  const threads = useApp((state) => state.threads);
+function Window({ asked, thread, review, approval, to, threads, goTo, close }: Props) {
+  const agents = useApp((state) => state.threads);
   const source = useApp((state) => state.allPlugins.find(({ id }) => id === review.plugin)?.review_source);
   const service = source?.name ?? review.plugin;
   const { review_submission: submission, review_comments: all } = thread;
   const sending = submission?.state.kind === "sending";
-  const { ready, unwritten } = useMemo(() => outgoing(thread, threads), [thread, threads]);
+  const { ready, unwritten } = useMemo(() => outgoing(thread, agents), [thread, agents]);
   const going = sending ? submission.comments.flatMap((id) => all?.find((comment) => comment.id === id) ?? []) : ready;
   const begun = useBegun(thread, sending);
   const [wantsApproval, setWantsApproval] = useState(false);
@@ -87,6 +86,8 @@ function Window({ asked, thread, review, approval, to, talks, goToFinding, close
   const { now } = approval;
   const canApprove = approval.offered && now !== null && !now.blocked && !now.by_me;
   const approves = sending ? submission.approve === true : canApprove && wantsApproval;
+  /** Of a comment that is one of a thread. */
+  const inThread = (comment: ReviewComment) => threads.find(({ drafts }) => drafts.some(({ id }) => id === comment.id));
   const news = asked && isPast(thread, ready) ? [] : sendingNews(thread, { label: review.label, service }, now?.by_me === true);
   const moved = now !== null && now.head !== review.head;
   const count = going.length + (begun.comments?.length ?? 0);
@@ -143,14 +144,14 @@ function Window({ asked, thread, review, approval, to, talks, goToFinding, close
         {going.length > 0 && (
           <Group title={plural(going.length, "comment")}>
             {going.map((comment) => (
-              <Outgoing key={comment.id} thread={thread} comment={comment} to={to(comment)} label={review.label} fixed={sending || asking} />
+              <Outgoing key={comment.id} thread={thread} comment={comment} to={to(comment)} about={inThread(comment)} label={review.label} fixed={sending || asking} />
             ))}
           </Group>
         )}
         {!sending && unwritten.length > 0 && (
           <Group title={`${unwritten.length} not written yet, ${unwritten.length === 1 ? "does" : "do"} not go`}>
             {unwritten.map((comment) => (
-              <Unwritten key={comment.id} comment={comment} />
+              <Unwritten key={comment.id} comment={comment} about={inThread(comment)} />
             ))}
           </Group>
         )}
@@ -179,7 +180,7 @@ function Window({ asked, thread, review, approval, to, talks, goToFinding, close
             </Group>
           )
         )}
-        <Unsaid thread={thread} talks={talks} goToFinding={goToFinding} />
+        <Unsaid thread={thread} threads={threads} goTo={goTo} />
       </div>
       {going.length > 0 && approval.offered && now && !now.by_me && (
         <div className="flex flex-none flex-col gap-1.5">
@@ -242,8 +243,8 @@ function Card({ place, note, actions, children }: { place: string; note?: string
   );
 }
 
-function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destination; label: string; fixed: boolean }) {
-  const { thread, comment, to, label, fixed } = props;
+function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destination; about?: ReviewThread; label: string; fixed: boolean }) {
+  const { thread, comment, to, about, label, fixed } = props;
   const key = editKey(thread, comment);
   const editing = useTalkDraft(key).entered === true;
   const { text = "", problem } = comment;
@@ -253,7 +254,7 @@ function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destinati
   };
   return (
     <Card
-      place={to.target ? targetLabel(to.target, label) : "Looking for its lines…"}
+      place={to.target ? placeOf(targetLabel(to.target, label, about && answersTo(about)), to.target.kind === "discussion" ? about : undefined) : "Looking for its lines…"}
       // One for the whole change from the start needs no reason, and the place says it.
       note={to.target && to.note !== `Goes to ${label} as a whole` ? to.note : undefined}
       actions={
@@ -294,15 +295,19 @@ function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destinati
   );
 }
 
-function Unwritten({ comment }: { comment: ReviewComment }) {
-  const { subject, problem, text } = comment;
-  const place = subject.kind === "finding" ? subject.finding.place : subject.place;
+/** An answer is known by what it answers. */
+const placeOf = (target: string, answered: ReviewThread | undefined): string => (answered ? `${target}: ${answered.title}` : target);
+
+function Unwritten({ comment, about }: { comment: ReviewComment; about: ReviewThread | undefined }) {
+  const { problem, text, writing } = comment;
   return (
-    <Card place={subject.kind === "finding" ? plainTitle(subject.finding) : (place?.path ?? "Your question")}>
+    <Card place={about?.title ?? "Your comment"}>
       {text && <Markdown text={text} />}
       <p className="flex items-center gap-2 text-compact text-muted-foreground">
         {problem ? (
           "The agent wrote no comment"
+        ) : !writing ? (
+          "Nothing is written yet"
         ) : (
           <>
             <span aria-hidden className="spinner" /> The agent is writing it…
@@ -313,21 +318,18 @@ function Unwritten({ comment }: { comment: ReviewComment }) {
   );
 }
 
-/** What nothing is said about, so that the user does not forget it here. */
-function Unsaid({ thread, talks, goToFinding }: Pick<Props, "thread" | "talks" | "goToFinding">) {
-  const line = unsaidLine(thread, talks);
+/** What waits for the user's word and what they put aside, so that they do not forget it here. */
+function Unsaid({ thread, threads, goTo }: Pick<Props, "thread" | "threads" | "goTo">) {
+  const line = unsaidLine(thread, threads);
   if (!line) return null;
-  const row = (finding: Finding, skipped: boolean) => (
-    <Button
-      key={finding.id}
-      variant="ghost"
-      size="sm"
-      className="w-full justify-start font-normal"
-      title="Show the finding"
-      onClick={() => goToFinding(finding)}
-    >
-      <SeverityIcon severity={finding.severity} className={skipped ? "text-muted-foreground" : undefined} />
-      <span className="min-w-0 flex-1 truncate text-left">{plainTitle(finding)}</span>
+  const row = ({ id, finding, author, title }: ReviewThread, skipped: boolean) => (
+    <Button key={id} variant="ghost" size="sm" className="w-full justify-start font-normal" title="Show the thread" onClick={() => goTo(id)}>
+      {finding ? (
+        <SeverityIcon severity={finding.severity} className={skipped ? "text-muted-foreground" : undefined} />
+      ) : (
+        <MessageSquareTextIcon aria-hidden className="text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate text-left">{author ? `${author}: ${title}` : title}</span>
       {skipped && <span className="flex-none text-meta text-muted-foreground">Skipped</span>}
     </Button>
   );
@@ -337,8 +339,8 @@ function Unsaid({ thread, talks, goToFinding }: Pick<Props, "thread" | "talks" |
         <ChevronRightIcon className="transition-transform group-aria-expanded/unsaid:rotate-90" /> {line}
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col">
-        {unseenFindings(thread, talks).map((finding) => row(finding, false))}
-        {dismissedFindings(thread.prereview).map((finding) => row(finding, true))}
+        {threads.filter(isLeft).map((one) => row(one, false))}
+        {skippedFindings(threads, thread).map((one) => row(one, true))}
       </CollapsibleContent>
     </Collapsible>
   );

@@ -1,42 +1,34 @@
 // A thread opened for a review: what its agent made of the change, if it was asked to, and the
 // change in full. The conversation itself is not shown.
 
-import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, SquareStackIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
-import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
-import { arrangeNotes, opensByItself, talkState, talksOf } from "../../state/findingTalks";
+import { moveAskDraft } from "../../state/askDrafts";
 import { tabsOf } from "../../state/openTabs";
-import { isElsewhere, prereviewStatus } from "../../state/prereview";
-import type { Standing } from "../../state/questionPlaces";
 import { pathNow, reviewNow } from "../../state/renames";
-import { commentIn, isDecided } from "../../state/reviewComments";
-import { questionsOf } from "../../state/reviewQuestions";
-import { outgoing, sendingNews } from "../../state/reviewSending";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
+import { outgoing, sendingNews } from "../../state/reviewSending";
+import { reviewStatus } from "../../state/reviewThreads";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
-import { DiffStat, EmptyLine, EmptyState, PanelToggle, SectionHeading, StopButton, useChanges } from "../../ui/kit";
+import { DiffStat, EmptyState, PanelToggle, StopButton, useChanges } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
 import { ModelChip } from "../thread-controls/ModelSelect";
-import { FindingsBar } from "./FindingsBar";
 import { ApproveButton } from "./ApproveButton";
 import { Branches, ChecksMark, OpenOutside, UpdateButton, shortCommit } from "./parts";
-import { Prereview } from "./Prereview";
-import { type CardComment, CommentDraft } from "./CommentDraft";
-import { FindingCard } from "./findings";
-import { QuestionCard } from "./QuestionCard";
 import { ReadOnlyContext } from "./readOnly";
-import { ReviewFiles } from "./ReviewFiles";
-import { SendComments } from "./SendComments";
 import { reviews, useReviews } from "./reader";
-import { FindingTalk } from "./talk";
+import { ReviewFiles } from "./ReviewFiles";
+import { ReviewPage } from "./ReviewPage";
+import { SendComments } from "./SendComments";
+import { ThreadsBar } from "./ThreadsBar";
 import { type Approval, useApproval } from "./useApproval";
-import { type ReviewPane, useNotes } from "./useNotes";
+import { type ReviewPane, useThreads } from "./useThreads";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,15 +38,8 @@ import { cn } from "@/lib/utils";
 /** Coming back to a review finds what was looked at in it. */
 const left = new Map<ThreadId, ReviewPane>();
 
-/** Until one is picked: the pre-review, if it was asked for by the time the review opened. */
-function usePane(thread: Thread): [ReviewPane, (pane: ReviewPane) => void] {
+function usePane({ id }: Thread): [ReviewPane, (pane: ReviewPane) => void] {
   const [, redraw] = useReducer((count: number) => count + 1, 0);
-  const { id } = thread;
-  const pane = left.get(id) ?? (thread.prereview?.run ? "prereview" : "diff");
-  const ready = thread.environment?.state === "ready";
-  useEffect(() => {
-    if (ready) left.set(id, pane);
-  }, [ready, id, pane]);
   const show = useCallback(
     (next: ReviewPane) => {
       left.set(id, next);
@@ -62,7 +47,7 @@ function usePane(thread: Thread): [ReviewPane, (pane: ReviewPane) => void] {
     },
     [id],
   );
-  return [pane, show];
+  return [left.get(id) ?? "review", show];
 }
 
 export function ReviewScreen(context: ThreadContext) {
@@ -144,103 +129,32 @@ function Cloning({ thread, review, waits }: { thread: Thread; review: ThreadRevi
 
 /** What was said about a change outlives its files. */
 function FilesGone({ thread, review, timeline }: { thread: Thread; review: ThreadReview; timeline: Timeline | undefined }) {
-  const threads = useApp((state) => state.threads);
-  const questions = useMemo(() => questionsOf(threads, thread.id), [threads, thread.id]);
-  const talks = useMemo(() => talksOf(questions), [questions]);
-  // Nothing is out of the way here: there is no code to clear.
-  const rest = useMemo(
-    () =>
-      arrangeNotes({
-        review: { ...thread, prereview: { ...thread.prereview, dismissed: [], hidden: false, hidden_severities: [], runs: 0 } },
-        questions,
-        peeked: null,
-        asking: false,
-      }).flatMap((note) => (note.kind === "question" || (note.kind === "finding" && note.gone) ? [note] : [])),
-    [thread, questions],
-  );
-  const said = (finding: string | undefined, about: readonly Thread[]): CardComment => ({
-    comment: commentIn(thread, finding, about),
-    press: () => {},
-    to: { target: null },
-  });
-  const kept = useKept();
+  const threads = useThreads({ thread, pane: "review", show: () => {} });
   const scrolled = useRef(0);
   const { ended } = review;
   const why = ended ? `${review.label} was ${ended.state}, and its worktree was deleted.` : "Its worktree was deleted when the review was archived.";
   return (
     <ReadOnlyContext value={true}>
       <div className="relative min-h-0 flex-1">
-        <Prereview
+        <ReviewPage
           thread={thread}
           review={review}
           timeline={timeline}
           scrolled={scrolled}
-          {...NO_LINKS}
-          talks={talks}
-          commentOn={(finding) => said(finding.id, [])}
-          talkIn={(finding) => {
-            const about = talks.get(finding.id) ?? [];
-            const { opened, open, memory } = kept(finding.id, about);
-            const { comment, to } = said(finding.id, about);
-            return about.length > 0 ? (
-              <FindingTalk
-                review={thread}
-                finding={finding}
-                questions={about}
-                fold={{ opened, news: false, open }}
-                comment={comment && isDecided(comment) && <CommentDraft review={thread} comment={comment} to={to} />}
-                goneTo={null}
-                memory={memory}
-              />
-            ) : null;
-          }}
+          jump={() => {}}
+          {...threads}
           lead={
             <p className="flex items-start gap-2 rounded-control border bg-muted/40 px-3 py-2 text-compact text-muted-foreground" role="status">
               <FolderXIcon aria-hidden className="mt-0.5 size-3.5 flex-none" />
               <span className="min-w-0">
-                {why} What was found and asked is kept here{ended ? "" : "; to read the code, start the review again from the list"}.
+                {why} What was said is kept here as it was then{ended ? "" : "; to read the code, start the review again from the list"}.
               </span>
             </p>
           }
-        >
-          <section className="flex flex-col gap-2">
-            <SectionHeading count={rest.length > 0 ? rest.length : undefined}>{`Your ${talks.size > 0 ? "other " : ""}questions${rest.some(({ kind }) => kind === "finding") ? " and comments" : ""}`}</SectionHeading>
-            {rest.length === 0 && <EmptyLine>{talks.size > 0 ? "What you asked about the findings stands with them." : "You asked none."}</EmptyLine>}
-            {rest.map(({ id, ...note }) => {
-              const card = { review: thread, standing: nowhere, goneTo: null, skip: () => {}, ...kept(id, note.questions) };
-              return note.kind === "question" ? (
-                <QuestionCard key={id} {...card} questions={note.questions} gone={note.gone} said={said(note.gone?.id, note.questions)} />
-              ) : (
-                <FindingCard key={id} {...card} finding={note.finding} questions={note.questions} gone said={said(id, [])} skipped={false} news={false} ask={() => {}} />
-              );
-            })}
-          </section>
-        </Prereview>
+        />
       </div>
     </ReadOnlyContext>
   );
-}
-
-const nowhere: Standing = { at: "lead", outdated: false };
-/** There is no diff to go to. */
-const NO_LINKS = {
-  goToFinding: () => {},
-  skip: () => {},
-  standingIn: () => nowhere,
-  goToTalk: () => {},
-  goneTo: null,
-  jump: () => {},
-};
-
-/** What is unfolded of the conversations. */
-function useKept() {
-  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [memory] = useState(() => new Map<string, unknown>());
-  return (id: string, questions: readonly Thread[]) => ({
-    opened: unfolded.get(id) ?? opensByItself(talkState(questions)),
-    open: (on: boolean) => setUnfolded((before) => new Map(before).set(id, on)),
-    memory,
-  });
 }
 
 function Middle({ children }: { children: ReactNode }) {
@@ -314,7 +228,7 @@ function Head(props: {
                 className="@max-[899px]/review:ml-auto"
                 title="Ask about the whole change"
                 onClick={() => {
-                  show("diff");
+                  show("review");
                   moveAskDraft(threadId, null, true);
                 }}
               >
@@ -433,12 +347,9 @@ function Change(props: {
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const scrolled = useRef(0);
-  const { notes, select, lead, questions, standings, go, links, steps, destination } = useNotes({ thread, reader, state, diff, show });
-  // The field for the whole change opens over the diff, wherever that was scrolled to.
-  const wide = useAskDraft(thread.id)?.place === null;
-  useEffect(() => {
-    if (wide) diff.current?.top();
-  }, [wide]);
+  const code = useMemo(() => ({ reader, state, diff }), [reader, state]);
+  const threads = useThreads({ thread, code, pane, show });
+  const { list, notes, select, go, steps, destination } = threads;
   const files = changes?.files ?? [];
   const count = changes?.files.length;
   useEffect(() => {
@@ -482,10 +393,10 @@ function Change(props: {
   const tree = (leave: () => void) => (
     <ReviewFiles
       thread={thread}
-      prereview={pane === "prereview"}
-      openPrereview={() => {
+      onPage={pane === "review"}
+      openPage={() => {
         leave();
-        show("prereview");
+        show("review");
       }}
       files={files}
       current={pane === "diff" ? current : null}
@@ -494,15 +405,11 @@ function Change(props: {
         leave();
         jump(path);
       }}
-      questions={questions}
-      standings={standings}
-      goTo={(question) => {
+      threads={list}
+      isShown={threads.isShown}
+      goTo={(id) => {
         leave();
-        go(question);
-      }}
-      goToFinding={(finding) => {
-        leave();
-        links.goToFinding(finding);
+        go(id);
       }}
     />
   );
@@ -523,11 +430,10 @@ function Change(props: {
         review={review}
         approval={approval}
         to={destination}
-        talks={links.talks}
-        goToFinding={(finding) => {
+        threads={list.map((one) => one.thread)}
+        goTo={(id) => {
           setSending(null);
-          if (isElsewhere(finding)) show("prereview");
-          else links.goToFinding(finding);
+          go(id);
         }}
       />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -547,14 +453,14 @@ function Change(props: {
             <DiffStat {...totals} />
           </span>
           <Button
-            variant={pane === "prereview" ? "secondary" : "ghost"}
+            variant={pane === "review" ? "secondary" : "ghost"}
             size="sm"
             className="ml-auto min-w-0 shrink"
-            aria-pressed={pane === "prereview"}
-            onClick={() => show(pane === "prereview" ? "diff" : "prereview")}
+            aria-pressed={pane === "review"}
+            onClick={() => show(pane === "review" ? "diff" : "review")}
           >
-            <ScanSearchIcon className="text-muted-foreground" />
-            <span className="truncate">Pre-review · {prereviewStatus(thread)}</span>
+            <SquareStackIcon className="text-muted-foreground" />
+            <span className="truncate">{["Review", reviewStatus(thread, list.map((one) => one.thread))].filter(Boolean).join(" · ")}</span>
           </Button>
         </div>
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -571,16 +477,11 @@ function Change(props: {
               inset={12}
               handle={diff}
               onCurrent={setCurrent}
-              bar={(_, view) => <FindingsBar thread={thread} {...steps} view={view} openPrereview={() => show("prereview")} />}
-              lead={
-                <div className="flex max-w-2xl flex-col gap-2 empty:hidden">
-                  {files.length === 0 && <p className="hint">This change has no files.</p>}
-                  {lead}
-                </div>
-              }
+              bar={(_, view) => <ThreadsBar thread={thread} {...steps} view={view} openReview={() => show("review")} />}
+              lead={files.length === 0 && <p className="hint">This change has no files.</p>}
             />
           </div>
-          {pane === "prereview" && <Prereview thread={thread} review={review} timeline={timeline} scrolled={scrolled} jump={jump} {...links} />}
+          {pane === "review" && <ReviewPage thread={thread} review={review} timeline={timeline} scrolled={scrolled} jump={jump} {...threads} />}
         </div>
       </div>
     </div>

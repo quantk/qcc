@@ -5,7 +5,6 @@ import type { Thread, ThreadId } from "../api/protocol.gen";
 import { relativePath, tailPath } from "../util/format";
 import { waitsForReset } from "./resume";
 import { attentionOf } from "./selectors";
-import type { StatusTone } from "./status";
 import type { Entry, ItemEntry, Timeline } from "./timeline";
 
 /** Sent as they read. */
@@ -56,38 +55,11 @@ export const questionLabel: Record<QuestionState, string> = {
   done: "Skipped",
 };
 
-export const questionTone: Record<QuestionState, StatusTone> = {
-  working: "running",
-  waiting: "waiting",
-  limited: "waiting",
-  failed: "failed",
-  stopped: "muted",
-  answered: "ready",
-  done: "muted",
-};
-
 const PRESSING: readonly QuestionState[] = ["waiting", "failed", "limited", "working", "answered", "stopped", "done"];
 
 /** The one the user should know of first; null of none. */
 export function mostPressing(states: readonly QuestionState[]): QuestionState | null {
   return PRESSING.find((state) => states.includes(state)) ?? null;
-}
-
-/** How many questions each file has, and the most pressing one with its state. */
-export function fileQuestions(questions: readonly Thread[]): Map<string, { count: number; state: QuestionState; first: Thread }> {
-  const files = new Map<string, { count: number; state: QuestionState; first: Thread }>();
-  for (const thread of questions) {
-    const path = thread.question?.place?.path;
-    if (!path) continue;
-    const state = questionState(thread);
-    const known = files.get(path);
-    if (!known) files.set(path, { count: 1, state, first: thread });
-    else {
-      known.count += 1;
-      if (PRESSING.indexOf(state) < PRESSING.indexOf(known.state)) Object.assign(known, { state, first: thread });
-    }
-  }
-  return files;
 }
 
 export type Exchange = {

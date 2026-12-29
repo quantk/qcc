@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ReviewComment, ReviewSubmission, Thread } from "../api/protocol.gen";
 import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "./reviewSending";
+import { reviewThreads } from "./reviewThreads";
 
 const comment = (id: string, fields: Partial<ReviewComment> = {}): ReviewComment => ({
   id,
@@ -42,23 +43,25 @@ describe("the comments that go", () => {
     expect(targetLabel(lines({ new: 4 }, { new: 4 }), "!3")).toBe("a.ts:4");
     expect(targetLabel(lines({ old: 3 }, { old: 9, new: 7 }), "!3")).toBe("a.ts:3-7");
     expect(targetLabel({ kind: "change" }, "!3")).toBe("!3 as a whole");
+    expect(targetLabel({ kind: "discussion", discussion: "d" }, "!3", "tomas")).toBe("Reply to tomas");
   });
 });
 
-describe("the findings without a comment", () => {
+describe("the threads without a word", () => {
   const findings = ["a", "b", "c", "d"].map((id) => ({ id, title: id, severity: "low" }));
-  const thread = (dismissed: string[]) =>
-    ({
-      prereview: { report: { findings }, dismissed: dismissed.map((id) => ({ id })) },
-      review_comments: [comment("a")],
-    }) as unknown as Thread;
+  const said = (dismissed: string[], prereview = true) => {
+    const review = {
+      prereview: prereview ? { report: { findings }, dismissed: dismissed.map((id) => ({ id })) } : null,
+      review_comments: prereview ? [comment("a")] : [],
+    } as unknown as Thread;
+    return unsaidLine(review, reviewThreads({ review, questions: [], kept: {} }));
+  };
 
-  it("were not looked at unless they are skipped or asked about", () => {
-    const talks = new Map([["b", []]]);
-    expect(unsaidLine(thread([]), talks)).toBe("2 findings not looked at");
-    expect(unsaidLine(thread(["c"]), talks)).toBe("1 finding not looked at, 1 skipped");
-    expect(unsaidLine(thread(["c", "d"]), talks)).toBe("2 findings skipped");
-    expect(unsaidLine({ prereview: null } as Thread, new Map())).toBeNull();
+  it("wait for one unless they are skipped", () => {
+    expect(said([])).toBe("3 threads wait for your word");
+    expect(said(["b", "c"])).toBe("1 thread waits for your word, 2 findings skipped");
+    expect(said(["b", "c", "d"])).toBe("3 findings skipped");
+    expect(said([], false)).toBeNull();
   });
 });
 

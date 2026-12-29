@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { ChangedFile, CodePlace, ReviewComment, Thread } from "../api/protocol.gen";
+import type { ChangedFile, CodePlace, KeptDiscussion, ReviewComment, Thread } from "../api/protocol.gen";
 import { type ChangesState, EMPTY } from "./changes";
 import type { Standing } from "./questionPlaces";
 import { reviewNow } from "./renames";
-import { commentIn, commentMark, destinationOf, isDecided, isOnMind, needsUser, writingState } from "./reviewComments";
+import { commentMark, destinationOf, isDecided, isOnMind, needsUser, writingState } from "./reviewComments";
 
 const place: CodePlace = { path: "src/a.rs", lines: [{ old: 3, new: 4, text: "x" }, { new: 5, text: "y" }] };
 
@@ -60,6 +60,13 @@ describe("where a comment goes", () => {
     expect(to({ at: "lines", range: { from: 0, to: 0 }, lines: place.lines }, { comment: refused }).target).toEqual({ kind: "change" });
   });
 
+  it("is the discussion an answer is for, wherever that stands", () => {
+    const answer = comment({ subject: { kind: "discussion", discussion: "d1" } });
+    for (const standing of [{ at: "unread" }, { at: "lead", outdated: true }] as const) {
+      expect(to(standing, { comment: answer })).toEqual({ target: { kind: "discussion", discussion: "d1" } });
+    }
+  });
+
   it("is not known while the lines are looked for", () => {
     for (const standing of [{ at: "unread" }, { at: "folded" }] as const) expect(to(standing).target).toBeNull();
     expect(to({ at: "unread" }, { state: EMPTY }).target).toBeNull();
@@ -102,31 +109,31 @@ describe("a comment", () => {
     expect([comment(), comment(SENT), undefined, comment({ wanted: false, writing: { since: 1 } })].some(needsUser)).toBe(false);
     for (const fields of [{ writing: { since: 1 } }, UNSURE, { problem: { kind: "behind", message: "" } as const }]) expect(needsUser(comment(fields))).toBe(true);
   });
-
-  it("stands with the finding, or with the question it is about", () => {
-    const onQuestion = (id: string, thread: string, wanted: boolean) => comment({ id, wanted, subject: { kind: "question", thread } });
-    const review = { review_comments: [comment(), onQuestion("c2", "q1", false), onQuestion("c3", "q2", true)] };
-    const asked = ["q1", "q2"].map((id) => ({ id }) as Thread);
-    expect(commentIn(review, "f", [])?.id).toBe("c1");
-    expect(commentIn(review, "other", asked)?.id).toBe("c3");
-    expect(commentIn(review, undefined, asked.slice(0, 1))?.id).toBe("c2");
-    expect(commentIn(review, undefined, [])).toBeUndefined();
-  });
 });
 
 describe("the mark of a comment", () => {
+  const NOTHING = { drafts: [], sent: [] };
+  const mark = (thread: Partial<Parameters<typeof commentMark>[0]>, known?: ReviewComment, talk: Parameters<typeof commentMark>[3] = null) =>
+    commentMark({ ...NOTHING, ...thread }, "GitLab", known, talk);
+
   it("waits for the answer it is written by, unless there is a text", () => {
-    expect(commentMark(undefined, null)).toEqual({ chosen: false, sent: false, blocked: undefined });
-    expect(commentMark(undefined, "answered").blocked).toBeUndefined();
+    expect(mark({})).toEqual({ label: "Comment to the author", chosen: false });
+    expect(mark({}, undefined, "answered").blocked).toBeUndefined();
     for (const talk of ["working", "waiting", "limited"] as const) {
-      expect(commentMark(undefined, talk).blocked).toMatch(/^The agent/);
-      expect(commentMark(comment({ wanted: false }), talk).blocked).toBeUndefined();
-      expect(commentMark(comment({ text: "" }), talk)).toMatchObject({ chosen: true, blocked: undefined });
+      expect(mark({}, undefined, talk).blocked).toMatch(/^The agent/);
+      expect(mark({}, comment({ wanted: false }), talk).blocked).toBeUndefined();
+      expect(mark({ drafts: [comment({ text: "" })] }, undefined, talk)).toMatchObject({ chosen: true });
     }
   });
 
   it("cannot be taken back once it left", () => {
-    expect(commentMark(comment(UNSURE), null)).toMatchObject({ chosen: true, sent: false, blocked: expect.any(String) });
-    expect(commentMark(comment(SENT), null)).toMatchObject({ chosen: true, sent: true, blocked: expect.any(String) });
+    expect(mark({ drafts: [comment(UNSURE)] })).toMatchObject({ chosen: true, blocked: expect.any(String) });
+    expect(mark({ sent: [comment(SENT)] })).toMatchObject({ chosen: false, blocked: expect.any(String) });
+  });
+
+  it("begins one answer after another where there is a discussion, if the code host takes them", () => {
+    const discussion = (may_reply: boolean) => ({ discussion: { id: "d", notes: [], may_reply, may_resolve: true } }) as KeptDiscussion;
+    expect(mark({ discussion: discussion(true), sent: [comment(SENT)] }, undefined, "working")).toEqual({ label: "Reply in GitLab", chosen: false });
+    expect(mark({ discussion: discussion(false) }).blocked).toMatch(/^GitLab/);
   });
 });

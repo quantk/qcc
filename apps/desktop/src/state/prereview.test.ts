@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { Finding, PrereviewState, Thread, ThreadPrereview } from "../api/protocol.gen";
 import {
   dismissedFindings,
-  emptyVerdict,
-  fileFindings,
   kindLabel,
   openFindings,
   prereviewPhase,
@@ -88,29 +86,10 @@ describe("findings", () => {
     expect(openFindings(null)).toEqual([]);
   });
 
-  it("mark a file by the most serious", () => {
-    const elsewhere = { path: "b.rs", lines: [] };
-    const files = fileFindings([
-      finding("1", { severity: "low" }),
-      finding("2", { severity: "high" }),
-      finding("3", { place: elsewhere }),
-      finding("4", { place: null }),
-    ]);
-    expect([...files].map(([path, { count, worst }]) => [path, count, worst.id])).toEqual([
-      ["a.rs", 2, "2"],
-      ["b.rs", 1, "3"],
-    ]);
-  });
-
   it("are named by their kind", () => {
     expect(kindLabel(finding("a"))).toBe("Bug");
     expect(kindLabel(finding("a", { kind: "error_handling" }))).toBe("Error handling");
     expect(kindLabel(finding("a", { kind: undefined }))).toBe("");
-  });
-
-  it("say how far nothing goes", () => {
-    expect(emptyVerdict({ head: "a", at: 1, unchecked: ["the tests"] })).toContain("below");
-    expect(emptyVerdict({ head: "a", at: 1 })).toContain("did not say");
   });
 });
 

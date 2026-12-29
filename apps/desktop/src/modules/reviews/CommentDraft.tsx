@@ -1,20 +1,19 @@
-// The comment to the author, in the card of what it is about: the agent writes it, the user
-// changes it and sends it.
+// What the user is about to say on the code host, in the card of its thread: the first comment,
+// which the agent writes, or an answer, which the user begins.
 
 import { LoaderCircleIcon, PencilIcon, SendIcon, Undo2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import type { CommentState, ReviewComment, Thread } from "../../api/protocol.gen";
+import type { CommentState, ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
-import { type Destination, isDecided, writingState } from "../../state/reviewComments";
+import { type Destination, isAnswer, writingState } from "../../state/reviewComments";
 import { type QuestionState, exchangesOf, workLine } from "../../state/reviewQuestions";
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { emptyTimeline } from "../../state/timeline";
 import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
 import { openExternal } from "../../ui/kit/openExternal";
-import { relativeTime, sentence } from "../../util/format";
-import { useNow } from "../../util/useNow";
+import { sentence } from "../../util/format";
 import { ResumeBar } from "../resume/ResumeViews";
 import { UpdateButton } from "./parts";
 import { useReadOnly } from "./readOnly";
@@ -24,13 +23,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-/** What a card has to do with the comment on what it is about. */
-export type CardComment = {
-  comment: ReviewComment | undefined;
-  /** Has it written, or puts it aside. */
-  press: () => void;
-  to: Destination;
-};
+/** What the agent makes of the words the user has typed. */
+const WRITE_OUT = "Write it out";
 
 /** Sent to the agent as they read. */
 const CHANGES = ["Shorter", "Softer", "As a question"] as const;
@@ -41,7 +35,7 @@ const useWriter = (comment: ReviewComment | undefined): Thread | undefined =>
 /** How the comment goes, for a card that is folded over it. */
 export function CommentBadge({ comment }: { comment: ReviewComment | undefined }) {
   const writer = useWriter(comment);
-  if (useReadOnly() || !comment || !isDecided(comment)) return null;
+  if (useReadOnly() || !comment) return null;
   const { state, problem } = comment;
   const writing = writingState(comment, writer);
   if (state.kind === "sending" || writing === "working") {
@@ -59,26 +53,36 @@ export function CommentBadge({ comment }: { comment: ReviewComment | undefined }
 /** Brought into view by this once it is there. */
 export const draftSelector = (comment: string): string => `[data-comment-draft="${CSS.escape(comment)}"]`;
 
-/** Nothing while the user does not want the comment. */
-export function CommentDraft({ review, comment, to }: { review: Thread; comment: ReviewComment; to: Destination }) {
+/** Where what is typed in place of its text is kept. */
+export const draftTextKey = (review: ThreadId, comment: string): string => `${talkKey(review, comment)}/text`;
+
+export type DraftProps = {
+  review: Thread;
+  comment: ReviewComment;
+  to: Destination;
+  /** Whom an answer is to. */
+  answers?: string;
+};
+
+export function CommentDraft({ review, comment, to, answers }: DraftProps) {
   const readOnly = useReadOnly();
-  if (!isDecided(comment)) return null;
   const { state } = comment;
+  const name = !isAnswer(comment) ? "Comment to the author" : answers ? `Reply to ${answers}` : "Reply";
   return (
     <section
       data-comment-draft={comment.id}
-      aria-label="Comment to the author"
-      className="flex min-w-0 scroll-my-20 flex-col gap-1.5 rounded-control border bg-background px-2.5 py-2 text-sm"
+      aria-label={name}
+      className="flex min-w-0 scroll-my-20 flex-col gap-1.5 rounded-control border bg-card px-2.5 py-2 text-sm"
     >
-      {state.kind !== "draft" ? (
-        <Out review={review} comment={comment} state={state} />
+      {state.kind === "sending" || state.kind === "unsure" ? (
+        <Out review={review} comment={comment} state={state} name={name} />
       ) : readOnly ? (
         <>
-          <Head>Comment to the author · not sent</Head>
+          <Head>{name} · not sent</Head>
           {comment.text ? <Markdown text={comment.text} /> : <p className="text-compact text-muted-foreground">It was not written.</p>}
         </>
       ) : (
-        <Draft review={review} comment={comment} to={to} />
+        <Draft review={review} comment={comment} to={to} name={name} />
       )}
     </section>
   );
@@ -86,8 +90,8 @@ export function CommentDraft({ review, comment, to }: { review: Thread; comment:
 
 function Head({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex min-h-6 items-center gap-1.5 text-compact text-muted-foreground">
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+    <div className="flex min-h-6 flex-wrap items-center gap-1.5 text-compact text-muted-foreground">
+      <span className="min-w-0 flex-1 basis-40 truncate">{children}</span>
       {actions}
     </div>
   );
@@ -102,13 +106,16 @@ export function Trouble({ children, tone = "text-destructive", action }: { child
   );
 }
 
-function Draft({ review, comment, to }: { review: Thread; comment: ReviewComment; to: Destination }) {
+function Draft({ review, comment, to, name }: DraftProps & { name: string }) {
   const writer = useWriter(comment);
   const writing = writingState(comment, writer);
-  const key = `${talkKey(review.id, comment.id)}/text`;
+  const key = draftTextKey(review.id, comment.id);
   const editing = useTalkDraft(key).entered === true;
   const { text = "", earlier = [], problem } = comment;
   const busy = writing !== null && writing !== "failed";
+  // Here, as the first text of an answer changes what is drawn below while it is being sent.
+  const sending = useSending(review, comment, to);
+  if (isAnswer(comment) && !text && !busy) return <Blank review={review} comment={comment} sending={sending} name={name} draftKey={key} />;
   const edit = () => {
     if (editing) void saveText(key, review, comment);
     else updateTalkDraft(key, { text, from: text, entered: true, focus: true });
@@ -147,14 +154,87 @@ function Draft({ review, comment, to }: { review: Thread; comment: ReviewComment
           </>
         }
       >
-        Comment to the author{(text || editing) && " · draft"}
+        {name}
+        {(text || editing) && " · draft"}
       </Head>
       {editing ? <Editor draftKey={key} review={review} comment={comment} /> : text && <Markdown text={text} />}
       {writing && <Writing review={review} comment={comment} writer={writer} state={writing} />}
       {!editing && problem && problem.kind !== "unwritten" && <NotSent review={review} problem={problem} />}
-      {!editing && text && !busy && <Changing key={text} review={review} comment={comment} to={to} />}
+      {!editing && text && !busy && <Changing key={text} review={review} comment={comment} to={to} leaving={sending} />}
     </>
   );
+}
+
+/** An answer nothing is written for yet. */
+function Blank(props: { review: Thread; comment: ReviewComment; sending: Sending; name: string; draftKey: string }) {
+  const { review, comment, name, draftKey } = props;
+  const { text, sending: saving = false } = useTalkDraft(draftKey);
+  const { sending, refused, send } = props.sending;
+  const [asking, setAsking] = useState(false);
+  const typed = text.trim() !== "";
+  const { problem } = comment;
+  const letWrite = async () => {
+    setAsking(true);
+    if (typed) await saveText(draftKey, review, comment);
+    // What the agent writes is to be read, not a field with nothing typed.
+    else updateTalkDraft(draftKey, { text: "", entered: false });
+    const refused = talkDraft(draftKey).error ? null : await store().rewriteComment(review.id, comment.id, typed ? WRITE_OUT : undefined);
+    if (refused) store().showError(refused);
+    setAsking(false);
+  };
+  // The field would be left by the press, which saves the text and takes the button away.
+  const stay = { onPointerDown: (event: SyntheticEvent) => event.preventDefault(), onMouseDown: (event: SyntheticEvent) => event.preventDefault() };
+  return (
+    <>
+      <Head
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="xs"
+              className="text-foreground"
+              title={typed ? "The agent writes it out from your words" : "The agent writes it from the discussion and what you asked"}
+              disabled={asking || saving || sending}
+              {...stay}
+              onClick={() => void letWrite()}
+            >
+              Let the agent write
+            </Button>
+            <Button variant="outline" size="xs" className="text-foreground" disabled={!typed || asking || saving || sending} {...stay} onClick={() => void send(draftKey)}>
+              <SendIcon /> Send now
+            </Button>
+          </>
+        }
+      >
+        {name} · draft
+      </Head>
+      <Editor short draftKey={draftKey} review={review} comment={comment} />
+      {problem && <NotSent review={review} problem={problem} />}
+      {refused && <Trouble>{refused}</Trouble>}
+    </>
+  );
+}
+
+type Sending = { sending: boolean; refused: string | null; send: (field?: string) => Promise<void> };
+
+/** Sends the comment as it reads on the screen. */
+function useSending(review: Thread, comment: ReviewComment, to: Destination): Sending {
+  const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  /** `field`: the one the text is still in. */
+  const send = async (field?: string) => {
+    const head = review.review?.head;
+    if (sending || !to.target || !head) return;
+    setSending(true);
+    setRefused(null);
+    if (field) await saveText(field, review, comment);
+    if (!field || !talkDraft(field).error) {
+      const saved = store().getState().threads[review.id]?.review_comments?.find(({ id }) => id === comment.id);
+      setRefused(await store().sendComment({ thread_id: review.id, comment: comment.id, head, text: (field ? saved : comment)?.text ?? "", target: to.target }));
+    }
+    setSending(false);
+  };
+  return { sending, refused, send };
 }
 
 const saves = new Map<string, Promise<void>>();
@@ -178,7 +258,8 @@ async function save(key: string, review: Thread, comment: ReviewComment) {
   updateTalkDraft(key, error ? { sending: false, error } : { text: "", from: undefined, entered: false, sending: false, error: undefined });
 }
 
-export function Editor({ draftKey, review, comment }: { draftKey: string; review: Thread; comment: ReviewComment }) {
+export function Editor(props: { draftKey: string; review: Thread; comment: ReviewComment; short?: boolean }) {
+  const { draftKey, review, comment, short = false } = props;
   const { text, focus, sending, error } = useTalkDraft(draftKey);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -196,7 +277,8 @@ export function Editor({ draftKey, review, comment }: { draftKey: string; review
         readOnly={sending}
         aria-label="The comment, in Markdown"
         title="Markdown. Saved once you leave the field"
-        className="min-h-16 border-primary bg-background"
+        rows={short ? 1 : undefined}
+        className={cn("bg-background", short ? "min-h-8 py-1" : "min-h-16")}
         onChange={(event) => updateTalkDraft(draftKey, { text: event.target.value })}
         // Another window took the focus, not another part of this one.
         onBlur={(event) => event.currentTarget !== document.activeElement && done()}
@@ -275,22 +357,15 @@ function NotSent({ review, problem }: { review: Thread; problem: NonNullable<Rev
   );
 }
 
-function Changing({ review, comment, to }: { review: Thread; comment: ReviewComment; to: Destination }) {
+function Changing({ review, comment, to, leaving: { sending: leaving, refused, send } }: DraftProps & { leaving: Sending }) {
   const key = `${talkKey(review.id, comment.id)}/how`;
-  const { text: how, sending = false, error } = useTalkDraft(key);
-  const [refused, setRefused] = useState<string | null>(null);
+  const { text: how, sending: asking = false, error } = useTalkDraft(key);
+  const sending = asking || leaving;
   const rewrite = async (wish: string, typed: boolean) => {
     if (!wish.trim() || talkDraft(key).sending) return;
     updateTalkDraft(key, { sending: true, error: undefined });
     const failed = await store().rewriteComment(review.id, comment.id, wish.trim());
     updateTalkDraft(key, { sending: false, error: failed ?? undefined, ...(typed && !failed ? { text: "" } : {}) });
-  };
-  const send = async () => {
-    const head = review.review?.head;
-    if (sending || !to.target || !head) return;
-    updateTalkDraft(key, { sending: true, error: undefined });
-    setRefused(await store().sendComment({ thread_id: review.id, comment: comment.id, head, text: comment.text ?? "", target: to.target }));
-    updateTalkDraft(key, { sending: false });
   };
   return (
     <>
@@ -300,7 +375,7 @@ function Changing({ review, comment, to }: { review: Thread; comment: ReviewComm
         value={how}
         aria-label="How to change it"
         placeholder="How to change it…"
-        className="min-h-8 bg-card py-1"
+        className="min-h-8 bg-background py-1"
         onChange={(event) => updateTalkDraft(key, { text: event.target.value })}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -329,18 +404,12 @@ function Changing({ review, comment, to }: { review: Thread; comment: ReviewComm
 }
 
 /** It left: there is nothing to change any more. */
-function Out({ review, comment, state }: { review: Thread; comment: ReviewComment; state: Exclude<CommentState, { kind: "draft" }> }) {
+function Out(props: { review: Thread; comment: ReviewComment; state: Extract<CommentState, { kind: "sending" | "unsure" }>; name: string }) {
+  const { review, comment, state, name } = props;
   const readOnly = useReadOnly();
-  const now = useNow(state.kind === "sent" ? 30_000 : null);
   const [checking, setChecking] = useState(false);
   const plugin = review.review?.plugin;
   const service = useApp((app) => app.allPlugins.find(({ id }) => id === plugin)?.review_source?.name) ?? "the author";
-  const link = (url: string, label: string) => (
-    <Button variant="link" className="h-auto flex-none p-0 text-compact font-normal text-muted-foreground underline" onClick={() => openExternal(url)}>
-      {label}
-    </Button>
-  );
-  const where = state.target.kind === "lines" ? "" : ` · to ${state.target.kind === "file" ? "the file" : review.review?.label} as a whole`;
   switch (state.kind) {
     case "sending":
       return (
@@ -361,7 +430,7 @@ function Out({ review, comment, state }: { review: Thread; comment: ReviewCommen
       };
       return (
         <>
-          <Head actions={review.review && link(review.review.url, `Open ${review.review.label}`)}>Comment to the author · may not have arrived</Head>
+          <Head actions={review.review && <OutsideLink url={review.review.url} label={`Open ${review.review.label}`} />}>{name} · may not have arrived</Head>
           <Markdown text={comment.text ?? ""} />
           <Trouble
             tone="text-warning"
@@ -378,21 +447,13 @@ function Out({ review, comment, state }: { review: Thread; comment: ReviewCommen
         </>
       );
     }
-    case "sent":
-      return (
-        <>
-          <Head actions={link(state.posted.url, `Open in ${service}`)}>
-            <span className="text-success">Sent to {service}</span> · {ago(state.at, now)}
-            {where}
-          </Head>
-          <Markdown text={comment.text ?? ""} />
-        </>
-      );
   }
 }
 
-function ago(at: number, now: number): string {
-  const time = relativeTime(at, now);
-  if (time === "now") return "just now";
-  return /^\d+[mhd]$/.test(time) ? `${time} ago` : time;
+export function OutsideLink({ url, label }: { url: string; label: string }) {
+  return (
+    <Button variant="link" className="h-auto flex-none p-0 text-compact font-normal text-muted-foreground underline" onClick={() => openExternal(url)}>
+      {label}
+    </Button>
+  );
 }

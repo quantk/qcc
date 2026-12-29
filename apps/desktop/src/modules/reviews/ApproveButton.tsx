@@ -5,13 +5,13 @@ import { CheckIcon, LoaderCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { ApprovalOutcome, Thread, ThreadReview } from "../../api/protocol.gen";
-import { talksOf } from "../../state/findingTalks";
-import { questionsOf } from "../../state/reviewQuestions";
-import { unseenFindings, unseenWords } from "../../state/reviewSending";
-import { store, useApp } from "../../state/store";
+import { leftWords } from "../../state/reviewSending";
+import { isLeft } from "../../state/reviewThreads";
+import { store } from "../../state/store";
 import { sentence } from "../../util/format";
 import { UpdateButton, shortCommit } from "./parts";
 import type { Approval } from "./useApproval";
+import { useAllThreads } from "./useDiscussions";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -86,8 +86,7 @@ export function ApproveButton({ thread, review, approval, service }: { thread: T
 
 function Confirmation({ thread, review, approval, close }: { thread: Thread; review: ThreadReview; approval: Approval; close: () => void }) {
   const { now, deciding, decide } = approval;
-  const threads = useApp((state) => state.threads);
-  const unseen = unseenFindings(thread, talksOf(questionsOf(threads, thread.id))).length;
+  const left = useAllThreads(thread).filter(isLeft).length;
   const [came, setCame] = useState<ApprovalOutcome | null>(null);
   const approve = async () => {
     const outcome = await decide(review.head);
@@ -106,7 +105,7 @@ function Confirmation({ thread, review, approval, close }: { thread: Thread; rev
         </Warning>
       ) : (
         <>
-          {unseen > 0 && <Warning>{unseenWords(unseen)}</Warning>}
+          {left > 0 && <Warning>{leftWords(left)}</Warning>}
           {now?.auto_merge && <Warning>{AUTO_MERGE}</Warning>}
           {now?.required != null && <p className="text-muted-foreground">{`${now.given} of ${now.required} approvals so far`}</p>}
         </>

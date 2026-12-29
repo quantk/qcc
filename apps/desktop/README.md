@@ -749,6 +749,8 @@ them all as `DiffNotes`, and with `select` lets lines be picked by their numbers
 findings (`Thread.prereview`), the questions (hidden threads, with the finding or discussion they are about in
 `question`), the comments (`Thread.review_comments`) and the discussions of the code host (`review.discussions`,
 kept by the daemon and read by `modules/reviews/useDiscussions.ts`); every count, mark and step is taken from it.
+A comment the user began alone (its subject is `own`) is a thread of its own, and a question about it joins that
+thread. `state/askDrafts.ts` keeps what is typed in the field under picked lines, whoever it is for.
 `modules/reviews/ThreadCard.tsx` is the card of a thread, in the diff and on the page **Review**
 (`modules/reviews/ReviewPage.tsx`), which lies over the diff; the diff stays mounted under it. The
 `CodePlace` of a thread is found in the diff as it is now by its text (`state/codePlace.ts`,

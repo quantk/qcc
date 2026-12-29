@@ -379,7 +379,8 @@ only what the user and the agent said.
   finds the user's comment again. `place` is absent for one about the change as a whole, `head` is the commit
   the lines are counted in, and `resolution` is absent where there is nothing to resolve. `may_resolve` and
   `may_reply` are what the server lets the user do; the app shows no button for the rest. Set `cut` if there
-  are more than you read.
+  are more than you read, and `comments_blocked` to the reason, in a sentence, if the user cannot comment on
+  the change: the app then does not let them begin.
 - `Reviews::resolve` resolves a discussion or opens it again, and answers with the discussion as it is then.
 - A reply is a comment whose `target` is `Discussion` with the id. Send it whatever the latest commit is.
   Fill `discussion` of the `PostedComment` if the server tells it.

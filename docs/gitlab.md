@@ -284,6 +284,8 @@ token. **Send now** posts one at once; several are
   review, or it is merged or closed, nothing is sent. A reply is sent whatever the latest commit is.
 - **When the answer is lost**, the plugin looks through the notes of the merge request for one of yours
   with the same text from that time, and does not send it again.
+- **Where you cannot comment**, the review says so before you write: the token has no `api` scope, or GitLab
+  does not let you comment on the merge request because its discussion is locked or your role is too low.
 - **When GitLab refuses**, the card has its words: a token without the `api` scope or a role that may
   comment (403), a wrong or expired one (401), a merge request the token does not see (404). The draft
   stays.

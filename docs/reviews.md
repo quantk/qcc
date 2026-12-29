@@ -207,8 +207,8 @@ screen opens their list, and the **Threads** tab goes back to the threads.
 ## Threads
 
 A thread is something said about a place in the code, or about the change as a whole. It may begin with a
-finding of the [pre-review](#pre-review), with a [question of yours](#asking-about-the-change) or with a
-comment somebody left on the code host; from there on they are all alike, and go on in one card. Answer a
+finding of the [pre-review](#pre-review), with a [question of yours](#asking-about-the-change), with a
+[comment you write](#writing-it-yourself) or with a comment somebody left on the code host; from there on they are all alike, and go on in one card. Answer a
 finding with a [comment](#comments-to-the-author), and what the author replies comes in the same card, beside
 what you talked over with the agent.
 
@@ -226,7 +226,7 @@ A row says:
 | **Draft** | a comment is written and not sent; still only yours |
 | **High**, **Medium**, **Low** | how serious a finding is. Questions and what people say have none |
 | a blue dot | something new since you last had the card open |
-| the title | the finding, the question, or the first line of what somebody wrote, with their name |
+| the title | the finding, the question, the first line of your comment, or of what somebody else wrote, with their name |
 | the place | a click shows it in the code |
 
 **Open** and **Closed**, **All**, **In GitLab** and **Only here** (drafts are there) choose what is listed.
@@ -432,7 +432,8 @@ Ask an agent about the code where you read it:
 - **The whole change**: the button in the header.
 - **A finding** of the [pre-review](#pre-review): the field at the end of its card.
 
-For lines, a name or the whole change a field opens. Type a question, or take a ready one (**Explain**,
+For lines, a name or the whole change a field opens. On top it says whom it is for: **Ask the agent**, which
+it is at first, or **[Comment to the author](#writing-it-yourself)**. Type a question, or take a ready one (**Explain**,
 **Who calls this?**, **What breaks?**, **How was it before?**). Enter asks, Shift+Enter makes a new
 line, Esc closes. The answer comes under the same lines: first what the agent is reading, then the text
 as it is written. A `file:line` in it opens the file beside the review. The answer about the whole
@@ -509,9 +510,10 @@ enforces it. In `ask` a change it tries comes to you as a request under the line
 
 ## Comments to the author
 
-The message icon in the head of a card, or `C`, says you want to tell the author. An agent writes the
-comment from the finding and what was said under it, or from your question and the answer, and it stands
-in the card as a draft. Nothing leaves your computer until you press **Send now** on the card, or send
+A comment begins in one of two ways: you [write it yourself](#writing-it-yourself) under lines you pick, or
+you have it written from a finding or a question. For that press the message icon in the head of the card, or
+`C`. An agent writes the comment from the finding and what was said under it, or from your question and the
+answer, and it stands in the card as a draft. Nothing leaves your computer until you press **Send now** on the card, or send
 [all of them together](#sending-all-of-them).
 
 A thread with a draft counts as dealt with: it says **Draft** and is not among those **left**.
@@ -533,6 +535,36 @@ With the draft you can:
 Drafts, their earlier texts and what was sent outlive a restart, an [update](#new-commits) and a new
 pre-review.
 
+### Writing it yourself
+
+[Pick lines](#asking-about-the-change), or press **Ask or comment** in the header for the change as a whole,
+and switch the field to **Comment to the author**, or press `Alt+C`. What you have typed stays when you
+switch, either way. No agent runs. Enter makes a new line, and:
+
+- **Save draft**, or `Ctrl+Enter`, keeps it here. It becomes a thread with its draft, called by its first
+  line, and goes with the others when you [send them all](#sending-all-of-them);
+- **Send now** saves it and sends it at once. If it does not leave, the draft stays with the reason;
+- **Let the agent write** has the agent write the draft from the lines. If you typed something, that is what
+  it writes out: your thought in better words, not another one. If it does not manage or you stop it, your
+  words are the draft;
+- **Cancel** or `Esc` closes the field. A comment you typed is not lost: **Undo** in the message, or picking
+  the same lines again, brings it back until you close or reload the app.
+
+If the comment will not go to the lines you picked, the field says where it goes. Where you cannot comment at
+all, because the change is merged or closed, the token only reads or the plugin is off, the switch is dimmed
+and its tooltip says why.
+
+You can change and send the draft like any other, and ask the agent about it in the same card: it sees the
+lines, what you wrote and what you two said. A draft no agent has touched has no **Shorter**, **Softer** and
+**How to change it…**; **Let the agent write it out**, under **⋯**, brings them.
+
+**Discard the draft**, under **⋯**, or the message icon puts it aside:
+
+- if you asked the agent nothing about it, the thread goes, and **Undo** in the message brings it back;
+- if you did, the conversation stays as a thread that is only here, and the icon brings the draft back.
+  **Skip** closes the conversation and puts the draft aside with it;
+- **Delete the conversation** leaves the draft.
+
 ### Sending one
 
 **Send now** sends the text as you see it, from your name, as an ordinary comment under the lines. There
@@ -550,7 +582,7 @@ When the comment cannot stand under lines, the card says where it goes before yo
 | --- | --- |
 | lines of the diff, or unchanged ones in a file of the change | those lines |
 | a file that was only moved, or lines that are gone after an update | the file as a whole |
-| no lines, or a file the change leaves alone | the change as a whole; the agent names the file in the text, and the card warns if the text does not |
+| no lines, or a file the change leaves alone | the change as a whole; the card warns if the text does not name the file |
 
 If the server does not accept the lines, nothing is sent; the card says so, and the next **Send now**
 goes to the change as a whole.
@@ -646,16 +678,15 @@ the diff is counted from where the branch parts from its target now.
 
 - The pre-review is an agent's opinion. It misses things, and a finding "seen in code" is so by the
   agent's own word.
-- There is no comment without a thread to put it in: ask about the lines first, or comment in the
-  [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread. No request for changes either.
+- A review can be sent as comments and an approval, not as a request for changes.
 - What is said on the code host is read when you [look](#when-the-discussions-are-read), not all the time: with
   the review open in front of you, a reply shows up with the next look at the list.
 - **Code changed since** compares lines. It does not know whether the change fixes what the thread is about,
   and a line that was only indented anew counts as changed.
 - Findings and questions follow a file the change renames. If a file the change itself adds is moved by a later
-  commit, they become **Outdated**; discussions go where the server puts them.
+  commit, they become **Outdated**, and so does a comment you have not sent; discussions go where the server puts them.
 - Of long discussions an agent gets only a part: the first few thousand characters of a comment, and as many of
   the discussions as fit.
-- In a file that was only renamed there are no lines to ask about in the diff: open the file, or ask
-  about the whole change.
+- In a file that was only renamed there are no lines in the diff to ask about or to comment on: open the file,
+  or take the whole change.
 - Repositories with SHA-256 object names are not cloned.

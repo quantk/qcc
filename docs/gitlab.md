@@ -219,7 +219,8 @@ they are close, not exact:
 - after a rebase the number of new commits includes the old ones GitLab counts again;
 - of a merge request with more than five hundred discussions the rest is not read;
 - the lines added and removed and the state of the pipeline come from GraphQL in one go; a server that
-  refuses it leaves them out of the list (the preview has them).
+  refuses it leaves them out of the list. The preview then has what the REST API says: after a push
+  that started no pipeline, that is still the pipeline of an older commit.
 
 A review is made from a repository of your projects or from a
 [clone](reviews.md#repositories-and-clones). GitLab tells the addresses to clone from
@@ -230,7 +231,8 @@ tells is refused.
 
 Each list has the hundred updated last, and **All open** reads at most forty repositories; the screen
 says when something was left out. The lists are kept for a minute, and the discussions of a merge
-request until it is updated. `Retry-After` is honoured as [above](#when-it-asks-gitlab), one pause for
+request until it is updated, gets new commits, or has more comments or resolved discussions than
+before. `Retry-After` is honoured as [above](#when-it-asks-gitlab), one pause for
 the panel and the list. A server that does not answer keeps what it said last.
 
 ## Permissions

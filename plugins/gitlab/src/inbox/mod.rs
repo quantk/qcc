@@ -23,7 +23,7 @@ use qcc_plugin_sdk::prelude::*;
 use crate::client::{self, FORGE};
 use crate::merge_requests::{MergeRequests, api as requests};
 use crate::review::{self, api as review_api};
-use api::{Extras, MergeRequest};
+use api::{Extras, MergeRequest, Talk};
 use standing::{Discussion, Reading};
 
 /// The panels beside the threads need some of the 16 a plugin may have.
@@ -58,7 +58,22 @@ type Scope = Option<Vec<String>>;
 struct Known {
     me: String,
     updated_at: u64,
+    /// GitLab does not always count a push as an update.
+    head: Option<String>,
+    talk: Option<Talk>,
+    /// Read when the head was already known. GitLab writes its note of new commits a moment
+    /// after they are there, so the first reading of a new head may lack it.
+    settled: bool,
     reading: Reading,
+}
+
+impl Known {
+    fn is_of(&self, request: &MergeRequest, me: &str) -> bool {
+        self.settled
+            && self.me == me
+            && self.updated_at == request.updated_at
+            && self.head == request.head
+    }
 }
 
 /// Which request of which job.
@@ -152,7 +167,8 @@ struct Item {
     /// Its reviewers or discussions did not come.
     unread: bool,
     reading: Option<Reading>,
-    extras: Extras,
+    /// `None` while the server has not said.
+    extras: Option<Extras>,
 }
 
 fn empty() -> ReviewList {
@@ -382,9 +398,9 @@ impl Server {
             standing,
             asked_at: reading.and_then(|reading| reading.asked_at),
             updated_at: request.updated_at,
-            checks: request.checks.or(item.extras.checks),
-            additions: item.extras.additions,
-            deletions: item.extras.deletions,
+            checks: item.extras.map_or(request.checks, |extras| extras.checks),
+            additions: item.extras.and_then(|extras| extras.additions),
+            deletions: item.extras.and_then(|extras| extras.deletions),
             new_commits: reading.and_then(|reading| reading.new_commits).filter(|count| *count > 0),
             answers: reading.and_then(|reading| reading.answers),
             verdict: reading.and_then(|reading| reading.verdict),
@@ -473,6 +489,7 @@ impl Inbox {
             Step::Reviewers(0),
             Step::Discussions(0, 1),
             Step::Files(1),
+            Step::Extras(0, 1),
         ];
         let first = first.into_iter().chain(addresses.is_none().then_some(Step::Addresses));
         let first = first.map(|step| (0, step)).collect();
@@ -725,10 +742,22 @@ impl Inbox {
             }
             Step::Extras(from, to) => {
                 let extras = api::parse_extras(&reply.body, to - from)?;
-                for (item, extras) in server.items[*from..*to].iter_mut().zip(extras) {
+                let mut steps = Vec::new();
+                for (at, extras) in (*from..*to).zip(extras) {
+                    let item = &mut server.items[at];
                     item.extras = extras;
+                    let (Some(_), Some(extras), Some(request)) =
+                        (item.reading, extras, &item.request)
+                    else {
+                        continue;
+                    };
+                    let id = id_of(&server.instance, &request.project, request.iid);
+                    if readings.get(&id).is_none_or(|known| known.talk != Some(extras.talk)) {
+                        item.reading = None;
+                        steps.extend([Step::Reviewers(at), Step::Discussions(at, 1)]);
+                    }
                 }
-                Ok(Vec::new())
+                Ok(steps)
             }
             Step::One => {
                 let item = &mut server.items[0];
@@ -836,7 +865,18 @@ impl Inbox {
                 let id = id_of(&server.instance, &request.project, request.iid);
                 let reading = server.standing_of(item, self.readings.get(&id));
                 if let (Some(reading), Some(me), false) = (reading, &server.me, item.unread) {
-                    let known = Known { me: me.clone(), updated_at: request.updated_at, reading };
+                    let before = self.readings.get(&id);
+                    let known = Known {
+                        me: me.clone(),
+                        updated_at: request.updated_at,
+                        head: request.head.clone(),
+                        talk: item
+                            .extras
+                            .map(|extras| extras.talk)
+                            .or(before.and_then(|known| known.talk)),
+                        settled: before.is_none_or(|known| known.head == request.head),
+                        reading,
+                    };
                     self.readings.insert(id, known);
                 }
                 list.reviews.extend(server.summary(item, reading));
@@ -886,7 +926,7 @@ fn take_listed(
         if request.author != me && request.reviewers.contains(&me) {
             let id = id_of(&server.instance, &request.project, request.iid);
             match readings.get(&id) {
-                Some(known) if known.me == me && known.updated_at == request.updated_at => {
+                Some(known) if known.is_of(&request, &me) => {
                     item.reading = Some(known.reading);
                 }
                 _ => steps.extend([Step::Reviewers(at), Step::Discussions(at, 1)]),
@@ -932,9 +972,10 @@ fn detail(server: &Server, one: One) -> Result<ReviewDetail, String> {
         })
         .collect();
     if !one.files_cut {
-        // `None` when any file has no count: a sum would be too small.
-        summary.additions = files.iter().map(|file| file.additions).sum();
-        summary.deletions = files.iter().map(|file| file.deletions).sum();
+        // `None` when any file has no count, a binary one too: a sum would be too small.
+        let sum = |lines: fn(&ReviewFile) -> Option<u32>| files.iter().map(lines).sum();
+        summary.additions = summary.additions.or_else(|| sum(|file| file.additions));
+        summary.deletions = summary.deletions.or_else(|| sum(|file| file.deletions));
     }
     let mut remotes = remote_keys(&server.instance, &request.project);
     for remote in one.addresses.iter().filter_map(|address| remote::parse(address)) {

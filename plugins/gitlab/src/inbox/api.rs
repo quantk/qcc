@@ -247,12 +247,23 @@ pub fn parse_discussions(body: &[u8]) -> Result<Vec<Discussion>, String> {
         .collect())
 }
 
-/// What the lists leave out.
+/// What the REST API leaves out or tells wrong.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Extras {
+    /// Of the latest commit. The `head_pipeline` of the REST API stays that of an older
+    /// one after a push that started no pipeline.
     pub checks: Option<ReviewChecks>,
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
+    pub talk: Talk,
+}
+
+/// How far the discussions have come: a comment or a resolved discussion does not always
+/// change when the merge request was updated.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Talk {
+    notes: Option<u32>,
+    resolved: Option<u32>,
 }
 
 /// Merge requests whose [`Extras`] are asked for at once; GitLab refuses a query that
@@ -263,8 +274,8 @@ pub fn graphql_url(base: &str) -> String {
     format!("{base}/api/graphql")
 }
 
-/// One query for the pipelines and line counts of many merge requests, which the REST
-/// API gives only one by one.
+/// One query for the pipelines, line counts and [`Talk`] of many merge requests, which the
+/// REST API gives only one by one.
 pub fn extras_query<'a>(of: impl IntoIterator<Item = (&'a str, u64)>) -> Value {
     let mut query = String::from("query {");
     for (at, (project, iid)) in of.into_iter().enumerate() {
@@ -272,15 +283,16 @@ pub fn extras_query<'a>(of: impl IntoIterator<Item = (&'a str, u64)>) -> Value {
         let project = Value::from(project);
         query.push_str(&format!(
             " m{at}: project(fullPath: {project}) {{ mergeRequest(iid: \"{iid}\") {{ \
-             diffStatsSummary {{ additions deletions }} headPipeline {{ status }} }} }}"
+             diffStatsSummary {{ additions deletions }} headPipeline {{ status }} \
+             userNotesCount resolvedDiscussionsCount }} }}"
         ));
     }
     query.push_str(" }");
     json!({ "query": query })
 }
 
-/// The answer to [`extras_query`], in the order asked.
-pub fn parse_extras(body: &[u8], count: usize) -> Result<Vec<Extras>, String> {
+/// The answer to [`extras_query`], in the order asked; `None` for one it does not have.
+pub fn parse_extras(body: &[u8], count: usize) -> Result<Vec<Option<Extras>>, String> {
     let answer: Value =
         serde_json::from_slice(body).map_err(|error| unexpected("GraphQL data", error))?;
     let data = answer.get("data").filter(|data| data.is_object()).ok_or_else(|| {
@@ -290,14 +302,16 @@ pub fn parse_extras(body: &[u8], count: usize) -> Result<Vec<Extras>, String> {
     let number = |value: Option<&Value>| value?.as_u64().and_then(|n| u32::try_from(n).ok());
     Ok((0..count)
         .map(|at| {
-            let Some(found) = data.pointer(&format!("/m{at}/mergeRequest")) else {
-                return Extras::default();
-            };
-            Extras {
+            let found = data.pointer(&format!("/m{at}/mergeRequest"))?;
+            found.is_object().then(|| Extras {
                 checks: found.pointer("/headPipeline/status").and_then(Value::as_str).map(checks),
                 additions: number(found.pointer("/diffStatsSummary/additions")),
                 deletions: number(found.pointer("/diffStatsSummary/deletions")),
-            }
+                talk: Talk {
+                    notes: number(found.get("userNotesCount")),
+                    resolved: number(found.get("resolvedDiscussionsCount")),
+                },
+            })
         })
         .collect())
 }
@@ -416,14 +430,16 @@ mod tests {
         assert!(text.contains(r#"m1: project(fullPath: "c\"d")"#), "{text}");
         let answer = br#"{"data": {
             "m0": {"mergeRequest": {"diffStatsSummary": {"additions": 64, "deletions": 31},
-                                    "headPipeline": {"status": "WAITING_FOR_RESOURCE"}}},
+                                    "headPipeline": {"status": "WAITING_FOR_RESOURCE"},
+                                    "userNotesCount": 5, "resolvedDiscussionsCount": 2}},
             "m1": null}}"#;
         let some = Extras {
             checks: Some(ReviewChecks::Running),
             additions: Some(64),
             deletions: Some(31),
+            talk: Talk { notes: Some(5), resolved: Some(2) },
         };
-        assert_eq!(parse_extras(answer, 2).unwrap(), [some, Extras::default()]);
+        assert_eq!(parse_extras(answer, 2).unwrap(), [Some(some), None]);
         let refused = parse_extras(br#"{"errors": [{"message": "too complex"}]}"#, 1);
         assert!(refused.unwrap_err().contains("too complex"));
     }

@@ -179,6 +179,43 @@ fn reviews_are_grouped_by_whose_move_it_is_and_one_server_without_a_token_hides_
     assert!(!again.iter().any(|url| url.contains("discussions")), "{again:#?}");
 }
 
+/// A push, a comment and a resolved discussion may all leave `updated_at` as it was.
+#[test]
+fn discussions_are_read_again_when_only_the_head_or_their_counts_changed() {
+    let state = Arc::new(Mutex::new((HEAD, 1)));
+    let server = state.clone();
+    let bench = bench(Arc::new(move |request: &HttpRequest| {
+        let (head, resolved) = *server.lock().unwrap();
+        if request.url.ends_with("/api/graphql") {
+            let of = |resolved: u32| {
+                json!({ "mergeRequest": {
+                    "userNotesCount": 5, "resolvedDiscussionsCount": resolved,
+                }})
+            };
+            return ok(&json!({ "data": { "m0": of(0), "m1": of(resolved) } }));
+        }
+        if request.url.contains("reviewer_username=me") {
+            let mut list: Value = serde_json::from_slice(&fixture("inbox_to_review.json")).unwrap();
+            list[1]["sha"] = head.into();
+            return ok(&list);
+        }
+        work(request)
+    }));
+    let read = || {
+        involving_me(&bench);
+        let requests = bench.take_requests();
+        requests.iter().filter(|request| request.url.contains("/90/discussions")).count()
+    };
+    assert_eq!((read(), read()), (1, 0));
+
+    state.lock().unwrap().1 = 2;
+    assert_eq!((read(), read()), (1, 0), "one more is resolved");
+
+    state.lock().unwrap().0 = "5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081";
+    // GitLab's note of the new commits may come a moment after the commits.
+    assert_eq!((read(), read(), read()), (1, 1, 0), "commits were pushed");
+}
+
 #[test]
 fn a_server_that_fails_keeps_what_it_last_said() {
     let down = Arc::new(Mutex::new(false));
@@ -259,7 +296,9 @@ fn one_merge_request_with_its_files_and_the_way_to_its_commits() {
             ("big.lock", ChangeKind::Modified, None, false),
         ]
     );
-    assert_eq!(detail.summary.additions, None, "one file is not counted, so there is no sum");
+    // One file is not counted, so the sum is GitLab's own.
+    assert_eq!((detail.summary.additions, detail.summary.deletions), (Some(64), Some(31)));
+    assert_eq!(detail.summary.checks, Some(ReviewChecks::Passed));
     assert_eq!(
         detail.fetch.remotes,
         ["gitlab.example.com/shop/shop-api", "git.example.com/shop/shop-api"]
@@ -321,6 +360,30 @@ fn a_project_that_does_not_say_where_it_is_cloned_from_is_where_gitlab_has_it() 
     }));
     let detail = get(&bench, &format!("{WORK}/shop/shop-api!128")).unwrap();
     assert_eq!(detail.addresses, ["https://gitlab.example.com/shop/shop-api.git"]);
+}
+
+#[test]
+fn checks_of_an_older_commit_are_not_those_of_the_merge_request() {
+    // The REST API goes on giving the pipeline that passed before the push.
+    let bench = bench(Arc::new(|request: &HttpRequest| {
+        if request.url.ends_with("/api/graphql") {
+            let one = json!({ "mergeRequest": { "diffStatsSummary": null, "headPipeline": null } });
+            return ok(&json!({ "data": { "m0": one } }));
+        }
+        work(request)
+    }));
+    let detail = get(&bench, &format!("{WORK}/shop/shop-api!128")).unwrap();
+    assert_eq!(detail.summary.checks, None);
+    assert_eq!(detail.summary.additions, None, "one file is not counted, so there is no sum");
+}
+
+#[test]
+fn without_graphql_the_checks_are_those_the_rest_api_gives() {
+    let bench = bench(Arc::new(|request: &HttpRequest| {
+        if request.url.ends_with("/api/graphql") { reply(403, "{}") } else { work(request) }
+    }));
+    let detail = get(&bench, &format!("{WORK}/shop/shop-api!128")).unwrap();
+    assert_eq!(detail.summary.checks, Some(ReviewChecks::Passed));
 }
 
 #[test]

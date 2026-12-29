@@ -361,9 +361,25 @@ and the app know nothing of the host: the plugin gives its name and a mark of tw
 - `Reviews::find` tells which review a link points to, or none.
 - `Reviews::states` tells which of the given reviews are open, merged or closed, so that the daemon can
   clean up after those that are over. Leave out what the server did not say: what is left out is kept.
+- `Reviews::comment` sends one [comment to the author](reviews.md#comments-to-the-author) as the user,
+  who read and agreed to every word of `text`. See to it that the server takes no line of it for a
+  command to itself. `target` is the lines (one, or the `first` and the `last` of several, each with the
+  numbers it has before and after the change, and both paths of a renamed file), a file as a whole, or
+  the change. Read the change first: answer `Behind` if its latest commit is not `head`, and `Over` if it
+  is merged or closed. `Misplaced` means that the server has no such lines or file in the change.
+- `Reviews::find_comment` looks for a comment that may have arrived, by its text, its author and the time
+  it was sent, leaving out those in `known`. `None` says that the server does not have it.
+
+A comment must never be sent twice, so the difference between an error and `Unsure` matters. Fail only
+when it is certain that nothing was sent: the daemon gives the draft back to the user, who may send it
+again. If the connection broke or the server failed after the request went out, answer
+`CommentOutcome::Unsure`: the daemon asks `find_comment`, and sends nothing by itself. A plugin that does
+not answer, or is reloaded meanwhile, counts as unsure too. A plugin without the two methods refuses,
+and the user is told so.
 
 They need the network, so they usually answer `Reply::Later` and then `Outcome::ReviewList`,
-`ReviewDetail`, `ReviewFound` or `ReviewStates` through `completions::complete`. No thread is concerned: secrets are
+`ReviewDetail`, `ReviewFound`, `ReviewStates`, `ReviewComment` or `ReviewCommentFound` through
+`completions::complete`. No thread is concerned: secrets are
 asked for without one, which gives the global ones.
 
 Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`
@@ -388,7 +404,8 @@ anything of the repository. `stop_clone` has to end it with nothing left writing
 deletes the folders. Without `clones`, reviews need a project with the repository.
 
 The example of a plugin that lists reviews is `plugins/gitlab`
-(`src/inbox/`), and `crates/qcc-plugin-testkit/tests/gitlab_reviews.rs` shows how to test one.
+(`src/inbox/`, and `src/comments.rs` for the comments);
+`crates/qcc-plugin-testkit/tests/gitlab_reviews.rs` and `gitlab_comments.rs` show how to test one.
 
 ## Turning speech into text
 

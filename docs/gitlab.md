@@ -7,8 +7,9 @@ discussions. It works with gitlab.com and with self-hosted GitLab. It can
 fails, a reviewer writes or a conflict appears, and it can [review](#reviewing-a-merge-request) a
 merge request: read its diff and discussions, draft comments and replies, hand files and
 discussions to the agent. It also fills the app's [Reviews](reviews.md) screen with the merge
-requests that [wait for you](#the-list-of-reviews). It never merges or creates anything, and writes
-a comment to GitLab only when you confirm it.
+requests that [wait for you](#the-list-of-reviews), and sends the [comments](#comments-from-a-review)
+you write there. It never merges or creates anything, and writes a comment to GitLab only when you
+confirm it or press **Send now**.
 
 ## Setting it up
 
@@ -20,7 +21,7 @@ holds its token. The default is one row, `https://gitlab.com`, with the token `G
    (`https://example.com/gitlab`). **Add** adds a row for another server.
 2. **The token.** In GitLab, make a personal (or project, or group) access token: User settings →
    Access tokens. **`read_api`** is enough to see merge requests, to watch them and to read them in
-   a review; to **post** review comments and replies the token needs the **`api`** scope (and a role
+   a review; to **post** comments and replies, there or from a [review](#comments-from-a-review), the token needs the **`api`** scope (and a role
    in the project that may comment). The plugin asks GitLab what scopes the token has when a review
    opens and says in the panel when it can only read. Under the row's token the card says whether
    it is set; **Set** asks for the value and stores it as a global [secret](secrets.md), at once
@@ -201,7 +202,8 @@ from `/merge_requests/:iid/diffs` (GitLab 15.7 and later) and fall back to `/cha
 ## The list of reviews
 
 The [Reviews](reviews.md) screen lists open merge requests of every server in the settings, in no
-thread, so the tokens have to be **global** secrets. `read_api` is enough. Where they come from:
+thread, so the tokens have to be **global** secrets. `read_api` is enough to read; to send comments the
+token needs `api`. Where they come from:
 
 | Group | Merge requests |
 | --- | --- |
@@ -243,6 +245,27 @@ request until it is updated, gets new commits, has more comments or resolved dis
 before, or you approve it or take that back. `Retry-After` is honoured as [above](#when-it-asks-gitlab), one pause for
 the panel and the list. A server that does not answer keeps what it said last.
 
+## Comments from a review
+
+A [comment to the author](reviews.md#comments-to-the-author) becomes an ordinary discussion of the merge
+request, written by the user of the token, at once and not as a draft of a GitLab review.
+
+- **Where.** A comment on lines goes to those of the diff, removed and unchanged ones included, with
+  both paths of a renamed file; several lines are marked as a range. A file that was only renamed has no
+  lines, and the comment is one on the file: GitLab takes those since 16.4. An older one refuses, and the
+  next **Send now** goes to the merge request as a whole. That is also where a comment without lines
+  goes.
+- **Lines that begin with `/`.** GitLab would run `/close` or `/approve` as a command of yours. Outside
+  blocks of code the plugin puts a backslash before such a line. It reads the same in GitLab, and nothing
+  runs.
+- **Before sending** the plugin reads the merge request. If its latest commit is not the one of the
+  review, or it is merged or closed, nothing is sent.
+- **When the answer is lost**, the plugin looks through the notes of the merge request for one of yours
+  with the same text from that time, and does not send it again.
+- **When GitLab refuses**, the card has its words: a token without the `api` scope or a role that may
+  comment (403), a wrong or expired one (401), a merge request the token does not see (404). The draft
+  stays.
+
 ## Permissions
 
 `gitlab` is an ordinary plugin with no privileges; its manifest asks for:
@@ -250,7 +273,7 @@ the panel and the list. A server that does not answer keeps what it said last.
 | permission | why |
 | --- | --- |
 | `threads` | `threads.get`: the folder a thread works in and whether it is busy or archived; `threads.send`: the watch's message to a watched thread and what you send from a review. It never starts a thread. |
-| `reviews` | the merge requests on the Reviews screen |
+| `reviews` | the merge requests on the Reviews screen, and the comments you send from there |
 | `kv` | the watches and the review's drafts, kept across restarts |
 | `process = ["git"]` | the branch and the remote of that folder |
 | `secrets = ["GITLAB_*"]` | the tokens: `GITLAB_TOKEN` and the other names starting with `GITLAB_` |

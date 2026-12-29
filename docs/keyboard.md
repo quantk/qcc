@@ -58,6 +58,7 @@ Click the card first.
 | `P` `N`, `Alt+↑` `Alt+↓` | Previous and next open [line comment](side-panel.md#line-comments) |
 | `P` `N`, `Alt+↑` `Alt+↓` | In a review: previous and next [finding](reviews.md#going-through-the-findings) |
 | `A` `S` | On the finding or question gone to: ask, [skip](reviews.md#skipping) or undo that |
+| `C` | On the same: [comment to the author](reviews.md#comments-to-the-author), or put that aside |
 | `Ctrl+Enter` | Save a line comment |
 | `F3` `Enter`, with `Shift` back | Next place of the clicked word |
 | `Shift+F12` | [Usages](side-panel.md#words-and-usages) of the word |

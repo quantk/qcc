@@ -6,9 +6,10 @@ bundled one is [`gitlab`](gitlab.md#the-list-of-reviews). The icon is above the 
 counts the reviews where the next move is yours, and a dot under the number tells of
 [those you started](#started-reviews).
 
-An agent can look through the change [before you do](#pre-review) and answer your
-[questions](#asking-about-the-change) as you read. It runs only when you ask for one of these: the
-list, the preview and new commits cost nothing.
+An agent can look through the change [before you do](#pre-review), answer your
+[questions](#asking-about-the-change) as you read and write down what you want to
+[tell the author](#comments-to-the-author). It runs only when you ask for one of these: the list, the
+preview and new commits cost nothing.
 
 ## The list
 
@@ -223,12 +224,14 @@ With a finding you can:
 - **ask** about it, in the field at the end of its card. The agent is told which finding you mean, and
   the answer stays in the card ([below](#a-conversation-about-a-finding)). A finding that is only on this
   page has the field here;
+- **comment** on it to the author (the message with lines): an agent writes the draft, you send it
+  ([below](#comments-to-the-author));
 - **Skip** it (the crossed-out message) when there is nothing to tell the author. It moves to
   **Skipped** at the end of the page and stays in the code as a dimmed line; the same icon, now lit,
   takes that back. See [Skipping](#skipping).
 
-A file in the tree has the mark of its most serious finding; a click on the mark goes to it. Nothing of
-this is sent to the author.
+A file in the tree has the mark of its most serious finding; a click on the mark goes to it. The author
+sees none of this, only the comments you send.
 
 A finding about lines that are not there is kept, without a place in the code, and says which lines the
 agent named. One about a file the change does not edit opens that file. Both are only on the
@@ -248,16 +251,16 @@ where you are. After the last comes the first. Those that are only on the Pre-re
 apart: **+2 on Pre-review** leads there.
 
 The steps go through every finding in the code, skipped ones too, so a finding keeps its number whatever
-you skip; a skipped one stays folded as you pass it. How many you have not skipped is said beside:
-"3 of 8 · 5 left".
+you skip; a skipped one stays folded as you pass it. How many you have neither skipped nor commented on
+is said beside: "3 of 8 · 5 left".
 
-The finding gone to has the focus: `A` asks about it, `S` skips it.
+The finding gone to has the focus: `A` asks about it, `C` comments on it, `S` skips it.
 
 ### Skipping
 
 **Skip** in the head of a card, or `S`, says you have looked and there is nothing to tell the author. The
-card folds, dims and stays in its place, and you are taken to the next finding you have not skipped, in
-the order of the steps; if none is left, you stay where you are. Press it again to undo: the card unfolds,
+card folds, dims and stays in its place, and you are taken to the next finding that is left, in the order
+of the steps; if none is left, you stay where you are. Press it again to undo: the card unfolds,
 and you go nowhere.
 
 - What you asked about a finding is closed with it, and open again when you undo.
@@ -288,7 +291,7 @@ If the agent did not answer in the form qcc reads, you see its answer as it is, 
 report again**: the agent writes the same findings down anew, without reading the change a second
 time.
 
-The result, what you skipped and which findings are hidden are kept with the review: they outlive a
+The result, what you skipped, your comments and which findings are hidden are kept with the review: they outlive a
 restart and are archived with it.
 
 ### What the agent is asked
@@ -375,6 +378,7 @@ Ask on while others are being answered; none waits for another. In an answer you
 - **stop** it, or **try again** after an error;
 - answer the agent if it asks you something. A question that waits for you, failed or ran into a
   usage limit says so in its place;
+- **[comment](#comments-to-the-author)** on what came of it to the author;
 - **[skip](#skipping)** it once you have read it: it folds to a dimmed line and stays; the arrow unfolds
   it;
 - **delete** it, under **⋯**.
@@ -396,7 +400,7 @@ stopped or failed.
 - **Delete the conversation**, under **⋯**, leaves the finding.
 
 If a later pre-review no longer has the finding, the conversation stays under its lines as a card of
-its own and says which finding it was about.
+its own and says which finding it was about. So does a [comment](#comments-to-the-author).
 
 ### Which agent answers
 
@@ -436,6 +440,71 @@ In every mode the agent is told to change nothing and to send nothing to the aut
 change, it is to say what it would change. That is an instruction, not a lock: only `read-only`
 enforces it. In `ask` a change it tries comes to you as a request under the lines.
 
+## Comments to the author
+
+The message icon left of **Skip**, in the head of a finding or of a question of yours, or `C`, says you
+want to tell the author. An agent writes the comment from the finding and what was said under it, or
+from your question and the answer, and it stands in the card as a draft. Nothing leaves your computer
+until you press **Send now**.
+
+A finding or question with a comment counts as dealt with: it is not among those **left**, and its card
+is dimmed when folded, with the icon lit.
+
+While the agent writes you see what it is doing and can stop it. An error, a usage limit and a question
+of the agent show in the same place. If it finds there is nothing to say, it says so instead of a draft.
+
+With the draft you can:
+
+- **edit it**: the pencil opens the text, in Markdown. It is saved when you leave the field, press `Esc`
+  or `Ctrl+Enter`;
+- **have it changed**: say how in **How to change it…**, or press **Shorter**, **Softer** or **As a
+  question**. If you edit the text meanwhile, yours stays, and the agent's is behind the arrow;
+- **bring back** the text before it with the arrow. Pressed again, it goes on through the earlier ones
+  and comes round to the latest;
+- **put it aside**: press the icon again. The text is kept, and one more press brings it back without
+  asking the agent. **Skip** puts it aside too, and commenting undoes a skip.
+
+Drafts, their earlier texts and what was sent outlive a restart, an [update](#new-commits) and a new
+pre-review.
+
+### Sending one
+
+**Send now** sends the text as you see it, from your name, as an ordinary comment under the lines. There
+is no question first, and no word in it of the finding, its severity or an agent. Then the card says
+**Sent**, with a link to the comment; from there on it is changed and deleted on the server.
+
+Before sending, qcc reads the change once more. If the author pushed commits, or it is merged or closed,
+nothing is sent and the card says so, with **Update**. After the update the comment follows its lines
+like a [question](#new-commits), and you can send it.
+
+When the comment cannot stand under lines, the card says where it goes before you send it:
+
+| About | Goes to |
+| --- | --- |
+| lines of the diff, or unchanged ones in a file of the change | those lines |
+| a file that was only moved, or lines that are gone after an update | the file as a whole |
+| no lines, or a file the change leaves alone | the change as a whole; the agent names the file in the text, and the card warns if the text does not |
+
+If the server does not accept the lines, nothing is sent; the card says so, and the next **Send now**
+goes to the change as a whole.
+
+If it is refused, for example because the token may not write, the card says why and the draft stays. If
+the connection breaks or the daemon restarts in the middle, the comment **may not have arrived**: qcc
+looks for it among the comments of the change and does not send it a second time by itself. Found, it is
+marked as sent. If it is not there after a minute, it is a draft again. **Look for it again** asks at
+once.
+
+### How it is written
+
+The agent, model and permission mode are those of [questions](#which-agent-answers), and like them it
+starts from the review's own conversation if it can [fork](fork-and-rewind.md). Either way it is given
+the finding, its lines, and what you asked about it with the answers.
+
+The tone, length and language are set by [your prompt](#what-the-agent-is-asked), which goes with every
+request. The one qcc comes with asks for one to three sentences: first what will break, then what you
+suggest, in the language the merge request is discussed in. The agent does not get that discussion, so
+it goes by the title and the description.
+
 ## New commits
 
 A review stays at its commit until you say otherwise. When the author pushes more, a line under the
@@ -455,8 +524,9 @@ the diff is counted from where the branch parts from its target now.
 
 - The pre-review is an agent's opinion. It misses things, and a finding "seen in code" is so by the
   agent's own word.
-- Comments are not written from this screen. The review in the
-  [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can.
+- Comments are sent one by one, one to a finding or question. There is no approval, no comment without a
+  finding or a question, and no reply to those of others: the review in the
+  [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can comment and reply.
 - In a file that was only renamed there are no lines to ask about in the diff: open the file, or ask
   about the whole change.
 - Repositories with SHA-256 object names are not cloned.

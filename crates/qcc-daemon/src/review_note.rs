@@ -122,7 +122,8 @@ fn form(text: &mut String) {
         text,
         r#"End your last message with the report in one block of exactly this form. The app shows the
 user only what is in it. If a skill or a command wants a report of another form, or wants it
-handed over in another way, put all of that report into this block instead.
+handed over in another way, give what that report says in this form instead: each problem as a
+finding, the rest where it fits, without the headings, tables and verdicts of its own form.
 
 ```{FENCE}
 {{

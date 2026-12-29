@@ -59,13 +59,16 @@ describe("prereviewPhase", () => {
 describe("prereviewStatus", () => {
   it("counts what is left to look at", () => {
     const [a, b] = [finding("a"), finding("b")];
-    const reported = (findings: Finding[], dismissed: Finding[] = []) => {
+    const reported = (findings: Finding[], dismissed: Finding[] = [], commented: string[] = []) => {
+      const review_comments = commented.map((id) => ({ id, subject: { kind: "finding", finding: { id } }, wanted: true, state: { kind: "draft" } }));
       const run = { number: 1, head: "abc", started_at: 1, state: { kind: "reported" as const } };
-      return prereviewStatus({ status: "idle", prereview: prereview(findings, { run, dismissed }) } as Thread);
+      return prereviewStatus({ status: "idle", prereview: prereview(findings, { run, dismissed }), review_comments } as unknown as Thread);
     };
     expect(reported([a, b])).toBe("2 findings");
     expect(reported([a, b], [a])).toBe("1 finding");
     expect(reported([a], [a])).toBe("all skipped");
+    expect(reported([a, b], [], ["a"])).toBe("1 finding");
+    expect(reported([a, b], [b], ["a"])).toBe("none left");
     expect(reported([])).toBe("no findings");
     expect(prereviewStatus({ status: "idle" } as Thread)).toBe("Not run");
   });

@@ -17,8 +17,19 @@ export function questionsOf(threads: Readonly<Record<ThreadId, Thread>>, review:
   // Archived with their review they are still read in it, but for those deleted before.
   const archived = threads[review]?.archived ?? false;
   return Object.values(threads)
-    .filter(({ parent, question, ...thread }) => question && parent === review && (archived ? !question.deleted : !thread.archived))
+    .filter(
+      ({ parent, question, ...thread }) =>
+        question && question.comment == null && parent === review && (archived ? !question.deleted : !thread.archived),
+    )
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
+}
+
+/** The hidden threads whose agents are at the comments of the review. */
+export function writersOf(threads: Readonly<Record<ThreadId, Thread>>, review: Thread): Thread[] {
+  return (review.review_comments ?? []).flatMap(({ writing, problem, writer }) => {
+    const thread = writing && !problem && writer ? threads[writer] : undefined;
+    return thread && !thread.archived ? [thread] : [];
+  });
 }
 
 export type QuestionState = "working" | "waiting" | "limited" | "failed" | "stopped" | "answered" | "done";

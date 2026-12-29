@@ -2,11 +2,12 @@
 
 import { latinKey } from "../../electron/shared.mjs";
 
-export type CardAction = "ask" | "skip";
+export type CardAction = "ask" | "comment" | "skip";
 
+export const COMMENT_KEY = "C";
 export const SKIP_KEY = "S";
 
-const ACTIONS: Readonly<Record<string, CardAction>> = { a: "ask", s: "skip" };
+const ACTIONS: Readonly<Record<string, CardAction>> = { a: "ask", c: "comment", s: "skip" };
 
 type Press = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "repeat">;
 

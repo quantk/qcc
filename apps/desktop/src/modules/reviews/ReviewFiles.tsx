@@ -7,6 +7,7 @@ import { placeName } from "../../state/codePlace";
 import { fileFindings, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severityLabel } from "../../state/prereview";
 import { shownInDiff, talksOf } from "../../state/findingTalks";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
+import { isCommented } from "../../state/reviewComments";
 import { fileQuestions, questionLabel, questionState, questionTone } from "../../state/reviewQuestions";
 import { onlyMoved, pathLabel } from "../../state/renames";
 import { threadTitle } from "../../state/selectors";
@@ -37,10 +38,11 @@ export function ReviewFiles(props: {
   goToFinding: (finding: Finding) => void;
 }) {
   const { thread, files, current, viewed, open, questions } = props;
+  const { prereview, review_comments } = thread;
   const found = useMemo(() => {
-    const { prereview } = thread;
-    return fileFindings(shownInDiff(prereview, talksOf(questions), null).filter(({ id }) => !isDismissed(prereview, id)));
-  }, [thread.prereview, questions]);
+    const review = { prereview, review_comments };
+    return fileFindings(shownInDiff(review, talksOf(questions), null).filter(({ id }) => !isDismissed(prereview, id) && !isCommented(review, id)));
+  }, [prereview, review_comments, questions]);
   const asked = useMemo(() => fileQuestions(questions), [questions]);
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());

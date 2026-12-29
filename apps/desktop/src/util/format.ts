@@ -10,6 +10,9 @@ export function relativeTime(ts: number, now: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** A reason as programs give it, to stand by itself. */
+export const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
+
 /** The last segment of a path. */
 export function baseName(path: string): string {
   const trimmed = path.replace(/\/+$/, "");

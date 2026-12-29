@@ -1,7 +1,7 @@
 // A file that moved is one file of the change with two paths. What is said about it may have been
 // said when it was called otherwise, so its place is found by either of them.
 
-import type { ChangedFile, CodePlace, Thread } from "../api/protocol.gen";
+import type { ChangedFile, CodePlace, ReviewComment, Thread } from "../api/protocol.gen";
 
 type Moved = { path: string; old_path?: string | null };
 
@@ -93,8 +93,26 @@ function mapSame<T>(list: readonly T[], change: (item: T) => T): readonly T[] {
   return changed ? mapped : list;
 }
 
-/** A review with its findings in the files as they are called now. */
+/** A review with its findings and comments in the files as they are called now. */
 export function reviewNow(files: readonly ChangedFile[], thread: Thread): Thread {
+  const comments = mapSame(thread.review_comments ?? NO_COMMENTS, (comment) => commentNow(files, comment));
+  const moved = comments === (thread.review_comments ?? NO_COMMENTS) ? thread : { ...thread, review_comments: [...comments] };
+  return withFindingsNow(files, moved);
+}
+
+const NO_COMMENTS: readonly ReviewComment[] = [];
+
+function commentNow(files: readonly ChangedFile[], comment: ReviewComment): ReviewComment {
+  const { subject } = comment;
+  if (subject.kind === "question") {
+    const place = placeNow(files, subject.place);
+    return place === subject.place ? comment : { ...comment, subject: { ...subject, place } };
+  }
+  const place = placeNow(files, subject.finding.place);
+  return place === subject.finding.place ? comment : { ...comment, subject: { ...subject, finding: { ...subject.finding, place } } };
+}
+
+function withFindingsNow(files: readonly ChangedFile[], thread: Thread): Thread {
   const { prereview } = thread;
   const report = prereview?.report;
   if (!prereview || !report?.findings) return thread;

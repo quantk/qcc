@@ -107,13 +107,13 @@ export function positionIn(stops: readonly FindingStop[], view: DiffView, gone: 
 
 /**
  * Where to go once what is at `from`, a finding or a question, is skipped: the first finding after it
- * that is not. After the last comes the first. Null when none is left.
+ * that is left. After the last comes the first. Null when none is left.
  */
-export function nextLeft(stops: readonly FindingStop[], from: Spot & { id: string }, isSkipped: (id: string) => boolean): FindingStop | null {
+export function nextLeft(stops: readonly FindingStop[], from: Spot & { id: string }, isSettled: (id: string) => boolean): FindingStop | null {
   const at = stops.findIndex(({ finding }) => finding.id === from.id);
   const after = at >= 0 ? at + 1 : stops.findIndex((stop) => (stop.file - from.file || stop.at - from.at) > 0);
   const start = after < 0 ? stops.length : after;
-  const left = ({ finding }: FindingStop) => finding.id !== from.id && !isSkipped(finding.id);
+  const left = ({ finding }: FindingStop) => finding.id !== from.id && !isSettled(finding.id);
   return [...stops.slice(start), ...stops.slice(0, start)].find(left) ?? null;
 }
 

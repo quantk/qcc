@@ -4,6 +4,7 @@
 import type { Finding, PrereviewReport, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
 import { plural } from "../util/format";
 import { waitsForReset } from "./resume";
+import { isCommented } from "./reviewComments";
 import { attentionOf } from "./selectors";
 import type { Entry, ItemEntry, Timeline } from "./timeline";
 
@@ -61,9 +62,10 @@ const phaseLabel: Record<PrereviewPhase, string> = {
 export function prereviewStatus(thread: Thread): string {
   const phase = prereviewPhase(thread);
   if (phase !== "reported") return phaseLabel[phase];
-  const left = openFindings(thread.prereview).length;
+  const left = leftFindings(thread).length;
   if (left > 0) return plural(left, "finding");
-  return thread.prereview?.report?.findings?.length ? "all skipped" : "no findings";
+  if (!thread.prereview?.report?.findings?.length) return "no findings";
+  return openFindings(thread.prereview).length > 0 ? "none left" : "all skipped";
 }
 
 export const severityLabel: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
@@ -82,6 +84,11 @@ export function isDismissed(prereview: ThreadPrereview | null | undefined, id: s
 export function openFindings(prereview: ThreadPrereview | null | undefined): readonly Finding[] {
   const findings = prereview?.report?.findings;
   return findings?.filter((finding) => !isDismissed(prereview, finding.id)) ?? NONE;
+}
+
+/** What the user said nothing of yet: neither skipped nor commented on. */
+export function leftFindings(thread: Thread): readonly Finding[] {
+  return openFindings(thread.prereview).filter(({ id }) => !isCommented(thread, id));
 }
 
 export function dismissedFindings(prereview: ThreadPrereview | null | undefined): readonly Finding[] {

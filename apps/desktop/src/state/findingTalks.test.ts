@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Finding, Thread, ThreadPrereview } from "../api/protocol.gen";
+import type { Finding, ReviewComment, Thread, ThreadPrereview } from "../api/protocol.gen";
 import {
   arrangeNotes,
   foldOf,
@@ -40,7 +40,7 @@ const [a, b] = [finding("a"), finding("b")];
 
 function notes(review: ThreadPrereview | null, questions: Thread[], fields: { peeked?: string; asking?: boolean } = {}): string[] {
   const { peeked = null, asking = false } = fields;
-  return arrangeNotes({ prereview: review, questions, peeked, asking }).map((note) => {
+  return arrangeNotes({ review: { prereview: review }, questions, peeked, asking }).map((note) => {
     if (note.kind === "draft") return "field";
     const ids = note.questions.map(({ id }) => id).join("+");
     if (note.kind === "finding") return ids ? `${note.id}: ${ids}` : note.id;
@@ -121,7 +121,7 @@ describe("the mark that something is skipped", () => {
 
 describe("a finding", () => {
   const shown = (review: ThreadPrereview, questions: Thread[], peeked: string | null = null) =>
-    shownInDiff(review, talksOf(questions), peeked).map(({ id }) => id);
+    shownInDiff({ prereview: review }, talksOf(questions), peeked).map(({ id }) => id);
 
   it("is hidden with the others unless something was asked about it, or it was gone to", () => {
     const hidden = prereview([a, b], { hidden: true });
@@ -149,9 +149,41 @@ describe("a finding", () => {
     const outside = finding("outside", { outside: true });
     const review = prereview([finding("nowhere", { place: null }), outside, a], { dismissed: [outside], hidden_severities: ["medium"] });
     expect(shown(prereview([finding("nowhere", { place: null }), outside, a]), [question("q", "nowhere")])).toEqual(["a"]);
-    expect(isShown(review, outside, talksOf([]), null)).toBe(false);
-    expect(isShown(review, outside, talksOf([question("q", "outside", WAITING)]), null)).toBe(true);
+    expect(isShown({ prereview: review }, outside, talksOf([]), null)).toBe(false);
+    expect(isShown({ prereview: review }, outside, talksOf([question("q", "outside", WAITING)]), null)).toBe(true);
     expect(notes(review, [question("q1", "nowhere"), question("q2", "outside")])).toEqual([]);
+  });
+});
+
+describe("a finding with a comment to the author", () => {
+  const comment = (finding: Finding, fields: Partial<ReviewComment> = {}): ReviewComment => ({
+    id: `c-${finding.id}`,
+    subject: { kind: "finding", finding },
+    wanted: true,
+    state: { kind: "draft" },
+    ...fields,
+  });
+  const sent = { state: { kind: "sent", at: 1, target: { kind: "change" }, posted: { id: "1", url: "https://x" } } } as const;
+  const arranged = (review: ThreadPrereview, comments: ReviewComment[], questions: Thread[] = [], peeked: string | null = null) =>
+    arrangeNotes({ review: { prereview: review, review_comments: comments }, questions, peeked, asking: false }).map((note) =>
+      note.kind === "finding" && note.gone ? `earlier ${note.id}` : note.id,
+    );
+
+  it("stays while its level is hidden, until the comment is sent", () => {
+    const hidden = prereview([a, b], { hidden: true });
+    expect(arranged(hidden, [comment(b)])).toEqual(["b"]);
+    expect(arranged(hidden, [comment(a, sent), comment(b, { wanted: false })])).toEqual([]);
+  });
+
+  it("outlives the pre-review that found it, with what was asked about it if anything was", () => {
+    const [old, older] = [finding("old"), finding("older")];
+    const review = prereview([a]);
+    expect(arranged(review, [comment(a), comment(old), comment(older, sent)])).toEqual(["a", "earlier old", "earlier older"]);
+    expect(arranged(review, [comment(old)], [question("q", "old")])).toEqual(["a", "q"]);
+    expect(arranged(review, [comment(old, { wanted: false })])).toEqual(["a"]);
+    expect(arranged(review, [comment(old, { wanted: false })], [], "old")).toEqual(["a", "earlier old"]);
+    const skipped = prereview([a], { dismissed: [old] });
+    expect(arranged(skipped, [comment(old)], [question("q", "old", ANSWERED, true)])).toEqual(["a", "q"]);
   });
 });
 

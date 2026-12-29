@@ -3,7 +3,7 @@
 // lists; its links open beside the review.
 
 import { ChevronDownIcon, ChevronRightIcon, ClockIcon, MessageCircleQuestionIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import type { Finding, Thread } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
@@ -111,16 +111,18 @@ export function FindingTalk(props: {
   fold?: { opened: boolean; news: boolean; open: (opened: boolean) => void };
   /** The field is there before anything is asked. */
   field?: boolean;
+  /** The comment to the author that came of it. */
+  comment?: ReactNode;
   goneTo: string | null;
   memory: Map<string, unknown>;
 }) {
-  const { review, finding, questions, fold, field = false, goneTo, memory } = props;
+  const { review, finding, questions, fold, field = false, comment, goneTo, memory } = props;
   const readOnly = useReadOnly();
   const key = talkKey(review.id, finding.id);
   const { text, focus, entered, sending } = useTalkDraft(key);
   const state = talkState(questions);
   const typing = Boolean(text || focus || entered || sending);
-  if (!state && (readOnly || !(field || typing))) return null;
+  if (!state && !comment && (readOnly || !(field || typing))) return null;
   const opened = !state || !fold || fold.opened;
   return (
     <div className="flex min-w-0 flex-col gap-1.5 border-t pt-1.5 text-sm">
@@ -134,7 +136,8 @@ export function FindingTalk(props: {
         </NoteHead>
       )}
       {state && opened && <Conversation review={review} questions={questions} goneTo={goneTo} memory={memory} />}
-      {opened && !readOnly && <TalkField review={review} fieldKey={key} finding={finding} latest={questions.at(-1)} />}
+      {comment}
+      {opened && !readOnly && (field || state || typing) && <TalkField review={review} fieldKey={key} finding={finding} latest={questions.at(-1)} />}
     </div>
   );
 }

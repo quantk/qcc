@@ -6,7 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import type { Thread } from "../../api/protocol.gen";
 import { type Level, levelsOf, noneShown, withAll, withLevel } from "../../state/findingFilter";
 import { type DiffView, type FindingStop, type Gone, positionIn } from "../../state/findingNav";
-import { severityLabel } from "../../state/prereview";
+import { isDismissed, severityLabel } from "../../state/prereview";
 import { store } from "../../state/store";
 import { plural } from "../../util/format";
 import { type Direction, STEP_KEYS, StepButton, useStepKeys } from "../changes/stepKeys";
@@ -70,7 +70,8 @@ function LevelToggle({ thread, level }: { thread: Thread; level: Level }) {
 export function FindingsBar(props: {
   thread: Thread;
   stops: readonly FindingStop[];
-  isSkipped: (id: string) => boolean;
+  /** Skipped or commented on. */
+  isSettled: (id: string) => boolean;
   elsewhere: number;
   gone: Gone | null;
   isOpen: (id: string) => boolean;
@@ -79,7 +80,7 @@ export function FindingsBar(props: {
   go: (stop: FindingStop, focus: boolean) => void;
   openPrereview: () => void;
 }): ReactNode {
-  const { thread, stops, isSkipped, elsewhere, gone, isOpen, view, go, openPrereview } = props;
+  const { thread, stops, isSettled, elsewhere, gone, isOpen, view, go, openPrereview } = props;
   const bar = useRef<HTMLDivElement>(null);
   const position = useRef(() => positionIn(stops, view, gone, isOpen));
   position.current = () => positionIn(stops, view, gone, isOpen);
@@ -104,7 +105,7 @@ export function FindingsBar(props: {
   }, [steps, step]);
 
   if (!shown) return null;
-  const left = stops.filter(({ finding }) => !isSkipped(finding.id)).length;
+  const left = stops.filter(({ finding }) => !isSettled(finding.id)).length;
   const place = current >= 0 ? `${current + 1} of ${stops.length}` : plural(stops.length, "finding");
   return (
     <div ref={bar} role="toolbar" aria-label="Findings" className="flex flex-none items-center gap-2 border-b bg-muted px-3 py-1.5 text-compact">
@@ -126,9 +127,9 @@ export function FindingsBar(props: {
         <span className="flex-none tabular-nums" aria-live="polite">
           {stops.length > 0 ? place : "None in the code"}
           {left < stops.length && (
-            <span className="text-muted-foreground" title="Skipped ones are counted, and passed folded">
+            <span className="text-muted-foreground" title="Those you skipped or commented on are counted, and passed folded">
               {" · "}
-              {left > 0 ? `${left} left` : "all skipped"}
+              {left > 0 ? `${left} left` : stops.every(({ finding }) => isDismissed(thread.prereview, finding.id)) ? "all skipped" : "none left"}
             </span>
           )}
         </span>

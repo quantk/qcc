@@ -7,6 +7,7 @@ import {
   questionState,
   questionsOf,
   workLine,
+  writersOf,
 } from "./reviewQuestions";
 import { applyEvents, emptyTimeline } from "./timeline";
 
@@ -38,6 +39,21 @@ describe("questionsOf", () => {
     ];
     const threads = Object.fromEntries(all.map((one) => [one.id, one]));
     expect(questionsOf(threads, "review").map((one) => one.id)).toEqual(["a", "b"]);
+  });
+
+  it("leaves out the agents that write comments, which are told of while they are at it", () => {
+    const comment = (id: string, fields: object) => ({ id, wanted: true, state: { kind: "draft" }, writer: `w${id}`, ...fields });
+    const comments = [
+      comment("1", { writing: { since: 1 } }),
+      comment("2", {}),
+      comment("3", { writing: { since: 1 }, problem: { kind: "unwritten", message: "" } }),
+      comment("4", { writing: { since: 1 } }),
+    ];
+    const review = thread("review", { parent: null, question: null, review_comments: comments as never });
+    const writers = ["w1", "w2", "w3"].map((id) => thread(id, { question: { head: "abc", comment: id.slice(1) } }));
+    const threads = Object.fromEntries([review, thread("a"), ...writers].map((one) => [one.id, one]));
+    expect(questionsOf(threads, "review").map((one) => one.id)).toEqual(["a"]);
+    expect(writersOf(threads, review).map((one) => one.id)).toEqual(["w1"]);
   });
 
   it("keeps those of an archived review, but for the deleted ones", () => {

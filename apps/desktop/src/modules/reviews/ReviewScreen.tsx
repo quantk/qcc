@@ -11,6 +11,7 @@ import { tabsOf } from "../../state/openTabs";
 import { prereviewStatus } from "../../state/prereview";
 import type { Standing } from "../../state/questionPlaces";
 import { pathNow, reviewNow } from "../../state/renames";
+import { commentIn, isDecided } from "../../state/reviewComments";
 import { questionsOf } from "../../state/reviewQuestions";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
@@ -24,6 +25,8 @@ import { ModelChip } from "../thread-controls/ModelSelect";
 import { FindingsBar } from "./FindingsBar";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
 import { Prereview } from "./Prereview";
+import { type CardComment, CommentDraft } from "./CommentDraft";
+import { FindingCard } from "./findings";
 import { QuestionCard } from "./QuestionCard";
 import { ReadOnlyContext } from "./readOnly";
 import { ReviewFiles } from "./ReviewFiles";
@@ -112,9 +115,20 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
   const talks = useMemo(() => talksOf(questions), [questions]);
   // Nothing is out of the way here: there is no code to clear.
   const rest = useMemo(
-    () => arrangeNotes({ prereview: { ...thread.prereview, dismissed: [], hidden: false, hidden_severities: [], runs: 0 }, questions, peeked: null, asking: false }).flatMap((note) => (note.kind === "question" ? [note] : [])),
-    [thread.prereview, questions],
+    () =>
+      arrangeNotes({
+        review: { ...thread, prereview: { ...thread.prereview, dismissed: [], hidden: false, hidden_severities: [], runs: 0 } },
+        questions,
+        peeked: null,
+        asking: false,
+      }).flatMap((note) => (note.kind === "question" || (note.kind === "finding" && note.gone) ? [note] : [])),
+    [thread, questions],
   );
+  const said = (finding: string | undefined, about: readonly Thread[]): CardComment => ({
+    comment: commentIn(thread, finding, about),
+    press: () => {},
+    to: { target: null },
+  });
   const kept = useKept();
   const scrolled = useRef(0);
   const { ended } = review;
@@ -129,11 +143,21 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
           scrolled={scrolled}
           {...NO_LINKS}
           talks={talks}
+          commentOn={(finding) => said(finding.id, [])}
           talkIn={(finding) => {
             const about = talks.get(finding.id) ?? [];
             const { opened, open, memory } = kept(finding.id, about);
+            const { comment, to } = said(finding.id, about);
             return about.length > 0 ? (
-              <FindingTalk review={thread} finding={finding} questions={about} fold={{ opened, news: false, open }} goneTo={null} memory={memory} />
+              <FindingTalk
+                review={thread}
+                finding={finding}
+                questions={about}
+                fold={{ opened, news: false, open }}
+                comment={comment && isDecided(comment) && <CommentDraft review={thread} comment={comment} to={to} />}
+                goneTo={null}
+                memory={memory}
+              />
             ) : null;
           }}
           lead={
@@ -146,11 +170,16 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
           }
         >
           <section className="flex flex-col gap-2">
-            <SectionHeading count={rest.length > 0 ? rest.length : undefined}>{talks.size > 0 ? "Your other questions" : "Your questions"}</SectionHeading>
+            <SectionHeading count={rest.length > 0 ? rest.length : undefined}>{`Your ${talks.size > 0 ? "other " : ""}questions${rest.some(({ kind }) => kind === "finding") ? " and comments" : ""}`}</SectionHeading>
             {rest.length === 0 && <EmptyLine>{talks.size > 0 ? "What you asked about the findings stands with them." : "You asked none."}</EmptyLine>}
-            {rest.map(({ id, ...note }) => (
-              <QuestionCard key={id} review={thread} {...note} standing={nowhere} goneTo={null} skip={() => {}} {...kept(id, note.questions)} />
-            ))}
+            {rest.map(({ id, ...note }) => {
+              const card = { review: thread, standing: nowhere, goneTo: null, skip: () => {}, ...kept(id, note.questions) };
+              return note.kind === "question" ? (
+                <QuestionCard key={id} {...card} questions={note.questions} gone={note.gone} said={said(note.gone?.id, note.questions)} />
+              ) : (
+                <FindingCard key={id} {...card} finding={note.finding} questions={note.questions} gone said={said(id, [])} skipped={false} news={false} ask={() => {}} />
+              );
+            })}
           </section>
         </Prereview>
       </div>

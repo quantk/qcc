@@ -5,9 +5,9 @@
 import type { Thread, ThreadId } from "../api/protocol.gen";
 import { plural } from "../util/format";
 import type { Place } from "./history";
-import { isUnderWay, openFindings, prereviewPhase, prereviewStatus } from "./prereview";
+import { isUnderWay, leftFindings, prereviewPhase, prereviewStatus } from "./prereview";
 import { type Seen, hasUnseenResult, isUnread } from "./reads";
-import { questionsOf } from "./reviewQuestions";
+import { questionsOf, writersOf } from "./reviewQuestions";
 import { reviewOf } from "./selectors";
 import { type StatusTone, threadTone, threadToneLabel } from "./status";
 
@@ -77,14 +77,14 @@ function toneOf(thread: Thread, seen: Seen): RowTone {
   if (!thread.question) return { tone, label: threadToneLabel(thread, seen) };
   return (tone === "ready" || tone === "failed") && thread.question.done
     ? { tone: "muted", label: "Done" }
-    : { tone, label: `A question: ${threadToneLabel(thread, seen).toLowerCase()}` };
+    : { tone, label: `${thread.question.comment == null ? "A question" : "A comment"}: ${threadToneLabel(thread, seen).toLowerCase()}` };
 }
 
 /** The dot of a row: for a review the most pressing of its own and those of its questions. */
 export function rowTone(thread: Thread, threads: Threads, seen: Seen): RowTone {
   const own = toneOf(thread, seen);
   if (!thread.review || thread.archived) return own;
-  return questionsOf(threads, thread.id)
+  return [...questionsOf(threads, thread.id), ...writersOf(threads, thread)]
     .map((question) => toneOf(question, seen))
     .reduce((most, next) => (PRESSING.indexOf(next.tone) < PRESSING.indexOf(most.tone) ? next : most), own);
 }
@@ -116,16 +116,18 @@ export type ReviewStage =
   | { kind: "viewed"; viewed: number; files: number | null }
   | { kind: "findings"; count: number };
 
+const asksUser = (thread: Thread): boolean => (thread.pending_interactions ?? []).length > 0;
+
 /** Where a review stands, in what a row has room for. */
 export function reviewStage(thread: Thread, threads: Threads, size: ReviewSize | undefined): ReviewStage | null {
   if (!thread.review || thread.archived) return null;
-  if (withQuestions(thread, threads).some((each) => (each.pending_interactions ?? []).length > 0)) return { kind: "asks" };
+  if ([...withQuestions(thread, threads), ...writersOf(threads, thread)].some(asksUser)) return { kind: "asks" };
   if (isUnderWay(prereviewPhase(thread))) return { kind: "looking" };
   const files = size && size.head === thread.review.head ? size.files : null;
   const marked = thread.review.viewed?.length ?? 0;
   const viewed = files === null ? marked : Math.min(marked, files);
   if (viewed > 0) return { kind: "viewed", viewed, files };
-  const count = openFindings(thread.prereview).length;
+  const count = leftFindings(thread).length;
   return count > 0 ? { kind: "findings", count } : null;
 }
 
@@ -133,11 +135,13 @@ export function reviewStage(thread: Thread, threads: Threads, size: ReviewSize |
 export function reviewLine(thread: Thread, threads: Threads, size: ReviewSize | undefined): string {
   const viewed = thread.review?.viewed?.length ?? 0;
   const files = size && size.head === thread.review?.head ? size.files : null;
-  const waiting = questionsOf(threads, thread.id).filter((question) => (question.pending_interactions ?? []).length > 0).length;
+  const waiting = questionsOf(threads, thread.id).filter(asksUser).length;
+  const writers = writersOf(threads, thread).filter(asksUser).length;
   const parts = [
     prereviewPhase(thread) !== "none" && `Pre-review: ${prereviewStatus(thread)}`,
     viewed > 0 && (files === null ? `${plural(viewed, "file")} viewed` : `${Math.min(viewed, files)} of ${plural(files, "file")} viewed`),
     waiting > 0 && `${plural(waiting, "question")} ${waiting === 1 ? "waits" : "wait"} for your answer`,
+    writers > 0 && `${plural(writers, "comment")} ${writers === 1 ? "waits" : "wait"} for your answer`,
   ];
   return parts.filter(Boolean).join(" · ") || "Not read yet";
 }

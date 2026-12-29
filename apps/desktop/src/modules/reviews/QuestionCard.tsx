@@ -9,9 +9,11 @@ import { linesLabel, placeName } from "../../state/codePlace";
 import { skipMark, talkState } from "../../state/findingTalks";
 import { plainTitle } from "../../state/prereview";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
+import { commentMark, isDecided, isOut } from "../../state/reviewComments";
 import { threadTitle } from "../../state/selectors";
 import { NoteCard, NoteHead } from "../changes/review";
-import { CardMenu, SkipButton } from "./cardActions";
+import { CardMenu, CommentButton, SkipButton } from "./cardActions";
+import { type CardComment, CommentBadge, CommentDraft } from "./CommentDraft";
 import { useReadOnly } from "./readOnly";
 import { Conversation, FoldButton, StateBadge, StopTalk, TalkField } from "./talk";
 import { useCard } from "./useCard";
@@ -25,6 +27,7 @@ export function QuestionCard(props: {
   /** The finding they were about, which is no more. */
   gone?: AskedFinding;
   standing: Standing;
+  said: CardComment;
   goneTo: string | null;
   /** The card to take the keys when it is gone to. */
   focusing?: RefObject<string | null>;
@@ -36,10 +39,12 @@ export function QuestionCard(props: {
   /** What is unfolded in it, which outlives its row scrolling away. */
   memory: Map<string, unknown>;
 }) {
-  const { review, questions, gone, standing, goneTo, focusing, opened, news, open, skip, memory } = props;
+  const { review, questions, gone, standing, said, goneTo, focusing, opened, news, open, skip, memory } = props;
   const readOnly = useReadOnly();
   const first = questions[0]!;
   const latest = questions.at(-1)!;
+  const { comment } = said;
+  const toAuthor = commentMark(comment, talkState(questions));
   const mark = skipMark(questions);
   const place = first.question?.place;
   // Under its file the numbers are enough.
@@ -54,9 +59,9 @@ export function QuestionCard(props: {
     open(true);
     updateTalkDraft(fieldKey, { focus: true });
   };
-  const { card, onKeyDown } = useCard({ id: first.id, here, focusing, mark, skip, ask });
+  const { card, onKeyDown } = useCard({ id: first.id, here, focusing, mark: isOut(comment) ? { ...mark, blocked: toAuthor.blocked } : mark, skip, comment: said.press, commentMark: toAuthor, ask });
   return (
-    <NoteCard ref={card} id={first.id} settled={!opened && mark.skipped} flashed={here} onKeyDown={readOnly ? undefined : onKeyDown}>
+    <NoteCard ref={card} id={first.id} settled={!opened && (mark.skipped || isDecided(comment))} flashed={here} onKeyDown={readOnly ? undefined : onKeyDown}>
       <NoteHead sticks={opened}>
         <FoldButton opened={opened} open={open} what="the answer" />
         {isOutdated(standing) && (
@@ -89,8 +94,10 @@ export function QuestionCard(props: {
           </button>
         )}
         <StateBadge state={talkState(questions)} news={news} short />
+        {!opened && <CommentBadge comment={comment} />}
         {opened && <StopTalk questions={questions} />}
-        <SkipButton mark={mark} skip={skip} keyed named={opened} />
+        <CommentButton mark={toAuthor} press={said.press} keyed named={opened} />
+        {!isOut(comment) && <SkipButton mark={mark} skip={skip} keyed named={opened} />}
         <CardMenu questions={questions} />
       </NoteHead>
       {opened && (
@@ -102,6 +109,7 @@ export function QuestionCard(props: {
           )}
           {place && standing.at !== "lines" && <Quote place={place} />}
           <Conversation review={review} questions={questions} goneTo={here && questions.length > 1 ? goneTo : null} memory={memory} />
+          {comment && <CommentDraft review={review} comment={comment} to={said.to} />}
           {!readOnly && <TalkField review={review} fieldKey={fieldKey} latest={latest} />}
         </div>
       )}

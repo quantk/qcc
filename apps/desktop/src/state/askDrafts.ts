@@ -20,8 +20,10 @@ export type TalkDraft = {
   text: string;
   /** It was asked for by a button elsewhere, and is to take the keys once it is drawn. */
   focus?: boolean;
-  /** The user came to it, so it says what can be asked and how. */
+  /** The user came to it, so it says what can be asked and how; or a text to change is open in it. */
   entered?: boolean;
+  /** The text that was opened to be changed. */
+  from?: string;
   sending?: boolean;
   error?: string;
 };

@@ -36,6 +36,8 @@ import type {
   ProviderLimits,
   ProviderLimitsError,
   ReviewAskParams,
+  ReviewCommentAbout,
+  ReviewSendCommentParams,
   ReviewStartParams,
   SendMode,
   Settings,
@@ -1307,6 +1309,63 @@ export class AppStore {
       return { thread };
     } catch (error) {
       return { error: errorMessage(error) };
+    }
+  }
+
+  /** Has it written, or takes back the text there was. */
+  async draftComment(threadId: ThreadId, about: ReviewCommentAbout): Promise<Thread | null> {
+    const result = await this.attempt(() => this.api.call("review.draft_comment", { thread_id: threadId, about }));
+    if (result) this.mergeThreads([result.thread]);
+    return result?.thread ?? null;
+  }
+
+  async putCommentAside(threadId: ThreadId, comment: string): Promise<void> {
+    await this.changeComment("review.put_comment_aside", threadId, comment);
+  }
+
+  async stopComment(threadId: ThreadId, comment: string): Promise<void> {
+    await this.changeComment("review.stop_comment", threadId, comment);
+  }
+
+  async restoreComment(threadId: ThreadId, comment: string): Promise<void> {
+    await this.changeComment("review.restore_comment", threadId, comment);
+  }
+
+  /** Asks the server whether a comment that nobody saw arrive is there. */
+  async checkComment(threadId: ThreadId, comment: string): Promise<void> {
+    await this.changeComment("review.check_comment", threadId, comment);
+  }
+
+  private async changeComment(
+    method: "review.put_comment_aside" | "review.stop_comment" | "review.restore_comment" | "review.check_comment",
+    threadId: ThreadId,
+    comment: string,
+  ): Promise<void> {
+    const result = await this.attempt(() => this.api.call(method, { thread_id: threadId, comment }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
+  /** `how`: as the user put it; without it, what was asked for last is tried again. Why not, if it is refused. */
+  rewriteComment(threadId: ThreadId, comment: string, how?: string): Promise<string | null> {
+    return this.orRefusal(() => this.api.call("review.rewrite_comment", { thread_id: threadId, comment, how }));
+  }
+
+  editComment(threadId: ThreadId, comment: string, text: string): Promise<string | null> {
+    return this.orRefusal(() => this.api.call("review.edit_comment", { thread_id: threadId, comment, text }));
+  }
+
+  /** Whether it arrived comes with the thread; a refusal means that nothing was sent. */
+  sendComment(params: ReviewSendCommentParams): Promise<string | null> {
+    return this.orRefusal(() => this.api.call("review.send_comment", params));
+  }
+
+  private async orRefusal(call: () => Promise<{ thread: Thread }>): Promise<string | null> {
+    try {
+      const { thread } = await call();
+      this.mergeThreads([thread]);
+      return null;
+    } catch (error) {
+      return errorMessage(error);
     }
   }
 

@@ -16,6 +16,7 @@ import {
   isElsewhere,
   isUnderWay,
   kindLabel,
+  leftFindings,
   openFindings,
   plainTitle,
   prereviewPhase,
@@ -24,17 +25,19 @@ import {
   severityLabel,
 } from "../../state/prereview";
 import { isOutdated } from "../../state/questionPlaces";
+import { commentMark, isDecided, isOut } from "../../state/reviewComments";
 import { questionLabel, workLine } from "../../state/reviewQuestions";
 import { failureText } from "../../state/selectors";
 import { store } from "../../state/store";
 import { type Timeline, emptyTimeline } from "../../state/timeline";
 import { Card, EmptyLine, EmptyState, InteractionPrompt, Markdown, SectionHeading, StopButton, openFile } from "../../ui/kit";
-import { plural, relativeTime } from "../../util/format";
+import { plural, relativeTime, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
 import { FindingFilterControl } from "./FindingsBar";
-import { CardMenu, SkipButton } from "./cardActions";
+import { CardMenu, CommentButton, SkipButton } from "./cardActions";
+import { CommentDraft } from "./CommentDraft";
 import { SeenMark, SeverityBadge, SeverityIcon } from "./findings";
 import { Quote } from "./QuestionCard";
 import { useReadOnly } from "./readOnly";
@@ -95,7 +98,7 @@ export function Prereview(
               <span className="flex flex-col items-center gap-3">
                 <span>
                   The agent reads the whole change before you do and points out what is dangerous, wrong or badly designed. Nothing is sent to the
-                  author.
+                  author by itself.
                 </span>
                 <Button size="sm" disabled={run.starting} onClick={() => run.start()}>
                   <ScanSearchIcon /> Run pre-review
@@ -214,8 +217,6 @@ function Trouble({ title, text, run, children }: { title: string; text: string; 
   );
 }
 
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
-
 function Unread({ problem, answer, run }: { problem: string; answer: string; run: Run }) {
   const readOnly = useReadOnly();
   return (
@@ -258,7 +259,8 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
   const readOnly = useReadOnly();
   const open = openFindings(thread.prereview);
   // Of an archived review everything is read here alone.
-  const shown = readOnly ? open : open.filter((finding) => isShown(thread.prereview, finding, props.talks, null));
+  const shown = readOnly ? open : open.filter((finding) => isShown(thread, finding, props.talks, null));
+  const left = leftFindings(thread).length;
   const skipped = dismissedFindings(thread.prereview);
   const { summary, touches = [], fine = [], unchecked = [] } = report;
   const time = relativeTime(report.at, now);
@@ -287,7 +289,11 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
       )}
       <section className="flex flex-col gap-2">
         <SectionHeading
-          hint={open.length > 0 ? `${plural(open.length, "finding")} · nothing is sent to the author` : undefined}
+          hint={
+            open.length > 0
+              ? `${plural(open.length, "finding")}${left < open.length ? ` · ${left > 0 ? left : "none"} left` : ""} · the author sees only the comments you send`
+              : undefined
+          }
           actions={!readOnly && <FindingFilterControl thread={thread} />}
         >
           Look at these
@@ -421,7 +427,7 @@ function TalkLink({ finding, talks, goToTalk, talkIn }: { finding: Finding } & L
 }
 
 function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
-  const { thread, finding, goToFinding, skip, standingIn, talks, talkIn, goneTo } = props;
+  const { thread, finding, goToFinding, skip, commentOn, standingIn, talks, talkIn, goneTo } = props;
   const { place, outside, said } = finding;
   const readOnly = useReadOnly();
   const standing = standingIn(finding);
@@ -431,6 +437,7 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
     else if (place) openFile(thread.id, { path: place.path, line: first ?? undefined, lines: place.lines.length });
   };
   const about = talks.get(finding.id) ?? [];
+  const { comment, press, to } = commentOn(finding);
   const here = goneTo !== null && about.some(({ id }) => id === goneTo);
   return (
     <article className={cn("flex flex-col gap-2 px-4 py-3 text-sm ring-primary first:rounded-t-card last:rounded-b-card transition-shadow duration-300 ring-inset", here ? "ring-2" : "ring-0")} aria-label={plainTitle(finding)}>
@@ -477,13 +484,14 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
                 <CodeIcon /> Open
               </Button>
             )}
-            <SkipButton mark={skipMark(about, false)} skip={(on) => skip(finding, on)} named />
+            <CommentButton mark={commentMark(comment, talkState(about))} press={press} named />
+            {!isOut(comment) && <SkipButton mark={skipMark(about, false)} skip={(on) => skip(finding, on)} named />}
             {!isElsewhere(finding) && <CardMenu questions={about} ofFinding />}
           </div>
         )}
       </div>
       {readOnly && place && place.lines.length > 0 && <Quote place={place} />}
-      {talkIn(finding)}
+      {talkIn(finding) ?? (comment && isDecided(comment) && <CommentDraft review={thread} comment={comment} to={to} />)}
     </article>
   );
 }

@@ -8,10 +8,13 @@ import { linesLabel } from "../../state/codePlace";
 import { skipMark, talkState } from "../../state/findingTalks";
 import { kindLabel, plainTitle, severityLabel } from "../../state/prereview";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
+import { commentMark, isDecided, isOut } from "../../state/reviewComments";
 import { Markdown } from "../../ui/kit";
 import { NoteCard, NoteHead } from "../changes/review";
-import { CardMenu, SkipButton } from "./cardActions";
+import { CardMenu, CommentButton, SkipButton } from "./cardActions";
+import { type CardComment, CommentBadge, CommentDraft } from "./CommentDraft";
 import { Quote } from "./QuestionCard";
+import { useReadOnly } from "./readOnly";
 import { FindingTalk, FoldButton, StateBadge, StopTalk } from "./talk";
 import { useCard } from "./useCard";
 import { Badge } from "@/components/ui/badge";
@@ -60,11 +63,14 @@ export function FindingCard(props: {
   finding: Finding;
   questions: readonly Thread[];
   standing: Standing;
+  /** The pre-review no longer has it. */
+  gone?: boolean;
+  said: CardComment;
   skipped: boolean;
   goneTo: string | null;
   /** The card to take the keys when it is gone to. */
-  focusing: RefObject<string | null>;
-  touched: () => void;
+  focusing?: RefObject<string | null>;
+  touched?: () => void;
   opened: boolean;
   /** It was answered while it is folded. */
   news: boolean;
@@ -73,14 +79,17 @@ export function FindingCard(props: {
   skip: (skipped: boolean) => void;
   memory: Map<string, unknown>;
 }) {
-  const { review, finding, questions, standing, skipped, goneTo, focusing, touched, opened, news, open, ask, skip, memory } = props;
+  const { review, finding, questions, standing, gone = false, said, skipped, goneTo, focusing, touched, opened, news, open, ask, skip, memory } = props;
   const { place } = finding;
   const moved = place && standing.at !== "lines";
   const lines = place && linesLabel(place.lines);
   const title = plainTitle(finding);
+  const readOnly = useReadOnly();
+  const { comment } = said;
   const mark = skipMark(questions, skipped);
+  const toAuthor = commentMark(comment, talkState(questions));
   const here = goneTo === finding.id || questions.some(({ id }) => id === goneTo);
-  const { card, onKeyDown } = useCard({ id: finding.id, here, focusing, mark, skip, ask });
+  const { card, onKeyDown } = useCard({ id: finding.id, here, focusing, mark: isOut(comment) ? { skipped, blocked: toAuthor.blocked } : mark, skip, comment: said.press, commentMark: toAuthor, ask });
   const arrived = goneTo === finding.id;
   useEffect(() => {
     if (!arrived) return;
@@ -89,13 +98,18 @@ export function FindingCard(props: {
     return () => cancelAnimationFrame(frame);
   }, [arrived, card]);
   return (
-    <NoteCard ref={card} id={finding.id} settled={!opened && skipped} flashed={here} onPointerDown={touched} onKeyDown={onKeyDown}>
+    <NoteCard ref={card} id={finding.id} settled={!opened && (skipped || isDecided(comment))} flashed={here} onPointerDown={touched} onKeyDown={readOnly ? undefined : onKeyDown}>
       <NoteHead sticks={opened}>
         <FoldButton opened={opened} open={open} what="the finding" />
         <SeverityBadge severity={finding.severity} />
         {isOutdated(standing) && (
           <Badge variant="outline" title="The change moved on since the pre-review: these lines are no longer in it">
             Outdated
+          </Badge>
+        )}
+        {gone && (
+          <Badge variant="outline" title="The latest pre-review does not have it. It is kept for the comment on it">
+            Earlier
           </Badge>
         )}
         {opened ? (
@@ -111,8 +125,10 @@ export function FindingCard(props: {
           </button>
         )}
         <StateBadge state={talkState(questions)} news={news} short />
+        {!opened && <CommentBadge comment={comment} />}
         {opened && <StopTalk questions={questions} />}
-        <SkipButton mark={mark} skip={skip} keyed named={opened} />
+        <CommentButton mark={toAuthor} press={said.press} keyed named={opened} />
+        {!isOut(comment) && <SkipButton mark={mark} skip={skip} keyed named={opened} />}
         <CardMenu questions={questions} ofFinding onDelete={() => open(true)} />
       </NoteHead>
       {opened && (
@@ -128,7 +144,7 @@ export function FindingCard(props: {
           <span className="text-meta text-muted-foreground">
             <SeenMark finding={finding} />
           </span>
-          <FindingTalk review={review} finding={finding} questions={questions} field goneTo={goneTo} memory={memory} />
+          <FindingTalk review={review} finding={finding} questions={questions} field comment={comment && isDecided(comment) && <CommentDraft review={review} comment={comment} to={said.to} />} goneTo={goneTo} memory={memory} />
         </div>
       )}
     </NoteCard>

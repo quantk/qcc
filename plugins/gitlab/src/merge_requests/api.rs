@@ -102,12 +102,26 @@ struct RawMergeRequest {
 #[derive(Deserialize)]
 struct RawPipeline {
     id: Option<u64>,
+    sha: Option<String>,
+    #[serde(default)]
+    r#ref: String,
     status: String,
     web_url: Option<String>,
 }
 
+impl RawPipeline {
+    /// After a push that started no pipeline GitLab goes on giving the one of an older
+    /// commit. A pipeline of the merged result runs on a commit of its own.
+    fn is_of(&self, head: Option<&str>) -> bool {
+        let (Some(sha), Some(head)) = (self.sha.as_deref(), head) else { return true };
+        sha == head
+            || (self.r#ref.starts_with("refs/merge-requests/") && !self.r#ref.ends_with("/head"))
+    }
+}
+
 impl RawMergeRequest {
     fn into_model(self) -> MergeRequest {
+        let pipeline = self.head_pipeline.filter(|pipeline| pipeline.is_of(self.sha.as_deref()));
         let state = match self.state.as_str() {
             "opened" if self.draft || self.work_in_progress => State::Draft,
             "merged" => State::Merged,
@@ -123,9 +137,9 @@ impl RawMergeRequest {
             target_branch: self.target_branch,
             // `merge_status` is what GitLab before 15.6 has.
             merge_status: self.detailed_merge_status.or(self.merge_status),
-            pipeline_id: self.head_pipeline.as_ref().and_then(|pipeline| pipeline.id),
-            pipeline_url: self.head_pipeline.as_ref().and_then(|p| p.web_url.clone()),
-            pipeline: self.head_pipeline.map(|pipeline| pipeline.status),
+            pipeline_id: pipeline.as_ref().and_then(|pipeline| pipeline.id),
+            pipeline_url: pipeline.as_ref().and_then(|p| p.web_url.clone()),
+            pipeline: pipeline.map(|pipeline| pipeline.status),
             approvals: None,
             unresolved: None,
             updated_at: self.updated_at,
@@ -416,6 +430,16 @@ mod tests {
         assert_eq!(mr.head.as_deref(), Some("9a1b2c3"));
         assert_eq!(mr.pipeline_id, Some(77120));
         assert!(!mr.has_conflicts);
+
+        // Pushed since, and nothing has run on the new commit.
+        let mut later: serde_json::Value = serde_json::from_str(DETAIL).unwrap();
+        later["sha"] = "5e6f708".into();
+        let mut pushed = mr.clone();
+        apply_detail(&mut pushed, later.to_string().as_bytes()).unwrap();
+        assert_eq!((pushed.pipeline, pushed.pipeline_id), (None, None));
+        later["head_pipeline"]["ref"] = "refs/merge-requests/42/merge".into();
+        apply_detail(&mut mr, later.to_string().as_bytes()).unwrap();
+        assert_eq!(mr.pipeline_id, Some(77120), "of the merged result, a commit of its own");
 
         let jobs = br#"[
             {"name": "test", "stage": "check", "web_url": "https://gitlab.example.com/j/1"},

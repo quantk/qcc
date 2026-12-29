@@ -1,7 +1,7 @@
 // What is said to the author of a change under review: how a comment stands, and where in the
 // change it goes. The daemon keeps the comments with the review and has them written and sent.
 
-import type { CodePlace, CommentTarget, DiffLine, QuotedLine, ReviewComment, Thread } from "../api/protocol.gen";
+import type { CodePlace, CommentTarget, DiffLine, KeptDiscussions, QuotedLine, ReviewComment, ReviewState, Thread } from "../api/protocol.gen";
 import { baseName } from "../util/format";
 import type { ChangesState } from "./changes";
 import type { Standing } from "./questionPlaces";
@@ -18,6 +18,9 @@ export function isDecided(comment: Pick<ReviewComment, "wanted" | "state"> | und
 export function isOnMind(comment: ReviewComment | undefined): boolean {
   return isDecided(comment) && comment?.state.kind !== "sent";
 }
+
+/** The user began it by themselves, about lines or the change as a whole. */
+export const isOwn = ({ subject }: Pick<ReviewComment, "subject">): boolean => subject.kind === "own";
 
 /** An answer in a discussion begins empty: the user writes it, or has the agent do that. */
 export const isAnswer = ({ subject }: ReviewComment): boolean => subject.kind === "discussion";
@@ -111,18 +114,39 @@ const NOT_YET: Partial<Record<QuestionState, string>> = {
   limited: "The agent goes on when the usage limit resets: comment after that",
 };
 
-/** `known`: the comment there is or was; `talk`: how the conversation stands that the agent writes one by. */
+/** Why nothing can be said to the author of the change now, in a sentence. */
+export function commentsBlocked(props: {
+  /** `!3`. */
+  label: string;
+  service: string;
+  /** The plugin that would send it is there. */
+  source: boolean;
+  /** As the service last said, or as the review was left. */
+  state: ReviewState | undefined;
+  kept: Pick<KeptDiscussions, "comments_blocked">;
+}): string | undefined {
+  const { label, service, source, state, kept } = props;
+  if (!source) return `The plugin for ${service} is not running, so nothing can be sent`;
+  if (state && state !== "open") return `${label} is ${state}: there is nobody to send comments to`;
+  return kept.comments_blocked ?? undefined;
+}
+
+/**
+ * `known`: the comment there is or was; `talk`: how the conversation stands that the agent
+ * writes one by; `never`: why none can be begun at all.
+ */
 export function commentMark(
   { drafts, sent, discussion }: Pick<ReviewThread, "drafts" | "sent" | "discussion">,
   service: string,
   known: ReviewComment | undefined,
   talk: QuestionState | null,
+  never?: string,
 ): CommentMark {
   const label = discussion ? `Reply in ${service}` : "Comment to the author";
   if (drafts.some(({ state }) => state.kind !== "draft")) return { label, chosen: true, blocked: "On its way to the author" };
   if (drafts.length > 0) return { label, chosen: true };
   if (discussion) return { label, chosen: false, ...(discussion.discussion.may_reply ? {} : { blocked: `${service} takes no answer here from you` }) };
   if (sent.length > 0) return { label, chosen: false, blocked: "Sent to the author" };
-  const why = known?.text || talk === null ? undefined : NOT_YET[talk];
+  const why = never ?? (known?.text || talk === null ? undefined : NOT_YET[talk]);
   return { label, chosen: false, ...(why ? { blocked: why } : {}) };
 }

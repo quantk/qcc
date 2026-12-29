@@ -8,7 +8,7 @@ import { talkKey, updateTalkDraft } from "../../state/askDrafts";
 import { linesLabel } from "../../state/codePlace";
 import { kindLabel } from "../../state/prereview";
 import { type Standing, isNewer, isOutdated } from "../../state/questionPlaces";
-import type { CommentMark, Destination } from "../../state/reviewComments";
+import { type CommentMark, type Destination, isOwn } from "../../state/reviewComments";
 import { talkState } from "../../state/reviewTalks";
 import { type ReviewThread, answersTo, closingOf, messagesHere, messagesThere } from "../../state/reviewThreads";
 import { store } from "../../state/store";
@@ -16,7 +16,7 @@ import { Markdown, StatusDot } from "../../ui/kit";
 import { baseName, relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { NoteCard, NoteHead } from "../changes/review";
-import { CloseButton, CommentButton, TalkMenu } from "./cardActions";
+import { CloseButton, CommentButton, DraftMenu, TalkMenu } from "./cardActions";
 import { CommentBadge, CommentDraft, OutsideLink } from "./CommentDraft";
 import { SeenMark, SeverityBadge } from "./findings";
 import { Layer, Said } from "./layers";
@@ -74,6 +74,9 @@ export function ThreadCard(props: CardProps) {
     return () => cancelAnimationFrame(frame);
   }, [arrived, card]);
   const closed = status === "closed";
+  const ownDraft = drafts.find(isOwn);
+  // One called by its text has that in full below.
+  const whole = opened && !thread.own;
   const name = author ? `${author}: ${title}` : title;
   const Chevron = opened ? ChevronDownIcon : ChevronRightIcon;
   const closeButton = (opened || !listed || closed) && <CloseButton key="close" closing={closing} close={close} service={service} named={opened} />;
@@ -91,8 +94,8 @@ export function ThreadCard(props: CardProps) {
             {news && <StatusDot tone="waiting" title="New since you looked" />}
             <button
               type="button"
-              className={cn("min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left font-medium", opened ? "wrap-anywhere" : "truncate")}
-              title={opened ? undefined : name}
+              className={cn("min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left font-medium", whole ? "wrap-anywhere" : "truncate")}
+              title={whole ? undefined : name}
               onClick={() => open(!opened)}
             >
               {name}
@@ -110,6 +113,7 @@ export function ThreadCard(props: CardProps) {
             ))}
             {closed && <span className="flex-none">{thread.discussion?.discussion.resolution?.resolved ? "Resolved" : "Skipped"}</span>}
             {closing?.how === "resolve" ? [closeButton, commentButton] : [commentButton, closeButton]}
+            {opened && ownDraft && <DraftMenu review={review.id} comment={ownDraft} />}
           </span>
         </div>
       </NoteHead>
@@ -197,10 +201,10 @@ function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardP
 
 function Opened(props: CardProps) {
   const { review, thread, standing, goneTo, memory } = props;
-  const { finding, questions, place, where, drafts, discussion, asked, gone } = thread;
+  const { finding, questions, place, where, drafts, discussion, asked, own, gone } = thread;
   const readOnly = useReadOnly();
   const mayAsk = !readOnly && (questions.length > 0 || !gone || discussion !== undefined);
-  const about = discussion ? { discussion: discussion.discussion.id } : { finding: finding?.id };
+  const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
   return (
     <div className="flex min-w-0 flex-col gap-2 pt-1.5 pb-0.5">
       {finding && (

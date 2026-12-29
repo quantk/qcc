@@ -65,6 +65,7 @@ const comment = (id: string, subject: CommentSubject, fields: Partial<ReviewComm
 });
 const aboutFinding = (id: string): CommentSubject => ({ kind: "finding", finding: finding(id) });
 const aboutQuestion = (id: string): CommentSubject => ({ kind: "question", thread: id });
+const byUser = (path?: string): CommentSubject => ({ kind: "own", head: "abc", ...(path ? { place: { path, lines: [{ new: 7, text: "y" }] } } : {}) });
 const aboutDiscussion = (id: string): CommentSubject => ({ kind: "discussion", discussion: id });
 const sentAs = (id: string, into?: string): Partial<ReviewComment> => ({
   state: { kind: "sent", at: 1, target: { kind: "change" }, posted: { id, url: "https://x", discussion: into } },
@@ -178,6 +179,49 @@ describe("a thread", () => {
     });
     const within = (filter: "all" | "host" | "here") => all.filter((thread) => isIn(filter, thread)).map(({ id }) => id);
     expect([within("all").length, within("host"), within("here")]).toEqual([3, ["discussion:d1"], ["1-1", "1-2"]]);
+  });
+});
+
+describe("a comment the user began", () => {
+  const text = "**Is** this one transaction?\n\nIf `log` fails, it is not.";
+  const own = (fields: Partial<ReviewComment> = {}) => comment("c3", byUser("b.rs"), { text, ...fields });
+  const asked = (done = false) => question("q", { about_comment: "c3", done });
+
+  it("is a thread of its own, called by its first line", () => {
+    const thread = only({ comments: [own()] });
+    expect(thread).toMatchObject({ id: "comment:c3", about: { comment: "c3" }, title: "Is this one transaction?", where: "draft", status: "open" });
+    expect([thread.place?.path, thread.finding, thread.foreign, closingOf(thread), isLeft(thread)]).toEqual(["b.rs", undefined, false, null, false]);
+    const whole = only({ comments: [comment("c4", byUser(), { text: "", writing: { since: 1 } })] });
+    expect([whole.title, whole.place, opensByItself(whole)]).toEqual(["Your comment", null, true]);
+  });
+
+  it("has what was asked about it, and leaves that behind when it is put aside", () => {
+    const thread = only({ comments: [own()], questions: [asked()] });
+    expect([thread.id, thread.title, thread.questions.length, closingOf(thread)?.how]).toEqual(["comment:c3", "Is this one transaction?", 1, "skip"]);
+    const aside = only({ comments: [own({ wanted: false })], questions: [asked()] });
+    expect(aside).toMatchObject({ id: "comment:c3", title: "Is this one transaction?", where: "here", drafts: [], place: { path: "b.rs" } });
+    expect(only({ comments: [own({ wanted: false })], questions: [asked(true)] }).status).toBe("closed");
+    expect(ids({ comments: [own({ wanted: false })] })).toEqual([]);
+    expect(ids({ questions: [asked()] })).toEqual(["q"]);
+  });
+
+  it("keeps its card and the conversation when it becomes a discussion", () => {
+    const given = { comments: [own(sentAs("n1", "d1"))], questions: [asked(), question("q2", { discussion: "d1", about_comment: "c3" })] };
+    const before = only({ ...given, questions: [asked()] });
+    expect([before.id, before.where, messagesThere(before), before.about]).toEqual(["comment:c3", "host", 1, { comment: "c3" }]);
+    const after = only({ ...given, discussions: [discussion("d1", [{ ...note("n1", "me", 5), text }, note("n2", "tomas", 9)])] });
+    expect([after.id, after.where, messagesThere(after), after.questions.length]).toEqual(["comment:c3", "host", 2, 2]);
+    expect(after).toMatchObject({ about: { discussion: "d1" }, title: "Is this one transaction?", foreign: false });
+    expect([after.author, closingOf(after)?.how, isLeft(after)]).toEqual([undefined, "resolve", true]);
+  });
+
+  it("goes once the code host does not have it any more, unless something was asked", () => {
+    const sent = own(sentAs("n1", "d1"));
+    const read = (fields: KeptDiscussions, questions: Thread[] = []) => ids({ comments: [sent], questions, kept: { read_at: 100_000, ...fields } });
+    expect(read({})).toEqual([]);
+    expect(read({}, [asked()])).toEqual(["comment:c3"]);
+    expect(read({ read_at: 30_000 })).toEqual(["comment:c3"]);
+    expect(read({ cut: true })).toEqual(["comment:c3"]);
   });
 });
 

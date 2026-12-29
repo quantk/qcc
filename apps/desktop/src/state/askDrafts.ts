@@ -1,11 +1,15 @@
-// What is being asked and not sent yet. The fields scroll out of the virtualized diff, and the
+// What is being asked or said about a change and not sent yet. The fields scroll out of the virtualized diff, and the
 // diff itself is drawn anew once the review moves to another commit, so the text is kept here.
 
 import { useSyncExternalStore } from "react";
 
 import type { CodePlace, ThreadId } from "../api/protocol.gen";
 
+/** Whom the field speaks to. The author hears nothing before a comment is sent. */
+export type Addressee = "agent" | "author";
+
 export type AskDraft = {
+  to: Addressee;
   /** Null: about the whole change. */
   place: CodePlace | null;
   text: string;
@@ -60,11 +64,39 @@ export function setAskDraft(review: ThreadId, draft: AskDraft | null): void {
   changed();
 }
 
-/** Opens the field elsewhere with what was typed in it already. */
+/** Comments typed and closed unsaved, by the place they are about. */
+const unsaved = new Map<string, string>();
+
+const unsavedKey = (review: ThreadId, place: CodePlace | null): string => JSON.stringify([review, place?.path, place?.lines]);
+
+/**
+ * Opens the field elsewhere with what was typed in it already, or with the comment that was
+ * closed unsaved there.
+ */
 export function moveAskDraft(review: ThreadId, place: CodePlace | null, focus: boolean): void {
   const before = drafts.get(review);
   if (before?.sending) return;
-  setAskDraft(review, { place, text: before?.text ?? "", focus });
+  if (before?.text.trim()) return setAskDraft(review, { to: before.to, place, text: before.text, focus });
+  const left = unsaved.get(unsavedKey(review, place));
+  setAskDraft(review, { to: left ? "author" : (before?.to ?? "agent"), place, text: left ?? "", focus });
+}
+
+/** True when a comment was typed in it, which is there again once the field is opened in the same place. */
+export function closeAskDraft(review: ThreadId): boolean {
+  const draft = drafts.get(review);
+  if (!draft || draft.sending) return false;
+  const key = unsavedKey(review, draft.place);
+  const typed = draft.text.trim() !== "";
+  const keeps = typed && draft.to === "author";
+  if (keeps) unsaved.set(key, draft.text);
+  else if (!typed) unsaved.delete(key);
+  setAskDraft(review, null);
+  return keeps;
+}
+
+/** The comment is a draft of the review now. */
+export function forgetUnsaved(review: ThreadId, place: CodePlace | null): void {
+  unsaved.delete(unsavedKey(review, place));
 }
 
 /** Kept by the finding, so that the field stays the same as its first question becomes a conversation. */

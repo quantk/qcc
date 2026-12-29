@@ -235,14 +235,14 @@ function Head(props: {
                 variant="outline"
                 size="sm"
                 className="@max-[899px]/review:ml-auto"
-                title="Ask about the whole change"
+                title="Ask the agent about the whole change, or comment on it to the author"
                 onClick={() => {
                   show("review");
                   moveAskDraft(threadId, null, true);
                 }}
               >
                 <MessageCircleQuestionIcon />
-                <span className="@max-[1279px]/review:sr-only">Ask about the whole change</span>
+                <span className="@max-[1279px]/review:sr-only">Ask or comment</span>
               </Button>
               <ApproveButton key={review.head} thread={thread} review={review} approval={approval} service={service ?? review.plugin} />
               {source?.submits && <SendButton thread={thread} send={send} />}

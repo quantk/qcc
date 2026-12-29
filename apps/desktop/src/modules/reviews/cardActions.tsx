@@ -1,13 +1,13 @@
 // What is decided about a card of a review, by icons in its head, and the rest under "⋯".
 
-import { EllipsisIcon, MessageSquareOffIcon, MessageSquareTextIcon, Trash2Icon } from "lucide-react";
+import { EllipsisIcon, MessageSquareOffIcon, MessageSquareTextIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { Thread } from "../../api/protocol.gen";
+import type { ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
 import { COMMENT_KEY, RESOLVE_KEY, SKIP_KEY } from "../../state/cardKeys";
-import type { CommentMark } from "../../state/reviewComments";
+import { type CommentMark, writingState } from "../../state/reviewComments";
 import type { Closing } from "../../state/reviewThreads";
-import { store } from "../../state/store";
+import { store, useApp } from "../../state/store";
 import { useReadOnly } from "./readOnly";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -95,24 +95,54 @@ function IconAction(props: {
   );
 }
 
+/** What else can be done with a comment the user wrote. */
+export function DraftMenu({ review, comment }: { review: ThreadId; comment: ReviewComment }) {
+  const writing = useApp((state) => writingState(comment, comment.writer ? state.threads[comment.writer] : undefined));
+  if (useReadOnly() || comment.state.kind !== "draft") return null;
+  const write = async () => {
+    const refused = await store().rewriteComment(review, comment.id);
+    if (refused) store().showError(refused);
+  };
+  return (
+    <More>
+      {comment.text && !comment.writer && writing === null && (
+        <DropdownMenuItem onClick={() => void write()}>
+          <SparklesIcon /> Let the agent write it out
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem variant="destructive" onClick={() => void store().putCommentAside(review, comment.id)}>
+        <Trash2Icon /> Discard the draft
+      </DropdownMenuItem>
+    </More>
+  );
+}
+
+function More({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" title="More" aria-label="More" className="touch-hit flex-none text-muted-foreground hover:text-foreground" />}>
+        <EllipsisIcon className="size-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-48">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** Null when there is nothing else to do with the conversation. */
 export function TalkMenu({ questions }: { questions: readonly Thread[] }) {
   if (useReadOnly() || questions.length === 0) return null;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" title="More" aria-label="More" className="flex-none text-muted-foreground hover:text-foreground" />}>
-        <EllipsisIcon className="size-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-48">
-        <DropdownMenuItem
-          variant="destructive"
-          onClick={() => {
-            for (const { id } of questions) void store().deleteQuestion(id);
-          }}
-        >
-          <Trash2Icon /> Delete the conversation
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <More>
+      <DropdownMenuItem
+        variant="destructive"
+        onClick={() => {
+          for (const { id } of questions) void store().deleteQuestion(id);
+        }}
+      >
+        <Trash2Icon /> Delete the conversation
+      </DropdownMenuItem>
+    </More>
   );
 }

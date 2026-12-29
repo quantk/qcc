@@ -20,11 +20,12 @@ import { type PlaceFilter, NOTHING_KEPT, firstLine, isIn } from "../../state/rev
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { type Timeline, emptyTimeline } from "../../state/timeline";
-import { Card, EmptyLine, InteractionPrompt, Markdown, SectionHeading, StatusDot, StopButton, openFile } from "../../ui/kit";
+import { Card, EmptyLine, InteractionPrompt, Markdown, SectionHeading, StopButton, openFile } from "../../ui/kit";
 import { plural, relativeTime, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
+import { Choices } from "./parts";
 import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
 import { FindingFilterControl } from "./ThreadsBar";
@@ -33,7 +34,6 @@ import type { PlacedThread, Threads } from "./useThreads";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 type ListProps = Pick<Threads, "list" | "isShown" | "card" | "view" | "setView" | "asking">;
 
@@ -169,23 +169,6 @@ function Bar({ thread, list, view, setView }: { thread: Thread } & ListProps) {
   );
 }
 
-type Choice<T extends string> = { value: T; label: string; count?: number; /** What the dot beside it says. */ news?: string };
-
-function Choices<T extends string>(props: { label: string; value: T; choices: readonly Choice<T>[]; pick: (value: T) => void }) {
-  const { label, value, choices, pick } = props;
-  return (
-    <ToggleGroup variant="outline" size="sm" spacing={0} aria-label={label} value={[value]} onValueChange={([next]) => next && pick(next as T)}>
-      {choices.map((choice) => (
-        <ToggleGroupItem key={choice.value} value={choice.value} className="gap-1.5 text-muted-foreground tabular-nums aria-pressed:bg-accent aria-pressed:text-foreground">
-          {choice.label}
-          {choice.count !== undefined && ` ${choice.count}`}
-          {choice.news && <StatusDot tone="waiting" title={choice.news} />}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
 /** That the code host did not answer, and how old what is shown is. */
 function DiscussionsNote({ thread }: { thread: Thread }) {
   const { service } = useService(thread);
@@ -258,7 +241,7 @@ function nothing(thread: Thread, { tab, filter }: Threads["view"], some: boolean
       ? "The agent found nothing to point out in what it checked, and nobody said anything."
       : "The agent found nothing to point out, and nobody said anything. The agent did not say what it left unchecked.";
   }
-  return some ? "Nothing is open." : "Nothing is said about the change yet. Ask about lines in the code, or about the whole change.";
+  return some ? "Nothing is open." : "Nothing is said about the change yet. Pick lines in the code to ask the agent about them or to comment on them.";
 }
 
 /** What else the pre-review tells: folded, in a line. */

@@ -4,7 +4,7 @@ import type { ChangedFile, CodePlace, KeptDiscussion, ReviewComment, Thread } fr
 import { type ChangesState, EMPTY } from "./changes";
 import type { Standing } from "./questionPlaces";
 import { reviewNow } from "./renames";
-import { commentMark, destinationOf, isDecided, isOnMind, needsUser, writingState } from "./reviewComments";
+import { commentMark, commentsBlocked, destinationOf, isDecided, isOnMind, needsUser, writingState } from "./reviewComments";
 
 const place: CodePlace = { path: "src/a.rs", lines: [{ old: 3, new: 4, text: "x" }, { new: 5, text: "y" }] };
 
@@ -65,6 +65,14 @@ describe("where a comment goes", () => {
     for (const standing of [{ at: "unread" }, { at: "lead", outdated: true }] as const) {
       expect(to(standing, { comment: answer })).toEqual({ target: { kind: "discussion", discussion: "d1" } });
     }
+  });
+
+  it("is the same for a comment the user began, which names no other place", () => {
+    const own = comment({ subject: { kind: "own", head: "abc", place } });
+    const lines = [{ old: 13, text: "x" }];
+    expect(to({ at: "lines", range: { from: 0, to: 0 }, lines }, { comment: own }).target).toEqual({ kind: "lines", path: "src/a.rs", first: { old: 13 }, last: { old: 13 } });
+    expect(to({ at: "head", why: "outdated" }, { comment: own }).target).toEqual({ kind: "file", path: "src/a.rs" });
+    expect(to({ at: "lead", outdated: false }, { comment: comment({ subject: { kind: "own", head: "abc" } }), place: null }).target).toEqual({ kind: "change" });
   });
 
   it("is not known while the lines are looked for", () => {
@@ -131,9 +139,28 @@ describe("the mark of a comment", () => {
     expect(mark({ sent: [comment(SENT)] })).toMatchObject({ chosen: false, blocked: expect.any(String) });
   });
 
+  it("cannot be begun where nobody takes it, but what was begun can be put aside", () => {
+    const never = "!3 is merged";
+    const blocked = (thread: Partial<Parameters<typeof commentMark>[0]>) => commentMark({ ...NOTHING, ...thread }, "GitLab", undefined, null, never).blocked;
+    expect(blocked({})).toBe(never);
+    expect(blocked({ drafts: [comment()] })).toBeUndefined();
+  });
+
   it("begins one answer after another where there is a discussion, if the code host takes them", () => {
     const discussion = (may_reply: boolean) => ({ discussion: { id: "d", notes: [], may_reply, may_resolve: true } }) as KeptDiscussion;
     expect(mark({ discussion: discussion(true), sent: [comment(SENT)] }, undefined, "working")).toEqual({ label: "Reply in GitLab", chosen: false });
     expect(mark({ discussion: discussion(false) }).blocked).toMatch(/^GitLab/);
+  });
+});
+
+describe("the author of a change", () => {
+  const blocked = (fields: Partial<Parameters<typeof commentsBlocked>[0]> = {}) =>
+    commentsBlocked({ label: "!3", service: "GitLab", source: true, state: "open", kept: {}, ...fields });
+
+  it("can be written to while the change is open and the code host takes it", () => {
+    expect([blocked(), blocked({ state: undefined })]).toEqual([undefined, undefined]);
+    expect(blocked({ source: false })).toMatch(/^The plugin for GitLab/);
+    expect(blocked({ state: "merged" })).toMatch(/^!3 is merged/);
+    expect(blocked({ kept: { comments_blocked: "The token only reads" } })).toBe("The token only reads");
   });
 });

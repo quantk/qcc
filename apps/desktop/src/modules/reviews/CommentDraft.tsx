@@ -1,12 +1,12 @@
 // What the user is about to say on the code host, in the card of its thread: the first comment,
-// which the agent writes, or an answer, which the user begins.
+// which the agent or the user wrote, or an answer, which the user begins.
 
 import { LoaderCircleIcon, PencilIcon, SendIcon, Undo2Icon } from "lucide-react";
-import { type ReactNode, type SyntheticEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, type SyntheticEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CommentState, ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
-import { type Destination, isAnswer, writingState } from "../../state/reviewComments";
+import { type Destination, isAnswer, isOwn, writingState } from "../../state/reviewComments";
 import { type QuestionState, exchangesOf, workLine } from "../../state/reviewQuestions";
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
@@ -17,14 +17,12 @@ import { sentence } from "../../util/format";
 import { ResumeBar } from "../resume/ResumeViews";
 import { UpdateButton } from "./parts";
 import { useReadOnly } from "./readOnly";
+import { sendDraft, useSendState } from "./sendDraft";
 import { StateBadge } from "./talk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-
-/** What the agent makes of the words the user has typed. */
-const WRITE_OUT = "Write it out";
 
 /** Sent to the agent as they read. */
 const CHANGES = ["Shorter", "Softer", "As a question"] as const;
@@ -72,7 +70,7 @@ export function CommentDraft({ review, comment, to, answers }: DraftProps) {
     <section
       data-comment-draft={comment.id}
       aria-label={name}
-      className="flex min-w-0 scroll-my-20 flex-col gap-1.5 rounded-control border bg-card px-2.5 py-2 text-sm"
+      className={cn("flex min-w-0 scroll-my-20 flex-col gap-1.5 rounded-control border px-2.5 py-2 text-sm", isAnswer(comment) ? "bg-card" : "bg-background")}
     >
       {state.kind === "sending" || state.kind === "unsure" ? (
         <Out review={review} comment={comment} state={state} name={name} />
@@ -113,8 +111,9 @@ function Draft({ review, comment, to, name }: DraftProps & { name: string }) {
   const editing = useTalkDraft(key).entered === true;
   const { text = "", earlier = [], problem } = comment;
   const busy = writing !== null && writing !== "failed";
-  // Here, as the first text of an answer changes what is drawn below while it is being sent.
   const sending = useSending(review, comment, to);
+  // One the user wrote has no agent at it unless they call one, so it can go right away.
+  const own = isOwn(comment);
   if (isAnswer(comment) && !text && !busy) return <Blank review={review} comment={comment} sending={sending} name={name} draftKey={key} />;
   const edit = () => {
     if (editing) void saveText(key, review, comment);
@@ -151,6 +150,9 @@ function Draft({ review, comment, to, name }: DraftProps & { name: string }) {
             >
               <PencilIcon />
             </Button>
+            {own && text && !busy && (
+              <SendNow size="xs" disabled={sending.sending || !to.target} {...STAY} onClick={() => void sending.send(editing ? key : undefined)} />
+            )}
           </>
         }
       >
@@ -160,8 +162,24 @@ function Draft({ review, comment, to, name }: DraftProps & { name: string }) {
       {editing ? <Editor draftKey={key} review={review} comment={comment} /> : text && <Markdown text={text} />}
       {writing && <Writing review={review} comment={comment} writer={writer} state={writing} />}
       {!editing && problem && problem.kind !== "unwritten" && <NotSent review={review} problem={problem} />}
-      {!editing && text && !busy && <Changing key={text} review={review} comment={comment} to={to} leaving={sending} />}
+      {text && !busy && to.note && (own || !editing) && <p className="text-compact text-muted-foreground wrap-anywhere">{to.note}</p>}
+      {!editing && text && !busy && (!own || comment.writer) && <Changing key={text} review={review} comment={comment} to={to} leaving={sending} />}
+      {own && sending.refused && <Trouble>{sending.refused}</Trouble>}
     </>
+  );
+}
+
+/** The field would be left by the press, which saves the text and may take the button away. */
+const STAY = {
+  onPointerDown: (event: SyntheticEvent) => event.preventDefault(),
+  onMouseDown: (event: SyntheticEvent) => event.preventDefault(),
+};
+
+function SendNow(props: Pick<ComponentProps<typeof Button>, "size" | "className" | "disabled" | "onClick" | "onPointerDown" | "onMouseDown">) {
+  return (
+    <Button variant="outline" {...props} className={cn("text-foreground", props.className)}>
+      <SendIcon /> Send now
+    </Button>
   );
 }
 
@@ -178,12 +196,10 @@ function Blank(props: { review: Thread; comment: ReviewComment; sending: Sending
     if (typed) await saveText(draftKey, review, comment);
     // What the agent writes is to be read, not a field with nothing typed.
     else updateTalkDraft(draftKey, { text: "", entered: false });
-    const refused = talkDraft(draftKey).error ? null : await store().rewriteComment(review.id, comment.id, typed ? WRITE_OUT : undefined);
+    const refused = talkDraft(draftKey).error ? null : await store().rewriteComment(review.id, comment.id);
     if (refused) store().showError(refused);
     setAsking(false);
   };
-  // The field would be left by the press, which saves the text and takes the button away.
-  const stay = { onPointerDown: (event: SyntheticEvent) => event.preventDefault(), onMouseDown: (event: SyntheticEvent) => event.preventDefault() };
   return (
     <>
       <Head
@@ -195,14 +211,12 @@ function Blank(props: { review: Thread; comment: ReviewComment; sending: Sending
               className="text-foreground"
               title={typed ? "The agent writes it out from your words" : "The agent writes it from the discussion and what you asked"}
               disabled={asking || saving || sending}
-              {...stay}
+              {...STAY}
               onClick={() => void letWrite()}
             >
               Let the agent write
             </Button>
-            <Button variant="outline" size="xs" className="text-foreground" disabled={!typed || asking || saving || sending} {...stay} onClick={() => void send(draftKey)}>
-              <SendIcon /> Send now
-            </Button>
+            <SendNow size="xs" disabled={!typed || asking || saving || sending} {...STAY} onClick={() => void send(draftKey)} />
           </>
         }
       >
@@ -215,26 +229,20 @@ function Blank(props: { review: Thread; comment: ReviewComment; sending: Sending
   );
 }
 
-type Sending = { sending: boolean; refused: string | null; send: (field?: string) => Promise<void> };
+type Sending = { sending: boolean; refused: string | undefined; send: (field?: string) => Promise<void> };
 
 /** Sends the comment as it reads on the screen. */
 function useSending(review: Thread, comment: ReviewComment, to: Destination): Sending {
-  const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
   /** `field`: the one the text is still in. */
   const send = async (field?: string) => {
-    const head = review.review?.head;
-    if (sending || !to.target || !head) return;
-    setSending(true);
-    setRefused(null);
-    if (field) await saveText(field, review, comment);
-    if (!field || !talkDraft(field).error) {
-      const saved = store().getState().threads[review.id]?.review_comments?.find(({ id }) => id === comment.id);
-      setRefused(await store().sendComment({ thread_id: review.id, comment: comment.id, head, text: (field ? saved : comment)?.text ?? "", target: to.target }));
-    }
-    setSending(false);
+    if (!to.target) return;
+    const save = async (key: string) => {
+      await saveText(key, review, comment);
+      return !talkDraft(key).error;
+    };
+    await sendDraft(review, comment.id, to.target, field ? () => save(field) : undefined);
   };
-  return { sending, refused, send };
+  return { ...useSendState(review.id, comment.id), send };
 }
 
 const saves = new Map<string, Promise<void>>();
@@ -361,6 +369,7 @@ function Changing({ review, comment, to, leaving: { sending: leaving, refused, s
   const key = `${talkKey(review.id, comment.id)}/how`;
   const { text: how, sending: asking = false, error } = useTalkDraft(key);
   const sending = asking || leaving;
+  const own = isOwn(comment);
   const rewrite = async (wish: string, typed: boolean) => {
     if (!wish.trim() || talkDraft(key).sending) return;
     updateTalkDraft(key, { sending: true, error: undefined });
@@ -369,7 +378,6 @@ function Changing({ review, comment, to, leaving: { sending: leaving, refused, s
   };
   return (
     <>
-      {to.note && <p className="text-compact text-muted-foreground wrap-anywhere">{to.note}</p>}
       <Textarea
         rows={1}
         value={how}
@@ -394,11 +402,9 @@ function Changing({ review, comment, to, leaving: { sending: leaving, refused, s
             {wish}
           </Button>
         ))}
-        <Button variant="outline" size="sm" className="ml-auto" disabled={sending || !to.target} onClick={() => void send()}>
-          <SendIcon /> Send now
-        </Button>
+        {!own && <SendNow size="sm" className="ml-auto" disabled={sending || !to.target} onClick={() => void send()} />}
       </div>
-      {(error ?? refused) && <Trouble>{error ?? refused}</Trouble>}
+      {(error ?? (own ? undefined : refused)) && <Trouble>{error ?? refused}</Trouble>}
     </>
   );
 }

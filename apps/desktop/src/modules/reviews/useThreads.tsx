@@ -4,7 +4,7 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangedFile, ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
-import { askDraft, isTyped, moveAskDraft, setAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
+import { askDraft, isTyped, moveAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import { type ChangesState, EMPTY, type ThreadChangesReader, shownDiffs } from "../../state/changes";
 import { type LineRange, placeOf } from "../../state/codePlace";
 import type { DiffFile } from "../../state/diff";
@@ -15,17 +15,17 @@ import { fileNow, placeNow, questionsNow } from "../../state/renames";
 import { type Destination, commentMark, destinationOf } from "../../state/reviewComments";
 import { questionsOf } from "../../state/reviewQuestions";
 import { talkState, toClose } from "../../state/reviewTalks";
-import { type PlaceFilter, type ReviewThread, isLeft, isShown, opensByItself, reviewThreads } from "../../state/reviewThreads";
+import { type PlaceFilter, type ReviewThread, isLeft, isShown, opensByItself, ownThread, reviewThreads } from "../../state/reviewThreads";
 import { store, useApp } from "../../state/store";
 import { type Gone, type ThreadStop, goneTo, nextLeft, threadStops } from "../../state/threadNav";
 import type { DiffAddon } from "../../ui/kit";
 import type { DiffHandle } from "../changes/ChangesDiff";
 import type { DiffNotes } from "../changes/review";
 import type { LineSelect } from "../changes/useLineSelect";
-import { AskField, focusAskField } from "./AskField";
+import { AskField, closeAskField, focusAskField, isSwitchKey, switchAskField } from "./AskField";
 import { draftSelector, draftTextKey } from "./CommentDraft";
 import { ThreadCard } from "./ThreadCard";
-import { useDiscussions, useService } from "./useDiscussions";
+import { useCommentsBlocked, useDiscussions, useService } from "./useDiscussions";
 
 const NO_FILES: readonly ChangedFile[] = [];
 
@@ -54,7 +54,7 @@ export type Threads = {
   card: (placed: PlacedThread) => ReactNode;
   view: ListView;
   setView: (view: ListView) => void;
-  /** A question being typed that has no lines in the diff to stand under. */
+  /** The field with a question or a comment that has no lines in the diff to stand under. */
   asking: ReactNode;
   notes: DiffNotes;
   select: LineSelect;
@@ -84,6 +84,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   const files = state.changes?.files ?? NO_FILES;
   const { service } = useService(thread);
   const kept = useDiscussions(thread);
+  const blocked = useCommentsBlocked(thread);
   const threads = useApp((app) => app.threads);
   const questions = useMemo(() => questionsNow(files, questionsOf(threads, thread.id)), [threads, thread.id, files]);
   const draft = useAskDraft(thread.id);
@@ -133,7 +134,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     const shown = shownDiffs(state);
     return all.map((one): PlacedThread & { place: Placing["place"] } => {
       const { discussion, finding, asked } = one;
-      const own = finding || asked || one.questions.some(({ question }) => question?.discussion == null);
+      const own = finding || asked || one.own || one.questions.some(({ question }) => question?.discussion == null);
       const place = placeNow(files, own ? one.place : discussion?.code) ?? discussion?.discussion.place ?? null;
       const now = place && fileNow(files, place);
       const path = now?.path ?? place?.path ?? null;
@@ -227,15 +228,15 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     void store()
       .draftComment(thread.id, about)
       .then((now) => {
-        const drafted = now?.review_comments?.findLast(({ subject, wanted, state }) => wanted && state.kind === "draft" && isSubject(subject, about));
+        const drafted = now?.review_comments?.findLast((comment) => comment.wanted && comment.state.kind === "draft" && isAbout(comment, about));
         if (!drafted) return;
         if (drafted.subject.kind === "discussion" && !drafted.text) updateTalkDraft(draftTextKey(thread.id, drafted.id), { text: "", from: "", entered: true, focus: true });
         bringIntoView(pane, draftSelector(drafted.id));
       });
   };
   const markOf = (one: ReviewThread) => {
-    const known = comments?.find(({ subject, state }) => state.kind === "draft" && isSubject(subject, one.about));
-    return commentMark(one, service, known, talkState(one.questions));
+    const known = comments?.find((comment) => comment.state.kind === "draft" && isAbout(comment, one.about));
+    return commentMark(one, service, known, talkState(one.questions), blocked);
   };
 
   const closeQuestions = (questions: readonly Thread[], done: boolean) => {
@@ -269,7 +270,8 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     const kept = subject.kind === "finding" ? subject.finding.place : subject.place;
     const place = one ? placeNow(files, one.thread.place) : kept;
     const finding = one?.thread.finding ?? one?.thread.asked;
-    const head = finding ? (one?.thread.gone ? undefined : prereview?.report?.head) : one?.thread.questions[0]?.question?.head;
+    const asked = subject.kind === "own" ? subject.head : one?.thread.questions[0]?.question?.head;
+    const head = finding ? (one?.thread.gone ? undefined : prereview?.report?.head) : asked;
     return destinationOf({
       label,
       state,
@@ -306,7 +308,25 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
       />
     );
   };
-  const field = draft && <AskField key="ask" thread={thread} draft={draft} asked={(question) => open(question, true)} />;
+  /** The card takes the place of the field, and the keys with it. */
+  const begun = (comment: string) => {
+    const card = ownThread(comment);
+    open(card, true);
+    focusing.current = card;
+    if (pane === "review") setView(START);
+    flash(card);
+    bringIntoView(pane, cardSelector(card));
+  };
+  /** Of what is typed and is no comment yet. */
+  const draftTo = (): Destination => {
+    const subject = { kind: "own", place: draftPlace, head: shownHead ?? "" } as const;
+    const comment: ReviewComment = { id: "", subject, wanted: true, text: draft?.text, state: { kind: "draft" } };
+    const label = thread.review?.label ?? "the change";
+    return destinationOf({ label, state, place: draftPlace, outside: false, standing: draftStanding ?? { at: "lead", outdated: false }, fresh: true, comment });
+  };
+  const field = draft && (
+    <AskField key="ask" thread={thread} draft={draft} blocked={blocked} asked={(question) => open(question, true)} to={draftTo()} begun={begun} />
+  );
 
   const pick = useCallback(
     (file: DiffFile, range: LineRange, focus: boolean, text?: string) => {
@@ -378,22 +398,28 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   };
 
   const select: LineSelect = {
-    label: "Ask about this line",
+    label: "Ask or comment on this line",
     onSelect: ({ path, from, to, by, text }) => {
       const file = fileOf(path);
       if (file) pick(file, { from, to }, by === "numbers", text);
     },
     onClear: () => {
       const now = askDraft(thread.id);
-      if (now?.place && !now.text.trim() && !now.sending && !now.error) setAskDraft(thread.id, null);
+      if (now?.place && !now.text.trim() && !now.sending && !now.error) closeAskField(thread.id);
     },
     onKey: (event: KeyboardEvent<HTMLElement>) => {
       if (event.target !== event.currentTarget || !askDraft(thread.id)) return false;
+      if (isSwitchKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        switchAskField(thread.id, blocked);
+        return true;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return false;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        setAskDraft(thread.id, null);
+        closeAskField(thread.id);
         return true;
       }
       // Typing goes on in the field, which selecting text leaves without the focus.
@@ -477,8 +503,10 @@ function bringIntoView(pane: ReviewPane, selector: string): void {
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`${root} ${selector}`)?.scrollIntoView({ block: "nearest" })));
 }
 
-const isSubject = (subject: ReviewComment["subject"], about: ReviewThread["about"]): boolean => {
+const isAbout = ({ id, subject }: ReviewComment, about: ReviewThread["about"]): boolean => {
   switch (subject.kind) {
+    case "own":
+      return about.comment === id;
     case "finding":
       return about.finding === subject.finding.id;
     case "question":

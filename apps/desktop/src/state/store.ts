@@ -40,6 +40,7 @@ import type {
   ReviewApproval,
   ReviewApproveResult,
   ReviewAskParams,
+  ReviewBeginCommentParams,
   ReviewCommentAbout,
   ReviewSendCommentParams,
   ReviewSubmitParams,
@@ -89,6 +90,8 @@ import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadR
 import { type PickedAgent, REVIEW_AGENT } from "./reviewAgent";
 import { REVIEWS_VIEW, type ReviewSize, withQuestions } from "./startedReviews";
 import type { FindingFilter } from "./findingFilter";
+import { isOwn } from "./reviewComments";
+import { questionsOf } from "./reviewQuestions";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
@@ -228,6 +231,8 @@ export type AppState = {
   loading: boolean;
   error: string | null;
   notice: string | null;
+  /** What takes back what the notice tells of. */
+  noticeUndo: (() => void) | null;
   models: Readonly<Record<ProviderId, ModelList>>;
   /** Oldest first. */
   projects: readonly Project[];
@@ -328,6 +333,7 @@ export class AppStore {
     loading: false,
     error: null,
     notice: null,
+    noticeUndo: null,
     models: {},
     projects: [],
     colorPreview: null,
@@ -693,9 +699,9 @@ export class AppStore {
 
   dismissError = () => this.set({ error: null });
 
-  notify = (notice: string) => this.set({ notice });
+  notify = (notice: string, undo?: () => void) => this.set({ notice, noticeUndo: undo ?? null });
 
-  dismissNotice = () => this.set({ notice: null });
+  dismissNotice = () => this.set({ notice: null, noticeUndo: null });
 
   /** A refusal comes back to the asking dialog instead of the global error. */
   async runCommand(params: CommandRunParams): Promise<CommandRunResult | { error: string }> {
@@ -1331,8 +1337,25 @@ export class AppStore {
     return result?.thread ?? null;
   }
 
+  /** A draft of the user, or one the agent writes out; `comment`: its id. A refusal comes back to the field. */
+  async beginComment(params: ReviewBeginCommentParams): Promise<{ comment: string } | { error: string }> {
+    try {
+      const { thread, comment } = await this.api.call("review.begin_comment", params);
+      this.mergeThreads([thread]);
+      return { comment };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  /** One that has no other card to be brought back from can be brought back from the notice. */
   async putCommentAside(threadId: ThreadId, comment: string): Promise<void> {
     await this.changeComment("review.put_comment_aside", threadId, comment);
+    const { threads } = this.state;
+    const aside = threads[threadId]?.review_comments?.find(({ id }) => id === comment);
+    if (!aside?.text || aside.wanted || !isOwn(aside)) return;
+    if (questionsOf(threads, threadId).some(({ question }) => question?.about_comment === comment)) return;
+    this.notify("The draft is discarded", () => void this.draftComment(threadId, { comment }));
   }
 
   async stopComment(threadId: ThreadId, comment: string): Promise<void> {
@@ -1357,7 +1380,10 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
-  /** `how`: as the user put it; without it, what was asked for last is tried again. Why not, if it is refused. */
+  /**
+   * `how`: as the user put it; without it, what was asked for last is tried again, or the text is
+   * written out if nothing was. Why not, if it is refused.
+   */
   rewriteComment(threadId: ThreadId, comment: string, how?: string): Promise<string | null> {
     return this.orRefusal(() => this.api.call("review.rewrite_comment", { thread_id: threadId, comment, how }));
   }

@@ -220,8 +220,8 @@ export function TalkField(props: {
   review: Thread;
   /** Where what is typed is kept. */
   fieldKey: string;
-  /** What the first question is about: a finding, or what people say of the change. */
-  about?: Pick<ReviewAskParams, "finding" | "discussion">;
+  /** What the first question is about: a finding, what people say of the change, or what the user wrote to its author. */
+  about?: Pick<ReviewAskParams, "finding" | "discussion" | "comment">;
   place: CodePlace | null;
   /** The question to go on with. */
   latest: Thread | undefined;

@@ -5,9 +5,12 @@
 import { useEffect, useMemo } from "react";
 
 import type { KeptDiscussions, Thread } from "../../api/protocol.gen";
+import { commentsBlocked } from "../../state/reviewComments";
+import { reviewKey } from "../../state/reviews";
 import { NOTHING_KEPT, type ReviewThread, reviewThreads } from "../../state/reviewThreads";
 import { questionsOf } from "../../state/reviewQuestions";
 import { store, useApp } from "../../state/store";
+import { useReviews } from "./reader";
 
 /** Looking elsewhere for a moment is no reason to ask again. */
 const STALE_MS = 10_000;
@@ -39,6 +42,18 @@ export function useAllThreads(review: Thread): readonly ReviewThread[] {
   const threads = useApp((state) => state.threads);
   const kept = useApp((state) => state.discussions[review.id]) ?? NOTHING_KEPT;
   return useMemo(() => reviewThreads({ review, questions: questionsOf(threads, review.id), kept }), [review, threads, kept]);
+}
+
+/** Why nothing can be said to the author of the change now. */
+export function useCommentsBlocked({ id, review }: Thread): string | undefined {
+  const plugin = review?.plugin;
+  const known = useApp((state) => state.allPlugins.find((info) => info.id === plugin));
+  const kept = useApp((state) => state.discussions[id]) ?? NOTHING_KEPT;
+  const now = useReviews().details.get(review ? reviewKey(review) : "")?.result?.review.state;
+  if (!review) return undefined;
+  const { name = review.plugin } = known?.review_source ?? {};
+  const source = known?.enabled === true && known.review_source != null;
+  return commentsBlocked({ label: review.label, service: name, source, state: now ?? review.ended?.state, kept });
 }
 
 /** The code host as the user knows it, and whether it has discussions to show. */

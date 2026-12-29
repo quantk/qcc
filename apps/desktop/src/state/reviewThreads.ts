@@ -1,5 +1,5 @@
-// The threads of a review: what the pre-review found, what the user asked and what people say on
-// the code host. A finding or a question whose comment was sent is one thread with the discussion
+// The threads of a review: what the pre-review found, what the user asked or wrote to the author and
+// what people say on the code host. A finding or a question whose comment was sent is one thread with the discussion
 // the comment began.
 
 import type {
@@ -17,7 +17,7 @@ import type {
 import { type FindingFilter, passes } from "./findingFilter";
 import { isLive, talkState } from "./reviewTalks";
 import { dismissedFindings, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severities } from "./prereview";
-import { isDecided, needsUser } from "./reviewComments";
+import { isDecided, isOwn, needsUser } from "./reviewComments";
 import type { QuestionState } from "./reviewQuestions";
 import { threadTitle } from "./selectors";
 
@@ -38,6 +38,8 @@ export type ReviewThread = {
   finding?: Finding;
   /** The finding a later pre-review does not have, of which nothing but this is left. */
   asked?: AskedFinding;
+  /** The comment it began with, which the user wrote by themselves. */
+  own?: ReviewComment;
   /** The latest pre-review does not have the finding. */
   gone: boolean;
   questions: readonly Thread[];
@@ -70,11 +72,19 @@ export const NOTHING_KEPT: KeptDiscussions = {};
 const findingKey = (id: string) => `finding:${id}`;
 const questionKey = (id: ThreadId) => `question:${id}`;
 const discussionKey = (id: string) => `discussion:${id}`;
+const commentKey = (id: string) => `comment:${id}`;
+
+/** The thread a comment of the user begins. */
+export const ownThread = commentKey;
+
+/** The code host lists a new comment some moments after it took it. */
+const LISTED_MS = 60_000;
 
 type Group = {
   key: string;
   finding?: Finding;
   asked?: AskedFinding;
+  own?: ReviewComment;
   gone: boolean;
   questions: Thread[];
   comments: ReviewComment[];
@@ -114,23 +124,34 @@ export function reviewThreads(props: {
   // A discussion stands in one thread: with what the user sent it from, else with the finding the
   // agent says it is about, else by itself.
   const owners = new Map<string, Group>();
-  const own = (discussion: string | null | undefined, owner: Group) => {
+  const take = (discussion: string | null | undefined, owner: Group) => {
     const found = discussion ? discussions.get(discussion) : undefined;
     if (!discussion || !found || owner.discussion || owners.has(discussion)) return;
     owner.discussion = found;
     owners.set(discussion, owner);
   };
   const asked = new Map<ThreadId, Group>();
+  const begun = new Set(comments.filter(isOwn).map(({ id }) => id));
   for (const question of questions) {
-    const { finding, discussion } = question.question ?? {};
+    const { finding, discussion, about_comment: comment } = question.question ?? {};
     if (!finding && discussion && discussions.has(discussion)) continue;
-    const into = finding ? ofFinding(finding.id, finding) : group(questionKey(question.id));
+    const into = finding ? ofFinding(finding.id, finding) : group(comment && begun.has(comment) ? commentKey(comment) : questionKey(question.id));
     into.questions.push(question);
     asked.set(question.id, into);
   }
   for (const comment of comments) {
     const { subject } = comment;
     if (subject.kind === "discussion") continue;
+    if (subject.kind === "own") {
+      const key = commentKey(comment.id);
+      // Put aside, or deleted on the code host, it leaves what was asked about it.
+      if (!groups.has(key) && (!isDecided(comment) || isDeleted(comment, kept))) continue;
+      const into = group(key);
+      into.own = comment;
+      if (isDecided(comment)) into.comments.push(comment);
+      take(postedIn(comment), into);
+      continue;
+    }
     if (!isDecided(comment)) {
       // Put aside just now: its card is not to go from under the hand.
       if (subject.kind === "finding" && subject.finding.id === peeked) ofFinding(peeked, undefined, subject.finding);
@@ -138,9 +159,9 @@ export function reviewThreads(props: {
     }
     const into = subject.kind === "finding" ? ofFinding(subject.finding.id, undefined, subject.finding) : (asked.get(subject.thread) ?? group(questionKey(subject.thread)));
     into.comments.push(comment);
-    own(postedIn(comment), into);
+    take(postedIn(comment), into);
   }
-  for (const finding of prereview?.report?.findings ?? []) own(finding.discussion, group(findingKey(finding.id)));
+  for (const finding of prereview?.report?.findings ?? []) take(finding.discussion, group(findingKey(finding.id)));
   const ofDiscussion = (id: string): Group => {
     const owner = owners.get(id) ?? group(discussionKey(id));
     owner.discussion ??= discussions.get(id);
@@ -161,6 +182,14 @@ export function reviewThreads(props: {
   return [...groups.values()].flatMap((one) => (isLeftOver(one, review, peeked) ? [] : [threadOf(one, review, kept)]));
 }
 
+/** Not where it was put, by a reading long enough after. */
+function isDeleted(comment: ReviewComment, { read_at: readAt, cut, discussions = [] }: KeptDiscussions): boolean {
+  const { state } = comment;
+  const posted = postedIn(comment);
+  if (state.kind !== "sent" || posted === null || cut || readAt == null) return false;
+  return readAt > state.at + LISTED_MS && !discussions.some(({ discussion }) => discussion.id === posted);
+}
+
 /** A finding that is no more and that the user was through with. */
 function isLeftOver({ key, gone, questions, comments, discussion }: Group, { prereview }: Reviewed, peeked: string | null): boolean {
   if (!gone || comments.length > 0 || discussion) return false;
@@ -169,8 +198,9 @@ function isLeftOver({ key, gone, questions, comments, discussion }: Group, { pre
 }
 
 function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): ReviewThread {
-  const { key, finding, asked, gone, questions, discussion } = group;
-  const id = key.startsWith(discussionKey("")) ? key : key.slice(key.indexOf(":") + 1);
+  const { key, finding, asked, own: written, gone, questions, discussion } = group;
+  const foreign = key.startsWith(discussionKey(""));
+  const id = foreign || written ? key : key.slice(key.indexOf(":") + 1);
   const said = discussion?.discussion;
   const notes = said?.notes ?? [];
   const sent = group.comments.filter(({ state }) => state.kind === "sent" && !notes.some(({ id }) => id === state.posted.id));
@@ -179,7 +209,6 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const where = isPublic ? "host" : drafts.length > 0 ? "draft" : "here";
 
   const findingId = finding?.id ?? asked?.id;
-  const foreign = key.startsWith(discussionKey(""));
   const own = foreign ? undefined : key;
   const canClose = said?.resolution != null;
   const closed = canClose
@@ -209,6 +238,7 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const place =
     finding?.place ??
     questions.find(({ question }) => question?.place)?.question?.place ??
+    (written?.subject.kind === "own" ? written.subject.place : null) ??
     (first && first.subject.kind !== "finding" ? first.subject.place : null) ??
     discussion?.code ??
     null;
@@ -216,9 +246,18 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const author = foreign && opening && !opening.mine ? opening.author : undefined;
   return {
     id,
-    about: said ? { discussion: said.id } : findingId !== undefined ? { finding: findingId } : foreign ? { discussion: key.slice(discussionKey("").length) } : { question: id },
+    about: said
+      ? { discussion: said.id }
+      : findingId !== undefined
+        ? { finding: findingId }
+        : foreign
+          ? { discussion: key.slice(discussionKey("").length) }
+          : written
+            ? { comment: written.id }
+            : { question: id },
     finding,
     asked,
+    own: written,
     gone,
     questions: questions.length > 0 ? questions : NO_THREADS,
     discussion,
@@ -241,9 +280,10 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
 /** Of the first pre-review everything is new. The number of the run is what its id begins with. */
 const isLater = ({ id }: Finding): boolean => Number.parseInt(id, 10) > 1;
 
-function titleOf({ finding, asked, questions, comments, discussion }: Group): string {
+function titleOf({ finding, asked, own, questions, comments, discussion }: Group): string {
   const named = finding ?? asked;
   if (named) return plainTitle(named);
+  if (own) return firstLine(discussion?.discussion.notes[0]?.text ?? own.text ?? "") || "Your comment";
   if (questions[0] && questions[0].question?.discussion == null) return threadTitle(questions[0]);
   return firstLine(discussion?.discussion.notes[0]?.text ?? comments[0]?.text ?? "") || "Your comment";
 }

@@ -42,6 +42,7 @@ export function App() {
   const selected = useApp((state) => state.selected);
   const error = useApp((state) => state.error);
   const notice = useApp((state) => state.notice);
+  const noticeUndo = useApp((state) => state.noticeUndo);
   const commands = useUi((snapshot) => snapshot.commands);
   const Dialog = useUi((snapshot) => snapshot.dialog);
   const narrowBar = useUi((snapshot) => snapshot.narrowBar);
@@ -175,6 +176,18 @@ export function App() {
       {notice && !error && (
         <div className={cn("toast notice", statusLines.length > 0 && "mb-6")} role="status">
           <span>{notice}</span>
+          {noticeUndo && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                store().dismissNotice();
+                noticeUndo();
+              }}
+            >
+              Undo
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={store().dismissNotice}>
             Dismiss
           </Button>

@@ -51,7 +51,7 @@ export function placeOf(file: DiffFile, { from, to }: LineRange, selected?: stri
 export function placeProblem(place: CodePlace): string | null {
   const bytes = place.lines.reduce((sum, line) => sum + new TextEncoder().encode(line.text).length, 0);
   if (place.lines.length <= PLACE_LINES && bytes <= PLACE_BYTES) return null;
-  return `Too much code for one question: select up to ${PLACE_LINES} lines`;
+  return `Too much code at once: select up to ${PLACE_LINES} lines`;
 }
 
 const isRemoved = (line: QuotedLine) => line.new == null;

@@ -388,6 +388,7 @@ qcc thread changes [OPTIONS] <THREAD>
 - `--uncommitted` — Only what is not committed yet.
 - `--from <COMMIT>` — Only the changes after this commit, as `qcc thread changes` lists them; after the base when only `--to` is given.
 - `--to <COMMIT>` — Only the changes up to this commit, included; up to the directory as it is now, uncommitted work too, when only `--from` is given.
+- `--since <COMMIT>` — Only what is new since the directory was at this commit, without what came from the target branch meanwhile: for the thread of a review, whose commits may have been rebased since.
 
 ### qcc thread paths
 
@@ -452,6 +453,7 @@ qcc thread diff [OPTIONS] <THREAD> [PATHS]...
 - `--uncommitted` — Only what is not committed yet.
 - `--from <COMMIT>` — Only the changes after this commit, as `qcc thread changes` lists them; after the base when only `--to` is given.
 - `--to <COMMIT>` — Only the changes up to this commit, included; up to the directory as it is now, uncommitted work too, when only `--from` is given.
+- `--since <COMMIT>` — Only what is new since the directory was at this commit, without what came from the target branch meanwhile: for the thread of a review, whose commits may have been rebased since.
 - `--full` — Show each changed file whole, its unchanged lines as context, not just a few lines around each change.
 
 ### qcc thread archive

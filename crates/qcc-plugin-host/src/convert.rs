@@ -603,8 +603,9 @@ fn changes_to_wit(changes: EnvironmentChanges) -> wit::EnvironmentChanges {
         revisions: changes
             .revisions
             .into_iter()
-            .map(|r| wit::Revision { id: r.id, title: r.title, time: r.time })
+            .map(|r| wit::Revision { id: r.id, title: r.title, time: r.time, author: r.author })
             .collect(),
+        mixed: changes.mixed,
     }
 }
 
@@ -805,8 +806,10 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
                         id: revision.id,
                         title: revision.title,
                         time: revision.time,
+                        author: revision.author,
                     })
                     .collect(),
+                mixed: changes.mixed,
             })
         }
         wit::Outcome::EnvironmentDelivered(summary) => Outcome::EnvironmentDelivered(summary),
@@ -1279,6 +1282,7 @@ fn change_scope(scope: ChangeScope) -> wit::ChangeScope {
         ChangeScope::Revisions { from, to } => {
             wit::ChangeScope::Revisions(wit::RevisionRange { from, to })
         }
+        ChangeScope::Since { revision } => wit::ChangeScope::Since(revision),
     }
 }
 

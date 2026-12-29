@@ -330,8 +330,10 @@ impl Environment for Worktrees {
             return self.begin(query.thread, Job::Inspect(job));
         }
         let record = known(&query.thread)?;
-        let job = jobs::Changes::new(record, query.paths, query.scope).renames(query.renames);
-        self.begin(query.thread, Job::Changes(job))
+        let scope = query.scope;
+        let changes = jobs::Changes::new(record.clone(), query.paths, scope.clone());
+        let wanted = jobs::Wanted::Changes(changes.renames(query.renames));
+        self.begin(query.thread, jobs::scoped(record, &scope, wanted)?)
     }
 
     fn diff(&mut self, query: EnvironmentQuery) -> Result<Reply<EnvironmentDiff>, String> {
@@ -343,9 +345,10 @@ impl Environment for Worktrees {
             return self.begin(query.thread, Job::Inspect(job));
         }
         let record = known(&query.thread)?;
-        let job =
-            jobs::Diff::new(record, query.paths, query.scope).moved(moved).whole_files(query.full);
-        self.begin(query.thread, Job::Diff(job))
+        let scope = query.scope;
+        let diff = jobs::Diff::new(record.clone(), query.paths, scope.clone());
+        let wanted = jobs::Wanted::Diff(diff.moved(moved).whole_files(query.full));
+        self.begin(query.thread, jobs::scoped(record, &scope, wanted)?)
     }
 
     fn deliver(&mut self, request: EnvironmentDeliver) -> Result<Reply<String>, String> {

@@ -2,7 +2,7 @@ id = "provider-dsh"
 name = "DeepSeek Harness"
 description = "Runs local DeepSeek Harness sessions through dsh acp."
 version = "0.1.0"
-api = "0.32"
+api = "0.33"
 wasm = "plugin.wasm"
 
 [permissions]

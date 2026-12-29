@@ -38,7 +38,7 @@ use crate::{out, print_json, progress, render};
 #[derive(clap::Args)]
 pub(crate) struct Scope {
     /// Only what is not committed yet.
-    #[arg(long, conflicts_with_all = ["from", "to"])]
+    #[arg(long, conflicts_with_all = ["from", "to", "since"])]
     uncommitted: bool,
     /// Only the changes after this commit, as `qcc thread changes` lists them;
     /// after the base when only `--to` is given.
@@ -48,12 +48,18 @@ pub(crate) struct Scope {
     /// now, uncommitted work too, when only `--from` is given.
     #[arg(long, value_name = "COMMIT")]
     to: Option<String>,
+    /// Only what is new since the directory was at this commit, without what came from the
+    /// target branch meanwhile: for the thread of a review, whose commits may have been
+    /// rebased since.
+    #[arg(long, value_name = "COMMIT", conflicts_with_all = ["from", "to"])]
+    since: Option<String>,
 }
 
 impl Scope {
     fn scope(self) -> ChangeScope {
         match self {
             Self { uncommitted: true, .. } => ChangeScope::Unsaved,
+            Self { since: Some(revision), .. } => ChangeScope::Since { revision },
             Self { from: None, to: None, .. } => ChangeScope::All,
             Self { from, to, .. } => ChangeScope::Revisions { from, to },
         }

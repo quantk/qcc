@@ -278,6 +278,7 @@ impl Fetched {
             reused: false,
             fetched: Some(fetch.commit.clone()),
             similarity: fetch.rename_similarity,
+            before: Vec::new(),
         };
         Self { thread, source, root, fetch, record, failure: None }
     }
@@ -431,6 +432,10 @@ impl Update {
                     self.record.base = base;
                     self.record.fetched = Some(self.fetch.commit.clone());
                     self.record.similarity = self.fetch.rename_similarity;
+                    if self.before.0 != self.fetch.commit {
+                        self.record.before.retain(|(commit, _)| *commit != self.before.0);
+                        self.record.before.push(self.before.clone());
+                    }
                     if self.paths.is_empty() {
                         return Step::Run(vec![self.move_on()]);
                     }
@@ -796,6 +801,8 @@ echo "$first $base $(git rev-parse HEAD)"
             (&record.base, record.fetched.as_ref()),
             (&pushed.base, Some(&pushed.next.commit))
         );
+        assert_eq!(record.before, [(scratch.head.clone(), pushed.record.base.clone())]);
+        assert_eq!(Record::from_json(&record.to_json()), Some(record.clone()));
         assert_eq!(
             sh(&scratch.worktree(), "cat again.txt; git status --porcelain"),
             "mine, again\n"

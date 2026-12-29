@@ -5,6 +5,7 @@ mod clone;
 mod fetched;
 #[cfg(test)]
 mod renames;
+mod since;
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 
 pub use clone::{CheckClone, Clone};
 pub use fetched::{Fetched, Update, matching_remote};
+pub use since::{Since, Wanted, scoped};
 
 /// A setup or teardown script may install dependencies; give it time.
 pub const SCRIPT_TIMEOUT_MS: u64 = 15 * 60 * 1000;
@@ -201,9 +203,19 @@ pub struct Record {
     pub fetched: Option<String>,
     /// `EnvironmentFetch::rename_similarity` of that change.
     pub similarity: Option<u32>,
+    /// The commits such a worktree was at before, each with the base it had.
+    pub before: Vec<(String, String)>,
 }
 
 impl Record {
+    /// The base of a commit the worktree was at, as far as that was written down.
+    fn base_at(&self, commit: &str) -> Option<String> {
+        if self.fetched.as_deref() == Some(commit) {
+            return Some(self.base.clone());
+        }
+        self.before.iter().rev().find(|(at, _)| at == commit).map(|(_, base)| base.clone())
+    }
+
     pub fn parent(&self) -> &str {
         self.worktree.rsplit_once('/').map_or("", |(parent, _)| parent)
     }
@@ -229,6 +241,9 @@ impl Record {
         if let Some(similarity) = self.similarity {
             value["similarity"] = Value::from(similarity);
         }
+        if !self.before.is_empty() {
+            value["before"] = json!(self.before);
+        }
         value.to_string().into_bytes()
     }
 
@@ -251,6 +266,10 @@ impl Record {
                 .get("similarity")
                 .and_then(Value::as_u64)
                 .and_then(|percent| percent.try_into().ok()),
+            before: value
+                .get("before")
+                .and_then(|before| serde_json::from_value(before.clone()).ok())
+                .unwrap_or_default(),
         })
     }
 }
@@ -296,6 +315,7 @@ pub enum Job {
     Remove(Remove),
     Changes(Changes),
     Diff(Diff),
+    Since(Since),
     Deliver(Deliver),
     Inspect(Inspect),
     Checkpoint(Checkpoint),
@@ -313,6 +333,7 @@ impl Job {
             Self::Remove(job) => job.start(),
             Self::Changes(job) => job.start(),
             Self::Diff(job) => job.start(),
+            Self::Since(job) => job.start(),
             Self::Deliver(job) => job.start(),
             Self::Inspect(job) => job.start(),
             Self::Checkpoint(job) => job.start(),
@@ -330,6 +351,7 @@ impl Job {
             Self::Remove(job) => job.on_exit(tag, exit),
             Self::Changes(job) => job.on_exit(tag, exit),
             Self::Diff(job) => job.on_exit(tag, exit),
+            Self::Since(job) => job.on_exit(tag, exit),
             Self::Deliver(job) => job.on_exit(tag, exit),
             Self::Inspect(job) => job.on_exit(tag, exit),
             Self::Checkpoint(job) => job.on_exit(tag, exit),
@@ -554,6 +576,7 @@ impl Prepare {
             reused: false,
             fetched: None,
             similarity: None,
+            before: Vec::new(),
         };
         Self {
             thread,
@@ -1088,6 +1111,7 @@ impl Inspect {
             reused: false,
             fetched: None,
             similarity: None,
+            before: Vec::new(),
         };
         let paths = std::mem::take(&mut self.paths);
         let scope = std::mem::replace(&mut self.scope, ChangeScope::All);
@@ -1210,6 +1234,8 @@ impl Ends {
                 },
                 to: to.as_deref().map(commit_id).transpose()?,
             },
+            // Of a directory that was made from no fetched change nothing else is known.
+            ChangeScope::Since(commit) => Self { from: commit_id(commit)?, to: None },
         })
     }
 
@@ -1242,11 +1268,12 @@ pub fn parse_log(bytes: &[u8]) -> Vec<Revision> {
     nul_separated(bytes)
         .into_iter()
         .filter_map(|entry| {
-            let mut fields = entry.splitn(3, '\x1f');
+            let mut fields = entry.splitn(4, '\x1f');
             let id = fields.next()?.trim().to_owned();
             let time = fields.next()?.parse::<u64>().ok().map(|seconds| seconds * 1000);
+            let author = fields.next().filter(|name| !name.is_empty()).map(str::to_owned);
             let title = fields.next().unwrap_or_default().to_owned();
-            (!id.is_empty()).then_some(Revision { id, title, time })
+            (!id.is_empty()).then_some(Revision { id, title, time, author })
         })
         .collect()
 }
@@ -1264,6 +1291,9 @@ const FILES_LIMIT: usize = 4 * OUTPUT_LIMIT;
 
 const MAX_REVISIONS: usize = 300;
 
+/// What [`parse_log`] reads.
+const LOG_FORMAT: &str = "--format=%H%x1f%ct%x1f%an%x1f%s";
+
 pub struct Changes {
     record: Record,
     paths: Vec<String>,
@@ -1280,6 +1310,12 @@ impl Changes {
     #[must_use]
     pub fn renames(mut self, renames: bool) -> Self {
         self.renames = renames;
+        self
+    }
+
+    /// Everything there is beyond `base`, whatever the scope was.
+    fn against(mut self, base: String) -> Self {
+        (self.record.base, self.scope) = (base, ChangeScope::All);
         self
     }
 
@@ -1306,7 +1342,7 @@ impl Changes {
         let log_range = format!("{base}..HEAD");
         let max = format!("--max-count={MAX_REVISIONS}");
         // A merge of another branch is one commit here, not every commit it brought.
-        let log = ["log", "--first-parent", &max, "-z", "--format=%H%x1f%ct%x1f%s", &log_range];
+        let log = ["log", "--first-parent", &max, "-z", LOG_FORMAT, &log_range];
         let mut run = vec![self.files(&ends)];
         if ends.untracked() {
             run.push(untracked(UNTRACKED, worktree, paths));
@@ -1361,6 +1397,7 @@ impl Changes {
             base: Some(self.record.base.clone()),
             files,
             revisions,
+            mixed: Vec::new(),
         })))
     }
 }
@@ -1765,6 +1802,12 @@ impl Diff {
         self
     }
 
+    /// Everything there is beyond `base`, whatever the scope was.
+    fn against(mut self, base: String) -> Self {
+        (self.record.base, self.scope) = (base, ChangeScope::All);
+        self
+    }
+
     /// Each changed file whole, as the context of one hunk. The size limit stays: a
     /// large file comes back cut short and says so.
     #[must_use]
@@ -1922,6 +1965,7 @@ mod tests {
             reused: false,
             fetched: None,
             similarity: None,
+            before: Vec::new(),
         }
     }
 
@@ -2375,7 +2419,8 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         let mut job = Changes::new(record(), Vec::new(), ChangeScope::All);
         assert_eq!(run(job.start()).len(), changes::COUNT);
         assert_eq!(job.on_exit(changes::BRANCH, out("qcc/thr_1\n")), Step::Wait);
-        let log = "f00d\x1f1700000000\x1fFix the parser\0beef\x1f1690000000\x1fAdd a parser\0";
+        let log =
+            "f00d\x1f1700000000\x1fAda\x1fFix the parser\0beef\x1f1690000000\x1f\x1fAdd a parser\0";
         assert_eq!(job.on_exit(changes::LOG, out(log)), Step::Wait);
         assert_eq!(job.on_exit(changes::UNTRACKED, out("notes.md\0")), Step::Wait);
         let files = [

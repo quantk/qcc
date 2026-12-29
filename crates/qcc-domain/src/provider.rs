@@ -395,6 +395,10 @@ pub struct EnvironmentChanges {
     /// name the ends of a [`ChangeScope::Revisions`] range.
     #[serde(default)]
     pub revisions: Vec<Revision>,
+    /// For [`ChangeScope::Since`]: the files where what is new could not be told apart
+    /// from what came from elsewhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mixed: Vec<String>,
 }
 
 /// A saved state of an environment's work: a commit, for git.
@@ -406,6 +410,9 @@ pub struct Revision {
     /// When it was made, in milliseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<u64>,
+    /// Who made it, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
 }
 
 /// Which part of a thread's work its changes tell.
@@ -426,6 +433,9 @@ pub enum ChangeScope {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to: Option<String>,
     },
+    /// What the work has beyond what it had at this revision, which the directory was at
+    /// before, without what came from elsewhere meanwhile (the target branch, for git).
+    Since { revision: String },
 }
 
 impl ChangeScope {

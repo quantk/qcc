@@ -541,7 +541,12 @@ export type ChangeScope =
 /**  The changes after this revision; absent: after the base. */
 from?: string | null; 
 /**  Up to this revision, included; absent: up to the directory as it is now. */
-to?: string | null };
+to?: string | null } | 
+/**
+ *  What the work has beyond what it had at this revision, which the directory was at
+ *  before, without what came from elsewhere meanwhile (the target branch, for git).
+ */
+{ kind: "since"; revision: string };
 
 export type ChangedFile = {
 	/**  Relative to the root of the environment. */
@@ -1059,6 +1064,11 @@ export type EnvironmentChanges = {
 	 *  name the ends of a [`ChangeScope::Revisions`] range.
 	 */
 	revisions?: Revision[],
+	/**
+	 *  For [`ChangeScope::Since`]: the files where what is new could not be told apart
+	 *  from what came from elsewhere.
+	 */
+	mixed?: string[],
 };
 
 /**
@@ -3092,6 +3102,8 @@ export type Revision = {
 	title: string,
 	/**  When it was made, in milliseconds since the Unix epoch. */
 	time?: number | null,
+	/**  Who made it, by name. */
+	author?: string | null,
 };
 
 export type RewindPreview = {

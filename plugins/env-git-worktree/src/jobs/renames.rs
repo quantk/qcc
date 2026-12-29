@@ -66,6 +66,7 @@ impl Repo {
             reused: false,
             fetched: None,
             similarity: None,
+            before: Vec::new(),
         }
     }
 

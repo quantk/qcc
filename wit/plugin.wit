@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.32.0;
+package qcc:plugin@0.33.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1361,6 +1361,11 @@ interface types {
     unsaved,
     /// Between saved revisions, by the ids `environment-changes` lists.
     revisions(revision-range),
+    /// What the work has now beyond what it had at this revision, which the directory was
+    /// at before (see `update`), up to the directory as it is now. What came from elsewhere
+    /// meanwhile is no part of it: with git, the target branch the work was rebased onto or
+    /// that was merged into it.
+    since(string),
   }
 
   record revision-range {
@@ -1442,8 +1447,12 @@ interface types {
     base: option<string>,
     files: list<changed-file>,
     /// The revisions saved since the base (commits, for git), newest first; empty
-    /// for an environment without such a notion. Their ids name a `revision-range`.
+    /// for an environment without such a notion. Their ids name a `revision-range`. For
+    /// `since`, only those that are new since then.
     revisions: list<revision>,
+    /// For `since`: those of the files where what is new could not be told apart from
+    /// what came from elsewhere, so that both may be shown.
+    mixed: list<string>,
   }
 
   record revision {
@@ -1452,6 +1461,8 @@ interface types {
     title: string,
     /// When it was made, in milliseconds since the Unix epoch.
     time: option<u64>,
+    /// Who made it, by name.
+    author: option<string>,
   }
 
   record environment-diff {

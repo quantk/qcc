@@ -2,7 +2,7 @@ id = "local-voice"
 name = "Voice input on this computer"
 description = "Turns what you say into the message box into text with a model that runs here: recordings never leave the computer. The models are downloaded from Hugging Face when you ask for one."
 version = "0.1.0"
-api = "0.31"
+api = "0.32"
 wasm = "plugin.wasm"
 
 [permissions]

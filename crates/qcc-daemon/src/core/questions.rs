@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use qcc_domain::{
-    AskedFinding, ChangeScope, CodePlace, CommentSubject, EnvironmentChanges, EnvironmentState,
-    EventPayload, Finding, ForkOrigin, Thread, ThreadEvent, ThreadId, ThreadPrereview,
+    AskedFinding, ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload,
+    Finding, ForkOrigin, ReviewComment, Thread, ThreadEvent, ThreadId, ThreadPrereview,
     ThreadQuestion, ThreadReview, TurnStatus, history,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
@@ -123,6 +123,10 @@ impl Core {
             self.discussions_of(&p.thread_id).discussion(discussion).is_none()
         }) {
             Err(invalid("the discussion is not there any more"))
+        } else if let Some(Err(error)) =
+            p.comment.as_deref().map(|comment| self.own_comment(&p.thread_id, comment))
+        {
+            Err(error)
         } else {
             self.review_in_use(&p.thread_id).and_then(|_| self.ready_environment(&p.thread_id))
         };
@@ -172,18 +176,26 @@ impl Core {
             Some(finding) => Some(self.finding(id, finding)?),
             None => None,
         };
+        let comment = match &p.comment {
+            Some(comment) => Some(self.own_comment(id, comment)?),
+            None => None,
+        };
         let kept = self.discussions_of(id);
-        let is_finding = |subject: &CommentSubject| {
-            matches!((subject, finding), (CommentSubject::Finding { finding: of }, Some(asked))
-                if of.id == asked.id)
+        let is_it = |known: &ReviewComment| {
+            finding.is_some_and(|finding| known.is_about_finding(&finding.id))
+                || comment.is_some_and(|comment| known.id == comment.id)
         };
         let own = p.discussion.clone();
-        let own = own.or_else(|| self.discussion_about(thread, is_finding, finding));
+        let own = own.or_else(|| self.discussion_about(thread, is_it, finding));
+        let own = own.filter(|own| kept.discussion(own).is_some());
         let code = || kept.discussion(own.as_deref()?)?.code.clone();
-        let place = p.place.or_else(|| finding.and_then(|f| f.place.clone())).or_else(code);
+        let place = p.place.or_else(|| finding.and_then(|f| f.place.clone()));
+        let place = place.or_else(|| comment.and_then(|c| c.place().cloned())).or_else(code);
         let about = review_note::About {
             place: place.as_ref(),
             finding,
+            // In its discussion it is read as it was sent.
+            comment: comment.filter(|_| own.is_none()),
             after_prereview: thread.prereview.is_some(),
             discussions: review_note::Discussions { all: &kept.discussions, own: own.as_deref() },
         };
@@ -197,6 +209,7 @@ impl Core {
             place,
             finding,
             discussion: p.discussion,
+            about_comment: p.comment,
             comment: None,
             head: review.head.clone(),
             done: false,
@@ -298,7 +311,39 @@ impl Core {
         let review = thread.parent.as_ref().and_then(|review| self.supervisor.thread(review));
         notes.extend(review.and_then(|t| t.review.as_ref()).and_then(|r| moved_on(r, &told)));
         notes.extend(review.and_then(|review| self.said_since_asked(review, id, question)));
+        notes.extend(review.and_then(|review| self.written_since_asked(review, id, question)));
         notes
+    }
+
+    /// When the agent of `id` was last sent something.
+    fn last_sent(&self, id: &ThreadId) -> Option<u64> {
+        let events = self.store.events(id, 0).ok()?;
+        let mut sent = events.iter().rev();
+        Some(sent.find(|e| matches!(e.payload, EventPayload::InputSubmitted { .. }))?.ts)
+    }
+
+    /// The comment the question `id` is asked of, if it reads otherwise than when its agent
+    /// was last sent something. One that was sent is in its discussion.
+    fn written_since_asked(
+        &self,
+        review: &Thread,
+        id: &ThreadId,
+        question: &ThreadQuestion,
+    ) -> Option<String> {
+        let comment = self.known_comment(&review.id, question.about_comment.as_deref()?)?;
+        if !comment.is_draft() || comment.text.is_empty() {
+            return None;
+        }
+        let sent = self.last_sent(id)?;
+        let events = self.store.events(&review.id, 0).ok()?;
+        let told = events.iter().rev().filter(|event| event.ts <= sent);
+        let told = told.filter_map(|event| match &event.payload {
+            EventPayload::ReviewCommentChanged { comment: then } => Some(then),
+            _ => None,
+        });
+        let told = told.into_iter().find(|then| then.id == comment.id);
+        let is_news = told.is_none_or(|then| then.text != comment.text);
+        is_news.then(|| review_note::reads_now(&comment.text))
     }
 
     /// What others said in the discussion the question `id` belongs to since its agent was
@@ -312,9 +357,7 @@ impl Core {
         let discussion = self.discussion_of_question(review, id, question)?;
         let kept = self.discussions_of(&review.id);
         let discussion = &kept.discussion(&discussion)?.discussion;
-        let events = self.store.events(id, 0).ok()?;
-        let mut sent = events.iter().rev();
-        let sent = sent.find(|e| matches!(e.payload, EventPayload::InputSubmitted { .. }))?.ts;
+        let sent = self.last_sent(id)?;
         let new: Vec<_> = discussion.notes.iter().filter(|note| note.at > sent).collect();
         (!new.is_empty()).then(|| review_note::said_since(&new))
     }
@@ -375,6 +418,7 @@ impl Core {
         }
         if p.done {
             self.pass_over_question(&p.thread_id);
+            self.pass_over_asked_of(&p.thread_id);
         }
         let review = self.supervisor.thread(&p.thread_id).and_then(|thread| thread.parent.clone());
         if let Some(review) = review {

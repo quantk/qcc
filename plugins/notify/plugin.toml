@@ -2,7 +2,7 @@ id = "notify"
 name = "Notifications"
 description = "Notifications when an agent finishes its turn, fails or waits for an answer."
 version = "0.1.0"
-api = "0.31"
+api = "0.32"
 wasm = "plugin.wasm"
 
 [permissions]

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use qcc_domain::{
     ChangeKind, CodePlace, DiscussionNote, EnvironmentChanges, Finding, KeptDiscussion,
-    ThreadReview,
+    ReviewComment, ThreadReview,
 };
 
 use crate::comment_draft::{CLOSE, Home, OPEN, Said};
@@ -37,6 +37,8 @@ pub(crate) struct About<'a> {
     /// Without it and a finding, the whole change.
     pub place: Option<&'a CodePlace>,
     pub finding: Option<&'a Finding>,
+    /// One the user began by themselves, and that is in no discussion yet.
+    pub comment: Option<&'a ReviewComment>,
     /// The agent may have done a pre-review in the conversation it is asked in.
     pub after_prereview: bool,
     pub discussions: Discussions<'a>,
@@ -84,8 +86,22 @@ pub(crate) fn question(
             lines_of(&mut note, "The question", place, outside);
         }
         (None, Some(_)) => {}
-        (None, None) if about.discussions.own.is_some() => {}
+        (None, None) if about.discussions.own.is_some() || about.comment.is_some() => {}
         (None, None) => note.push_str("\nThe question is about the change as a whole.\n"),
+    }
+    if let Some(comment) = about.comment {
+        let what = if comment.place().is_some() { "them" } else { "the change as a whole" };
+        let _ = if comment.text.is_empty() {
+            writeln!(note, "\nThe user is about to write to the author about {what}.")
+        } else {
+            let sent = if comment.is_draft() { "a draft, not sent yet" } else { "sent to them" };
+            write!(
+                note,
+                "\nThe user wrote this comment to the author about {what}, {sent}. The question \
+                 comes from there.\n{}",
+                marked(&comment.text)
+            )
+        };
     }
     own_discussion(&mut note, "The question is about", about.discussions);
     let path = about.place.map(|place| place.path.as_str());
@@ -101,6 +117,8 @@ pub(crate) struct Draft<'a> {
     pub talk: &'a [Said],
     pub home: &'a Home,
     pub discussions: Discussions<'a>,
+    /// The user began it by themselves, with no finding and no question.
+    pub own: bool,
     /// The user's instructions for reviews.
     pub prompt: &'a str,
 }
@@ -136,6 +154,12 @@ pub(crate) fn comment(
         if !finding.text.is_empty() {
             let _ = write!(note, ">\n{}", marked(&finding.text));
         }
+    } else if draft.own {
+        note.push_str(
+            "\nThe user began the comment while reading the diff; it does not come from a finding \
+             of an agent. If they did not say below what it is to say, look for the one thing \
+             there the author should hear most, and check it in the code.\n",
+        );
     } else if !answers {
         note.push_str("\nThe comment is about what the question below brought to light.\n");
     }
@@ -143,6 +167,7 @@ pub(crate) fn comment(
         let what = match draft.finding {
             Some(_) => "The finding",
             None if answers => "The discussion",
+            None if draft.own => "The comment",
             None => "The question",
         };
         let outside = draft.finding.is_some_and(|finding| finding.outside);
@@ -195,8 +220,8 @@ fn comment_form(note: &mut String) {
          an agent: it is the user who speaks. No @mentions.\n\
          - Markdown; code, names and paths in backticks.\n\
          - Do not say what you did not see in the code. You may open any file here to check.\n\
-         Change nothing and send nothing yourself. If there is nothing left to tell the author, \
-         because the finding turned out wrong, say so in a sentence without {OPEN}.\n"
+         Change nothing and send nothing yourself. If there is nothing to tell the author, as when \
+         a finding turned out wrong, say so in a sentence without {OPEN}.\n"
     );
 }
 
@@ -208,6 +233,25 @@ pub(crate) fn rewrite(text: &str) -> String {
          did not ask to change.\n{}\
          Give the whole comment, changed, between {OPEN} and {CLOSE} as before, and nothing else \
          between them.\n",
+        marked(text)
+    )
+}
+
+/// Asks for a comment that says what the user typed.
+pub(crate) fn write_out(text: &str) -> String {
+    format!(
+        "\nThe user typed what they want to say:\n{}That is their thought: put it into words for \
+         the author, and keep its point. Look into the code to say it exactly. Do not put another \
+         thought in its place, nor add other problems you find. If the code shows that it is \
+         wrong, say so in a sentence without {OPEN} and leave the decision to them.\n",
+        marked(text)
+    )
+}
+
+/// What an agent that was told of the user's comment hears once it reads otherwise.
+pub(crate) fn reads_now(text: &str) -> String {
+    format!(
+        "The user's comment to the author, not sent yet, reads as follows now:\n{}",
         marked(text)
     )
 }

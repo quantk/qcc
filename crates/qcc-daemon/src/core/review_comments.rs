@@ -10,15 +10,16 @@
 use std::time::Duration;
 
 use qcc_domain::{
-    AskedFinding, CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
-    CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, Finding, ItemShape,
-    PostedComment, ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId, ThreadQuestion,
-    ThreadReview, ThreadState, TurnStatus, UserInput,
+    AskedFinding, CodePlace, CommentOutcome, CommentProblem, CommentProblemKind, CommentState,
+    CommentSubject, CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, Finding,
+    ItemShape, PostedComment, ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId,
+    ThreadQuestion, ThreadReview, ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
-    Empty, ReviewCommentAbout, ReviewCommentRef, ReviewDraftCommentParams, ReviewEditCommentParams,
+    Empty, ReviewBeginCommentParams, ReviewBeginCommentResult, ReviewCommentAbout,
+    ReviewCommentRef, ReviewDraftCommentParams, ReviewEditCommentParams,
     ReviewRewriteCommentParams, ReviewSendCommentParams, SendMode, ThreadResult,
 };
 
@@ -46,6 +47,37 @@ pub(super) fn invalid(message: impl Into<String>) -> RpcError {
 
 fn not_as_seen() -> RpcError {
     invalid("the comment or the change is not what you saw any more; look at it and send again")
+}
+
+/// `text` as it is kept, if it can be a comment.
+fn kept_text(text: &str) -> Result<&str, RpcError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(invalid("the comment is empty"));
+    }
+    if text.len() > TEXT_MAX_BYTES {
+        return Err(invalid("the comment is too long"));
+    }
+    Ok(text)
+}
+
+fn begun(id: String, subject: CommentSubject) -> ReviewComment {
+    ReviewComment {
+        id,
+        subject,
+        wanted: false,
+        text: String::new(),
+        earlier: Vec::new(),
+        writer: None,
+        writing: None,
+        state: CommentState::Draft,
+        problem: None,
+    }
+}
+
+/// None is ever deleted, so their number names the next one.
+fn next_id(review: &Thread) -> String {
+    format!("c{}", review.review_comments.len() + 1)
 }
 
 fn unwritten(message: impl Into<String>) -> Option<CommentProblem> {
@@ -139,26 +171,22 @@ impl Core {
         let id = &p.thread_id;
         self.check_open(id)?;
         let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
-        let subject = self.comment_subject(id, p.about)?;
-        let known = thread.review_comments.iter().find(|known| match &subject {
-            CommentSubject::Finding { finding } => known.is_about_finding(&finding.id),
-            CommentSubject::Question { thread, .. } => known.is_about_question(thread),
-            // What is said there already does not keep the user from saying more.
-            CommentSubject::Discussion { discussion, .. } => {
-                known.answers_in() == Some(discussion) && known.posted().is_none()
+        let mut comment = match p.about {
+            ReviewCommentAbout::Comment(name) => self.own_comment(id, &name)?.clone(),
+            about => {
+                let subject = self.comment_subject(id, about)?;
+                let known = thread.review_comments.iter().find(|known| match &subject {
+                    CommentSubject::Finding { finding } => known.is_about_finding(&finding.id),
+                    CommentSubject::Question { thread, .. } => known.is_about_question(thread),
+                    // What is said there already does not keep the user from saying more.
+                    CommentSubject::Discussion { discussion, .. } => {
+                        known.answers_in() == Some(discussion) && known.posted().is_none()
+                    }
+                    CommentSubject::Own { .. } => false,
+                });
+                known.cloned().unwrap_or_else(|| begun(next_id(thread), subject))
             }
-        });
-        let mut comment = known.cloned().unwrap_or_else(|| ReviewComment {
-            id: format!("c{}", thread.review_comments.len() + 1),
-            subject: subject.clone(),
-            wanted: false,
-            text: String::new(),
-            earlier: Vec::new(),
-            writer: None,
-            writing: None,
-            state: CommentState::Draft,
-            problem: None,
-        });
+        };
         if !comment.is_draft() {
             return self.thread_result(id);
         }
@@ -168,13 +196,47 @@ impl Core {
             self.review_in_use(id)?;
         }
         let was_wanted = std::mem::replace(&mut comment.wanted, true);
+        let (name, subject) = (comment.id.clone(), comment.subject.clone());
         if !has_text && comment.writing.is_none() {
             self.begin_writing(id, comment, None);
         } else if !was_wanted {
             self.record_comment(id, comment);
         }
-        self.take_up(id, &subject);
+        self.take_up(id, &name, &subject);
         self.thread_result(id)
+    }
+
+    /// The comment, if the user began it by themselves.
+    pub(super) fn own_comment(
+        &self,
+        id: &ThreadId,
+        name: &str,
+    ) -> Result<&ReviewComment, RpcError> {
+        self.known_comment(id, name)
+            .filter(|comment| comment.is_own())
+            .ok_or_else(|| invalid(format!("the review {id} has no comment {name:?} of its own")))
+    }
+
+    pub(super) fn review_begin_comment(
+        &mut self,
+        p: ReviewBeginCommentParams,
+    ) -> Result<ReviewBeginCommentResult, RpcError> {
+        let ReviewBeginCommentParams { thread_id: id, place, text, write } = p;
+        if let Some(problem) = place.as_ref().and_then(CodePlace::problem) {
+            return Err(invalid(problem));
+        }
+        let text = if write && text.trim().is_empty() { "" } else { kept_text(&text)? };
+        let (thread, review) = self.review_in_use(&id)?;
+        let subject = CommentSubject::Own { place, head: review.head.clone() };
+        let name = next_id(thread);
+        let comment =
+            ReviewComment { wanted: true, text: text.to_owned(), ..begun(name.clone(), subject) };
+        if write {
+            self.begin_writing(&id, comment, None);
+        } else {
+            self.record_comment(&id, comment);
+        }
+        Ok(ReviewBeginCommentResult { thread: self.thread_result(&id)?.thread, comment: name })
     }
 
     fn comment_subject(
@@ -188,6 +250,9 @@ impl Core {
                 return Ok(CommentSubject::Finding { finding });
             }
             ReviewCommentAbout::Question(asked) => asked,
+            ReviewCommentAbout::Comment(name) => {
+                return Ok(self.own_comment(id, &name)?.subject.clone());
+            }
             ReviewCommentAbout::Discussion(discussion) => {
                 let kept = self.discussions_of(id);
                 let known = kept.discussion(&discussion);
@@ -213,7 +278,7 @@ impl Core {
     }
 
     /// What is commented on is no longer passed over.
-    fn take_up(&mut self, id: &ThreadId, subject: &CommentSubject) {
+    fn take_up(&mut self, id: &ThreadId, comment: &str, subject: &CommentSubject) {
         match subject {
             CommentSubject::Finding { finding } => {
                 let prereview = self.supervisor.thread(id).and_then(|t| t.prereview.as_ref());
@@ -227,16 +292,29 @@ impl Core {
                 }
             }
             CommentSubject::Question { thread, .. } => {
-                if let Ok(question) = self.question(thread).cloned()
-                    && question.done
-                {
-                    self.record_question(thread, ThreadQuestion { done: false, ..question });
+                self.reopen_question(thread);
+            }
+            CommentSubject::Own { .. } => {
+                let asked = self.questions_of(id).filter(|thread| {
+                    let question = thread.question.as_ref();
+                    question.is_some_and(|q| q.about_comment.as_deref() == Some(comment))
+                });
+                for question in asked.map(|thread| thread.id.clone()).collect::<Vec<_>>() {
+                    self.reopen_question(&question);
                 }
             }
             // Whether it is resolved is the code host's to tell.
             CommentSubject::Discussion { .. } => return,
         }
         self.look_at_code(id);
+    }
+
+    fn reopen_question(&mut self, id: &ThreadId) {
+        if let Ok(question) = self.question(id).cloned()
+            && question.done
+        {
+            self.record_question(id, ThreadQuestion { done: false, ..question });
+        }
     }
 
     /// The user passed over what a draft is about, which takes back the wish to send it.
@@ -252,6 +330,18 @@ impl Core {
         let review = self.supervisor.thread(question).and_then(|thread| thread.parent.clone());
         if let Some(review) = review {
             self.pass_over(&review, |comment| comment.is_about_question(question));
+        }
+    }
+
+    /// The thread the question is in is closed, with the comment the user began it by.
+    pub(super) fn pass_over_asked_of(&mut self, question: &ThreadId) {
+        let thread = self.supervisor.thread(question);
+        let asked = thread.and_then(|thread| {
+            let comment = thread.question.as_ref()?.about_comment.clone()?;
+            Some((thread.parent.clone()?, comment))
+        });
+        if let Some((review, asked)) = asked {
+            self.pass_over(&review, |comment| comment.id == asked);
         }
     }
 
@@ -312,13 +402,7 @@ impl Core {
         let ReviewEditCommentParams { thread_id, comment, text } = p;
         let mut comment =
             self.draft(&ReviewCommentRef { thread_id: thread_id.clone(), comment })?;
-        let text = text.trim();
-        if text.is_empty() {
-            return Err(invalid("the comment is empty"));
-        }
-        if text.len() > TEXT_MAX_BYTES {
-            return Err(invalid("the comment is too long"));
-        }
+        let text = kept_text(&text)?;
         self.call_off_writing(&mut comment);
         comment.rewrite(text.to_owned());
         comment.problem =
@@ -359,9 +443,6 @@ impl Core {
         self.review_in_use(&thread_id)?;
         let asked = comment.writing.take().and_then(|writing| writing.how);
         let how = how.map(|how| how.trim().to_owned()).filter(|how| !how.is_empty()).or(asked);
-        if how.is_none() && !comment.text.is_empty() {
-            return Err(invalid("say how the comment is to change"));
-        }
         comment.wanted = true;
         let writer = comment.writer.clone().filter(|writer| self.check_open(writer).is_ok());
         match (writer, how) {
@@ -438,12 +519,15 @@ impl Core {
                 None => Home::of(place, outside, changes),
             },
             discussions: review_note::Discussions { all: &kept.discussions, own: answers_in },
+            own: comment.is_own(),
             prompt: self.settings.reviews.prompt(),
         };
         let mut note = review_note::comment(review, changes, &draft);
         let how = comment.writing.as_ref().and_then(|writing| writing.how.as_deref());
-        if let Some(how) = how {
-            note.push_str(&review_note::rewrite_of(&comment.text, how));
+        match how {
+            Some(how) => note.push_str(&review_note::rewrite_of(&comment.text, how)),
+            None if comment.text.is_empty() => {}
+            None => note.push_str(&review_note::write_out(&comment.text)),
         }
         let question = ThreadQuestion {
             place: place.cloned(),
@@ -453,6 +537,7 @@ impl Core {
                 outside: finding.outside,
             }),
             discussion: answers_in.map(str::to_owned),
+            about_comment: None,
             comment: Some(comment.id.clone()),
             head: review.head.clone(),
             done: false,
@@ -475,6 +560,7 @@ impl Core {
                 let of_finding = question.finding.as_ref();
                 question.comment.is_none()
                     && (comment.is_about_question(&thread.id)
+                        || question.about_comment.as_ref() == Some(&comment.id)
                         || of_finding.is_some_and(|asked| comment.is_about_finding(&asked.id)))
             })
         };

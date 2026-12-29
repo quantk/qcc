@@ -151,6 +151,7 @@ pub(super) fn discussions(found: wit::ReviewDiscussions) -> ReviewDiscussions {
             .map(discussion)
             .collect(),
         cut: found.cut,
+        comments_blocked: found.comments_blocked.filter(|why| !why.trim().is_empty()),
     }
 }
 

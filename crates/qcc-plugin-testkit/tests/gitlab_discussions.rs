@@ -20,8 +20,12 @@ fn reply(status: u16, value: &Value) -> Answer {
 
 /// What GitLab says of the user through GraphQL.
 fn rights(resolve: bool) -> Answer {
+    rights_to(resolve, true)
+}
+
+fn rights_to(resolve: bool, comment: bool) -> Answer {
     let nodes = json!([{ "resolvable": true, "userPermissions": { "resolveNote": resolve } }]);
-    let request = json!({ "diffHeadSha": "h2", "userPermissions": { "createNote": true },
+    let request = json!({ "diffHeadSha": "h2", "userPermissions": { "createNote": comment },
                           "discussions": { "nodes": nodes } });
     let user = json!({ "username": "me" });
     let project = json!({ "mergeRequest": request });
@@ -120,6 +124,16 @@ fn what_the_user_may_not_do_is_not_offered() {
     };
     assert_eq!(may(&open(false, "api")), (false, true));
     assert_eq!(may(&open(true, "read_api")), (false, false));
+    let blocked = |bench: &Bench| read(bench).unwrap().comments_blocked;
+    assert_eq!(blocked(&open(true, "api")), None);
+    let why = blocked(&open(true, "read_api")).unwrap();
+    assert!(why.contains("needs the api scope"), "{why}");
+    let (locked, _) = bench(|_, path, _| match path {
+        "/api/graphql" => rights_to(false, false),
+        "/api/v4/personal_access_tokens/self" => reply(200, &json!({ "scopes": ["api"] })),
+        _ => reply(200, &json!([])),
+    });
+    assert!(blocked(&locked).unwrap().contains("does not let you comment"));
     // Without GraphQL the server tells when it is asked to.
     let (plain, _) = bench(|_, path, _| match path {
         "/api/graphql" => reply(404, &json!({})),

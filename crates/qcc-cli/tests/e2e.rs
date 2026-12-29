@@ -9135,6 +9135,158 @@ mod reviews {
         daemon.stop();
     }
 
+    fn begin(daemon: &Daemon, review: &str, more: Value) -> Result<Value, String> {
+        let mut params = json!({ "thread_id": review });
+        params.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
+        call(daemon, "review.begin_comment", params)
+    }
+
+    #[test]
+    fn a_comment_the_user_begins_by_themselves_runs_no_agent_and_is_a_thread_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = opened(dir.path());
+        for (nothing, why) in [
+            (json!({ "text": " \n" }), "is empty"),
+            (json!({ "text": "a", "place": { "path": "a", "lines": [] } }), "needs its lines"),
+        ] {
+            let refused = begin(&daemon, &review, nothing).unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+        }
+        let begun = begin(&daemon, &review, json!({ "text": " Twice?\n", "place": place() }));
+        let begun = begun.unwrap();
+        assert_eq!(begun["comment"], "c1");
+        let comment = &begun["thread"]["review_comments"][0];
+        assert_eq!(
+            comment["subject"],
+            json!({ "kind": "own", "place": place(), "head": repositories.head })
+        );
+        assert_eq!((&comment["text"], &comment["wanted"]), (&json!("Twice?"), &json!(true)));
+        assert!(comment["writer"].is_null() && comment["writing"].is_null(), "{comment:#}");
+        let events = daemon.events(&review);
+        let agent = |kind: &&str| kind.starts_with("session/") || kind.starts_with("turn/");
+        assert!(!types(&events).iter().any(agent), "{events:#?}");
+        assert!(gitlab.served.lock().unwrap().comments.is_empty());
+
+        // A question from its card belongs to it, and its agent knows how the draft reads.
+        let about = json!({ "thread_id": review, "text": "/notes", "comment": "c1" });
+        let asked = call(&daemon, "review.ask", about).unwrap();
+        assert_eq!(asked["thread"]["question"]["about_comment"], "c1");
+        let question = asked["thread"]["id"].as_str().unwrap().to_owned();
+        let told = answered(&daemon, &question);
+        for part in ["+ fn deliver() { retry() }", "a draft, not sent yet", "> Twice?\n"] {
+            assert!(told.contains(part), "{part:?} is not in {told}");
+        }
+        let again = || {
+            assert!(daemon.qcc(&["thread", "send", &question, "/notes"]).ok);
+            answered(&daemon, &question)
+        };
+        assert!(!again().contains("Twice?"), "it knows that already");
+        with_comment(&daemon, &review, "edit_comment", json!({ "text": "Three times?" })).unwrap();
+        let told = again();
+        assert!(told.contains("reads as follows now:\n> Three times?"), "{told}");
+        assert!(!again().contains("Three times?"));
+
+        // Skipped, the thread is closed with its draft; the wish to send it opens it again.
+        let skip = json!({ "thread_id": question, "done": true });
+        call(&daemon, "review.set_question_done", skip).unwrap();
+        assert_eq!(daemon.thread(&review)["review_comments"][0]["wanted"], false);
+        discussions_when(&daemon, &review, "closed", |kept| {
+            kept["closed"]["comment:c1"]["stood"] == true
+        });
+        daemon.stop();
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let about = json!({ "thread_id": review, "about": { "comment": "c1" } });
+        let back = call(&daemon, "review.draft_comment", about).unwrap();
+        let comment = &back["thread"]["review_comments"][0];
+        assert_eq!((&comment["text"], &comment["wanted"]), (&json!("Three times?"), &json!(true)));
+        assert!(daemon.thread(&question)["question"]["done"].is_null());
+        // The conversation can go and leave the draft.
+        call(&daemon, "review.delete_question", json!({ "thread_id": question })).unwrap();
+        assert_eq!(daemon.thread(&review)["review_comments"][0]["wanted"], true);
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_of_the_user_is_sent_and_the_answer_comes_to_its_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = opened(dir.path());
+        begin(&daemon, &review, json!({ "text": "Twice?", "place": place() })).unwrap();
+        let about = json!({ "thread_id": review, "text": "/notes", "comment": "c1" });
+        let asked = call(&daemon, "review.ask", about.clone()).unwrap();
+        let question = asked["thread"]["id"].as_str().unwrap().to_owned();
+        answered(&daemon, &question);
+        send(&daemon, &review, &repositories.head, "Twice?").unwrap();
+        let sent = state_becomes(&daemon, &review, "sent");
+        let discussion = sent["state"]["posted"]["discussion"].as_str().unwrap().to_owned();
+        discussions_when(&daemon, &review, "read", |kept| kept["discussions"].is_array());
+        gitlab.served.lock().unwrap().say(Some(&discussion), "alice", "No, once.");
+        discussions(&daemon, &review, true);
+        assert!(daemon.qcc(&["thread", "send", &question, "/notes"]).ok);
+        let told = answered(&daemon, &question);
+        assert!(told.contains("> No, once."), "{told}");
+        // So does one that is begun only now.
+        let asked = call(&daemon, "review.ask", about).unwrap();
+        let told = answered(&daemon, asked["thread"]["id"].as_str().unwrap());
+        assert!(
+            told.contains("is about this discussion") && told.contains("> No, once."),
+            "{told}"
+        );
+        daemon.stop();
+    }
+
+    #[test]
+    fn an_agent_writes_out_what_the_user_typed_and_loses_nothing_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let answers = ["<comment>Why is it retried twice?</comment>"];
+        let (daemon, _, _, review) = commented(dir.path(), &answers);
+        let told_to = |writer: &Value| {
+            let events = daemon.events(writer.as_str().unwrap());
+            let sent = events.into_iter().find(|event| event["type"] == "input/submitted");
+            sent.unwrap()["notes"].to_string()
+        };
+        let typed = json!({ "text": "twice??", "place": place(), "write": true });
+        begin(&daemon, &review, typed).unwrap();
+        let comment = written(&daemon, &review);
+        assert_eq!(comment["text"], "Why is it retried twice?");
+        assert_eq!(comment["earlier"], json!(["twice??"]));
+        let told = told_to(&comment["writer"]);
+        for part in ["> twice??", "keep its point", "+ fn deliver() { retry() }"] {
+            assert!(told.contains(part), "{part:?} is not in {told}");
+        }
+
+        // Nothing is typed about the whole change, and the agent has nothing to say.
+        set_prompt(&daemon, "/say no");
+        begin(&daemon, &review, json!({ "write": true })).unwrap();
+        let thread = comments_when(&daemon, &review, "written", |comments| {
+            comments[1]["writing"].is_null() || !comments[1]["problem"].is_null()
+        });
+        let told = told_to(&thread["review_comments"][1]["writer"]);
+        assert!(told.contains("the one thing") && !told.contains("The user typed"), "{told}");
+        daemon.stop();
+    }
+
+    #[test]
+    fn what_the_user_typed_stays_when_the_agent_does_not_write_or_is_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _, _, review) = opened(dir.path());
+        // Echo says the message back, and there is no comment in it.
+        let typed = json!({ "text": "twice??", "place": place(), "write": true });
+        begin(&daemon, &review, typed.clone()).unwrap();
+        let comment = comment_when(&daemon, &review, "a problem", |c| !c["problem"].is_null());
+        assert_eq!((&comment["text"], &comment["wanted"]), (&json!("twice??"), &json!(true)));
+        with_comment(&daemon, &review, "rewrite_comment", json!({})).unwrap();
+        with_comment(&daemon, &review, "stop_comment", json!({})).unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!((&comment["text"], &comment["wanted"]), (&json!("twice??"), &json!(true)));
+        assert!(comment["writing"].is_null() && comment["problem"].is_null(), "{comment:#}");
+        // Without a word of the user there was only the wish.
+        begin(&daemon, &review, json!({ "write": true })).unwrap();
+        call(&daemon, "review.stop_comment", json!({ "thread_id": review, "comment": "c2" }))
+            .unwrap();
+        assert_eq!(daemon.thread(&review)["review_comments"][1]["wanted"], false);
+        daemon.stop();
+    }
+
     #[test]
     fn a_comment_the_agent_does_not_write_says_why_and_the_users_edit_beats_its_next_one() {
         let dir = tempfile::tempdir().unwrap();

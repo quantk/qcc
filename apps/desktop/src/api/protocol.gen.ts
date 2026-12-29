@@ -754,7 +754,13 @@ export type CommentSubject = { kind: "finding"; finding: Finding } |
 /**  An answer in a discussion on the code host. */
 { kind: "discussion"; 
 /**  `ReviewDiscussion::id`. */
-discussion: string; place?: CodePlace | null };
+discussion: string; place?: CodePlace | null } | 
+/**  What the user has to say by themselves, prompted by nothing said before. */
+{ kind: "own"; 
+/**  Absent: the change as a whole. */
+place?: CodePlace | null; 
+/**  The commit the lines of `place` are numbered in. */
+head: string };
 
 /**  Where in the change a comment stands. */
 export type CommentTarget = { kind: "lines"; 
@@ -770,7 +776,10 @@ old_path?: string | null; first: DiffLine; last: DiffLine } | { kind: "file"; pa
 export type CommentWriting = {
 	/**  Milliseconds since the Unix epoch. */
 	since: number,
-	/**  How the user wants the text changed. Absent: it is the first one. */
+	/**
+	 *  How the user wants the text changed. Absent: it is the first one, written out from
+	 *  the words of the user if they typed some.
+	 */
 	how?: string | null,
 };
 
@@ -1507,12 +1516,14 @@ export type KeptDiscussions = {
 	/**  The latest commit of the change then. */
 	head?: string | null,
 	cut?: boolean,
+	/**  Why the code host takes no comments on the change from the user, in a sentence. */
+	comments_blocked?: string | null,
 	/**  `ReviewSummary::discussed` of the list they were last read along with. */
 	discussed?: string | null,
 	discussions?: KeptDiscussion[],
 	/**
 	 *  Closed threads, by what they are about: `finding:1-2`, `question:thr_…`,
-	 *  `discussion:…`. One closed before qcc kept this is not here.
+	 *  `discussion:…`, `comment:c1`. One closed before qcc kept this is not here.
 	 */
 	closed?: { [key in string]: ClosedThread },
 	/**  The threads the user looked at, by what they are about. */
@@ -2517,6 +2528,32 @@ export type ReviewAskParams = {
 	 *  told what was said there.
 	 */
 	discussion?: string | null,
+	/**
+	 *  The comment the user began by themselves it is about, by `ReviewComment::id`: the agent
+	 *  is told its lines and how it reads.
+	 */
+	comment?: string | null,
+};
+
+export type ReviewBeginCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  Absent: about the whole change. */
+	place?: CodePlace | null,
+	/**  Markdown, in the words of the user. May be empty only if the agent is to write it. */
+	text?: string,
+	/**
+	 *  Have the agent write it: from `text`, which is what the user wants said, or without one
+	 *  from the code. The words of the user stay whatever comes of that.
+	 */
+	write?: boolean,
+};
+
+export type ReviewBeginCommentResult = {
+	/**  The review's thread. */
+	thread: Thread,
+	/**  `ReviewComment::id` of the one begun. */
+	comment: string,
 };
 
 export type ReviewBegunResult = {
@@ -2600,11 +2637,13 @@ export type ReviewComment = {
 
 export type ReviewCommentAbout = 
 /**  By `Finding::id`. */
-({ finding: string }) & { discussion?: never; question?: never } | 
+({ finding: string }) & { comment?: never; discussion?: never; question?: never } | 
 /**  The question's thread. */
-({ question: ThreadId }) & { discussion?: never; finding?: never } | 
+({ question: ThreadId }) & { comment?: never; discussion?: never; finding?: never } | 
 /**  By `ReviewDiscussion::id`. */
-({ discussion: string }) & { finding?: never; question?: never };
+({ discussion: string }) & { comment?: never; finding?: never; question?: never } | 
+/**  One the user began by themselves (`review.begin_comment`), by `ReviewComment::id`. */
+({ comment: string }) & { discussion?: never; finding?: never; question?: never };
 
 /**  A comment of a review, by `ReviewComment::id`. */
 export type ReviewCommentRef = {
@@ -2795,7 +2834,10 @@ export type ReviewRewriteCommentParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
 	comment: string,
-	/**  What the user wants changed, in their words. Absent: what was asked for last. */
+	/**
+	 *  What the user wants changed, in their words. Absent: what was asked for last, or else
+	 *  to write the comment out from the text it has.
+	 */
 	how?: string | null,
 };
 
@@ -4248,6 +4290,11 @@ export type ThreadQuestion = {
 	 */
 	discussion?: string | null,
 	/**
+	 *  Asked of this comment the user began by themselves ([`crate::ReviewComment::id`]). The
+	 *  answer belongs to it.
+	 */
+	about_comment?: string | null,
+	/**
 	 *  Its agent writes this comment of the review ([`crate::ReviewComment::id`]) rather
 	 *  than answers the user.
 	 */
@@ -5106,6 +5153,7 @@ export type Methods = {
 	"review.set_question_done": { params: ReviewSetQuestionDoneParams; result: ThreadResult },
 	"review.delete_question": { params: ReviewDeleteQuestionParams; result: ThreadResult },
 	"review.draft_comment": { params: ReviewDraftCommentParams; result: ThreadResult },
+	"review.begin_comment": { params: ReviewBeginCommentParams; result: ReviewBeginCommentResult },
 	"review.put_comment_aside": { params: ReviewCommentRef; result: ThreadResult },
 	"review.rewrite_comment": { params: ReviewRewriteCommentParams; result: ThreadResult },
 	"review.stop_comment": { params: ReviewCommentRef; result: ThreadResult },

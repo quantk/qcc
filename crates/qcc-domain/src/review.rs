@@ -410,6 +410,10 @@ pub struct ThreadQuestion {
     /// belongs to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discussion: Option<String>,
+    /// Asked of this comment the user began by themselves ([`crate::ReviewComment::id`]). The
+    /// answer belongs to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about_comment: Option<String>,
     /// Its agent writes this comment of the review ([`crate::ReviewComment::id`]) rather
     /// than answers the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]

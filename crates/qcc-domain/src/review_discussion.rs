@@ -18,6 +18,8 @@ pub struct ReviewDiscussions {
     pub discussions: Vec<ReviewDiscussion>,
     /// There are more than were read.
     pub cut: bool,
+    /// Why the user cannot comment on the change, if the code host tells that they cannot.
+    pub comments_blocked: Option<String>,
 }
 
 /// Something said about the change, and the answers to it.
@@ -89,13 +91,16 @@ pub struct KeptDiscussions {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// Why the code host takes no comments on the change from the user, in a sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comments_blocked: Option<String>,
     /// `ReviewSummary::discussed` of the list they were last read along with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discussed: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub discussions: Vec<KeptDiscussion>,
     /// Closed threads, by what they are about: `finding:1-2`, `question:thr_…`,
-    /// `discussion:…`. One closed before qcc kept this is not here.
+    /// `discussion:…`, `comment:c1`. One closed before qcc kept this is not here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub closed: BTreeMap<String, ClosedThread>,
     /// The threads the user looked at, by what they are about.

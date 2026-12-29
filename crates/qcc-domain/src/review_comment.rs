@@ -57,13 +57,22 @@ pub enum CommentSubject {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         place: Option<CodePlace>,
     },
+    /// What the user has to say by themselves, prompted by nothing said before.
+    Own {
+        /// Absent: the change as a whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<CodePlace>,
+        /// The commit the lines of `place` are numbered in.
+        head: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct CommentWriting {
     /// Milliseconds since the Unix epoch.
     pub since: u64,
-    /// How the user wants the text changed. Absent: it is the first one.
+    /// How the user wants the text changed. Absent: it is the first one, written out from
+    /// the words of the user if they typed some.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
 }
@@ -222,12 +231,19 @@ impl ReviewComment {
     pub fn finding(&self) -> Option<&Finding> {
         match &self.subject {
             CommentSubject::Finding { finding } => Some(finding),
-            CommentSubject::Question { .. } | CommentSubject::Discussion { .. } => None,
+            CommentSubject::Question { .. }
+            | CommentSubject::Discussion { .. }
+            | CommentSubject::Own { .. } => None,
         }
     }
 
     pub fn is_about_question(&self, id: &ThreadId) -> bool {
         matches!(&self.subject, CommentSubject::Question { thread, .. } if thread == id)
+    }
+
+    /// The user began it by themselves, so it is a thread of its own.
+    pub fn is_own(&self) -> bool {
+        matches!(self.subject, CommentSubject::Own { .. })
     }
 
     /// The discussion it is an answer in.
@@ -249,9 +265,9 @@ impl ReviewComment {
     pub fn place(&self) -> Option<&CodePlace> {
         match &self.subject {
             CommentSubject::Finding { finding } => finding.place.as_ref(),
-            CommentSubject::Question { place, .. } | CommentSubject::Discussion { place, .. } => {
-                place.as_ref()
-            }
+            CommentSubject::Question { place, .. }
+            | CommentSubject::Discussion { place, .. }
+            | CommentSubject::Own { place, .. } => place.as_ref(),
         }
     }
 

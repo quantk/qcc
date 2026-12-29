@@ -4,7 +4,7 @@
 use qcc_domain::{
     ApprovalOutcome, BegunComment, CodePlace, CommentTarget, KeptDiscussions, ProviderId,
     ReviewApproval, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState, ReviewSummary,
-    Severity, ThreadId,
+    Severity, Thread, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -241,6 +241,10 @@ pub struct ReviewAskParams {
     /// told what was said there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discussion: Option<String>,
+    /// The comment the user began by themselves it is about, by `ReviewComment::id`: the agent
+    /// is told its lines and how it reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 method!(
@@ -296,6 +300,8 @@ pub enum ReviewCommentAbout {
     Question(ThreadId),
     /// By `ReviewDiscussion::id`.
     Discussion(String),
+    /// One the user began by themselves (`review.begin_comment`), by `ReviewComment::id`.
+    Comment(String),
 }
 
 impl ReviewCommentAbout {
@@ -305,8 +311,40 @@ impl ReviewCommentAbout {
             Self::Finding(id) => format!("finding:{id}"),
             Self::Question(id) => format!("question:{id}"),
             Self::Discussion(id) => format!("discussion:{id}"),
+            Self::Comment(id) => format!("comment:{id}"),
         }
     }
+}
+
+method!(
+    /// Say something to the author of the change that nothing said before prompted: about
+    /// these lines, or about all of it. It is a draft like any other (`Thread::review_comments`)
+    /// and a thread of its own. No agent runs unless `write` says so. Nothing is sent.
+    ReviewBeginComment, "review.begin_comment", ReviewBeginCommentParams => ReviewBeginCommentResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewBeginCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// Absent: about the whole change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<CodePlace>,
+    /// Markdown, in the words of the user. May be empty only if the agent is to write it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// Have the agent write it: from `text`, which is what the user wants said, or without one
+    /// from the code. The words of the user stay whatever comes of that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewBeginCommentResult {
+    /// The review's thread.
+    pub thread: Thread,
+    /// `ReviewComment::id` of the one begun.
+    pub comment: String,
 }
 
 /// A comment of a review, by `ReviewComment::id`.
@@ -333,7 +371,8 @@ pub struct ReviewRewriteCommentParams {
     /// The review's thread.
     pub thread_id: ThreadId,
     pub comment: String,
-    /// What the user wants changed, in their words. Absent: what was asked for last.
+    /// What the user wants changed, in their words. Absent: what was asked for last, or else
+    /// to write the comment out from the text it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
 }

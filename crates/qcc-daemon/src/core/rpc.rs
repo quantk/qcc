@@ -11,27 +11,27 @@ use qcc_protocol::methods::{
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe,
-    ReviewApprovalGet, ReviewApprove, ReviewAsk, ReviewBegun, ReviewCheckComment, ReviewCleanup,
-    ReviewClones, ReviewDeleteQuestion, ReviewDiscussionsGet, ReviewDraftComment,
-    ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList, ReviewPrereview,
-    ReviewPutCommentAside, ReviewResolve, ReviewRestoreComment, ReviewRewriteComment, ReviewSee,
-    ReviewSendComment, ReviewSetFindingDismissed, ReviewSetFindingsHidden, ReviewSetQuestionDone,
-    ReviewSetViewed, ReviewStart, ReviewStopClone, ReviewStopComment, ReviewSubmit,
-    ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete,
-    SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet,
-    SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges,
-    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
-    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
-    ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
-    ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
-    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
-    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns,
-    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
-    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
-    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
-    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose,
-    VoiceFinish, VoiceInstall, VoiceOpen, VoiceStatus, VoiceStopInstall, VoiceTranscribe,
-    VoiceUninstall,
+    ReviewApprovalGet, ReviewApprove, ReviewAsk, ReviewBeginComment, ReviewBegun,
+    ReviewCheckComment, ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewDiscussionsGet,
+    ReviewDraftComment, ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList,
+    ReviewPrereview, ReviewPutCommentAside, ReviewResolve, ReviewRestoreComment,
+    ReviewRewriteComment, ReviewSee, ReviewSendComment, ReviewSetFindingDismissed,
+    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopClone,
+    ReviewStopComment, ReviewSubmit, ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt,
+    SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet,
+    SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
+    ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
+    ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
+    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
+    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
+    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
+    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
+    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
+    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
+    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
+    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen,
+    VoiceStatus, VoiceStopInstall, VoiceTranscribe, VoiceUninstall,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -528,6 +528,11 @@ impl Core {
             ReviewDraftComment::NAME => {
                 let result =
                     params::<ReviewDraftComment>(raw).and_then(|p| self.review_draft_comment(p));
+                responder.reply(result);
+            }
+            ReviewBeginComment::NAME => {
+                let result =
+                    params::<ReviewBeginComment>(raw).and_then(|p| self.review_begin_comment(p));
                 responder.reply(result);
             }
             ReviewStopComment::NAME => {

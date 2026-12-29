@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.31.0;
+package qcc:plugin@0.32.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1713,6 +1713,9 @@ interface types {
     discussions: list<review-discussion>,
     /// There are more than were read.
     cut: bool,
+    /// Why the user cannot comment on the change, in a sentence, such as that the token only
+    /// reads. Absent when they can, and when the server does not tell.
+    comments-blocked: option<string>,
   }
 
   /// Something said about the change, and the answers to it.

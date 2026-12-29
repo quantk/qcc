@@ -121,6 +121,7 @@ fn merged(before: &KeptDiscussions, read: ReviewDiscussions, now: u64) -> KeptDi
         problem: None,
         head: read.head,
         cut: read.cut,
+        comments_blocked: read.comments_blocked,
         discussed: before.discussed.clone(),
         discussions,
         closed: before.closed.clone(),
@@ -389,14 +390,14 @@ impl Core {
         });
     }
 
-    /// The discussion that is one thread with a finding or a question of the review.
+    /// The discussion that is one thread with what these comments of the review are about.
     pub(super) fn discussion_about(
         &self,
         review: &Thread,
-        is_about: impl Fn(&CommentSubject) -> bool,
+        is_about: impl Fn(&ReviewComment) -> bool,
         finding: Option<&Finding>,
     ) -> Option<String> {
-        let mut sent = review.review_comments.iter().filter(|comment| is_about(&comment.subject));
+        let mut sent = review.review_comments.iter().filter(|comment| is_about(comment));
         sent.find_map(|comment| comment.posted()?.discussion.clone())
             .or_else(|| finding?.discussion.clone())
     }
@@ -409,11 +410,12 @@ impl Core {
     ) -> Option<String> {
         let finding = question.finding.as_ref();
         let known = finding.and_then(|asked| self.finding(&review.id, &asked.id).ok());
-        let is_about = |subject: &CommentSubject| match subject {
+        let is_about = |comment: &ReviewComment| match &comment.subject {
             CommentSubject::Finding { finding: of } => {
                 finding.is_some_and(|asked| asked.id == of.id)
             }
             CommentSubject::Question { thread, .. } => thread == id,
+            CommentSubject::Own { .. } => question.about_comment.as_ref() == Some(&comment.id),
             CommentSubject::Discussion { .. } => false,
         };
         question.discussion.clone().or_else(|| self.discussion_about(review, is_about, known))
@@ -497,8 +499,12 @@ impl Core {
         });
         let questions = self.questions_of(&thread.id).filter_map(|asked| {
             let question = asked.question.as_ref()?;
+            let key = match &question.about_comment {
+                Some(comment) => format!("comment:{comment}"),
+                None => format!("question:{}", asked.id),
+            };
             (question.done && question.comment.is_none()).then(|| Closed {
-                key: format!("question:{}", asked.id),
+                key,
                 at: None,
                 place: question.place.clone(),
                 of: None,
@@ -670,7 +676,7 @@ mod tests {
     }
 
     fn read(discussions: Vec<ReviewDiscussion>) -> ReviewDiscussions {
-        ReviewDiscussions { head: Some("abc".into()), discussions, cut: false }
+        ReviewDiscussions { head: Some("abc".into()), discussions, ..ReviewDiscussions::default() }
     }
 
     #[test]

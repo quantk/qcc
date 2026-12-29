@@ -245,6 +245,18 @@ impl Reading {
     fn done(self, place: &Place, cut: bool) -> Next {
         let Rights { me, head, resolve, reply } = self.rights;
         let writes = self.writes != Some(false);
+        let comments_blocked = if !writes {
+            let host = &place.instance.host;
+            Some(format!("The token for {host} only reads: commenting needs the api scope"))
+        } else if reply == Some(false) {
+            Some(
+                "GitLab does not let you comment on this merge request: its discussion may be \
+                 locked, or your role in the project too low"
+                    .into(),
+            )
+        } else {
+            None
+        };
         let may = May {
             resolve: writes && resolve != Some(false),
             reply: writes && reply != Some(false),
@@ -252,7 +264,8 @@ impl Reading {
         let (me, web_url) = (me.unwrap_or_default(), web_url(place));
         let read = |discussion: RawDiscussion| discussion.read(&web_url, &me, may);
         let discussions = self.found.into_iter().filter_map(read).collect();
-        Next::done(Outcome::ReviewDiscussions(ReviewDiscussions { head, discussions, cut }))
+        let read = ReviewDiscussions { head, discussions, cut, comments_blocked };
+        Next::done(Outcome::ReviewDiscussions(read))
     }
 }
 

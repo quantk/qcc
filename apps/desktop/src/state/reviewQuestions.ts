@@ -42,7 +42,7 @@ export const questionLabel: Record<QuestionState, string> = {
   failed: "Failed",
   stopped: "Stopped",
   answered: "Answered",
-  done: "Got it",
+  done: "Skipped",
 };
 
 export const questionTone: Record<QuestionState, StatusTone> = {

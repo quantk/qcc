@@ -1,17 +1,22 @@
 // A question and its answer, where the lines it is about are. One about a finding stands in the
 // card of that finding (`findings.tsx`), and here once the pre-review no longer has it.
 
+import type { RefObject } from "react";
+
 import type { AskedFinding, CodePlace, Thread } from "../../api/protocol.gen";
-import { talkKey } from "../../state/askDrafts";
-import { linesLabel } from "../../state/codePlace";
-import { talkState } from "../../state/findingTalks";
+import { talkKey, updateTalkDraft } from "../../state/askDrafts";
+import { linesLabel, placeName } from "../../state/codePlace";
+import { skipMark, talkState } from "../../state/findingTalks";
 import { plainTitle } from "../../state/prereview";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { threadTitle } from "../../state/selectors";
 import { NoteCard, NoteHead } from "../changes/review";
+import { CardMenu, SkipButton } from "./cardActions";
 import { useReadOnly } from "./readOnly";
-import { Conversation, FoldButton, StateBadge, TalkActions, TalkField } from "./talk";
+import { Conversation, FoldButton, StateBadge, StopTalk, TalkField } from "./talk";
+import { useCard } from "./useCard";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export function QuestionCard(props: {
   review: Thread;
@@ -21,38 +26,47 @@ export function QuestionCard(props: {
   gone?: AskedFinding;
   standing: Standing;
   goneTo: string | null;
-  /** One the user is done with is folded until it is opened. */
+  /** The card to take the keys when it is gone to. */
+  focusing?: RefObject<string | null>;
   opened: boolean;
+  /** It was answered while it is folded. */
+  news?: boolean;
   open: (opened: boolean) => void;
+  skip: (skipped: boolean) => void;
   /** What is unfolded in it, which outlives its row scrolling away. */
   memory: Map<string, unknown>;
 }) {
-  const { review, questions, gone, standing, goneTo, opened, open, memory } = props;
+  const { review, questions, gone, standing, goneTo, focusing, opened, news, open, skip, memory } = props;
   const readOnly = useReadOnly();
   const first = questions[0]!;
   const latest = questions.at(-1)!;
-  const state = talkState(questions)!;
-  const done = state === "done";
-  const folded = done && !opened;
+  const mark = skipMark(questions);
   const place = first.question?.place;
-  // Under its file, or its lines, the numbers are enough.
+  // Under its file the numbers are enough.
   const lines = place && linesLabel(standing.at === "lines" ? standing.lines : place.lines);
-  const where = place && standing.at === "lead" ? `${place.path}:${lines}` : lines;
+  const where = place && (standing.at === "lead" ? `${place.path}:${lines}` : `${place.lines.length > 1 ? "Lines" : "Line"} ${lines}`);
   const asked = first.question?.head;
   const shown = review.review?.head;
   const here = questions.some(({ id }) => id === goneTo);
+  const title = gone ? plainTitle(gone) : threadTitle(first);
+  const fieldKey = talkKey(review.id, gone?.id ?? first.id);
+  const ask = () => {
+    open(true);
+    updateTalkDraft(fieldKey, { focus: true });
+  };
+  const { card, onKeyDown } = useCard({ id: first.id, here, focusing, mark, skip, ask });
   return (
-    <NoteCard id={first.id} settled={folded} flashed={here}>
-      <NoteHead>
-        {done && <FoldButton opened={opened} open={open} what="the answer" />}
-        <StateBadge state={state} />
+    <NoteCard ref={card} id={first.id} settled={!opened && mark.skipped} flashed={here} onKeyDown={readOnly ? undefined : onKeyDown}>
+      <NoteHead sticks={opened}>
+        <FoldButton opened={opened} open={open} what="the answer" />
         {isOutdated(standing) && (
           <Badge variant="outline" title="The change moved on since this was asked: these lines are no longer in it">
             Outdated
           </Badge>
         )}
+        {!place && !gone && opened && <span className="min-w-0 truncate">{placeName(null)}</span>}
         {where && (
-          <span className="min-w-0 truncate font-mono" title={where}>
+          <span className={cn("min-w-0 truncate", standing.at === "lead" && "font-mono")} title={where}>
             {where}
           </span>
         )}
@@ -62,12 +76,25 @@ export function QuestionCard(props: {
             at <code>{asked.slice(0, 8)}</code>
           </span>
         )}
-        {folded && <span className="min-w-0 truncate text-foreground">{gone ? plainTitle(gone) : threadTitle(first)}</span>}
-        <span className="flex-1" />
-        <TalkActions questions={questions} onDone={() => open(false)} />
+        {opened ? (
+          <span className="flex-1" />
+        ) : (
+          <button
+            type="button"
+            className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-foreground"
+            title={title}
+            onClick={() => open(true)}
+          >
+            {title}
+          </button>
+        )}
+        <StateBadge state={talkState(questions)} news={news} short />
+        {opened && <StopTalk questions={questions} />}
+        <SkipButton mark={mark} skip={skip} keyed named={opened} />
+        <CardMenu questions={questions} />
       </NoteHead>
-      {!folded && (
-        <>
+      {opened && (
+        <div className="flex min-w-0 flex-col gap-1 pt-1.5">
           {gone && (
             <p className="text-compact text-muted-foreground wrap-anywhere">
               About a finding the pre-review no longer has: <span className="text-foreground">{plainTitle(gone)}</span>
@@ -75,8 +102,8 @@ export function QuestionCard(props: {
           )}
           {place && standing.at !== "lines" && <Quote place={place} />}
           <Conversation review={review} questions={questions} goneTo={here && questions.length > 1 ? goneTo : null} memory={memory} />
-          {!readOnly && <TalkField review={review} fieldKey={talkKey(review.id, gone?.id ?? first.id)} latest={latest} />}
-        </>
+          {!readOnly && <TalkField review={review} fieldKey={fieldKey} latest={latest} />}
+        </div>
       )}
     </NoteCard>
   );

@@ -1,7 +1,7 @@
 // Which findings of a pre-review are shown, by how serious they are. Kept with the review.
 
 import type { Finding, Severity, ThreadPrereview } from "../api/protocol.gen";
-import { openFindings, severities } from "./prereview";
+import { severities } from "./prereview";
 
 export type FindingFilter = {
   /** None is shown; `off` waits to be gone back to. */
@@ -21,9 +21,9 @@ export const passes = ({ hidden, off }: FindingFilter, { severity }: Pick<Findin
 
 export type Level = { severity: Severity; count: number; shown: boolean };
 
-/** The levels there are findings of that the user did not put aside, the most serious first. */
+/** The levels there are findings of, skipped ones too, which stay in the code. The most serious first. */
 export function levelsOf(prereview: ThreadPrereview | null | undefined): Level[] {
-  const findings = openFindings(prereview);
+  const findings = prereview?.report?.findings ?? [];
   const filter = filterOf(prereview);
   return severities.flatMap((severity) => {
     const count = findings.filter((finding) => finding.severity === severity).length;

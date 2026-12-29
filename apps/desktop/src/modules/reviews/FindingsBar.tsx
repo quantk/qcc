@@ -6,7 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import type { Thread } from "../../api/protocol.gen";
 import { type Level, levelsOf, noneShown, withAll, withLevel } from "../../state/findingFilter";
 import { type DiffView, type FindingStop, type Gone, positionIn } from "../../state/findingNav";
-import { openFindings, severityLabel } from "../../state/prereview";
+import { severityLabel } from "../../state/prereview";
 import { store } from "../../state/store";
 import { plural } from "../../util/format";
 import { type Direction, STEP_KEYS, StepButton, useStepKeys } from "../changes/stepKeys";
@@ -70,6 +70,7 @@ function LevelToggle({ thread, level }: { thread: Thread; level: Level }) {
 export function FindingsBar(props: {
   thread: Thread;
   stops: readonly FindingStop[];
+  isSkipped: (id: string) => boolean;
   elsewhere: number;
   gone: Gone | null;
   isOpen: (id: string) => boolean;
@@ -78,7 +79,7 @@ export function FindingsBar(props: {
   go: (stop: FindingStop, focus: boolean) => void;
   openPrereview: () => void;
 }): ReactNode {
-  const { thread, stops, elsewhere, gone, isOpen, view, go, openPrereview } = props;
+  const { thread, stops, isSkipped, elsewhere, gone, isOpen, view, go, openPrereview } = props;
   const bar = useRef<HTMLDivElement>(null);
   const position = useRef(() => positionIn(stops, view, gone, isOpen));
   position.current = () => positionIn(stops, view, gone, isOpen);
@@ -91,7 +92,7 @@ export function FindingsBar(props: {
     },
     [stops, go],
   );
-  const shown = openFindings(thread.prereview).length > 0;
+  const shown = (thread.prereview?.report?.findings?.length ?? 0) > 0;
   useStepKeys(bar, shown, step);
   const steps = shown && stops.length > 0;
   useEffect(() => {
@@ -103,6 +104,7 @@ export function FindingsBar(props: {
   }, [steps, step]);
 
   if (!shown) return null;
+  const left = stops.filter(({ finding }) => !isSkipped(finding.id)).length;
   const place = current >= 0 ? `${current + 1} of ${stops.length}` : plural(stops.length, "finding");
   return (
     <div ref={bar} role="toolbar" aria-label="Findings" className="flex flex-none items-center gap-2 border-b bg-muted px-3 py-1.5 text-compact">
@@ -123,6 +125,12 @@ export function FindingsBar(props: {
         )}
         <span className="flex-none tabular-nums" aria-live="polite">
           {stops.length > 0 ? place : "None in the code"}
+          {left < stops.length && (
+            <span className="text-muted-foreground" title="Skipped ones are counted, and passed folded">
+              {" · "}
+              {left > 0 ? `${left} left` : "all skipped"}
+            </span>
+          )}
         </span>
       </span>
       <span className="flex flex-none items-center">

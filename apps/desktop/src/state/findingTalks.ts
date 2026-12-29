@@ -37,23 +37,54 @@ export function pressingQuestion(questions: readonly Thread[]): Thread | undefin
 /** The agent is at it, or goes on by itself or once the user answers: nothing to be done with yet. */
 export const isLive = (state: QuestionState | null): boolean => state === "working" || state === "waiting" || state === "limited";
 
-/** Of these, the ones that the user can be done with. */
-export function settledQuestions(questions: readonly Thread[]): Thread[] {
-  return questions.filter((question) => !question.question?.done && !isLive(questionState(question)));
+/** The questions to change for all of these to be closed, or open again. An agent at work is let finish. */
+export function toClose(questions: readonly Thread[], done: boolean): Thread[] {
+  return questions.filter((question) => (question.question?.done ?? false) !== done && !(done && isLive(questionState(question))));
 }
 
-/** Folded, a card says how it stands in its head; nobody looks for an answer in a line. */
+/** That the user has nothing to tell the author about a finding, or about what they asked. */
+export type SkipMark = {
+  skipped: boolean;
+  /** Why it cannot be skipped now. */
+  blocked?: string;
+};
+
+const NOT_YET: Partial<Record<QuestionState, string>> = {
+  working: "The agent is still answering: skip it after that",
+  waiting: "The agent waits for your answer: answer or stop it first",
+  limited: "The agent goes on when the usage limit resets: skip it after that",
+};
+
+/** `skipped`: of a finding, which has that by itself; a question alone is skipped once it is closed. */
+export function skipMark(questions: readonly Thread[], skipped = talkState(questions) === "done"): SkipMark {
+  const state = talkState(questions);
+  return { skipped, blocked: skipped || state === null ? undefined : NOT_YET[state] };
+}
+
+/** Whether a card is unfolded before the user folds or unfolds it: nobody looks for an answer in a line. */
 export function opensByItself(state: QuestionState | null): boolean {
   return state !== null && state !== "done";
+}
+
+/** What the user folded or unfolded, with the last answer there was then. */
+export type Fold = { opened: boolean; answeredAt: number };
+
+export function foldOf(questions: readonly Thread[], opened: boolean): Fold {
+  return { opened, answeredAt: Math.max(0, ...questions.map((question) => question.last_turn_at ?? 0)) };
+}
+
+/** The answer came to a card that is folded, so nobody has read it. */
+export function hasNews(questions: readonly Thread[], fold: Fold | undefined): boolean {
+  return fold !== undefined && !fold.opened && talkState(questions) === "answered" && foldOf(questions, false).answeredAt > fold.answeredAt;
 }
 
 /** Whether the finding is shown where it belongs. `peeked`: it was gone to, whatever else holds. */
 export function isShown(prereview: ThreadPrereview | null | undefined, finding: Finding, talks: Talks, peeked: string | null): boolean {
   if (finding.id === peeked) return true;
+  if (passes(filterOf(prereview), finding)) return true;
+  // What was asked about is not lost with its level; what was skipped goes with it.
   const state = talkState(talks.get(finding.id) ?? NONE);
-  // Put aside, it stays for as long as the user is not done with what they asked.
-  if (isDismissed(prereview, finding.id)) return opensByItself(state);
-  return state !== null || passes(filterOf(prereview), finding);
+  return isDismissed(prereview, finding.id) ? opensByItself(state) : state !== null;
 }
 
 /** The findings under lines of the diff now. */

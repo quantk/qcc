@@ -54,7 +54,7 @@ const phaseLabel: Record<PrereviewPhase, string> = {
   stopped: "Stopped",
   refused: "Did not start",
   unread: "Not read",
-  reported: "Done",
+  reported: "Reported",
 };
 
 /** In a word or two: how it goes, or how much it left to look at. */
@@ -63,7 +63,7 @@ export function prereviewStatus(thread: Thread): string {
   if (phase !== "reported") return phaseLabel[phase];
   const left = openFindings(thread.prereview).length;
   if (left > 0) return plural(left, "finding");
-  return thread.prereview?.report?.findings?.length ? "all dismissed" : "no findings";
+  return thread.prereview?.report?.findings?.length ? "all skipped" : "no findings";
 }
 
 export const severityLabel: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
@@ -73,11 +73,12 @@ export const severities: readonly Severity[] = ["high", "medium", "low"];
 
 const NONE: readonly Finding[] = [];
 
+/** Skipped, as the user is told of it. */
 export function isDismissed(prereview: ThreadPrereview | null | undefined, id: string): boolean {
   return Boolean(prereview?.dismissed?.some((finding) => finding.id === id));
 }
 
-/** Those of the latest result the user did not put aside, the most serious first. */
+/** Those of the latest result the user did not skip, the most serious first. */
 export function openFindings(prereview: ThreadPrereview | null | undefined): readonly Finding[] {
   const findings = prereview?.report?.findings;
   return findings?.filter((finding) => !isDismissed(prereview, finding.id)) ?? NONE;

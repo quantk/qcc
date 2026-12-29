@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import type { Finding, Thread, ThreadPrereview } from "../api/protocol.gen";
 import {
   arrangeNotes,
+  foldOf,
+  hasNews,
   isShown,
   opensByItself,
   pressingQuestion,
-  settledQuestions,
   shownInDiff,
+  skipMark,
   talkState,
   talksOf,
+  toClose,
 } from "./findingTalks";
 
 function finding(id: string, fields: Partial<Finding> = {}): Finding {
@@ -65,13 +68,13 @@ describe("a conversation about a finding", () => {
     expect(pressingQuestion([])).toBeUndefined();
   });
 
-  it("is unfolded until the user is done with it", () => {
+  it("is unfolded until it is skipped", () => {
     expect(opensByItself(null)).toBe(false);
     expect(opensByItself("done")).toBe(false);
     for (const state of ["waiting", "working", "answered", "failed"] as const) expect(opensByItself(state)).toBe(true);
   });
 
-  it("can be done with where the agent is through", () => {
+  it("is closed where the agent is through, and opened again whole", () => {
     const all = [
       question("answered", "a"),
       question("failed", "a", FAILED),
@@ -80,7 +83,39 @@ describe("a conversation about a finding", () => {
       question("waiting", "a", WAITING),
       question("limited", "a", LIMITED),
     ];
-    expect(settledQuestions(all).map(({ id }) => id)).toEqual(["answered", "failed"]);
+    expect(toClose(all, true).map(({ id }) => id)).toEqual(["answered", "failed"]);
+    expect(toClose(all, false).map(({ id }) => id)).toEqual(["done"]);
+  });
+
+  it("tells of an answer that came while its card is folded", () => {
+    const at = (last_turn_at: number, how: Partial<Thread> = ANSWERED) => [question("q", "a", { ...how, last_turn_at })];
+    const folded = foldOf(at(5, WORKING), false);
+    expect(hasNews(at(5, WORKING), folded)).toBe(false);
+    expect(hasNews(at(9), folded)).toBe(true);
+    expect(hasNews(at(9), foldOf(at(9), false))).toBe(false);
+    expect(hasNews(at(9), foldOf(at(5), true))).toBe(false);
+    expect(hasNews(at(9), undefined)).toBe(false);
+  });
+});
+
+describe("the mark that something is skipped", () => {
+  it("is of the finding by itself, and of a question once it is closed", () => {
+    expect(skipMark([], false)).toEqual({ skipped: false, blocked: undefined });
+    expect(skipMark([], true).skipped).toBe(true);
+    expect(skipMark([question("q", "a", ANSWERED, true)], false).skipped).toBe(false);
+    expect(skipMark([question("q")]).skipped).toBe(false);
+    expect(skipMark([question("q", undefined, ANSWERED, true)]).skipped).toBe(true);
+  });
+
+  it("cannot be set while the agent is at it, says why, and can always be taken back", () => {
+    for (const how of [WORKING, WAITING, LIMITED]) {
+      const talk = [question("before", "a"), question("q", "a", how)];
+      expect(skipMark(talk, false).blocked).toMatch(/^The agent .+: .*(skip|stop) it/);
+      expect(skipMark(talk, true).blocked).toBeUndefined();
+    }
+    for (const how of [ANSWERED, FAILED, { status: "idle", last_turn_status: "interrupted" } as const]) {
+      expect(skipMark([question("q", "a", how)], false).blocked).toBeUndefined();
+    }
   });
 });
 
@@ -96,23 +131,27 @@ describe("a finding", () => {
     expect(shown(hidden, [], "a")).toEqual(["a"]);
   });
 
-  it("put aside, stays until the user is done with the conversation, and comes back with it", () => {
-    const aside = prereview([a, b], { dismissed: [a] });
-    expect(shown(aside, [])).toEqual(["b"]);
-    for (const how of [WORKING, WAITING, LIMITED, ANSWERED, FAILED]) expect(shown(aside, [question("q", "a", how)])).toEqual(["a", "b"]);
+  it("that was skipped stays in its place, with what was asked about it", () => {
+    const skipped = prereview([a, b], { dismissed: [a] });
+    expect(shown(skipped, [])).toEqual(["a", "b"]);
+    expect(notes(skipped, [question("q", "a", ANSWERED, true)])).toEqual(["a: q", "b"]);
+  });
+
+  it("that was skipped goes with the hidden ones, unless something goes on about it", () => {
+    const skipped = prereview([a, b], { dismissed: [a], hidden: true });
     const done = [question("q", "a", ANSWERED, true)];
-    expect(shown(aside, done)).toEqual(["b"]);
-    expect(shown(aside, done, "a")).toEqual(["a", "b"]);
-    expect(notes(prereview([a, b]), done)).toEqual(["a: q", "b"]);
+    expect(shown(skipped, done)).toEqual([]);
+    expect(shown(skipped, done, "a")).toEqual(["a"]);
+    for (const how of [WORKING, WAITING, LIMITED]) expect(shown(skipped, [question("q", "a", how)])).toEqual(["a"]);
   });
 
   it("without lines in the diff is left to the Pre-review screen, by the same rules", () => {
     const outside = finding("outside", { outside: true });
-    const review = prereview([finding("nowhere", { place: null }), outside, a], { dismissed: [outside] });
-    expect(shown(review, [question("q", "nowhere")])).toEqual(["a"]);
+    const review = prereview([finding("nowhere", { place: null }), outside, a], { dismissed: [outside], hidden_severities: ["medium"] });
+    expect(shown(prereview([finding("nowhere", { place: null }), outside, a]), [question("q", "nowhere")])).toEqual(["a"]);
     expect(isShown(review, outside, talksOf([]), null)).toBe(false);
     expect(isShown(review, outside, talksOf([question("q", "outside", WAITING)]), null)).toBe(true);
-    expect(notes(review, [question("q1", "nowhere"), question("q2", "outside")])).toEqual(["a"]);
+    expect(notes(review, [question("q1", "nowhere"), question("q2", "outside")])).toEqual([]);
   });
 });
 
@@ -129,7 +168,7 @@ describe("arrangeNotes", () => {
     expect(notes(prereview([a], { hidden: true }), questions)).toEqual(["gone old: q1+q3", "q2"]);
   });
 
-  it("does not bring back one put aside and done with once the finding is no more", () => {
+  it("does not bring back a skipped one once the finding is no more", () => {
     const review = prereview([a], { dismissed: [finding("old")] });
     expect(notes(review, [question("q", "old", ANSWERED, true)])).toEqual(["a"]);
     expect(notes(review, [question("q", "old", ANSWERED, true)], { peeked: "old" })).toEqual(["a", "gone old: q"]);

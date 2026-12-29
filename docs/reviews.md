@@ -220,10 +220,12 @@ The result has:
 With a finding you can:
 
 - **Open** it in the code. There each one is a line under the lines it is about; the arrow unfolds it;
-- **Ask** about it. The agent is told which finding you mean, and the answer stays in the card of the
-  finding ([below](#a-conversation-about-a-finding));
-- **dismiss** it (the cross). It goes from the code and moves to the end of the page, where **Bring
-  back** returns it.
+- **ask** about it, in the field at the end of its card. The agent is told which finding you mean, and
+  the answer stays in the card ([below](#a-conversation-about-a-finding)). A finding that is only on this
+  page has the field here;
+- **Skip** it (the crossed-out message) when there is nothing to tell the author. It moves to
+  **Skipped** at the end of the page and stays in the code as a dimmed line; the same icon, now lit,
+  takes that back. See [Skipping](#skipping).
 
 A file in the tree has the mark of its most serious finding; a click on the mark goes to it. Nothing of
 this is sent to the author.
@@ -242,10 +244,27 @@ finding of the review** in the palette.
 
 A step opens the file, also one you marked **Viewed**, and unfolds the finding under its lines. The one
 before folds again if you did nothing with it. If you scrolled on, the next finding is the next one below
-where you are. After the last comes the first. Dismissed findings are passed by. Those that are only on
-the Pre-review page are counted apart: **+2 on Pre-review** leads there.
+where you are. After the last comes the first. Those that are only on the Pre-review page are counted
+apart: **+2 on Pre-review** leads there.
 
-The finding gone to has the focus: `A` asks about it, `E` is **Got it**, `D` dismisses it.
+The steps go through every finding in the code, skipped ones too, so a finding keeps its number whatever
+you skip; a skipped one stays folded as you pass it. How many you have not skipped is said beside:
+"3 of 8 · 5 left".
+
+The finding gone to has the focus: `A` asks about it, `S` skips it.
+
+### Skipping
+
+**Skip** in the head of a card, or `S`, says you have looked and there is nothing to tell the author. The
+card folds, dims and stays in its place, and you are taken to the next finding you have not skipped, in
+the order of the steps; if none is left, you stay where you are. Press it again to undo: the card unfolds,
+and you go nowhere.
+
+- What you asked about a finding is closed with it, and open again when you undo.
+- While the agent answers, waits for you or for a usage limit, there is no skipping: the tooltip says
+  why.
+- A [question of your own](#asking-about-the-change) has the same **Skip**.
+- On the Pre-review page it only moves the finding to **Skipped**.
 
 ### Showing only some findings
 
@@ -254,10 +273,10 @@ off: in the code, in the steps, in the tree and on the Pre-review page, which ha
 says how many findings are hidden. The eye beside them hides all, to read with your own eyes first, and
 brings back what was shown before.
 
-A finding you asked about stays whatever is hidden, and one you go to from **Your questions** or the
-Pre-review page is shown. The choice is remembered for the review.
+A finding you asked about stays whatever is hidden, unless you skipped it, and one you go to from **Your
+questions** or the Pre-review page is shown. The choice is remembered for the review.
 
-**Run again** replaces the result with a new one. What you dismissed stays dismissed if the agent
+**Run again** replaces the result with a new one. What you skipped stays skipped if the agent
 finds it again: it is told what was found before, and qcc compares the lines, the kind and the words
 of the title. A finding told quite differently may still come back. The result before stays until the
 new one is there, also if the new run fails. After an [update](#new-commits) nothing runs by itself:
@@ -269,7 +288,7 @@ If the agent did not answer in the form qcc reads, you see its answer as it is, 
 report again**: the agent writes the same findings down anew, without reading the change a second
 time.
 
-The result, what you dismissed and which findings are hidden are kept with the review: they outlive a
+The result, what you skipped and which findings are hidden are kept with the review: they outlive a
 restart and are archived with it.
 
 ### What the agent is asked
@@ -342,13 +361,13 @@ Ask an agent about the code where you read it:
 - **Lines**: drag over their numbers, or click one and Shift-click another. Removed lines work too.
 - **A name or a piece of a line**: select its text.
 - **The whole change**: the button in the header.
-- **A finding** of the [pre-review](#pre-review): **Ask** on it, in the code or on its page.
+- **A finding** of the [pre-review](#pre-review): the field at the end of its card.
 
-A field opens under the lines. Type a question, or take a ready one (**Explain**, **Who calls
-this?**, **What breaks?**, **How was it before?**). Enter asks, Shift+Enter makes a new line, Esc
-closes. The answer comes under the same lines: first what the agent is reading, then the text as it
-is written. A `file:line` in it opens the file beside the review. The answer about the whole change
-stands above the diff.
+For lines, a name or the whole change a field opens. Type a question, or take a ready one (**Explain**,
+**Who calls this?**, **What breaks?**, **How was it before?**). Enter asks, Shift+Enter makes a new
+line, Esc closes. The answer comes under the same lines: first what the agent is reading, then the text
+as it is written. A `file:line` in it opens the file beside the review. The answer about the whole
+change stands above the diff.
 
 Ask on while others are being answered; none waits for another. In an answer you can:
 
@@ -356,8 +375,12 @@ Ask on while others are being answered; none waits for another. In an answer you
 - **stop** it, or **try again** after an error;
 - answer the agent if it asks you something. A question that waits for you, failed or ran into a
   usage limit says so in its place;
-- **Got it**: it folds to a line and stays; the arrow unfolds it;
-- **delete** it.
+- **[skip](#skipping)** it once you have read it: it folds to a dimmed line and stays; the arrow unfolds
+  it;
+- **delete** it, under **⋯**.
+
+An answer that comes while its card is folded is told by **New answer** in the head of the card. The head
+of a long card stays in sight, under the header of the file, as you scroll through it.
 
 **Your questions** under the tree lists them all with how each is going; a click goes to the place.
 Files with questions have a mark in the tree, which leads to the one that needs you most.
@@ -365,15 +388,12 @@ Files with questions have a mark in the tree, which leads to the one that needs 
 ### A conversation about a finding
 
 What you ask about a finding stays in its card: the finding, then your questions with the answers,
-then one field. **Ask** puts the cursor into that field; the first question begins the conversation,
-the next ones go on with it. Folded, the card says in its line how the conversation stands: the agent
-works, needs your answer, answered, failed.
+then one field. The first question begins the conversation, the next ones go on with it. The head of the
+card, folded or not, says what goes on with the agent: it works, needs your answer, waits for the limit,
+stopped or failed.
 
-- **Got it** is about the conversation: you are done with it, and the card folds. The finding stays.
-- **The cross** is about the finding: it is dismissed, and a conversation that is over goes with it.
-  While the agent works or waits for you, the card stays in the code, marked **Dismissed**, until you
-  press **Got it**. **Bring back** returns the finding with its conversation.
-- **The bin** deletes the conversation and leaves the finding.
+- **[Skip](#skipping)** is about the finding, and closes the conversation with it.
+- **Delete the conversation**, under **⋯**, leaves the finding.
 
 If a later pre-review no longer has the finding, the conversation stays under its lines as a card of
 its own and says which finding it was about.

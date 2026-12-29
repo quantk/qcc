@@ -1,13 +1,13 @@
 // What the agent made of the change before the user read it: what it does, what to look at, and
 // how far the agent looked.
 
-import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CodeIcon, EyeOffIcon, InfoIcon, MessageCircleQuestionIcon, RotateCcwIcon, RotateCwIcon, ScanSearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CodeIcon, EyeOffIcon, InfoIcon, RotateCwIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Finding, PrereviewReport, Thread, ThreadReview, Touched } from "../../api/protocol.gen";
 import { linesLabel } from "../../state/codePlace";
 import { EVERYTHING } from "../../state/findingFilter";
-import { isShown, talkState } from "../../state/findingTalks";
+import { isShown, skipMark, talkState } from "../../state/findingTalks";
 import {
   type PrereviewPhase,
   type PrereviewWork,
@@ -34,6 +34,7 @@ import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
 import { FindingFilterControl } from "./FindingsBar";
+import { CardMenu, SkipButton } from "./cardActions";
 import { SeenMark, SeverityBadge, SeverityIcon } from "./findings";
 import { Quote } from "./QuestionCard";
 import { useReadOnly } from "./readOnly";
@@ -142,7 +143,7 @@ function RunError({ error }: { error: string | null }) {
 function RunAgain({ run, label = "Run again" }: { run: Run; label?: string }) {
   if (useReadOnly()) return null;
   return (
-    <Button variant="outline" size="sm" disabled={run.starting} title="Look through the change anew. What you dismissed stays dismissed" onClick={() => run.start()}>
+    <Button variant="outline" size="sm" disabled={run.starting} title="Look through the change anew. What you skipped stays skipped" onClick={() => run.start()}>
       <RotateCwIcon /> {label}
     </Button>
   );
@@ -258,7 +259,7 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
   const open = openFindings(thread.prereview);
   // Of an archived review everything is read here alone.
   const shown = readOnly ? open : open.filter((finding) => isShown(thread.prereview, finding, props.talks, null));
-  const dismissed = dismissedFindings(thread.prereview);
+  const skipped = dismissedFindings(thread.prereview);
   const { summary, touches = [], fine = [], unchecked = [] } = report;
   const time = relativeTime(report.at, now);
   const about = (
@@ -299,7 +300,7 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
             ))}
           </Card>
         ) : (
-          <EmptyLine>{dismissed.length > 0 ? "You dismissed every finding." : emptyVerdict(report)}</EmptyLine>
+          <EmptyLine>{skipped.length > 0 ? "You skipped every finding." : emptyVerdict(report)}</EmptyLine>
         )}
       </section>
       {(fine.length > 0 || unchecked.length > 0) && (
@@ -308,11 +309,11 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
           <Said icon={<CircleHelpIcon className="text-muted-foreground" />} title="Not checked" items={unchecked} />
         </div>
       )}
-      {dismissed.length > 0 && (
+      {skipped.length > 0 && (
         <section className="flex flex-col gap-1">
-          <SectionHeading count={dismissed.length}>Dismissed</SectionHeading>
+          <SectionHeading count={skipped.length}>Skipped</SectionHeading>
           <ul className="flex flex-col text-compact text-muted-foreground">
-            {dismissed.map((finding) => (
+            {skipped.map((finding) => (
               <li key={finding.id} className="flex min-w-0 flex-col gap-1.5 py-0.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <SeverityIcon severity={finding.severity} label={`Severity: ${finding.severity}`} />
@@ -320,11 +321,7 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
                     {plainTitle(finding)}
                   </span>
                   <TalkLink finding={finding} {...props} />
-                  {!readOnly && (
-                    <Button variant="ghost" size="xs" onClick={() => props.dismiss(finding, false)}>
-                      <RotateCcwIcon /> Bring back
-                    </Button>
-                  )}
+                  <SkipButton mark={skipMark(props.talks.get(finding.id) ?? [], true)} skip={(on) => props.skip(finding, on)} named />
                 </div>
                 {props.talkIn(finding)}
               </li>
@@ -418,13 +415,13 @@ function TalkLink({ finding, talks, goToTalk, talkIn }: { finding: Finding } & L
   if (!state || talkIn(finding)) return null;
   return (
     <Button variant="link" className="h-auto flex-none p-0 text-meta font-normal text-foreground" title="Go to what you asked about it" onClick={() => goToTalk(finding)}>
-      <AskedIcon state={state} /> You asked: {questionLabel[state].toLowerCase()}
+      <AskedIcon state={state} /> You asked{state === "done" ? "" : `: ${questionLabel[state].toLowerCase()}`}
     </Button>
   );
 }
 
 function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
-  const { thread, finding, goToFinding, askAbout, dismiss, standingIn, talks, talkIn, goneTo } = props;
+  const { thread, finding, goToFinding, skip, standingIn, talks, talkIn, goneTo } = props;
   const { place, outside, said } = finding;
   const readOnly = useReadOnly();
   const standing = standingIn(finding);
@@ -433,7 +430,8 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
     if (!isElsewhere(finding)) goToFinding(finding);
     else if (place) openFile(thread.id, { path: place.path, line: first ?? undefined, lines: place.lines.length });
   };
-  const here = goneTo !== null && talks.get(finding.id)?.some(({ id }) => id === goneTo);
+  const about = talks.get(finding.id) ?? [];
+  const here = goneTo !== null && about.some(({ id }) => id === goneTo);
   return (
     <article className={cn("flex flex-col gap-2 px-4 py-3 text-sm ring-primary first:rounded-t-card last:rounded-b-card transition-shadow duration-300 ring-inset", here ? "ring-2" : "ring-0")} aria-label={plainTitle(finding)}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -479,18 +477,8 @@ function FindingRow(props: { thread: Thread; finding: Finding } & Links) {
                 <CodeIcon /> Open
               </Button>
             )}
-            <Button variant="outline" size="sm" title="Ask the agent about this finding" onClick={() => askAbout(finding)}>
-              <MessageCircleQuestionIcon /> Ask
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Dismiss: it goes to the end of this page, and stays dismissed in later runs"
-              aria-label="Dismiss the finding"
-              onClick={() => dismiss(finding, true)}
-            >
-              <XIcon />
-            </Button>
+            <SkipButton mark={skipMark(about, false)} skip={(on) => skip(finding, on)} named />
+            {!isElsewhere(finding) && <CardMenu questions={about} ofFinding />}
           </div>
         )}
       </div>

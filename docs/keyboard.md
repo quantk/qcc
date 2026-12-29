@@ -57,7 +57,7 @@ Click the card first.
 | `Ctrl+F` | [Search in Changes](side-panel.md#search-in-changes); `Enter`, `Shift+Enter`, `Esc` |
 | `P` `N`, `Alt+↑` `Alt+↓` | Previous and next open [line comment](side-panel.md#line-comments) |
 | `P` `N`, `Alt+↑` `Alt+↓` | In a review: previous and next [finding](reviews.md#going-through-the-findings) |
-| `A` `E` `D` | On the finding gone to: ask, got it, dismiss |
+| `A` `S` | On the finding or question gone to: ask, [skip](reviews.md#skipping) or undo that |
 | `Ctrl+Enter` | Save a line comment |
 | `F3` `Enter`, with `Shift` back | Next place of the clicked word |
 | `Shift+F12` | [Usages](side-panel.md#words-and-usages) of the word |

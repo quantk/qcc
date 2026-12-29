@@ -133,7 +133,7 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
             const about = talks.get(finding.id) ?? [];
             const { opened, open, memory } = kept(finding.id, about);
             return about.length > 0 ? (
-              <FindingTalk review={thread} finding={finding} questions={about} fold={{ opened, open }} goneTo={null} memory={memory} onDone={() => {}} />
+              <FindingTalk review={thread} finding={finding} questions={about} fold={{ opened, news: false, open }} goneTo={null} memory={memory} />
             ) : null;
           }}
           lead={
@@ -149,7 +149,7 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
             <SectionHeading count={rest.length > 0 ? rest.length : undefined}>{talks.size > 0 ? "Your other questions" : "Your questions"}</SectionHeading>
             {rest.length === 0 && <EmptyLine>{talks.size > 0 ? "What you asked about the findings stands with them." : "You asked none."}</EmptyLine>}
             {rest.map(({ id, ...note }) => (
-              <QuestionCard key={id} review={thread} {...note} standing={nowhere} goneTo={null} {...kept(id, note.questions)} />
+              <QuestionCard key={id} review={thread} {...note} standing={nowhere} goneTo={null} skip={() => {}} {...kept(id, note.questions)} />
             ))}
           </section>
         </Prereview>
@@ -162,8 +162,7 @@ const nowhere: Standing = { at: "lead", outdated: false };
 /** There is no diff to go to. */
 const NO_LINKS = {
   goToFinding: () => {},
-  askAbout: () => {},
-  dismiss: () => {},
+  skip: () => {},
   standingIn: () => nowhere,
   goToTalk: () => {},
   goneTo: null,

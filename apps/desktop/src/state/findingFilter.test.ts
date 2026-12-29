@@ -63,13 +63,14 @@ describe("the filter of findings", () => {
     expect(isShown(prereview, ALL[1]!, talksOf([asked("m")]), null)).toBe(true);
   });
 
-  it("counts what is not dismissed, and has no level without findings", () => {
+  it("counts what is in the code, skipped or not, and has no level without findings", () => {
     const more = [...ALL.slice(0, 2), finding("m2", "medium")];
     expect(levelsOf(reviewed({ hidden: false, off: ["medium"] }, more, [more[1]!]))).toEqual([
       { severity: "high", count: 1, shown: true },
-      { severity: "medium", count: 1, shown: false },
+      { severity: "medium", count: 2, shown: false },
     ]);
-    expect(levelsOf(reviewed(EVERYTHING, more, more))).toEqual([]);
+    expect(levelsOf(reviewed(EVERYTHING, [ALL[0]!], [ALL[0]!]))).toEqual([{ severity: "high", count: 1, shown: true }]);
+    expect(levelsOf(reviewed(EVERYTHING, []))).toEqual([]);
     expect(levelsOf(undefined)).toEqual([]);
   });
 

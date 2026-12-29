@@ -11,8 +11,8 @@ import { type LineRange, placeOf } from "../../state/codePlace";
 import type { DiffFile } from "../../state/diff";
 import { shownFile } from "../../state/diffRows";
 import { filterOf } from "../../state/findingFilter";
-import { type FindingStop, type Gone, findingStops, goneTo } from "../../state/findingNav";
-import { type Noted, type Talks, arrangeNotes, isShown, opensByItself, pressingQuestion, settledQuestions, talkState, talksOf } from "../../state/findingTalks";
+import { type FindingStop, type Gone, findingStops, goneTo, nextLeft, spotOf } from "../../state/findingNav";
+import { type Fold, type Noted, type Talks, arrangeNotes, foldOf, hasNews, isShown, opensByItself, pressingQuestion, talkState, talksOf, toClose } from "../../state/findingTalks";
 import { isDismissed, isElsewhere, openFindings } from "../../state/prereview";
 import { type Standing, noteStanding } from "../../state/questionPlaces";
 import { placeNow, questionsNow } from "../../state/renames";
@@ -52,6 +52,7 @@ export type Notes = {
   steps: {
     /** The findings shown in the diff, in its order. */
     stops: readonly FindingStop[];
+    isSkipped: (id: string) => boolean;
     /** How many are shown on the Pre-review screen alone. */
     elsewhere: number;
     /** The one gone to last. */
@@ -66,8 +67,7 @@ export type Notes = {
 export type FindingLinks = {
   /** Shows the finding under its lines in the diff. */
   goToFinding: (finding: Finding) => void;
-  askAbout: (finding: Finding) => void;
-  dismiss: (finding: Finding, dismissed: boolean) => void;
+  skip: (finding: Finding, skipped: boolean) => void;
   /** Where the finding is in the change as it is now. */
   standingIn: (finding: Finding) => Standing;
   /** What the user asked about each. */
@@ -93,7 +93,7 @@ export function useNotes(props: {
   const questions = useMemo(() => questionsNow(files, questionsOf(threads, thread.id)), [threads, thread.id, files]);
   const draft = useAskDraft(thread.id);
   // What the user folded or unfolded; the rest is as it comes.
-  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [folds, setFolds] = useState<ReadonlyMap<string, Fold>>(new Map());
   const [memory] = useState(() => new Map<string, unknown>());
   const [flashed, setFlashed] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -105,7 +105,7 @@ export function useNotes(props: {
   }, []);
 
   const { prereview } = thread;
-  // One gone to is shown even while its level is hidden, or after it was dismissed.
+  // One gone to is shown even while its level is hidden.
   const [peeked, setPeeked] = useState<string | null>(null);
   const { hidden, off } = filterOf(prereview);
   const filter = `${hidden} ${off.join(" ")}`;
@@ -169,17 +169,30 @@ export function useNotes(props: {
   const paths = useMemo(() => files.map(({ path }) => path), [files]);
   const fileOf = useCallback((path: string) => shownFile(shownDiffs(state).get(path)), [state]);
   const stops = useMemo(() => {
-    const shown = notes.flatMap((note) => (note.kind === "finding" && !isDismissed(prereview, note.id) ? [note] : []));
-    return findingStops(paths, shown, fileOf);
-  }, [notes, prereview, paths, fileOf]);
+    return findingStops(paths, notes.filter((note) => note.kind === "finding"), fileOf);
+  }, [notes, paths, fileOf]);
+  const isSkipped = useCallback((id: string) => isDismissed(prereview, id), [prereview]);
 
   const elsewhere = useMemo(
     () => openFindings(prereview).filter((finding) => isElsewhere(finding) && isShown(prereview, finding, talks, null)).length,
     [prereview, talks],
   );
 
-  const open = useCallback((id: string, on: boolean) => setUnfolded((before) => new Map(before).set(id, on)), []);
-  const isOpen = useCallback((id: string, about: readonly Thread[]) => unfolded.get(id) ?? opensByItself(talkState(about)), [unfolded]);
+  /** Of the card with that id. */
+  const questionsIn = (id: string): readonly Thread[] => {
+    const note = notes.find((note) => note.id === id);
+    return note && note.kind !== "draft" ? note.questions : (talks.get(id) ?? []);
+  };
+  const open = (id: string, on: boolean) => setFolds((before) => new Map(before).set(id, foldOf(questionsIn(id), on)));
+  const isOpen = useCallback(
+    (id: string, about: readonly Thread[]) => folds.get(id)?.opened ?? (!isSkipped(id) && opensByItself(talkState(about))),
+    [folds, isSkipped],
+  );
+  /** Of a long card only the head is in sight, stuck; folded, the card would be above the view. */
+  const fold = (id: string, on: boolean) => {
+    open(id, on);
+    if (!on) bringIntoView(id);
+  };
 
   const touched = (id: string) => {
     if (passing.current === id) passing.current = null;
@@ -190,17 +203,22 @@ export function useNotes(props: {
     open(finding.id, true);
     updateTalkDraft(talkKey(thread.id, finding.id), { focus: true });
   };
-  const leave = (finding: Finding) => {
-    open(finding.id, false);
-    setPeeked((before) => (before === finding.id ? null : before));
+  const close = (questions: readonly Thread[], done: boolean) => {
+    for (const { id } of toClose(questions, done)) void store().setQuestionDone(id, done);
   };
-  const dismiss = async (finding: Finding, dismissed: boolean) => {
-    if (dismissed) {
-      leave(finding);
-      // Whoever puts the finding aside has read what was said about it.
-      await Promise.all(settledQuestions(talks.get(finding.id) ?? []).map(({ id }) => store().setQuestionDone(id, true)));
-    }
-    await store().setFindingDismissed(thread.id, finding.id, dismissed);
+  /** What was asked about a finding is closed, and opened again, with it. */
+  const skip = (finding: Finding, skipped: boolean) => {
+    touched(finding.id);
+    open(finding.id, !skipped);
+    close(talks.get(finding.id) ?? [], skipped);
+    void store().setFindingDismissed(thread.id, finding.id, skipped);
+  };
+  /** On to the next finding that is left, from the card that was skipped. */
+  const goOn = ({ id, place, standing }: Pick<Note, "id" | "place" | "standing">) => {
+    const fileAt = new Map(paths.map((path, index) => [path, index]));
+    const next = nextLeft(stops, { id, ...spotOf(fileAt, place, standing, fileOf) }, isSkipped);
+    if (next) stepTo(next, true);
+    else bringIntoView(id);
   };
 
   const one = (note: Note): ReactNode => {
@@ -215,15 +233,18 @@ export function useNotes(props: {
             finding={finding}
             questions={note.questions}
             standing={standing}
-            dismissed={isDismissed(prereview, id)}
+            skipped={isSkipped(id)}
             goneTo={flashed}
             focusing={focusing}
             touched={() => touched(id)}
             opened={isOpen(id, note.questions)}
-            open={(on) => open(id, on)}
+            news={hasNews(note.questions, folds.get(id))}
+            open={(on) => fold(id, on)}
             ask={() => askAbout(finding)}
-            dismiss={(dismissed) => void dismiss(finding, dismissed)}
-            onDone={() => leave(finding)}
+            skip={(skipped) => {
+              skip(finding, skipped);
+              if (skipped) goOn(note);
+            }}
             memory={memory}
           />
         );
@@ -237,8 +258,15 @@ export function useNotes(props: {
             gone={note.gone}
             standing={standing}
             goneTo={flashed}
+            focusing={focusing}
             opened={isOpen(id, note.questions)}
-            open={(on) => open(id, on)}
+            news={hasNews(note.questions, folds.get(id))}
+            open={(on) => fold(id, on)}
+            skip={(skipped) => {
+              open(id, !skipped);
+              close(note.questions, skipped);
+              if (skipped) goOn(note);
+            }}
             memory={memory}
           />
         );
@@ -356,15 +384,18 @@ export function useNotes(props: {
         show("prereview");
         return flash(question.id);
       }
+      focusing.current = finding.id;
       return goTo(question.id, finding.place?.path, standings.get(question.id));
     }
     const card = notes.find((note) => holds(note, question.id));
-    open(card?.id ?? talks.get(asked?.id ?? "")?.[0]?.id ?? question.id, true);
+    const id = card?.id ?? talks.get(asked?.id ?? "")?.[0]?.id ?? question.id;
+    open(id, true);
+    focusing.current = id;
     goTo(question.id, place?.path, standings.get(question.id));
   };
-  const goToFinding = (finding: Finding) => {
+  const goToFinding = (finding: Finding, unfolded = true) => {
     const { id, place } = finding;
-    open(id, true);
+    if (unfolded) open(id, true);
     if (!isShown(prereview, finding, talks, null)) setPeeked(id);
     const standing = noteStanding(state, place, finding);
     const [stop] = findingStops(paths, [{ finding, standing }], fileOf);
@@ -376,9 +407,11 @@ export function useNotes(props: {
     const before = passing.current;
     const opened = isOpen(id, talks.get(id) ?? []);
     if (before !== null && before !== id && !talks.has(before) && !isTyped(talkKey(thread.id, before))) open(before, false);
-    if (before !== id) passing.current = opened ? null : id;
+    // One that was skipped is passed as it is, to be brought back or gone by.
+    const unfolds = !opened && !isSkipped(id);
+    if (before !== id) passing.current = unfolds ? id : null;
     focusing.current = focus ? id : null;
-    goToFinding(stop.finding);
+    goToFinding(stop.finding, unfolds);
   };
 
   return {
@@ -388,17 +421,13 @@ export function useNotes(props: {
     questions,
     standings,
     go,
-    steps: { stops, elsewhere, gone, isOpen: (id) => isOpen(id, talks.get(id) ?? []), go: stepTo },
+    steps: { stops, isSkipped, elsewhere, gone, isOpen: (id) => isOpen(id, talks.get(id) ?? []), go: stepTo },
     links: {
       goToFinding: (finding) => {
         focusing.current = finding.id;
         goToFinding(finding);
       },
-      askAbout: (finding) => {
-        askAbout(finding);
-        if (!isElsewhere(finding)) goToFinding(finding);
-      },
-      dismiss: (finding, dismissed) => void dismiss(finding, dismissed),
+      skip,
       standingIn: (finding) => noteStanding(state, finding.place, finding),
       talks,
       goToTalk: (finding) => {
@@ -407,22 +436,30 @@ export function useNotes(props: {
       },
       talkIn: (finding) => {
         const about = talks.get(finding.id) ?? [];
-        if (!isElsewhere(finding) || (isDismissed(prereview, finding.id) && !isShown(prereview, finding, talks, peeked))) return null;
+        const skipped = isSkipped(finding.id);
+        if (!isElsewhere(finding) || (skipped && about.length === 0)) return null;
         return (
           <FindingTalk
             review={thread}
             finding={finding}
             questions={about}
-            fold={{ opened: isOpen(finding.id, about), open: (on) => open(finding.id, on) }}
+            fold={{ opened: isOpen(finding.id, about), news: hasNews(about, folds.get(finding.id)), open: (on) => open(finding.id, on) }}
+            field={!skipped}
             goneTo={flashed}
             memory={memory}
-            onDone={() => leave(finding)}
           />
         );
       },
       goneTo: flashed,
     },
   };
+}
+
+/** Once it is measured anew. */
+function bringIntoView(card: string): void {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => document.querySelector(`[data-comment-id="${CSS.escape(card)}"]`)?.scrollIntoView({ block: "nearest" })),
+  );
 }
 
 /** The note is of that id, or has the question of that id in it. */

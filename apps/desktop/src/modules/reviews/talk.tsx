@@ -2,22 +2,23 @@
 // done with it and the field it goes on in. A question is a thread of its own, hidden from the
 // lists; its links open beside the review.
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, MessageCircleQuestionIcon, RotateCcwIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, ClockIcon, MessageCircleQuestionIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 
 import type { Finding, Thread } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
 import { placeProblem } from "../../state/codePlace";
-import { isLive, settledQuestions, talkState } from "../../state/findingTalks";
+import { talkState } from "../../state/findingTalks";
 import { type Exchange, type QuestionState, exchangesOf, questionLabel, questionState, workLine } from "../../state/reviewQuestions";
 import { failureText, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { emptyTimeline } from "../../state/timeline";
-import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
+import { InteractionPrompt, Markdown, StatusDot, StopButton } from "../../ui/kit";
 import { NoteHead } from "../changes/review";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
 import { AskTerms, Presets, useAskMode } from "./AskField";
+import { CardMenu } from "./cardActions";
 import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
 import { Badge } from "@/components/ui/badge";
@@ -25,12 +26,17 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-export function StateBadge({ state }: { state: QuestionState }) {
+/**
+ * What goes on with the agent, and nothing once it answered: the answer is there to be read. `news`:
+ * it is not, for the card is folded. `short`: beside a title, which needs the room on a phone.
+ */
+export function StateBadge({ state, news = false, short = false }: { state: QuestionState | null; news?: boolean; short?: boolean }) {
+  const word = short ? "@max-[559px]/review:sr-only" : undefined;
   switch (state) {
     case "working":
       return (
         <Badge variant="outline">
-          <span aria-hidden className="spinner" /> Working
+          <span aria-hidden className="spinner" /> <span className={word}>Working</span>
         </Badge>
       );
     case "failed":
@@ -38,29 +44,25 @@ export function StateBadge({ state }: { state: QuestionState }) {
     case "waiting":
       return (
         <Badge variant="outline" className="text-info">
-          <MessageCircleQuestionIcon aria-hidden /> Needs your answer
+          <MessageCircleQuestionIcon aria-hidden /> <span className={word}>Needs your answer</span>
         </Badge>
       );
     case "limited":
       return (
         <Badge variant="outline" className="text-info">
-          <ClockIcon aria-hidden /> Waiting for the limit
+          <ClockIcon aria-hidden /> <span className={word}>Waiting for the limit</span>
         </Badge>
       );
+    case "stopped":
+      return <Badge variant="outline">{questionLabel[state]}</Badge>;
     case "answered":
-      return (
+      return news ? (
         <Badge variant="outline" className="text-success">
-          <CheckIcon aria-hidden /> {questionLabel[state]}
+          <StatusDot tone="ready" /> <span className={word}>New answer</span>
         </Badge>
-      );
-    case "done":
-      return <Badge variant="secondary">{questionLabel[state]}</Badge>;
+      ) : null;
     default:
-      return (
-        <Badge variant="outline">
-          <SquareIcon aria-hidden /> {questionLabel[state]}
-        </Badge>
-      );
+      return null;
   }
 }
 
@@ -85,71 +87,18 @@ export function FoldButton({ opened, open, what }: { opened: boolean; open: (ope
   );
 }
 
-const setDone = (these: readonly Thread[], done: boolean) => {
-  for (const { id } of these) void store().setQuestionDone(id, done);
-};
-
-/** The user is done with what is answered. */
-export const settle = (questions: readonly Thread[]): void => setDone(settledQuestions(questions), true);
-
-/** What can be done with a conversation, one or several questions long. */
-export function TalkActions(props: {
-  questions: readonly Thread[];
-  /** It is about a finding, which outlives it. */
-  ofFinding?: boolean;
-  /** The user is done with it. */
-  onDone: () => void;
-  onDelete?: () => void;
-}) {
-  const { questions, ofFinding = false, onDone, onDelete } = props;
-  const state = talkState(questions);
-  if (useReadOnly() || state === null) return null;
-  const what = questions.length > 1 ? "the questions" : "the question";
-  const remove = ofFinding ? "Delete the conversation; the finding stays" : `Delete ${what}`;
+/** Stops whatever of the conversation the agent is at. */
+export function StopTalk({ questions }: { questions: readonly Thread[] }) {
   const stoppable = questions.filter((question) => ["working", "waiting"].includes(questionState(question)));
+  if (useReadOnly() || stoppable.length === 0) return null;
   return (
-    <>
-      {stoppable.length > 0 && (
-        <StopButton
-          quiet
-          what="answering"
-          onStop={() => {
-            for (const { id } of stoppable) void store().stop(id);
-          }}
-        />
-      )}
-      {state === "done" ? (
-        <Button variant="ghost" size="icon-xs" title="Open it again" aria-label="Open it again" onClick={() => setDone(questions, false)}>
-          <RotateCcwIcon />
-        </Button>
-      ) : (
-        !isLive(state) && (
-          <Button
-            variant="ghost"
-            size="xs"
-            title={ofFinding ? "You are done with this conversation (E): the card folds and stays under its lines" : "Fold it away: it stays under its lines"}
-            onClick={() => {
-              onDone();
-              settle(questions);
-            }}
-          >
-            <CheckIcon /> Got it
-          </Button>
-        )
-      )}
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        title={remove}
-        aria-label={remove}
-        onClick={() => {
-          onDelete?.();
-          for (const { id } of questions) void store().deleteQuestion(id);
-        }}
-      >
-        <Trash2Icon />
-      </Button>
-    </>
+    <StopButton
+      quiet
+      what="answering"
+      onStop={() => {
+        for (const { id } of stoppable) void store().stop(id);
+      }}
+    />
   );
 }
 
@@ -158,16 +107,14 @@ export function FindingTalk(props: {
   review: Thread;
   finding: Finding;
   questions: readonly Thread[];
-  /** Folds by itself, where the finding does not fold with it. */
-  fold?: { opened: boolean; open: (opened: boolean) => void };
+  /** Folds by itself, and says how it stands, where there is no card around that does. */
+  fold?: { opened: boolean; news: boolean; open: (opened: boolean) => void };
   /** The field is there before anything is asked. */
   field?: boolean;
   goneTo: string | null;
   memory: Map<string, unknown>;
-  onDone: () => void;
-  onDelete?: () => void;
 }) {
-  const { review, finding, questions, fold, field = false, goneTo, memory, onDone, onDelete } = props;
+  const { review, finding, questions, fold, field = false, goneTo, memory } = props;
   const readOnly = useReadOnly();
   const key = talkKey(review.id, finding.id);
   const { text, focus, entered, sending } = useTalkDraft(key);
@@ -177,12 +124,13 @@ export function FindingTalk(props: {
   const opened = !state || !fold || fold.opened;
   return (
     <div className="flex min-w-0 flex-col gap-1.5 border-t pt-1.5 text-sm">
-      {state && (
+      {state && fold && (
         <NoteHead>
-          {fold && <FoldButton {...fold} what="the conversation" />}
-          <StateBadge state={state} />
-          <span className="flex-1" />
-          <TalkActions questions={questions} ofFinding onDone={onDone} onDelete={onDelete} />
+          <FoldButton opened={fold.opened} open={fold.open} what="the conversation" />
+          <span className="min-w-0 flex-1 truncate">{opened ? "Your questions" : threadTitle(questions[0]!)}</span>
+          <StateBadge state={state} news={fold.news} short />
+          <StopTalk questions={questions} />
+          <CardMenu questions={questions} ofFinding />
         </NoteHead>
       )}
       {state && opened && <Conversation review={review} questions={questions} goneTo={goneTo} memory={memory} />}
@@ -246,7 +194,7 @@ function Exchanges(props: {
   const state = questionState(question);
   const exchanges = useMemo(() => exchangesOf(timeline), [timeline]);
   const current = exchanges.findLast((exchange) => exchange.queueId === undefined);
-  // Its last answer is the news; one the user is done with is read from the start.
+  // Its last answer is the news; one that was skipped is read from the start.
   const wanted = state === "done" ? exchanges[0] : current;
   const head = question.question?.head;
   const at = before && head && head !== before ? head : undefined;
@@ -381,7 +329,7 @@ export function TalkField(props: {
     const over = sent && !failed && talkDraft(fieldKey).text.trim() === asked;
     update({ sending: false, error: failed, ...(over ? { text: "" } : {}), ...(sent && !failed ? { entered: false } : {}) });
   };
-  const label = latest ? "Ask further" : "Ask about this finding";
+  const label = latest ? "Ask further" : "Ask about this";
   return (
     <div ref={box} className="flex min-w-0 scroll-my-20 flex-col gap-1.5 pb-0.5">
       <div className="flex items-end gap-2">

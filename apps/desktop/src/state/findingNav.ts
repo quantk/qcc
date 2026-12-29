@@ -1,11 +1,11 @@
 // Going through the findings in a diff, in the order they stand in it, from where the user is.
 
-import type { Finding } from "../api/protocol.gen";
+import type { CodePlace, Finding } from "../api/protocol.gen";
 import type { DiffFile } from "./diff";
 import type { Standing } from "./questionPlaces";
 
 /** Where in the order something is: the file, then the line in it. */
-type Spot = {
+export type Spot = {
   /** -1 above the files, for a finding about one that is not in the diff. */
   file: number;
   /** 0 above the lines, else one past the line it is under. */
@@ -29,24 +29,32 @@ export function findingStops(
   fileOf: (path: string) => DiffFile | undefined,
 ): FindingStop[] {
   const fileAt = new Map(paths.map((path, index) => [path, index]));
-  const stops = shown.map(({ finding, standing }): FindingStop => {
-    const path = finding.place?.path;
-    const file = path === undefined ? undefined : fileAt.get(path);
-    if (path === undefined || file === undefined || standing.at === "lead") return { finding, path: null, file: -1, at: 0, row: null };
-    switch (standing.at) {
-      case "lines":
-        return { finding, path, file, at: standing.range.to + 1, row: `b:${path}:${standing.range.to}` };
-      case "head":
-        return { finding, path, file, at: 0, row: `h:${path}` };
-      default:
-        return { finding, path, file, at: lineAt(fileOf(path), finding), row: `h:${path}` };
-    }
-  });
+  const stops = shown.map(({ finding, standing }): FindingStop => ({ finding, ...spotOf(fileAt, finding.place, standing, fileOf) }));
   // Stable: those under the same line keep the order their cards stand in.
   return stops.sort((a, b) => a.file - b.file || a.at - b.at);
 }
 
-function lineAt(file: DiffFile | undefined, { place }: Finding): number {
+/** Where something said of these lines stands. */
+export function spotOf(
+  fileAt: ReadonlyMap<string, number>,
+  place: CodePlace | null | undefined,
+  standing: Standing,
+  fileOf: (path: string) => DiffFile | undefined,
+): Omit<FindingStop, "finding"> {
+  const path = place?.path;
+  const file = path === undefined ? undefined : fileAt.get(path);
+  if (path === undefined || file === undefined || standing.at === "lead") return { path: null, file: -1, at: 0, row: null };
+  switch (standing.at) {
+    case "lines":
+      return { path, file, at: standing.range.to + 1, row: `b:${path}:${standing.range.to}` };
+    case "head":
+      return { path, file, at: 0, row: `h:${path}` };
+    default:
+      return { path, file, at: lineAt(fileOf(path), place), row: `h:${path}` };
+  }
+}
+
+function lineAt(file: DiffFile | undefined, place: CodePlace | null | undefined): number {
   const last = place?.lines.at(-1);
   const line = last?.new ?? last?.old ?? 0;
   if (!file) return line;
@@ -68,7 +76,7 @@ export type DiffView = {
   seeking: string | null;
 };
 
-/** The finding gone to last, by what is enough to go on from it once it is dismissed. */
+/** The finding gone to last, by what is enough to go on from it once it is not shown. */
 export type Gone = Spot & { id: string; path: string | null };
 
 export const goneTo = ({ finding, file, at, path }: FindingStop): Gone => ({ id: finding.id, file, at, path });
@@ -95,6 +103,18 @@ export function positionIn(stops: readonly FindingStop[], view: DiffView, gone: 
   const stop = stops[index];
   const { row, drawn } = stop ? rowOf(stop, view) : { row: 0, drawn: false };
   return stop && drawn && row <= view.middle && isOpen(stop.finding.id) ? on(index) : before(index);
+}
+
+/**
+ * Where to go once what is at `from`, a finding or a question, is skipped: the first finding after it
+ * that is not. After the last comes the first. Null when none is left.
+ */
+export function nextLeft(stops: readonly FindingStop[], from: Spot & { id: string }, isSkipped: (id: string) => boolean): FindingStop | null {
+  const at = stops.findIndex(({ finding }) => finding.id === from.id);
+  const after = at >= 0 ? at + 1 : stops.findIndex((stop) => (stop.file - from.file || stop.at - from.at) > 0);
+  const start = after < 0 ? stops.length : after;
+  const left = ({ finding }: FindingStop) => finding.id !== from.id && !isSkipped(finding.id);
+  return [...stops.slice(start), ...stops.slice(0, start)].find(left) ?? null;
 }
 
 /** The card of a file that is folded or not read is not there yet: its header stands for it. */

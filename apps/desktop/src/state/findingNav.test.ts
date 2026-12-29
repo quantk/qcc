@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Finding } from "../api/protocol.gen";
 import type { DiffFile } from "./diff";
-import { type DiffView, type FindingStop, type Gone, findingStops, goneTo, positionIn } from "./findingNav";
+import { type DiffView, type FindingStop, type Gone, findingStops, goneTo, nextLeft, positionIn } from "./findingNav";
 import type { Standing } from "./questionPlaces";
 
 const PATHS = ["a.rs", "b.rs", "c.rs"];
@@ -106,9 +106,50 @@ describe("the next finding", () => {
     expect(from(view(2, 20, "4"), goneTo(STOPS[3]!))).toEqual(["3", "4", "5"]);
   });
 
-  it("goes on from where one stood that was dismissed", () => {
+  it("goes on from where one stood that is hidden now", () => {
     const left = STOPS.filter(({ finding }) => finding.id !== "2");
     expect(from(view(5, 20), goneTo(STOPS[1]!), ["1"], left)).toEqual(["1", null, "3"]);
     expect(from(view(34, 50), goneTo(STOPS[1]!), [], left)).toEqual(["4", null, "5"]);
+  });
+});
+
+describe("after a skip", () => {
+  const after = (from: { id: string; file: number; at: number }, skipped: string[] = [], stops = STOPS) =>
+    nextLeft(stops, from, (id) => skipped.includes(id))?.finding.id ?? null;
+  const of = (index: number) => ({ id: STOPS[index]!.finding.id, file: STOPS[index]!.file, at: STOPS[index]!.at });
+
+  it("comes the next finding that is left, in the order of the steps", () => {
+    expect(after(of(0))).toBe("2");
+    expect(after(of(0), ["2", "3"])).toBe("4");
+    expect(after(of(4), ["1"])).toBe("2");
+  });
+
+  it("goes through a file that only moved, whose findings all stand at its head", () => {
+    const moved = { at: "head", why: "moved" } as const;
+    const stops = findingStops(
+      PATHS,
+      [
+        { finding: about("before", "a.rs"), standing: lines(3) },
+        { finding: about("one", "b.rs", 17), standing: moved },
+        { finding: about("two", "b.rs", 16), standing: moved },
+        { finding: about("last", "c.rs"), standing: lines(0) },
+      ],
+      () => undefined,
+    );
+    expect(after({ id: "before", file: 0, at: 4 }, [], stops)).toBe("one");
+    expect(after({ id: "one", file: 1, at: 0 }, ["before"], stops)).toBe("two");
+    expect(after({ id: "two", file: 1, at: 0 }, ["before", "one"], stops)).toBe("last");
+  });
+
+  it("comes nothing when none is left", () => {
+    expect(after(of(1), ["1", "3", "4", "5"])).toBeNull();
+    expect(after(of(1), [], [STOPS[1]!])).toBeNull();
+    expect(after({ id: "q", file: 0, at: 5 }, [], [])).toBeNull();
+  });
+
+  it("comes what stands after a question, which is no finding itself", () => {
+    expect(after({ id: "q", file: -1, at: 0 })).toBe("1");
+    expect(after({ id: "q", file: 0, at: 5 })).toBe("2");
+    expect(after({ id: "q", file: 2, at: 9 })).toBe("1");
   });
 });

@@ -65,7 +65,7 @@ describe("prereviewStatus", () => {
     };
     expect(reported([a, b])).toBe("2 findings");
     expect(reported([a, b], [a])).toBe("1 finding");
-    expect(reported([a], [a])).toBe("all dismissed");
+    expect(reported([a], [a])).toBe("all skipped");
     expect(reported([])).toBe("no findings");
     expect(prereviewStatus({ status: "idle" } as Thread)).toBe("Not run");
   });

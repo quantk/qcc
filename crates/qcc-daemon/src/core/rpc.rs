@@ -10,14 +10,15 @@ use qcc_protocol::methods::{
     McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
-    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe, ReviewAsk,
-    ReviewCheckComment, ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewDraftComment,
-    ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList, ReviewPrereview,
-    ReviewPutCommentAside, ReviewRestoreComment, ReviewRewriteComment, ReviewSendComment,
-    ReviewSetFindingDismissed, ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed,
-    ReviewStart, ReviewStopClone, ReviewStopComment, ReviewUpdate, ReviewWritePrompt, SecretAnswer,
-    SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet,
-    SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
+    ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe,
+    ReviewApprovalGet, ReviewApprove, ReviewAsk, ReviewBegun, ReviewCheckComment, ReviewCleanup,
+    ReviewClones, ReviewDeleteQuestion, ReviewDraftComment, ReviewEditComment, ReviewEndPrompt,
+    ReviewFind, ReviewGet, ReviewList, ReviewPrereview, ReviewPutCommentAside,
+    ReviewRestoreComment, ReviewRewriteComment, ReviewSendComment, ReviewSetFindingDismissed,
+    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopClone,
+    ReviewStopComment, ReviewSubmit, ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt,
+    SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet,
+    SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
     ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
     ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
     ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
@@ -550,6 +551,26 @@ impl Core {
             }
             ReviewCheckComment::NAME => match params::<ReviewCheckComment>(raw) {
                 Ok(p) => self.review_check_comment(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewBegun::NAME => match params::<ReviewBegun>(raw) {
+                Ok(p) => self.review_begun(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewSubmit::NAME => {
+                let result = params::<ReviewSubmit>(raw).and_then(|p| self.review_submit(p));
+                responder.reply(result);
+            }
+            ReviewApprovalGet::NAME => match params::<ReviewApprovalGet>(raw) {
+                Ok(p) => self.review_approval(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewApprove::NAME => match params::<ReviewApprove>(raw) {
+                Ok(p) => self.review_approve(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewTakeBackApproval::NAME => match params::<ReviewTakeBackApproval>(raw) {
+                Ok(p) => self.review_take_back_approval(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ReviewWritePrompt::NAME => {

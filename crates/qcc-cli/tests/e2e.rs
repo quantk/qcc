@@ -7718,6 +7718,9 @@ mod reviews {
         down: bool,
         /// The bodies of the comments written to `!128`, the oldest first.
         comments: Vec<Value>,
+        /// The user's own drafts and those uploaded.
+        drafts: Vec<Value>,
+        approved: bool,
         writing: Writing,
     }
 
@@ -7729,6 +7732,48 @@ mod reviews {
         TakesAndFails,
         Loses,
         Refuses,
+        /// It publishes the drafts and is silent.
+        Hangs,
+    }
+
+    impl Served {
+        /// `path` is under the merge request `!128`.
+        fn on_drafts(&mut self, method: &str, path: &str, body: &Value) -> (u16, Value) {
+            match (method, path) {
+                ("GET", "draft_notes") => (200, json!(self.drafts)),
+                ("POST", "draft_notes") if self.writing == Writing::Refuses => {
+                    (403, json!({ "error": "insufficient_scope" }))
+                }
+                ("POST", "draft_notes") => {
+                    let id = self.drafts.len() + self.comments.len() + 1;
+                    let draft = json!({ "id": id, "note": body["note"], "line_code": "a_1_1" });
+                    self.drafts.push(draft.clone());
+                    (201, draft)
+                }
+                ("POST", "draft_notes/bulk_publish") if self.writing == Writing::Loses => {
+                    (502, json!({}))
+                }
+                ("POST", "draft_notes/bulk_publish") => {
+                    let texts = self.drafts.drain(..).map(|draft| json!({ "body": draft["note"] }));
+                    self.comments.extend(texts);
+                    (204, Value::Null)
+                }
+                ("DELETE", path) => {
+                    self.drafts.retain(|draft| path != format!("draft_notes/{}", draft["id"]));
+                    (204, Value::Null)
+                }
+                ("GET", "approvals") => {
+                    let can = !self.approved;
+                    (200, json!({ "user_has_approved": self.approved, "user_can_approve": can }))
+                }
+                ("POST", "approve") if body["sha"] != self.changes[0]["sha"] => (409, json!({})),
+                ("POST", "approve" | "unapprove") => {
+                    self.approved = path == "approve";
+                    (201, json!({}))
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
     }
 
     impl GitLab {
@@ -7759,6 +7804,8 @@ mod reviews {
                 project: Value::Null,
                 down: false,
                 comments: Vec::new(),
+                drafts: Vec::new(),
+                approved: false,
                 writing: Writing::Takes,
             };
             let served = Arc::new(Mutex::new(served));
@@ -7825,9 +7872,31 @@ mod reviews {
                         None => axum::http::StatusCode::NOT_FOUND.into_response(),
                     })
                 };
-            let discussions = "/api/v4/projects/{project}/merge_requests/128/discussions";
-            let app = axum::Router::new()
-                .route(discussions, axum::routing::post(write).fallback(answer.clone()))
+            let drafts = served.clone();
+            let on_drafts = async move |request: Request| {
+                let (parts, body) = request.into_parts();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                let body = serde_json::from_slice(&body).unwrap_or_default();
+                let path = parts.uri.path().split_once("/128/").unwrap().1;
+                let (hangs, (status, said)) = {
+                    let mut served = drafts.lock().unwrap();
+                    let hangs = served.writing == Writing::Hangs && path.ends_with("bulk_publish");
+                    (hangs, served.on_drafts(parts.method.as_str(), path, &body))
+                };
+                if hangs {
+                    std::future::pending::<()>().await;
+                }
+                (axum::http::StatusCode::from_u16(status).unwrap(), axum::Json(said))
+            };
+            let one = "/api/v4/projects/{project}/merge_requests/128";
+            let mut app = axum::Router::new();
+            let paths = ["draft_notes", "draft_notes/{draft}", "approvals", "approve", "unapprove"];
+            for path in paths {
+                app = app.route(&format!("{one}/{path}"), axum::routing::any(on_drafts.clone()));
+            }
+            let discussions = format!("{one}/discussions");
+            let app = app
+                .route(&discussions, axum::routing::post(write).fallback(answer.clone()))
                 .fallback(answer);
             runtime.spawn(async move { axum::serve(listener, app).await });
             Self { url, served, _runtime: runtime }
@@ -9118,6 +9187,170 @@ mod reviews {
         send(&daemon, &review, &repositories.head, "It waits.").unwrap();
         state_becomes(&daemon, &review, "sent");
         assert_eq!(gitlab.served.lock().unwrap().comments.len(), 1);
+        daemon.stop();
+    }
+
+    /// A review with comments ready to send, each with its text.
+    fn with_drafts(dir: &Path) -> (Daemon, GitLab, Repositories, String) {
+        let opened = commented(dir, &["<comment>It waits.</comment>"]);
+        for (at, finding) in ["1-1", "1-2"].into_iter().enumerate() {
+            draft(&opened.0, &opened.3, finding).unwrap();
+            comments_when(&opened.0, &opened.3, "written", |comments| {
+                comments[at]["text"].is_string() && comments[at]["writing"].is_null()
+            });
+        }
+        let other = json!({ "thread_id": opened.3, "comment": "c2", "text": "It is empty." });
+        call(&opened.0, "review.edit_comment", other).unwrap();
+        opened
+    }
+
+    fn comments_when(
+        daemon: &Daemon,
+        review: &str,
+        what: &str,
+        done: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let thread = daemon.thread(review);
+            if done(&thread["review_comments"]) {
+                return thread;
+            }
+            assert!(Instant::now() < deadline, "never {what}: {thread:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn submission(review: &str, head: &str, begun: &Value, approve: bool) -> Value {
+        let comments = json!([
+            { "comment": "c1", "text": "It waits.", "target": on_line() },
+            { "comment": "c2", "text": "It is empty.", "target": { "kind": "change" } },
+        ]);
+        json!({ "thread_id": review, "head": head, "comments": comments, "begun": begun,
+                "approve": approve })
+    }
+
+    /// The review once what was sent together is through.
+    fn submitted(daemon: &Daemon, review: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let thread = daemon.thread(review);
+            let state = &thread["review_submission"]["state"]["kind"];
+            if state.is_string() && state != "sending" {
+                return thread;
+            }
+            assert!(Instant::now() < deadline, "never through: {thread:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn states(thread: &Value) -> Vec<&str> {
+        let comments = thread["review_comments"].as_array().unwrap();
+        comments.iter().map(|comment| comment["state"]["kind"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn comments_are_sent_together_once_and_then_the_change_is_approved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = with_drafts(dir.path());
+        gitlab.served.lock().unwrap().drafts.push(json!({ "id": 90, "note": "From the site" }));
+        let begun = call(&daemon, "review.begun", json!({ "thread_id": review })).unwrap();
+        assert_eq!(begun["comments"], json!([{ "id": "90", "text": "From the site" }]));
+
+        let head = repositories.head.as_str();
+        let mut other = submission(&review, head, &begun["comments"], true);
+        other["comments"][1]["text"] = json!("It is full.");
+        let refused = call(&daemon, "review.submit", other).unwrap_err();
+        assert!(refused.contains("not what you saw"), "{refused}");
+        assert_eq!(states(&daemon.thread(&review)), ["draft", "draft"]);
+
+        let params = submission(&review, head, &begun["comments"], true);
+        let sending = call(&daemon, "review.submit", params.clone()).unwrap();
+        assert_eq!(states(&sending["thread"]), ["sending", "sending"]);
+        // Pressed twice: told how it goes, or that they are gone.
+        let _ = call(&daemon, "review.submit", params);
+        let thread = submitted(&daemon, &review);
+        assert_eq!(states(&thread), ["sent", "sent"]);
+        assert_eq!(thread["review_submission"]["state"]["approval"]["kind"], "done", "{thread:#}");
+        assert_eq!(thread["review_submission"]["begun"], 1);
+        let served = gitlab.served.lock().unwrap();
+        let texts: Vec<_> = served.comments.iter().map(|comment| &comment["body"]).collect();
+        assert_eq!(texts, ["From the site", "It waits.", "It is empty."]);
+        assert!(served.approved);
+        drop(served);
+
+        let own = json!({ "thread_id": review });
+        assert_eq!(call(&daemon, "review.approval", own.clone()).unwrap()["by_me"], true);
+        let back = call(&daemon, "review.take_back_approval", own).unwrap();
+        assert_eq!(
+            (&back["outcome"]["kind"], &back["approval"]["by_me"]),
+            (&json!("done"), &json!(false))
+        );
+        daemon.stop();
+    }
+
+    #[test]
+    fn comments_that_are_not_sent_together_stay_drafts_and_nothing_is_approved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = with_drafts(dir.path());
+        let head = repositories.head.as_str();
+        let stopped = |head: &str| {
+            call(&daemon, "review.submit", submission(&review, head, &json!([]), true)).unwrap();
+            let thread = submitted(&daemon, &review);
+            assert_eq!(states(&thread), ["draft", "draft"]);
+            assert_eq!(thread["review_submission"]["state"]["kind"], "stopped", "{thread:#}");
+            thread["review_submission"]["state"]["problem"].clone()
+        };
+        gitlab.served.lock().unwrap().writing = Writing::Refuses;
+        let refused = stopped(head);
+        assert_eq!(refused["kind"], "unsent");
+        assert!(refused["message"].as_str().unwrap().contains("needs the api scope"), "{refused}");
+        gitlab.served.lock().unwrap().writing = Writing::Takes;
+        gitlab.served.lock().unwrap().drafts.push(json!({ "id": 90, "note": "Unseen" }));
+        assert_eq!(stopped(head)["kind"], "begun_changed");
+        gitlab.served.lock().unwrap().drafts.clear();
+
+        let pushed = repositories.push();
+        gitlab.set("sha", &pushed);
+        assert_eq!(stopped(head)["kind"], "behind");
+        let approve = json!({ "thread_id": review, "head": head });
+        let behind = call(&daemon, "review.approve", approve).unwrap();
+        assert_eq!(behind["outcome"]["kind"], "behind", "{behind:#}");
+        assert_eq!(behind["approval"]["head"], pushed.as_str());
+        let updated = call(&daemon, "review.update", json!({ "thread_id": review })).unwrap();
+        assert!(updated["thread"]["review_submission"].is_null(), "that is past: {updated:#}");
+        let old = json!({ "thread_id": review, "head": head });
+        assert!(call(&daemon, "review.approve", old).unwrap_err().contains("not what you saw"));
+        let served = gitlab.served.lock().unwrap();
+        assert!(served.comments.is_empty() && served.drafts.is_empty() && !served.approved);
+        drop(served);
+        daemon.stop();
+    }
+
+    #[test]
+    fn comments_a_stopped_daemon_was_sending_are_found_and_not_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = with_drafts(dir.path());
+        gitlab.served.lock().unwrap().writing = Writing::Hangs;
+        let params = submission(&review, &repositories.head, &json!([]), true);
+        call(&daemon, "review.submit", params).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while gitlab.served.lock().unwrap().comments.is_empty() {
+            assert!(Instant::now() < deadline, "never published");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        daemon.stop();
+
+        gitlab.served.lock().unwrap().writing = Writing::Takes;
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let thread = comments_when(&daemon, &review, "found", |comments| {
+            comments.as_array().unwrap().iter().all(|comment| comment["state"]["kind"] == "sent")
+        });
+        assert_eq!(thread["review_submission"]["state"]["approval"]["kind"], "unsure");
+        let served = gitlab.served.lock().unwrap();
+        assert_eq!(served.comments.len(), 2, "sent once more: {:?}", served.comments);
+        assert!(!served.approved, "nobody approved after the restart");
+        drop(served);
         daemon.stop();
     }
 

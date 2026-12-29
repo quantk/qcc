@@ -460,7 +460,13 @@ impl Server {
 
 impl Inbox {
     pub fn info() -> ReviewSourceInfo {
-        ReviewSourceInfo { name: "GitLab".into(), mark: "GL".into(), noun: "merge request".into() }
+        ReviewSourceInfo {
+            name: "GitLab".into(),
+            mark: "GL".into(),
+            noun: "merge request".into(),
+            submits: true,
+            approves: true,
+        }
     }
 
     pub fn list(

@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use qcc_domain::{
     AskedFinding, CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
-    CommentWriting, EnvironmentChanges, EventPayload, ItemShape, PostedComment, ReviewComment,
-    ReviewState, Thread, ThreadEvent, ThreadId, ThreadQuestion, ThreadReview, ThreadState,
-    TurnStatus, UserInput,
+    CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, ItemShape, PostedComment,
+    ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId, ThreadQuestion, ThreadReview,
+    ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -40,8 +40,12 @@ const SAID_MAX_CHARS: usize = 6_000;
 /// The latest things said that go to the writer.
 const SAID_MAX: usize = 20;
 
-fn invalid(message: impl Into<String>) -> RpcError {
+pub(super) fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
+}
+
+fn not_as_seen() -> RpcError {
+    invalid("the comment or the change is not what you saw any more; look at it and send again")
 }
 
 fn unwritten(message: impl Into<String>) -> Option<CommentProblem> {
@@ -82,13 +86,14 @@ fn said_since(events: Vec<ThreadEvent>, since: u64) -> Vec<String> {
     texts.collect()
 }
 
-fn over(review: &ThreadReview, state: ReviewState) -> String {
+/// `what` was not sent.
+pub(super) fn over(review: &ThreadReview, state: ReviewState, what: &str) -> String {
     let state = match state {
         ReviewState::Merged => "merged",
         ReviewState::Closed => "closed",
         ReviewState::Open => "open again",
     };
-    format!("{} is {state}, so the comment was not sent.", review.label)
+    format!("{} is {state}, so {what} not sent.", review.label)
 }
 
 impl Core {
@@ -99,7 +104,7 @@ impl Core {
         })
     }
 
-    fn known_comment(&self, id: &ThreadId, comment: &str) -> Option<&ReviewComment> {
+    pub(super) fn known_comment(&self, id: &ThreadId, comment: &str) -> Option<&ReviewComment> {
         let mut comments = self.supervisor.thread(id)?.review_comments.iter();
         comments.find(|known| known.id == comment)
     }
@@ -114,12 +119,12 @@ impl Core {
     }
 
     /// The agent may still come to a text by itself. One whose turn failed does not.
-    fn at_comment(&self, comment: &ReviewComment) -> bool {
+    pub(super) fn at_comment(&self, comment: &ReviewComment) -> bool {
         let failed = |writer| self.thread_state(writer) == Some(ThreadState::Failed);
         comment.is_being_written() && !comment.writer.as_ref().is_some_and(failed)
     }
 
-    fn record_comment(&mut self, id: &ThreadId, comment: ReviewComment) {
+    pub(super) fn record_comment(&mut self, id: &ThreadId, comment: ReviewComment) {
         if let Ok(engine) = self.supervisor.engine(id) {
             let comment = Box::new(comment);
             let events = engine.record(EventPayload::ReviewCommentChanged { comment }, now_ms());
@@ -252,7 +257,7 @@ impl Core {
 
     /// What the agent would still write is not wanted. Its thread goes with it: what is
     /// left of its turn cannot be taken for the answer to the next wish then.
-    fn call_off_writing(&mut self, comment: &mut ReviewComment) {
+    pub(super) fn call_off_writing(&mut self, comment: &mut ReviewComment) {
         if comment.is_being_written() {
             self.discard_writer(comment);
         }
@@ -513,32 +518,14 @@ impl Core {
         if !self.comment_of(&name)?.is_draft() {
             return self.thread_result(&id);
         }
-        let mut comment = self.draft(&name)?;
-        let thread = self.supervisor.thread(&id).ok_or_else(|| thread_not_found(&id))?;
-        let review = thread
-            .review
-            .as_ref()
-            .ok_or_else(|| invalid(format!("thread {id} is not a review")))?;
-        if let Some(problem) = target.problem() {
-            return Err(invalid(problem));
-        }
-        if !comment.wanted || comment.text.is_empty() || self.at_comment(&comment) {
-            return Err(invalid("there is no text to send yet"));
-        }
-        if comment.text != text || review.head != head {
-            return Err(invalid(
-                "the comment or the change is not what you saw any more; look at it and send again",
-            ));
-        }
+        let comment = self.comment_to_send(&name, &text, &target)?;
+        let review = self.review_seen_at(&id, &head)?;
         let plugin = self.review_source(&review.plugin)?;
         let at = now_ms();
         let request =
             ReviewRequest::Comment { id: review.id.clone(), head, text, target: target.clone() };
-        self.call_off_writing(&mut comment);
-        comment.problem = None;
-        comment.state = CommentState::Sending { at, target };
         let name = comment.id.clone();
-        self.record_comment(&id, comment);
+        self.comment_leaves(&id, comment, at, target);
         let result = self.thread_result(&id);
 
         let commands = self.commands.clone();
@@ -551,8 +538,52 @@ impl Core {
         result
     }
 
+    /// The review, if it still is at the commit the user looked at.
+    pub(super) fn review_seen_at(
+        &self,
+        id: &ThreadId,
+        head: &str,
+    ) -> Result<ThreadReview, RpcError> {
+        self.check_open(id)?;
+        let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
+        let review = thread.review.as_ref();
+        let review = review.ok_or_else(|| invalid(format!("thread {id} is not a review")))?;
+        if review.head != head { Err(not_as_seen()) } else { Ok(review.clone()) }
+    }
+
+    /// The draft, if it can go out as the user saw it.
+    pub(super) fn comment_to_send(
+        &self,
+        name: &ReviewCommentRef,
+        text: &str,
+        target: &CommentTarget,
+    ) -> Result<ReviewComment, RpcError> {
+        let comment = self.draft(name)?;
+        if let Some(problem) = target.problem() {
+            return Err(invalid(problem));
+        }
+        if !comment.wanted || comment.text.is_empty() || self.at_comment(&comment) {
+            return Err(invalid("there is no text to send yet"));
+        }
+        if comment.text == text { Ok(comment) } else { Err(not_as_seen()) }
+    }
+
+    /// Keep that it is on its way, before it is.
+    pub(super) fn comment_leaves(
+        &mut self,
+        id: &ThreadId,
+        mut comment: ReviewComment,
+        at: u64,
+        target: CommentTarget,
+    ) {
+        self.call_off_writing(&mut comment);
+        comment.problem = None;
+        comment.state = CommentState::Sending { at, target };
+        self.record_comment(id, comment);
+    }
+
     /// `outcome`: an error means that nothing was sent.
-    fn comment_sent(
+    pub(super) fn comment_sent(
         &mut self,
         id: &ThreadId,
         name: &str,
@@ -573,6 +604,8 @@ impl Core {
                 return self.comment_arrived(id, comment, posted);
             }
             Ok(CommentOutcome::Unsure(message)) => {
+                // How long it may still take is counted from when it was given up.
+                let at = now_ms();
                 comment.state = CommentState::Unsure { at, target, message };
                 self.record_comment(id, comment);
                 let (nobody, _) = Responder::internal();
@@ -588,10 +621,16 @@ impl Core {
             ),
             Ok(CommentOutcome::Over(state)) => {
                 self.review_state_seen(&review.plugin, &review.id, state);
-                (CommentProblemKind::Over, over(&review, state))
+                (CommentProblemKind::Over, over(&review, state, "the comment was"))
             }
             Ok(CommentOutcome::Misplaced(message)) => (CommentProblemKind::Misplaced, message),
-            Err(message) => (CommentProblemKind::Unsent, message),
+            Ok(CommentOutcome::Refused(message)) | Err(message) => {
+                (CommentProblemKind::Unsent, message)
+            }
+            Ok(CommentOutcome::Held) => {
+                comment.state = CommentState::Draft;
+                return self.record_comment(id, comment);
+            }
         };
         comment.state = CommentState::Draft;
         comment.problem = Some(CommentProblem { kind, message });
@@ -721,6 +760,7 @@ impl Core {
     /// The review went on to another commit: what kept comments from being sent about the
     /// last one is over.
     pub(super) fn comments_moved(&mut self, id: &ThreadId) {
+        self.forget_submission(id);
         let comments = self.supervisor.thread(id).map(|thread| thread.review_comments.clone());
         for mut comment in comments.unwrap_or_default() {
             if comment.is_draft()
@@ -738,8 +778,9 @@ impl Core {
         });
         for (id, mut comment) in left.collect::<Vec<_>>() {
             match comment.state.clone() {
-                CommentState::Sending { at, target } => {
+                CommentState::Sending { target, .. } => {
                     let message = "qcc was stopped while it was being sent.".to_owned();
+                    let at = now_ms();
                     comment.state = CommentState::Unsure { at, target, message };
                     self.record_comment(&id, comment.clone());
                 }

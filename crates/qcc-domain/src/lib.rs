@@ -28,6 +28,7 @@ pub mod provider;
 pub mod remote;
 pub mod review;
 pub mod review_comment;
+pub mod review_submission;
 pub mod secret;
 pub mod stats;
 pub mod thread;
@@ -82,6 +83,10 @@ pub use review::{
 pub use review_comment::{
     CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
     CommentTarget, CommentWriting, DiffLine, PostedComment, ReviewComment,
+};
+pub use review_submission::{
+    ApprovalOutcome, BegunComment, ReviewApproval, ReviewSubmission, SubmissionOutcome,
+    SubmissionProblem, SubmissionProblemKind, SubmissionState, Submitted, SubmittedComment,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

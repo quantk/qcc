@@ -5,148 +5,58 @@
 //! Until the comment itself went out, any trouble is an error, which says for certain
 //! that nothing was sent; from then on no answer means that it may have arrived.
 
-use std::collections::HashMap;
-
-use qcc_forge::{Instance, tracker};
-use qcc_plugin_sdk::http::{self, Request};
+use qcc_forge::tracker;
+use qcc_plugin_sdk::http::Request;
 use qcc_plugin_sdk::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::client;
-use crate::inbox::{self, time};
+use crate::errand::{Answer, Errand, Next, Place, is_lost, read};
+use crate::inbox::time;
 use crate::merge_requests::api::user_url;
 use crate::review::api::{self, Refs};
 
-const REQUEST_TIMEOUT_MS: u64 = 25_000;
-/// The list of reviews counts its own from 1.
-const FIRST_TOKEN: u64 = 1 << 32;
 /// How far the clocks of the server and of the user's computer may be apart.
-const CLOCKS_APART_MS: u64 = 60 * 60 * 1000;
+pub const CLOCKS_APART_MS: u64 = 60 * 60 * 1000;
 /// Pages of 100 notes looked through, the newest first.
 const MAX_PAGES: u32 = 10;
 
-#[derive(Default)]
-pub struct Comments {
-    started: u64,
-    calls: HashMap<u64, Call>,
-}
-
-struct Call {
-    token: u64,
-    place: Place,
-    step: Step,
-}
-
-/// The merge request on its server.
-struct Place {
-    instance: Instance,
-    /// Never shown or logged.
-    secret: String,
-    project: String,
-    iid: u64,
-}
-
-enum Step {
-    /// How the merge request stands before the comment is sent.
-    Look(NewReviewComment),
-    Post(Box<Posting>),
-    /// Who the token's user is.
-    Me(LostReviewComment),
-    Notes {
-        lost: LostReviewComment,
-        me: String,
-        page: u32,
-    },
-}
-
-struct Posting {
-    comment: NewReviewComment,
-    refs: Refs,
-    web_url: String,
-    /// All the lines are named, not the last one alone.
-    whole: bool,
-}
-
-/// What an answer leads to.
-enum Next {
-    Ask(Step),
-    Done(Box<Outcome>),
-}
-
-impl Place {
-    fn of(instances: &[Instance], id: &str) -> Result<Self, String> {
-        let (instance, project, iid) = inbox::by_id(instances, id)
-            .ok_or("its GitLab is no longer among the instances in the settings")?;
-        let secret = inbox::token_of(instance).map_err(|problem| problem.message)?;
-        let (instance, project) = (instance.clone(), project.to_owned());
-        Ok(Self { instance, secret, project, iid })
-    }
-
-    fn request(&self, step: &Step) -> Request {
-        let (base, project, iid) = (&self.instance.url, &self.project, self.iid);
-        let (url, body) = match step {
-            Step::Look(_) => (api::detail_url(base, project, iid), None),
-            Step::Post(posting) => {
-                (api::post_discussion_url(base, project, iid), Some(posting.body()))
-            }
-            Step::Me(_) => (user_url(base), None),
-            Step::Notes { page, .. } => (api::notes_url(base, project, iid, *page), None),
-        };
-        let mut headers = client::auth(&self.secret);
-        headers.push(("Accept".into(), "application/json".into()));
-        if body.is_some() {
-            headers.push(("Content-Type".into(), "application/json".into()));
-        }
-        Request {
-            method: if body.is_some() { "POST" } else { "GET" }.into(),
-            url,
-            headers,
-            body: body.map(|body| body.to_string().into_bytes()),
-            timeout_ms: Some(REQUEST_TIMEOUT_MS),
-        }
-    }
-}
-
-impl Posting {
-    fn body(&self) -> Value {
-        let mut body = json!({ "body": inert(&self.comment.text) });
-        let position = |kind: &str, path: &String, old_path: &Option<String>| {
-            json!({
-                "position_type": kind,
-                "base_sha": self.refs.base,
-                "start_sha": self.refs.start,
-                "head_sha": self.refs.head,
-                "old_path": old_path.as_ref().unwrap_or(path),
-                "new_path": path,
-            })
-        };
-        match &self.comment.target {
-            CommentTarget::Change => {}
-            CommentTarget::File(file) => {
-                body["position"] = position("file", &file.path, &file.old_path);
-            }
-            CommentTarget::Lines(lines) => {
-                let mut position = position("text", &lines.path, &lines.old_path);
-                number(&mut position, &lines.last);
-                if self.whole {
-                    let end = |line: &DiffLine| {
-                        let kind = match (line.old, line.new) {
-                            (Some(_), None) => Some("old"),
-                            (None, Some(_)) => Some("new"),
-                            _ => None,
-                        };
-                        let mut end = json!({ "type": kind });
-                        number(&mut end, line);
-                        end
+/// Where GitLab is to put a comment; `None`: on the merge request as a whole. `whole`: all
+/// the lines are named, not the last one alone.
+pub fn position(target: &CommentTarget, refs: &Refs, whole: bool) -> Option<Value> {
+    let position = |kind: &str, path: &String, old_path: &Option<String>| {
+        json!({
+            "position_type": kind,
+            "base_sha": refs.base,
+            "start_sha": refs.start,
+            "head_sha": refs.head,
+            "old_path": old_path.as_ref().unwrap_or(path),
+            "new_path": path,
+        })
+    };
+    match target {
+        CommentTarget::Change => None,
+        CommentTarget::File(file) => Some(position("file", &file.path, &file.old_path)),
+        CommentTarget::Lines(lines) => {
+            let mut position = position("text", &lines.path, &lines.old_path);
+            number(&mut position, &lines.last);
+            if whole {
+                let end = |line: &DiffLine| {
+                    let kind = match (line.old, line.new) {
+                        (Some(_), None) => Some("old"),
+                        (None, Some(_)) => Some("new"),
+                        _ => None,
                     };
-                    position["line_range"] =
-                        json!({ "start": end(&lines.first), "end": end(&lines.last) });
-                }
-                body["position"] = position;
+                    let mut end = json!({ "type": kind });
+                    number(&mut end, line);
+                    end
+                };
+                position["line_range"] =
+                    json!({ "start": end(&lines.first), "end": end(&lines.last) });
             }
+            Some(position)
         }
-        body
     }
 }
 
@@ -159,7 +69,7 @@ fn number(place: &mut Value, line: &DiffLine) {
     }
 }
 
-fn is_several(target: &CommentTarget) -> bool {
+pub fn is_several(target: &CommentTarget) -> bool {
     let CommentTarget::Lines(lines) = target else { return false };
     (lines.first.old, lines.first.new) != (lines.last.old, lines.last.new)
 }
@@ -190,20 +100,23 @@ pub fn inert(text: &str) -> String {
     out.join("\n")
 }
 
-/// GitLab trims what it keeps.
-fn same_text(note: &str, sent: &str) -> bool {
-    note.replace("\r\n", "\n").trim() == sent.trim()
+/// GitLab trims what it keeps, and takes `\r` out.
+pub fn same_text(note: &str, sent: &str) -> bool {
+    let lines = |text: &str| -> Vec<String> {
+        text.trim().lines().map(|line| line.trim_end().to_owned()).collect()
+    };
+    lines(note) == lines(sent)
 }
 
-fn no_answer(instance: &Instance, error: &str) -> String {
-    format!("{} did not answer: {error}", instance.host)
+/// Why nothing is said about a merge request any more.
+pub enum Past {
+    Behind,
+    Over(ReviewState),
 }
 
-/// The refs the comment is placed by, or why it is not sent.
-fn stands(
-    comment: &NewReviewComment,
-    body: &[u8],
-) -> Result<Result<(Refs, String), CommentOutcome>, String> {
+/// The refs a comment is placed by and the address of the merge request, if it still is at
+/// `head`.
+pub fn stands(head: &str, body: &[u8]) -> Result<Result<(Refs, String), Past>, String> {
     #[derive(Deserialize)]
     struct Latest {
         sha: Option<String>,
@@ -211,18 +124,18 @@ fn stands(
     let request = api::parse_mr(body)?;
     match request.state.as_str() {
         "opened" => {}
-        "merged" => return Ok(Err(CommentOutcome::Over(ReviewState::Merged))),
-        "closed" => return Ok(Err(CommentOutcome::Over(ReviewState::Closed))),
+        "merged" => return Ok(Err(Past::Over(ReviewState::Merged))),
+        "closed" => return Ok(Err(Past::Over(ReviewState::Closed))),
         other => {
             return Err(format!("the merge request is {other} just now; try again in a moment"));
         }
     }
     let latest = serde_json::from_slice::<Latest>(body).ok().and_then(|latest| latest.sha);
-    if latest.as_ref().is_some_and(|latest| *latest != comment.head) {
-        return Ok(Err(CommentOutcome::Behind));
+    if latest.is_some_and(|latest| latest != head) {
+        return Ok(Err(Past::Behind));
     }
     match request.refs {
-        Some(refs) if refs.head == comment.head => Ok(Ok((refs, request.web_url))),
+        Some(refs) if refs.head == head => Ok(Ok((refs, request.web_url))),
         _ => {
             Err("GitLab is still working out what the merge request changes; try again in a moment"
                 .into())
@@ -230,172 +143,219 @@ fn stands(
     }
 }
 
-/// What GitLab made of the comment.
-fn posted(reply: &HttpReply, posting: Posting) -> Result<Next, String> {
-    #[derive(Deserialize)]
-    struct Note {
-        id: u64,
-    }
-    #[derive(Deserialize)]
-    struct Discussion {
-        notes: Vec<Note>,
-    }
-    let done = |outcome| Ok(Next::Done(Box::new(Outcome::ReviewComment(outcome))));
-    let status = reply.status;
-    if (200..300).contains(&status) {
-        let discussion = serde_json::from_slice::<Discussion>(&reply.body).ok();
-        return done(match discussion.and_then(|discussion| discussion.notes.into_iter().next()) {
-            Some(Note { id }) => CommentOutcome::Posted(PostedComment {
-                id: id.to_string(),
-                url: format!("{}#note_{id}", posting.web_url),
-            }),
-            None => CommentOutcome::Unsure(format!(
-                "GitLab took the comment but did not say what it made of it ({status})"
-            )),
-        });
-    }
-    let said = client::write_error_message(status, &reply.body);
-    if status == 408 || status >= 500 {
-        return done(CommentOutcome::Unsure(said));
-    }
+/// GitLab refused the place of a comment, not the comment.
+pub fn is_misplaced(reply: &HttpReply, target: &CommentTarget) -> bool {
     let body = String::from_utf8_lossy(&reply.body);
-    let misplaced = matches!(status, 400 | 422)
-        && !matches!(posting.comment.target, CommentTarget::Change)
-        && ["line_code", "position", "line_range"].iter().any(|word| body.contains(word));
-    if !misplaced {
-        return Err(said);
-    }
-    // An older server may want more of a range than its ends; the last line will do.
-    if posting.whole {
-        return Ok(Next::Ask(Step::Post(Box::new(Posting { whole: false, ..posting }))));
-    }
-    done(CommentOutcome::Misplaced(said))
+    matches!(reply.status, 400 | 422)
+        && !matches!(target, CommentTarget::Change)
+        && ["line_code", "position", "line_range"].iter().any(|word| body.contains(word))
 }
 
-fn found_in(
-    reply: &HttpReply,
-    place: &Place,
-    lost: LostReviewComment,
-    me: String,
-    page: u32,
-) -> Result<Next, String> {
-    let notes = api::parse_notes(&reply.body)?;
-    let text = inert(&lost.text);
-    let earliest = lost.since.saturating_sub(CLOCKS_APART_MS);
-    let is_it = |note: &&api::PlainNote| {
-        note.author == me
-            && time(&note.created_at).is_none_or(|at| at >= earliest)
-            && same_text(&note.body, &text)
-            && !lost.known.contains(&note.id.to_string())
-    };
-    if let Some(note) = notes.iter().find(is_it) {
-        let url = format!(
-            "{}/{}/-/merge_requests/{}#note_{}",
-            place.instance.url, place.project, place.iid, note.id
-        );
-        let found = PostedComment { id: note.id.to_string(), url };
-        return Ok(Next::Done(Box::new(Outcome::ReviewCommentFound(Some(found)))));
+/// One comment on its way, published as it arrives.
+pub struct Posting {
+    pub text: String,
+    pub target: CommentTarget,
+    pub refs: Refs,
+    pub web_url: String,
+    pub whole: bool,
+}
+
+/// What GitLab made of a [`Posting`].
+pub enum Posted {
+    Outcome(CommentOutcome),
+    /// Not sent, and why.
+    Refused(String),
+    /// Not sent: an older server may want more of a range than its ends. The last line will
+    /// do.
+    Again(Posting),
+}
+
+impl Posting {
+    pub fn new(text: String, target: CommentTarget, refs: Refs, web_url: String) -> Self {
+        let whole = is_several(&target);
+        Self { text, target, refs, web_url, whole }
     }
+
+    fn body(&self) -> Value {
+        let mut body = json!({ "body": inert(&self.text) });
+        if let Some(position) = position(&self.target, &self.refs, self.whole) {
+            body["position"] = position;
+        }
+        body
+    }
+
+    pub fn request(&self, place: &Place) -> Request {
+        place.post("/discussions", self.body())
+    }
+
+    pub fn read(self, place: &Place, answer: Answer) -> Posted {
+        #[derive(Deserialize)]
+        struct Note {
+            id: u64,
+        }
+        #[derive(Deserialize)]
+        struct Discussion {
+            notes: Vec<Note>,
+        }
+        let lost = is_lost(&answer);
+        let reply = match answer {
+            Ok(reply) => reply,
+            Err(error) => {
+                return Posted::Outcome(CommentOutcome::Unsure(place.no_answer(&error)));
+            }
+        };
+        let status = reply.status;
+        if (200..300).contains(&status) {
+            let discussion = serde_json::from_slice::<Discussion>(&reply.body).ok();
+            let note = discussion.and_then(|discussion| discussion.notes.into_iter().next());
+            return Posted::Outcome(match note {
+                Some(Note { id }) => CommentOutcome::Posted(posted(&self.web_url, id)),
+                None => CommentOutcome::Unsure(format!(
+                    "GitLab took the comment but did not say what it made of it ({status})"
+                )),
+            });
+        }
+        let said = client::write_error_message(status, &reply.body);
+        if lost {
+            Posted::Outcome(CommentOutcome::Unsure(said))
+        } else if !is_misplaced(&reply, &self.target) {
+            Posted::Refused(said)
+        } else if self.whole {
+            Posted::Again(Self { whole: false, ..self })
+        } else {
+            Posted::Outcome(CommentOutcome::Misplaced(said))
+        }
+    }
+}
+
+pub fn posted(web_url: &str, note: u64) -> PostedComment {
+    PostedComment { id: note.to_string(), url: format!("{web_url}#note_{note}") }
+}
+
+/// One comment sent by itself.
+pub enum Send {
+    /// How the merge request stands before the comment is sent.
+    Look(NewReviewComment),
+    Post(Box<Posting>),
+}
+
+impl Errand for Send {
+    fn request(&self, place: &Place) -> Request {
+        match self {
+            Self::Look(_) => place.get(""),
+            Self::Post(posting) => posting.request(place),
+        }
+    }
+
+    fn on_answer(self: Box<Self>, place: &Place, answer: Answer) -> Result<Next, String> {
+        let outcome = match *self {
+            Self::Look(comment) => match stands(&comment.head, &read(place, answer)?.body)? {
+                Ok((refs, web_url)) => {
+                    let posting = Posting::new(comment.text, comment.target, refs, web_url);
+                    return Ok(Next::ask(Self::Post(Box::new(posting))));
+                }
+                Err(Past::Behind) => CommentOutcome::Behind,
+                Err(Past::Over(state)) => CommentOutcome::Over(state),
+            },
+            Self::Post(posting) => match posting.read(place, answer) {
+                Posted::Outcome(outcome) => outcome,
+                Posted::Refused(said) => return Err(said),
+                Posted::Again(posting) => return Ok(Next::ask(Self::Post(Box::new(posting)))),
+            },
+        };
+        Ok(Next::done(Outcome::ReviewComment(outcome)))
+    }
+}
+
+/// Who the token is of.
+pub fn parse_me(body: &[u8]) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct User {
+        username: String,
+    }
+    let user: User = serde_json::from_slice(body)
+        .map_err(|error| format!("GitLab did not say who the token is of: {error}"))?;
+    Ok(user.username)
+}
+
+pub fn ask_me(place: &Place) -> Request {
+    place.request("GET", user_url(&place.instance.url), None)
+}
+
+pub fn ask_notes(place: &Place, page: u32) -> Request {
+    let url = api::notes_url(&place.instance.url, &place.project, place.iid, page);
+    place.request("GET", url, None)
+}
+
+/// A page of the notes of a merge request, the newest first.
+pub struct Notes {
+    pub notes: Vec<api::PlainNote>,
+    pub next: Older,
+}
+
+pub enum Older {
+    Page(u32),
+    /// Those left are all from before.
+    None,
+    TooMany,
+}
+
+/// The notes of `me` on this page, up to those from before `since`.
+pub fn notes_by(reply: &HttpReply, me: &str, since: u64, page: u32) -> Result<Notes, String> {
+    let mut notes = api::parse_notes(&reply.body)?;
+    let earliest = since.saturating_sub(CLOCKS_APART_MS);
+    let at = |note: &api::PlainNote| time(&note.created_at);
+    let older = notes.last().and_then(at).is_some_and(|at| at < earliest);
     let next =
         tracker::header(&reply.headers, "x-next-page").and_then(|next| next.trim().parse().ok());
-    let older =
-        notes.last().and_then(|note| time(&note.created_at)).is_some_and(|at| at < earliest);
-    match next {
-        Some(next) if !older && page < MAX_PAGES => {
-            Ok(Next::Ask(Step::Notes { lost, me, page: next }))
-        }
-        Some(_) if !older => Err("the merge request has too many comments to look through".into()),
-        _ => Ok(Next::Done(Box::new(Outcome::ReviewCommentFound(None)))),
-    }
-}
-
-/// The next thing to do with an answer to `step`.
-fn next(place: &Place, step: Step, answer: Result<HttpReply, String>) -> Result<Next, String> {
-    let reply = match (answer, step) {
-        (Err(error), Step::Post(_)) => {
-            let message = no_answer(&place.instance, &error);
-            return Ok(Next::Done(Box::new(Outcome::ReviewComment(CommentOutcome::Unsure(
-                message,
-            )))));
-        }
-        (Err(error), _) => return Err(no_answer(&place.instance, &error)),
-        (Ok(reply), Step::Post(posting)) => return posted(&reply, *posting),
-        (Ok(reply), _) if !(200..300).contains(&reply.status) => {
-            return Err(client::error_message(reply.status, &reply.body));
-        }
-        (Ok(reply), step) => (reply, step),
+    notes.retain(|note| note.author == me && at(note).is_none_or(|at| at >= earliest));
+    let next = match next {
+        Some(next) if !older && page < MAX_PAGES => Older::Page(next),
+        Some(_) if !older => Older::TooMany,
+        _ => Older::None,
     };
-    match reply {
-        (reply, Step::Look(comment)) => match stands(&comment, &reply.body)? {
-            Err(outcome) => Ok(Next::Done(Box::new(Outcome::ReviewComment(outcome)))),
-            Ok((refs, web_url)) => {
-                let whole = is_several(&comment.target);
-                Ok(Next::Ask(Step::Post(Box::new(Posting { comment, refs, web_url, whole }))))
-            }
-        },
-        (reply, Step::Me(lost)) => {
-            #[derive(Deserialize)]
-            struct User {
-                username: String,
-            }
-            let user: User = serde_json::from_slice(&reply.body)
-                .map_err(|error| format!("GitLab did not say who the token is of: {error}"))?;
-            Ok(Next::Ask(Step::Notes { lost, me: user.username, page: 1 }))
-        }
-        (reply, Step::Notes { lost, me, page }) => found_in(&reply, place, lost, me, page),
-        (_, Step::Post(_)) => unreachable!("answered above"),
-    }
+    Ok(Notes { notes, next })
 }
 
-impl Comments {
-    pub fn send<T>(
-        &mut self,
-        instances: &[Instance],
-        comment: NewReviewComment,
-    ) -> Result<Reply<T>, String> {
-        let place = Place::of(instances, &comment.id)?;
-        self.begin(place, Step::Look(comment))
-    }
+/// The search for a comment that may have arrived.
+pub enum Find {
+    Me(LostReviewComment),
+    Notes { lost: LostReviewComment, me: String, page: u32 },
+}
 
-    pub fn find<T>(
-        &mut self,
-        instances: &[Instance],
-        lost: LostReviewComment,
-    ) -> Result<Reply<T>, String> {
-        let place = Place::of(instances, &lost.id)?;
-        self.begin(place, Step::Me(lost))
-    }
-
-    fn begin<T>(&mut self, place: Place, step: Step) -> Result<Reply<T>, String> {
-        let token = FIRST_TOKEN + self.started;
-        self.started += 1;
-        self.ask(token, place, step)?;
-        Ok(Reply::Later(token))
-    }
-
-    fn ask(&mut self, token: u64, place: Place, step: Step) -> Result<(), String> {
-        let id = http::send(&place.request(&step))?;
-        self.calls.insert(id, Call { token, place, step });
-        Ok(())
-    }
-
-    /// Gives an answer that is not its own back.
-    pub fn on_http_response(&mut self, response: HttpResponse) -> Option<HttpResponse> {
-        let Some(Call { token, place, step }) = self.calls.remove(&response.request) else {
-            return Some(response);
-        };
-        let answer = match next(&place, step, response.answer) {
-            Ok(Next::Ask(step)) => match self.ask(token, place, step) {
-                Ok(()) => return None,
-                Err(error) => Err(error),
-            },
-            Ok(Next::Done(outcome)) => Ok(*outcome),
-            Err(error) => Err(error),
-        };
-        if let Err(error) = completions::complete(token, answer.as_ref().map_err(String::as_str)) {
-            log::warn(format!("cannot say what became of a comment: {error}"));
+impl Errand for Find {
+    fn request(&self, place: &Place) -> Request {
+        match self {
+            Self::Me(_) => ask_me(place),
+            Self::Notes { page, .. } => ask_notes(place, *page),
         }
-        None
+    }
+
+    fn on_answer(self: Box<Self>, place: &Place, answer: Answer) -> Result<Next, String> {
+        let reply = read(place, answer)?;
+        let (lost, me, page) = match *self {
+            Self::Me(lost) => {
+                let me = parse_me(&reply.body)?;
+                return Ok(Next::ask(Self::Notes { lost, me, page: 1 }));
+            }
+            Self::Notes { lost, me, page } => (lost, me, page),
+        };
+        let Notes { notes, next } = notes_by(&reply, &me, lost.since, page)?;
+        let text = inert(&lost.text);
+        let is_it = |note: &&api::PlainNote| {
+            same_text(&note.body, &text) && !lost.known.contains(&note.id.to_string())
+        };
+        if let Some(note) = notes.iter().find(is_it) {
+            let web_url =
+                format!("{}/{}/-/merge_requests/{}", place.instance.url, place.project, place.iid);
+            let found = posted(&web_url, note.id);
+            return Ok(Next::done(Outcome::ReviewCommentFound(Some(found))));
+        }
+        match next {
+            Older::Page(page) => Ok(Next::ask(Self::Notes { lost, me, page })),
+            Older::None => Ok(Next::done(Outcome::ReviewCommentFound(None))),
+            Older::TooMany => Err("the merge request has too many comments to look through".into()),
+        }
     }
 }
 
@@ -424,20 +384,19 @@ mod tests {
         assert_eq!(inert("```\n```\n/close\n```"), "```\n```\n\\/close\n```");
     }
 
+    #[test]
+    fn a_text_is_the_same_as_gitlab_keeps_it() {
+        assert!(same_text("a\nb", "a \r\nb\n\n"));
+        assert!(!same_text("a\nb", "a\n b"));
+    }
+
     fn line(old: Option<u32>, new: Option<u32>) -> DiffLine {
         DiffLine { old, new }
     }
 
     fn body(target: CommentTarget) -> Value {
-        let whole = is_several(&target);
-        let comment = NewReviewComment {
-            id: "https://g.example/a/b!3".into(),
-            head: "h".into(),
-            text: "hm".into(),
-            target,
-        };
         let refs = Refs { base: "b".into(), start: "s".into(), head: "h".into() };
-        Posting { comment, refs, web_url: String::new(), whole }.body()
+        Posting::new("hm".into(), target, refs, String::new()).body()
     }
 
     fn lines(first: DiffLine, last: DiffLine) -> CommentTarget {

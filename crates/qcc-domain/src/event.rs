@@ -11,6 +11,7 @@ use crate::prereview::{Finding, PrereviewReport, PrereviewRun, Severity};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{ReviewEnded, ThreadQuestion, ThreadReview};
 use crate::review_comment::ReviewComment;
+use crate::review_submission::ReviewSubmission;
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
 use crate::wait::{AgentWait, StoppedTask};
@@ -387,6 +388,14 @@ pub enum EventPayload {
     /// A comment to the author of the change was begun, or became this.
     #[serde(rename = "review/comment")]
     ReviewCommentChanged { comment: Box<ReviewComment> },
+
+    /// Comments were sent to the author together, or this came of it. Absent: the review
+    /// went on, and what kept them from being sent is over.
+    #[serde(rename = "review/submission")]
+    ReviewSubmissionChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        submission: Option<ReviewSubmission>,
+    },
 
     /// A pre-review was asked for, went on to its next step, or was taken back before it
     /// began (absent).

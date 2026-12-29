@@ -828,6 +828,7 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         | EventPayload::ReviewFileViewed { .. }
         | EventPayload::QuestionChanged { .. }
         | EventPayload::ReviewCommentChanged { .. }
+        | EventPayload::ReviewSubmissionChanged { .. }
         | EventPayload::PrereviewChanged { .. }
         | EventPayload::FindingDismissed { .. }
         | EventPayload::FindingsHidden { .. }

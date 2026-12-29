@@ -103,19 +103,20 @@ pub use bindings::qcc::plugin::{
 };
 
 use types::{
-    AgentCommand, AgentFolder, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo,
-    CommandResult, CommentOutcome, Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint,
-    EnvironmentClone, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare,
-    EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate,
-    EnvironmentUpdated, Event, HttpResponse, InteractionAnswer, InteractionOption,
-    LostReviewComment, McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport,
-    NewReviewComment, OpenRecording, OptionKind, Outcome, PostedComment, ProviderInfo,
-    ProviderModels, ProviderRequest, Recognizer, RecordingAudio, ReviewDetail, ReviewList,
-    ReviewQuery, ReviewRequest, ReviewSourceInfo, ReviewState, SessionContext, SessionOpening,
-    SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef, TaskStop,
-    ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
-    TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
-    UiRequest, UiViewInfo,
+    AgentCommand, AgentFolder, AgentSkill, ApprovalOutcome, Attachment, BegunComment, ChangedFile,
+    CommandCall, CommandInfo, CommandResult, CommentOutcome, Contribution, Delta,
+    EnvironmentChanges, EnvironmentCheckpoint, EnvironmentClone, EnvironmentDeliver,
+    EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove,
+    EnvironmentRequest, EnvironmentRestore, EnvironmentUpdate, EnvironmentUpdated, Event,
+    HttpResponse, InteractionAnswer, InteractionOption, LostReviewComment, McpServersUpdate,
+    ModelInfo, NativeMemoryRead, NativeMemoryReport, NewReviewComment, OpenRecording, OptionKind,
+    Outcome, PostedComment, ProviderInfo, ProviderModels, ProviderRequest, Recognizer,
+    RecordingAudio, ReviewApproval, ReviewApprove, ReviewDetail, ReviewList, ReviewQuery,
+    ReviewRequest, ReviewSourceInfo, ReviewState, ReviewSubmission, SessionContext, SessionOpening,
+    SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
+    SubmissionOutcome, TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage,
+    TranscribeRequest, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
+    UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -508,6 +509,38 @@ pub trait Reviews {
         _comment: LostReviewComment,
     ) -> Result<Reply<Option<PostedComment>>, String> {
         Err("comments cannot be looked up from here".into())
+    }
+
+    /// The comments the user began on the service's own site and has not published. For a
+    /// source that `submits`. Deferred: [`Outcome::ReviewBegun`].
+    fn begun(&mut self, _id: String) -> Result<Reply<Vec<BegunComment>>, String> {
+        Err("comments cannot be sent together from here".into())
+    }
+
+    /// Send comments together. An error, now or in [`completions`], says for certain that
+    /// nothing was sent. For a source that `submits`. Deferred:
+    /// [`Outcome::ReviewSubmitted`].
+    fn submit(
+        &mut self,
+        _submission: ReviewSubmission,
+    ) -> Result<Reply<SubmissionOutcome>, String> {
+        Err("comments cannot be sent together from here".into())
+    }
+
+    /// Whether the user approves of the change and may. For a source that `approves`, as
+    /// the two below. Deferred: [`Outcome::ReviewApproval`].
+    fn approval(&mut self, _id: String) -> Result<Reply<ReviewApproval>, String> {
+        Err("changes cannot be approved from here".into())
+    }
+
+    /// Approve of the very commit the user read. Deferred: [`Outcome::ReviewApproved`].
+    fn approve(&mut self, _approve: ReviewApprove) -> Result<Reply<ApprovalOutcome>, String> {
+        Err("changes cannot be approved from here".into())
+    }
+
+    /// Deferred: [`Outcome::ReviewApproved`].
+    fn take_back_approval(&mut self, _id: String) -> Result<Reply<ApprovalOutcome>, String> {
+        Err("changes cannot be approved from here".into())
     }
 }
 
@@ -1077,6 +1110,21 @@ pub mod __private {
                     }
                     ReviewRequest::FindComment(comment) => {
                         reviews.find_comment(comment).map(|r| reply(r, Outcome::ReviewCommentFound))
+                    }
+                    ReviewRequest::Begun(id) => {
+                        reviews.begun(id).map(|r| reply(r, Outcome::ReviewBegun))
+                    }
+                    ReviewRequest::Submit(submission) => {
+                        reviews.submit(submission).map(|r| reply(r, Outcome::ReviewSubmitted))
+                    }
+                    ReviewRequest::Approval(id) => {
+                        reviews.approval(id).map(|r| reply(r, Outcome::ReviewApproval))
+                    }
+                    ReviewRequest::Approve(approve) => {
+                        reviews.approve(approve).map(|r| reply(r, Outcome::ReviewApproved))
+                    }
+                    ReviewRequest::TakeBackApproval(id) => {
+                        reviews.take_back_approval(id).map(|r| reply(r, Outcome::ReviewApproved))
                     }
                 }
             }

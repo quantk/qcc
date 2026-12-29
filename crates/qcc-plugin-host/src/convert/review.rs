@@ -1,10 +1,11 @@
 //! Changes to review on code hosts.
 
 use qcc_domain::{
-    CommentOutcome, CommentTarget, DiffLine, EnvironmentFetch, PostedComment, ReviewAnswers,
-    ReviewApprovals, ReviewChecks, ReviewDetail, ReviewFile, ReviewList, ReviewProblem,
-    ReviewProblemKind, ReviewScope, ReviewServer, ReviewStanding, ReviewState, ReviewSummary,
-    ReviewVerdict,
+    ApprovalOutcome, BegunComment, CommentOutcome, CommentTarget, DiffLine, EnvironmentFetch,
+    PostedComment, ReviewAnswers, ReviewApproval, ReviewApprovals, ReviewChecks, ReviewDetail,
+    ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope, ReviewServer,
+    ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict, SubmissionOutcome, Submitted,
+    SubmittedComment,
 };
 
 use super::change_kind;
@@ -30,6 +31,32 @@ pub(super) fn request(request: ReviewRequest) -> wit::ReviewRequest {
         ReviewRequest::FindComment { id, text, since, known } => {
             wit::ReviewRequest::FindComment(wit::LostReviewComment { id, text, since, known })
         }
+        ReviewRequest::Begun { id } => wit::ReviewRequest::Begun(id),
+        ReviewRequest::Submit { id, head, comments, begun, approve } => {
+            let submitted = |comment: SubmittedComment| wit::SubmittedComment {
+                text: comment.text,
+                target: comment_target(comment.target),
+            };
+            let seen = |comment: BegunComment| wit::BegunComment {
+                id: comment.id,
+                text: comment.text,
+                path: comment.path,
+                line: comment.line,
+                note: comment.note,
+            };
+            wit::ReviewRequest::Submit(wit::ReviewSubmission {
+                id,
+                head,
+                comments: comments.into_iter().map(submitted).collect(),
+                begun: begun.into_iter().map(seen).collect(),
+                approve,
+            })
+        }
+        ReviewRequest::Approval { id } => wit::ReviewRequest::Approval(id),
+        ReviewRequest::Approve { id, head } => {
+            wit::ReviewRequest::Approve(wit::ReviewApprove { id, head })
+        }
+        ReviewRequest::TakeBackApproval { id } => wit::ReviewRequest::TakeBackApproval(id),
     }
 }
 
@@ -54,6 +81,52 @@ pub(super) fn comment_outcome(outcome: wit::CommentOutcome) -> CommentOutcome {
         wit::CommentOutcome::Over(now) => CommentOutcome::Over(state(now)),
         wit::CommentOutcome::Misplaced(message) => CommentOutcome::Misplaced(message),
         wit::CommentOutcome::Unsure(message) => CommentOutcome::Unsure(message),
+        wit::CommentOutcome::Refused(message) => CommentOutcome::Refused(message),
+        wit::CommentOutcome::Held => CommentOutcome::Held,
+    }
+}
+
+pub(super) fn begun(comment: wit::BegunComment) -> BegunComment {
+    BegunComment {
+        id: comment.id,
+        text: comment.text,
+        path: comment.path,
+        line: comment.line,
+        note: comment.note,
+    }
+}
+
+pub(super) fn submission_outcome(outcome: wit::SubmissionOutcome) -> SubmissionOutcome {
+    match outcome {
+        wit::SubmissionOutcome::Behind => SubmissionOutcome::Behind,
+        wit::SubmissionOutcome::Over(now) => SubmissionOutcome::Over(state(now)),
+        wit::SubmissionOutcome::BegunChanged => SubmissionOutcome::BegunChanged,
+        wit::SubmissionOutcome::Sent(sent) => SubmissionOutcome::Sent(Submitted {
+            comments: sent.comments.into_iter().map(comment_outcome).collect(),
+            begun_left: sent.begun_left,
+            approval: sent.approval.map(approval_outcome),
+        }),
+    }
+}
+
+pub(super) fn approval_outcome(outcome: wit::ApprovalOutcome) -> ApprovalOutcome {
+    match outcome {
+        wit::ApprovalOutcome::Done => ApprovalOutcome::Done,
+        wit::ApprovalOutcome::Behind => ApprovalOutcome::Behind,
+        wit::ApprovalOutcome::Refused(message) => ApprovalOutcome::Refused { message },
+        wit::ApprovalOutcome::Unsure(message) => ApprovalOutcome::Unsure { message },
+    }
+}
+
+pub(super) fn approval(approval: wit::ReviewApproval) -> ReviewApproval {
+    ReviewApproval {
+        head: approval.head,
+        state: state(approval.state),
+        by_me: approval.by_me,
+        blocked: approval.blocked,
+        given: approval.given,
+        required: approval.required,
+        auto_merge: approval.auto_merge,
     }
 }
 

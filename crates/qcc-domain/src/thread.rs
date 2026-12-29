@@ -9,6 +9,7 @@ use crate::prereview::ThreadPrereview;
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::review::{EnvironmentFetch, ThreadQuestion, ThreadReview};
 use crate::review_comment::ReviewComment;
+use crate::review_submission::ReviewSubmission;
 use crate::usage::ThreadUsage;
 use crate::wait::{AgentWait, StoppedTask};
 
@@ -398,6 +399,9 @@ pub struct Thread {
     /// order it was begun.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub review_comments: Vec<ReviewComment>,
+    /// The latest time the user sent several of them together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_submission: Option<ReviewSubmission>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -426,6 +430,7 @@ impl Thread {
                 | EventPayload::ReviewEnded { .. }
                 | EventPayload::QuestionChanged { .. }
                 | EventPayload::ReviewCommentChanged { .. }
+                | EventPayload::ReviewSubmissionChanged { .. }
                 | EventPayload::FindingDismissed { .. }
                 | EventPayload::FindingsHidden { .. }
         ) {
@@ -648,6 +653,9 @@ impl Thread {
                     None => self.review_comments.push(ReviewComment::clone(comment)),
                 }
             }
+            EventPayload::ReviewSubmissionChanged { submission } => {
+                self.review_submission.clone_from(submission);
+            }
             EventPayload::PrereviewChanged { run } => {
                 self.prereview.get_or_insert_default().set_run(run.as_ref());
             }
@@ -776,6 +784,7 @@ mod tests {
             question: None,
             prereview: None,
             review_comments: Vec::new(),
+            review_submission: None,
         }
     }
 

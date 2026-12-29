@@ -2,8 +2,8 @@
 //! (permission `reviews`), and the threads opened to review them.
 
 use qcc_domain::{
-    CodePlace, CommentTarget, ProviderId, ReviewDetail, ReviewServer, ReviewSourceInfo,
-    ReviewState, ReviewSummary, Severity, ThreadId,
+    ApprovalOutcome, BegunComment, CodePlace, CommentTarget, ProviderId, ReviewApproval,
+    ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState, ReviewSummary, Severity, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -366,6 +366,89 @@ method!(
     /// is done; what came of it is in `ReviewComment::state`.
     ReviewCheckComment, "review.check_comment", ReviewCommentRef => ThreadResult
 );
+
+/// A review, by its thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewThread {
+    pub thread_id: ThreadId,
+}
+
+method!(
+    /// The comments the user began on the code host's own site and has not published: the
+    /// code host publishes them along with those of `review.submit`. For a source with
+    /// `ReviewSourceInfo::submits`.
+    ReviewBegun, "review.begun", ReviewThread => ReviewBegunResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewBegunResult {
+    pub comments: Vec<BegunComment>,
+}
+
+method!(
+    /// Send drafts to the author together, as the user, who confirmed what they see: `head`,
+    /// the texts, the targets and what they began on the code host. If any of it is something
+    /// else by now, nothing is sent. With `approve` the change is approved of once every
+    /// comment arrived. Answered once it is on its way; what became of it is in
+    /// `Thread::review_submission` and `ReviewComment::state`. The same comments are not sent
+    /// twice; others are refused (`THREAD_BUSY`) until these are through.
+    ReviewSubmit, "review.submit", ReviewSubmitParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSubmitParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// `ThreadReview::head`.
+    pub head: String,
+    /// In the order they are sent.
+    pub comments: Vec<ReviewSubmitComment>,
+    /// As `review.begun` told them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub begun: Vec<BegunComment>,
+    #[serde(default)]
+    pub approve: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSubmitComment {
+    /// `ReviewComment::id`.
+    pub comment: String,
+    pub text: String,
+    pub target: CommentTarget,
+}
+
+method!(
+    /// Whether the user approves of the change and may, asked of the code host now. For a
+    /// source with `ReviewSourceInfo::approves`.
+    ReviewApprovalGet, "review.approval", ReviewThread => ReviewApproval
+);
+
+method!(
+    /// Approve of the change as the user, who confirmed it. Answered when it is done.
+    ReviewApprove, "review.approve", ReviewApproveParams => ReviewApproveResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewApproveParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// `ThreadReview::head`: no other commit is approved of.
+    pub head: String,
+}
+
+method!(
+    /// Take the user's approval of the change back. Answered when it is done.
+    ReviewTakeBackApproval, "review.take_back_approval", ReviewThread => ReviewApproveResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewApproveResult {
+    pub outcome: ApprovalOutcome,
+    /// How it stands after that. Absent when the code host did not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<ReviewApproval>,
+}
 
 method!(
     /// Have an agent write the prompt of the pre-review (`ReviewSettings::prompt`), as `text`

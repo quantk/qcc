@@ -2,12 +2,14 @@
 //! crate.
 
 use qcc_domain::{
-    AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, CommentOutcome,
-    CommentTarget, DeliverMode, DiffSide, EnvironmentChanges, EnvironmentFetch, EnvironmentInfo,
-    InteractionResolution, LineComment, McpServer, ModelInfo, MovedFile, NativeMemory,
-    NativeMemoryReport, PermissionMode, PostedComment, ProjectKey, ProviderId, ProviderInfo,
-    RateLimits, ReviewDetail, ReviewList, ReviewScope, ReviewSourceInfo, SettingField, SkillInfo,
-    SkillRef, Thread, ThreadId, ThreadState, TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
+    AgentCommand, AgentSkill, ApprovalOutcome, BegunComment, ChangeScope, CommandInfo,
+    CommentAuthor, CommentId, CommentOutcome, CommentTarget, DeliverMode, DiffSide,
+    EnvironmentChanges, EnvironmentFetch, EnvironmentInfo, InteractionResolution, LineComment,
+    McpServer, ModelInfo, MovedFile, NativeMemory, NativeMemoryReport, PermissionMode,
+    PostedComment, ProjectKey, ProviderId, ProviderInfo, RateLimits, ReviewApproval, ReviewDetail,
+    ReviewList, ReviewScope, ReviewSourceInfo, SettingField, SkillInfo, SkillRef,
+    SubmissionOutcome, SubmittedComment, Thread, ThreadId, ThreadState, TranscriptEntry,
+    TurnStatus, UiViewInfo, UserInput,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +156,28 @@ pub enum ReviewRequest {
         /// Ids of the comments that are known to be others.
         known: Vec<String>,
     },
+    /// Answered with [`Outcome::ReviewBegun`].
+    Begun { id: String },
+    /// Answered with [`Outcome::ReviewSubmitted`]. An error means that nothing was sent.
+    Submit {
+        id: String,
+        /// The commit the user reads.
+        head: String,
+        comments: Vec<SubmittedComment>,
+        /// As the user saw them.
+        begun: Vec<BegunComment>,
+        approve: bool,
+    },
+    /// Answered with [`Outcome::ReviewApproval`].
+    Approval { id: String },
+    /// Answered with [`Outcome::ReviewApproved`].
+    Approve {
+        id: String,
+        /// The commit the user reads.
+        head: String,
+    },
+    /// Answered with [`Outcome::ReviewApproved`].
+    TakeBackApproval { id: String },
 }
 
 /// One way of a plugin to turn speech into text.
@@ -771,4 +795,8 @@ pub enum Outcome {
     ReviewStates(Vec<(String, qcc_domain::ReviewState)>),
     ReviewComment(CommentOutcome),
     ReviewCommentFound(Option<PostedComment>),
+    ReviewBegun(Vec<BegunComment>),
+    ReviewSubmitted(SubmissionOutcome),
+    ReviewApproval(ReviewApproval),
+    ReviewApproved(ApprovalOutcome),
 }

@@ -101,6 +101,7 @@ impl NewThread {
             question: None,
             prereview: None,
             review_comments: Vec::new(),
+            review_submission: None,
         }
     }
 }

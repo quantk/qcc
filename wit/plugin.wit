@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.29.0;
+package qcc:plugin@0.30.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -653,6 +653,10 @@ interface types {
     mark: string,
     /// What the service calls a change under review, in lowercase: `merge request`.
     noun: string,
+    /// Takes `begun` and `submit`: comments go to the author all at once.
+    submits: bool,
+    /// Takes `approval`, `approve` and `take-back-approval`.
+    approves: bool,
   }
 
   /// Where a view appears in the app.
@@ -1670,8 +1674,118 @@ interface types {
     /// `review-comment`; fail only when it is certain that nothing was sent.
     comment(new-review-comment),
     /// Look for a comment nobody knows the fate of. Answered with
-    /// `review-comment-found`; fail when the server does not tell.
+    /// `review-comment-found`; fail when the server does not tell. If a `submit` that
+    /// was cut short left the comment on the server unpublished, take it away: the user
+    /// may send it again, and it must not come out twice.
     find-comment(lost-review-comment),
+    /// The comments the user began on the service's own site and has not published, by the
+    /// id of the review; the server publishes them along with those of a `submit`. Answered
+    /// with `review-begun`.
+    begun(string),
+    /// Send several comments at once, as the user, and approve of the change if asked to.
+    /// Answered with `review-submitted`; fail only when it is certain that nothing was
+    /// sent.
+    submit(review-submission),
+    /// Whether the user approves of the change and may, by the id of the review, as the
+    /// server has it now. Answered with `review-approval`.
+    approval(string),
+    /// Approve of the change as the user, who confirmed it. Answered with
+    /// `review-approved`.
+    approve(review-approve),
+    /// Take the user's approval back, by the id of the review. Answered with
+    /// `review-approved`.
+    take-back-approval(string),
+  }
+
+  record review-submission {
+    /// `id` of the review.
+    id: string,
+    /// The commit the user reads. When the change has another one by now, send nothing.
+    head: string,
+    /// In the order the user saw them. Nothing but these goes to the author: no summary
+    /// and no word of where they come from.
+    comments: list<submitted-comment>,
+    /// Those of `begun` the user saw, who knows that they go along. If the server has
+    /// others by now, send nothing.
+    begun: list<begun-comment>,
+    /// Approve of `head` too: together with the comments where the server can, else after
+    /// them, and only if every one arrived.
+    approve: bool,
+  }
+
+  record submitted-comment {
+    /// As in `new-review-comment`.
+    text: string,
+    target: comment-target,
+  }
+
+  /// A comment the user began on the service's own site.
+  record begun-comment {
+    /// In the server's terms, unique within the review.
+    id: string,
+    /// Markdown, as the server has it.
+    text: string,
+    /// Absent: about the change as a whole.
+    path: option<string>,
+    line: option<u32>,
+    /// What else is to know of it, in a few words: that it is a reply, that the server
+    /// runs a command in it.
+    note: option<string>,
+  }
+
+  variant submission-outcome {
+    /// Nothing was sent: the change has another latest commit than `head`.
+    behind,
+    /// Nothing was sent: the change is in this state.
+    over(review-state),
+    /// Nothing was sent: the comments begun on the service's site are not those the user
+    /// saw.
+    begun-changed,
+    sent(submitted),
+  }
+
+  record submitted {
+    /// Of each comment, in their order.
+    comments: list<comment-outcome>,
+    /// How many of `begun` the server did not publish.
+    begun-left: u32,
+    /// Absent when it was not asked for, or not tried as not every comment arrived.
+    approval: option<approval-outcome>,
+  }
+
+  record review-approve {
+    /// `id` of the review.
+    id: string,
+    /// The commit the user reads. Approve of no other: hand it to the server, so that it
+    /// refuses when the author pushed meanwhile.
+    head: string,
+  }
+
+  variant approval-outcome {
+    /// The server has it so, also when it did before.
+    done,
+    /// Refused: the change has another latest commit than `head`.
+    behind,
+    /// Refused for another reason, in a sentence.
+    refused(string),
+    /// Nobody knows, as the server does not tell how it stands either. Why, in a sentence.
+    unsure(string),
+  }
+
+  record review-approval {
+    /// The latest commit of the change.
+    head: string,
+    state: review-state,
+    /// The user approves of it.
+    by-me: bool,
+    /// Why the user cannot approve now, or take their approval back, in a sentence. Only
+    /// what the server says for sure.
+    blocked: option<string>,
+    given: u32,
+    /// Absent when the server sets no number or does not tell it.
+    required: option<u32>,
+    /// The server merges the change by itself once nothing is in the way.
+    auto-merge: bool,
   }
 
   record new-review-comment {
@@ -1724,6 +1838,10 @@ interface types {
     misplaced(string),
     /// It may have arrived: the connection broke, the server failed. Why, in a sentence.
     unsure(string),
+    /// Of one among several: not sent for another reason, in a sentence.
+    refused(string),
+    /// Of one among several: not sent because of what became of the others.
+    held,
   }
 
   record posted-comment {
@@ -2040,6 +2158,11 @@ interface types {
     review-comment(comment-outcome),
     /// Absent when the server has no such comment.
     review-comment-found(option<posted-comment>),
+    review-begun(list<begun-comment>),
+    review-submitted(submission-outcome),
+    review-approval(review-approval),
+    /// Of `approve` and of `take-back-approval`.
+    review-approved(approval-outcome),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

@@ -10,31 +10,40 @@
 //! - [`merge_requests`]: the "Merge requests" panel;
 //! - [`review`]: a merge request reviewed in that panel;
 //! - [`inbox`]: the merge requests for the app's list of reviews;
-//! - [`comments`]: what the user says to an author from there.
+//! - [`errand`]: what the user does to a merge request from there, one request after
+//!   another: [`comments`] to the author by themselves, those they [`submit`] together,
+//!   by way of [`drafts`], and the [`approval`].
 //!
 //! Another feature is a module of its own with a [`qcc_forge::Source`] and a
 //! tracker here, which the hooks below pass events on to.
 
+mod approval;
 mod client;
 mod comments;
+mod drafts;
+mod errand;
 mod inbox;
 mod merge_requests;
 mod review;
+mod submit;
 
 use qcc_forge::{Tracker, instances, tracker};
 use qcc_plugin_sdk::prelude::*;
 
+use approval::Decide;
 use client::FORGE;
-use comments::Comments;
+use drafts::{Begun, TakeAway, Then};
+use errand::{Errands, Next, Place};
 use inbox::Inbox;
 use merge_requests::MergeRequests;
 use review::{Env, Review};
+use submit::Batch;
 
 struct Gitlab {
     merge_requests: Tracker<MergeRequests>,
     review: Review,
     inbox: Inbox,
-    comments: Comments,
+    errands: Errands,
 }
 
 impl Default for Gitlab {
@@ -43,12 +52,20 @@ impl Default for Gitlab {
             merge_requests: Tracker::new(MergeRequests),
             review: Review::default(),
             inbox: Inbox::default(),
-            comments: Comments::default(),
+            errands: Errands::default(),
         }
     }
 }
 
 impl Gitlab {
+    fn begin<T>(
+        &mut self,
+        id: &str,
+        first: impl FnOnce(&Place, bool) -> Result<Next, String>,
+    ) -> Result<Reply<T>, String> {
+        self.errands.begin(&self.merge_requests.instances()?, id, first)
+    }
+
     /// The panel of the thread's merge requests, with a way to open any other one.
     fn list(&mut self, thread: &str, action: Option<&str>) -> String {
         let list = match action {
@@ -116,7 +133,7 @@ impl Plugin for Gitlab {
         vec![instances::setting_field(
             &FORGE,
             tracker::SETTING,
-            "Each GitLab: its base URL, and the secret with its token (read_api scope; api to send comments). \
+            "Each GitLab: its base URL, and the secret with its token (read_api scope; api to send comments and approve). \
              Tokens other than GITLAB_TOKEN must be named GITLAB_…",
         )]
     }
@@ -138,7 +155,7 @@ impl Plugin for Gitlab {
         let Some(response) = self.inbox.on_http_response(&mut self.merge_requests, response) else {
             return;
         };
-        let Some(response) = self.comments.on_http_response(response) else { return };
+        let Some(response) = self.errands.on_http_response(response) else { return };
         if let Some(response) = self.merge_requests.on_http_response(response) {
             let _ = self.review.on_http_response(&mut Daemon, response);
         }
@@ -173,14 +190,52 @@ impl Reviews for Gitlab {
     }
 
     fn comment(&mut self, comment: NewReviewComment) -> Result<Reply<CommentOutcome>, String> {
-        self.comments.send(&self.merge_requests.instances()?, comment)
+        self.begin(&comment.id.clone(), |_, _| Ok(Next::ask(comments::Send::Look(comment))))
     }
 
     fn find_comment(
         &mut self,
         comment: LostReviewComment,
     ) -> Result<Reply<Option<PostedComment>>, String> {
-        self.comments.find(&self.merge_requests.instances()?, comment)
+        self.begin(&comment.id.clone(), |place, uploading| {
+            let find = comments::Find::Me(comment);
+            if uploading {
+                return Ok(Next::ask(find));
+            }
+            // It may have got no further than a draft.
+            TakeAway::before(place, Then::go(find, false))
+        })
+    }
+
+    fn begun(&mut self, id: String) -> Result<Reply<Vec<BegunComment>>, String> {
+        self.begin(&id, |place, uploading| {
+            if uploading {
+                return Ok(Next::ask(Begun::default()));
+            }
+            TakeAway::before(place, Then::go(Begun::default(), false))
+        })
+    }
+
+    fn submit(&mut self, submission: ReviewSubmission) -> Result<Reply<SubmissionOutcome>, String> {
+        self.begin(&submission.id.clone(), |place, uploading| {
+            if uploading {
+                return Err("comments are on their way to this merge request already".into());
+            }
+            TakeAway::before(place, Then::go(Batch::new(submission), true))
+        })
+    }
+
+    fn approval(&mut self, id: String) -> Result<Reply<ReviewApproval>, String> {
+        self.begin(&id, |_, _| Ok(Next::ask(approval::Look::Mr)))
+    }
+
+    fn approve(&mut self, approve: ReviewApprove) -> Result<Reply<ApprovalOutcome>, String> {
+        let ReviewApprove { id, head } = approve;
+        self.begin(&id, |_, _| Ok(Next::ask(Decide::approve(head, Outcome::ReviewApproved))))
+    }
+
+    fn take_back_approval(&mut self, id: String) -> Result<Reply<ApprovalOutcome>, String> {
+        self.begin(&id, |_, _| Ok(Next::ask(Decide::take_back())))
     }
 }
 

@@ -250,6 +250,7 @@ impl Timeline {
             | EventPayload::ReviewEnded { .. }
             | EventPayload::QuestionChanged { .. }
             | EventPayload::ReviewCommentChanged { .. }
+            | EventPayload::ReviewSubmissionChanged { .. }
             | EventPayload::PrereviewChanged { .. }
             | EventPayload::PrereviewReported { .. }
             | EventPayload::FindingDismissed { .. }

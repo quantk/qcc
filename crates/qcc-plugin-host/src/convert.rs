@@ -392,6 +392,8 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
             name: source.name,
             mark: source.mark,
             noun: source.noun,
+            submits: source.submits,
+            approves: source.approves,
         }),
         wit::Contribution::UiView(view) => Contribution::UiView(UiViewInfo {
             id: view.id,
@@ -856,6 +858,18 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         }
         wit::Outcome::ReviewCommentFound(found) => {
             Outcome::ReviewCommentFound(found.map(review::posted))
+        }
+        wit::Outcome::ReviewBegun(comments) => {
+            Outcome::ReviewBegun(comments.into_iter().map(review::begun).collect())
+        }
+        wit::Outcome::ReviewSubmitted(outcome) => {
+            Outcome::ReviewSubmitted(review::submission_outcome(outcome))
+        }
+        wit::Outcome::ReviewApproval(approval) => {
+            Outcome::ReviewApproval(review::approval(approval))
+        }
+        wit::Outcome::ReviewApproved(outcome) => {
+            Outcome::ReviewApproved(review::approval_outcome(outcome))
         }
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,

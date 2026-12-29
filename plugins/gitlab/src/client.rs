@@ -66,6 +66,20 @@ pub fn write_error_message(status: u16, body: &[u8]) -> String {
     with_reason(hint, status, body)
 }
 
+/// What GitLab said to an approval, or to one taken back.
+pub fn approval_error_message(status: u16, body: &[u8]) -> String {
+    let hint = match status {
+        // GitLab says so of a good token as well.
+        401 => "GitLab does not let you approve this merge request",
+        403 => {
+            "GitLab did not accept it: the token needs the api scope (read_api only reads) \
+             and a role that may approve in the project"
+        }
+        _ => return error_message(status, body),
+    };
+    with_reason(hint, status, body)
+}
+
 /// GitLab puts its reason in `message` or `error`.
 fn with_reason(hint: &str, status: u16, body: &[u8]) -> String {
     #[derive(Deserialize)]

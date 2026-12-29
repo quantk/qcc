@@ -111,6 +111,13 @@ export type AgentsUpdatedNotification = {
 	result: AgentListResult,
 };
 
+/**  What came of approving, or of taking an approval back. */
+export type ApprovalOutcome = { kind: "done" } | 
+/**  The change has newer commits than the one approved of. */
+{ kind: "behind" } | { kind: "refused"; message: string } | 
+/**  Nobody knows, and the code host does not tell how it stands either. */
+{ kind: "unsure"; message: string };
+
 /**  Where one thread of an archive is. */
 export type ArchiveProgress = {
 	thread_id: ThreadId,
@@ -336,6 +343,22 @@ export type AutomationUpdateParams = {
 export type AutomationsUpdatedNotification = {
 	subscription: number,
 	automations: AutomationEntry[],
+};
+
+/**  A comment the user began on the code host's own site and has not published there. */
+export type BegunComment = {
+	/**  In the code host's terms. */
+	id: string,
+	/**  Markdown. */
+	text: string,
+	/**  Absent: about the change as a whole. */
+	path?: string | null,
+	line?: number | null,
+	/**
+	 *  What else is to know of it: that it is a reply, that the server runs a command in
+	 *  it.
+	 */
+	note?: string | null,
 };
 
 /**  Where a block stands. `slot` null: hidden. */
@@ -1206,6 +1229,11 @@ files?: RestoredFiles | null } |
 { type: "review/question"; question: ThreadQuestion } | 
 /**  A comment to the author of the change was begun, or became this. */
 { type: "review/comment"; comment: ReviewComment } | 
+/**
+ *  Comments were sent to the author together, or this came of it. Absent: the review
+ *  went on, and what kept them from being sent is over.
+ */
+{ type: "review/submission"; submission?: ReviewSubmission | null } | 
 /**
  *  A pre-review was asked for, went on to its next step, or was taken back before it
  *  began (absent).
@@ -2350,6 +2378,21 @@ export type ReviewAnswers = {
 	total: number,
 };
 
+/**  Whether the user approves of a change and may, as the code host has it now. */
+export type ReviewApproval = {
+	/**  The latest commit of the change. */
+	head: string,
+	state: ReviewState,
+	by_me: boolean,
+	/**  Why the user cannot approve now, or take their approval back. */
+	blocked?: string | null,
+	given: number,
+	/**  Absent when the code host sets no number or does not tell it. */
+	required?: number | null,
+	/**  The code host merges the change by itself once nothing is in the way. */
+	auto_merge?: boolean,
+};
+
 /**  The people who approve of the change as it is now. */
 export type ReviewApprovals = {
 	given: number,
@@ -2364,6 +2407,19 @@ export type ReviewApprovals = {
 	by_me?: boolean | null,
 };
 
+export type ReviewApproveParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  `ThreadReview::head`: no other commit is approved of. */
+	head: string,
+};
+
+export type ReviewApproveResult = {
+	outcome: ApprovalOutcome,
+	/**  How it stands after that. Absent when the code host did not tell. */
+	approval?: ReviewApproval | null,
+};
+
 export type ReviewAskParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
@@ -2372,6 +2428,10 @@ export type ReviewAskParams = {
 	place?: CodePlace | null,
 	/**  The finding of the pre-review it is about, by `Finding::id`: the agent is told it. */
 	finding?: string | null,
+};
+
+export type ReviewBegunResult = {
+	comments: BegunComment[],
 };
 
 /**  The automatic checks of its latest commit, taken together. */
@@ -2726,6 +2786,10 @@ export type ReviewSourceInfo = {
 	mark: string,
 	/**  What the service calls a change under review: `merge request`. */
 	noun: string,
+	/**  It sends comments to the author all at once. */
+	submits?: boolean,
+	/**  The user can approve of a change through it. */
+	approves?: boolean,
 };
 
 /**  Whose move it is. */
@@ -2764,6 +2828,38 @@ export type ReviewStopCloneParams = {
 	thread_id: ThreadId,
 };
 
+/**  Comments sent to the author together, the latest time the user did so. */
+export type ReviewSubmission = {
+	/**  When it went out, in milliseconds since the Unix epoch. */
+	at: number,
+	/**  By their ids. What became of each is in its own state. */
+	comments: string[],
+	/**  How many the user had begun on the code host's own site, which go along. */
+	begun?: number,
+	/**  The user approves of the change with it. */
+	approve?: boolean,
+	state: SubmissionState,
+};
+
+export type ReviewSubmitComment = {
+	/**  `ReviewComment::id`. */
+	comment: string,
+	text: string,
+	target: CommentTarget,
+};
+
+export type ReviewSubmitParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  `ThreadReview::head`. */
+	head: string,
+	/**  In the order they are sent. */
+	comments: ReviewSubmitComment[],
+	/**  As `review.begun` told them. */
+	begun?: BegunComment[],
+	approve?: boolean,
+};
+
 export type ReviewSummary = {
 	/**  Opaque; the plugin finds the review by it. */
 	id: string,
@@ -2793,6 +2889,11 @@ export type ReviewSummary = {
 	answers?: ReviewAnswers | null,
 	/**  What the user said last. */
 	verdict?: ReviewVerdict | null,
+};
+
+/**  A review, by its thread. */
+export type ReviewThread = {
+	thread_id: ThreadId,
 };
 
 export type ReviewUpdateParams = {
@@ -3220,6 +3321,31 @@ export type SubAgent = {
 	duration_ms?: number | null,
 };
 
+export type SubmissionProblem = {
+	kind: SubmissionProblemKind,
+	message: string,
+};
+
+export type SubmissionProblemKind = 
+/**  The change has newer commits than the review. */
+"behind" | 
+/**  The change is merged or closed. */
+"over" | 
+/**  The comments begun on the code host are not those the user saw. */
+"begun_changed" | 
+/**  Any other reason. */
+"unsent";
+
+export type SubmissionState = 
+/**  Kept before anything goes out, so that a daemon that stops meanwhile knows of it. */
+{ kind: "sending" } | 
+/**  Nothing was sent. */
+{ kind: "stopped"; problem: SubmissionProblem } | { kind: "done"; 
+/**  How many of those begun on the code host stayed there. */
+begun_left?: number; 
+/**  Absent when it was not asked for, or not tried as not every comment arrived. */
+approval?: ApprovalOutcome | null };
+
 export type Terminal = {
 	id: string,
 	thread_id: ThreadId,
@@ -3616,6 +3742,8 @@ export type Thread = {
 	 *  order it was begun.
 	 */
 	review_comments?: ReviewComment[],
+	/**  The latest time the user sent several of them together. */
+	review_submission?: ReviewSubmission | null,
 };
 
 /**
@@ -4836,6 +4964,11 @@ export type Methods = {
 	"review.restore_comment": { params: ReviewCommentRef; result: ThreadResult },
 	"review.send_comment": { params: ReviewSendCommentParams; result: ThreadResult },
 	"review.check_comment": { params: ReviewCommentRef; result: ThreadResult },
+	"review.begun": { params: ReviewThread; result: ReviewBegunResult },
+	"review.submit": { params: ReviewSubmitParams; result: ThreadResult },
+	"review.approval": { params: ReviewThread; result: ReviewApproval },
+	"review.approve": { params: ReviewApproveParams; result: ReviewApproveResult },
+	"review.take_back_approval": { params: ReviewThread; result: ReviewApproveResult },
 	"review.write_prompt": { params: ReviewWritePromptParams; result: ThreadResult },
 	"review.end_prompt": { params: ReviewEndPromptParams; result: Empty },
 	"review.stop_clone": { params: ReviewStopCloneParams; result: ThreadResult },

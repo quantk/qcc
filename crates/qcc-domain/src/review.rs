@@ -16,6 +16,12 @@ pub struct ReviewSourceInfo {
     pub mark: String,
     /// What the service calls a change under review: `merge request`.
     pub noun: String,
+    /// It sends comments to the author all at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub submits: bool,
+    /// The user can approve of a change through it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub approves: bool,
 }
 
 /// Which reviews to list.

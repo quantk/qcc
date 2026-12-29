@@ -60,6 +60,7 @@ mod questions;
 mod remote;
 mod resume;
 mod review_comments;
+mod review_submissions;
 mod reviews;
 mod rewind;
 mod rpc;
@@ -686,6 +687,7 @@ impl Core {
         self.rearm_resumes();
         self.start_cleaning();
         self.end_left_prompts();
+        self.settle_left_submissions();
         self.settle_left_comments();
         // Plugins following threads hear of changes from here on.
         self.report_thread_changes();

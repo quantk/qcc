@@ -156,6 +156,10 @@ pub enum CommentOutcome {
     Misplaced(String),
     /// Why nobody knows whether it arrived.
     Unsure(String),
+    /// Of one among several: not sent for this reason.
+    Refused(String),
+    /// Of one among several: not sent because of what became of the others.
+    Held,
 }
 
 impl CommentTarget {

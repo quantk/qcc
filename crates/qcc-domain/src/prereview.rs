@@ -162,6 +162,9 @@ pub struct Finding {
     /// Where the agent said it is, when there are no such lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    /// `ReviewDiscussion::id` of the one where people talk of the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discussion: Option<String>,
 }
 
 /// The most serious first.
@@ -190,6 +193,7 @@ mod tests {
             place: None,
             outside: false,
             said: None,
+            discussion: None,
         }
     }
 

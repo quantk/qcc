@@ -12,7 +12,7 @@
 //! - [`inbox`]: the merge requests for the app's list of reviews;
 //! - [`errand`]: what the user does to a merge request from there, one request after
 //!   another: [`comments`] to the author by themselves, those they [`submit`] together,
-//!   by way of [`drafts`], and the [`approval`].
+//!   by way of [`drafts`], the [`approval`], and the [`discussions`].
 //!
 //! Another feature is a module of its own with a [`qcc_forge::Source`] and a
 //! tracker here, which the hooks below pass events on to.
@@ -20,6 +20,7 @@
 mod approval;
 mod client;
 mod comments;
+mod discussions;
 mod drafts;
 mod errand;
 mod inbox;
@@ -236,6 +237,14 @@ impl Reviews for Gitlab {
 
     fn take_back_approval(&mut self, id: String) -> Result<Reply<ApprovalOutcome>, String> {
         self.begin(&id, |_, _| Ok(Next::ask(Decide::take_back())))
+    }
+
+    fn discussions(&mut self, id: String) -> Result<Reply<ReviewDiscussions>, String> {
+        self.begin(&id, |_, _| Ok(Next::ask(discussions::Reading::default())))
+    }
+
+    fn resolve(&mut self, resolve: ResolveDiscussion) -> Result<Reply<ReviewDiscussion>, String> {
+        self.begin(&resolve.id.clone(), |_, _| Ok(Next::ask(discussions::Resolve::new(resolve))))
     }
 }
 

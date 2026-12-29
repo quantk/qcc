@@ -20,6 +20,8 @@ pub(crate) enum Home {
     File { path: String },
     /// `path`: of the file it is about, which the change does not have.
     Change { path: Option<String> },
+    /// A discussion people have on the code host.
+    Discussion,
 }
 
 impl Home {

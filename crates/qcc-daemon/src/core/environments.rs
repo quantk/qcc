@@ -174,6 +174,7 @@ impl Core {
                     self.start_session(&id, prompt);
                 }
                 self.start_wished_prereview(&id);
+                self.look_at_code(&id);
             }
             Ok(other) => {
                 self.environment_failed(

@@ -36,7 +36,7 @@ pub fn position(target: &CommentTarget, refs: &Refs, whole: bool) -> Option<Valu
         })
     };
     match target {
-        CommentTarget::Change => None,
+        CommentTarget::Change | CommentTarget::Discussion(_) => None,
         CommentTarget::File(file) => Some(position("file", &file.path, &file.old_path)),
         CommentTarget::Lines(lines) => {
             let mut position = position("text", &lines.path, &lines.old_path);
@@ -143,11 +143,22 @@ pub fn stands(head: &str, body: &[u8]) -> Result<Result<(Refs, String), Past>, S
     }
 }
 
+/// The address of the merge request, if it can still be answered in. An answer is about
+/// what was said, not about a commit.
+pub fn can_answer(body: &[u8]) -> Result<Result<String, Past>, String> {
+    let request = api::parse_mr(body)?;
+    Ok(match request.state.as_str() {
+        "merged" => Err(Past::Over(ReviewState::Merged)),
+        "closed" => Err(Past::Over(ReviewState::Closed)),
+        _ => Ok(request.web_url),
+    })
+}
+
 /// GitLab refused the place of a comment, not the comment.
 pub fn is_misplaced(reply: &HttpReply, target: &CommentTarget) -> bool {
     let body = String::from_utf8_lossy(&reply.body);
     matches!(reply.status, 400 | 422)
-        && !matches!(target, CommentTarget::Change)
+        && matches!(target, CommentTarget::Lines(_) | CommentTarget::File(_))
         && ["line_code", "position", "line_range"].iter().any(|word| body.contains(word))
 }
 
@@ -155,7 +166,8 @@ pub fn is_misplaced(reply: &HttpReply, target: &CommentTarget) -> bool {
 pub struct Posting {
     pub text: String,
     pub target: CommentTarget,
-    pub refs: Refs,
+    /// Not needed for an answer.
+    pub refs: Option<Refs>,
     pub web_url: String,
     pub whole: bool,
 }
@@ -171,21 +183,26 @@ pub enum Posted {
 }
 
 impl Posting {
-    pub fn new(text: String, target: CommentTarget, refs: Refs, web_url: String) -> Self {
+    pub fn new(text: String, target: CommentTarget, refs: Option<Refs>, web_url: String) -> Self {
         let whole = is_several(&target);
         Self { text, target, refs, web_url, whole }
     }
 
     fn body(&self) -> Value {
         let mut body = json!({ "body": inert(&self.text) });
-        if let Some(position) = position(&self.target, &self.refs, self.whole) {
+        let refs = self.refs.as_ref();
+        if let Some(position) = refs.and_then(|refs| position(&self.target, refs, self.whole)) {
             body["position"] = position;
         }
         body
     }
 
     pub fn request(&self, place: &Place) -> Request {
-        place.post("/discussions", self.body())
+        let under = match &self.target {
+            CommentTarget::Discussion(id) => format!("/discussions/{}/notes", client::encode(id)),
+            _ => "/discussions".to_owned(),
+        };
+        place.post(&under, self.body())
     }
 
     pub fn read(self, place: &Place, answer: Answer) -> Posted {
@@ -195,6 +212,7 @@ impl Posting {
         }
         #[derive(Deserialize)]
         struct Discussion {
+            id: Option<String>,
             notes: Vec<Note>,
         }
         let lost = is_lost(&answer);
@@ -206,10 +224,18 @@ impl Posting {
         };
         let status = reply.status;
         if (200..300).contains(&status) {
-            let discussion = serde_json::from_slice::<Discussion>(&reply.body).ok();
-            let note = discussion.and_then(|discussion| discussion.notes.into_iter().next());
-            return Posted::Outcome(match note {
-                Some(Note { id }) => CommentOutcome::Posted(posted(&self.web_url, id)),
+            let made = if let CommentTarget::Discussion(id) = &self.target {
+                let note = serde_json::from_slice::<Note>(&reply.body).ok();
+                note.map(|note| (Some(id.clone()), note))
+            } else {
+                let discussion = serde_json::from_slice::<Discussion>(&reply.body).ok();
+                discussion.and_then(|made| Some((made.id, made.notes.into_iter().next()?)))
+            };
+            return Posted::Outcome(match made {
+                Some((discussion, Note { id })) => CommentOutcome::Posted(PostedComment {
+                    discussion,
+                    ..posted(&self.web_url, id)
+                }),
                 None => CommentOutcome::Unsure(format!(
                     "GitLab took the comment but did not say what it made of it ({status})"
                 )),
@@ -229,7 +255,12 @@ impl Posting {
 }
 
 pub fn posted(web_url: &str, note: u64) -> PostedComment {
-    PostedComment { id: note.to_string(), url: format!("{web_url}#note_{note}") }
+    let url = format!("{web_url}#note_{note}");
+    PostedComment { id: note.to_string(), url, discussion: None }
+}
+
+pub fn web_url(place: &Place) -> String {
+    format!("{}/{}/-/merge_requests/{}", place.instance.url, place.project, place.iid)
 }
 
 /// One comment sent by itself.
@@ -249,9 +280,19 @@ impl Errand for Send {
 
     fn on_answer(self: Box<Self>, place: &Place, answer: Answer) -> Result<Next, String> {
         let outcome = match *self {
+            Self::Look(comment) if matches!(comment.target, CommentTarget::Discussion(_)) => {
+                match can_answer(&read(place, answer)?.body)? {
+                    Ok(web_url) => {
+                        let posting = Posting::new(comment.text, comment.target, None, web_url);
+                        return Ok(Next::ask(Self::Post(Box::new(posting))));
+                    }
+                    Err(Past::Over(state)) => CommentOutcome::Over(state),
+                    Err(Past::Behind) => CommentOutcome::Behind,
+                }
+            }
             Self::Look(comment) => match stands(&comment.head, &read(place, answer)?.body)? {
                 Ok((refs, web_url)) => {
-                    let posting = Posting::new(comment.text, comment.target, refs, web_url);
+                    let posting = Posting::new(comment.text, comment.target, Some(refs), web_url);
                     return Ok(Next::ask(Self::Post(Box::new(posting))));
                 }
                 Err(Past::Behind) => CommentOutcome::Behind,
@@ -346,9 +387,7 @@ impl Errand for Find {
             same_text(&note.body, &text) && !lost.known.contains(&note.id.to_string())
         };
         if let Some(note) = notes.iter().find(is_it) {
-            let web_url =
-                format!("{}/{}/-/merge_requests/{}", place.instance.url, place.project, place.iid);
-            let found = posted(&web_url, note.id);
+            let found = posted(&web_url(place), note.id);
             return Ok(Next::done(Outcome::ReviewCommentFound(Some(found))));
         }
         match next {
@@ -396,7 +435,7 @@ mod tests {
 
     fn body(target: CommentTarget) -> Value {
         let refs = Refs { base: "b".into(), start: "s".into(), head: "h".into() };
-        Posting::new("hm".into(), target, refs, String::new()).body()
+        Posting::new("hm".into(), target, Some(refs), String::new()).body()
     }
 
     fn lines(first: DiffLine, last: DiffLine) -> CommentTarget {
@@ -430,5 +469,6 @@ mod tests {
         assert_eq!(file["position"]["position_type"], "file");
         assert_eq!(file["position"]["old_path"], "a.rs");
         assert_eq!(body(CommentTarget::Change), json!({ "body": "hm" }));
+        assert_eq!(body(CommentTarget::Discussion("d".into())), json!({ "body": "hm" }));
     }
 }

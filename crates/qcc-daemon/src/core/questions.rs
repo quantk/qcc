@@ -6,9 +6,9 @@
 use std::time::Duration;
 
 use qcc_domain::{
-    AskedFinding, ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload,
-    Finding, ForkOrigin, Thread, ThreadEvent, ThreadId, ThreadPrereview, ThreadQuestion,
-    ThreadReview, TurnStatus, history,
+    AskedFinding, ChangeScope, CodePlace, CommentSubject, EnvironmentChanges, EnvironmentState,
+    EventPayload, Finding, ForkOrigin, Thread, ThreadEvent, ThreadId, ThreadPrereview,
+    ThreadQuestion, ThreadReview, TurnStatus, history,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -119,6 +119,10 @@ impl Core {
             p.finding.as_deref().map(|finding| self.finding(&p.thread_id, finding))
         {
             Err(error)
+        } else if p.discussion.as_deref().is_some_and(|discussion| {
+            self.discussions_of(&p.thread_id).discussion(discussion).is_none()
+        }) {
+            Err(invalid("the discussion is not there any more"))
         } else {
             self.review_in_use(&p.thread_id).and_then(|_| self.ready_environment(&p.thread_id))
         };
@@ -168,11 +172,20 @@ impl Core {
             Some(finding) => Some(self.finding(id, finding)?),
             None => None,
         };
-        let place = p.place.or_else(|| finding.and_then(|finding| finding.place.clone()));
+        let kept = self.discussions_of(id);
+        let is_finding = |subject: &CommentSubject| {
+            matches!((subject, finding), (CommentSubject::Finding { finding: of }, Some(asked))
+                if of.id == asked.id)
+        };
+        let own = p.discussion.clone();
+        let own = own.or_else(|| self.discussion_about(thread, is_finding, finding));
+        let code = || kept.discussion(own.as_deref()?)?.code.clone();
+        let place = p.place.or_else(|| finding.and_then(|f| f.place.clone())).or_else(code);
         let about = review_note::About {
             place: place.as_ref(),
             finding,
             after_prereview: thread.prereview.is_some(),
+            discussions: review_note::Discussions { all: &kept.discussions, own: own.as_deref() },
         };
         let note = review_note::question(review, changes, about);
         let finding = finding.map(|Finding { id, title, outside, .. }| AskedFinding {
@@ -183,6 +196,7 @@ impl Core {
         let question = ThreadQuestion {
             place,
             finding,
+            discussion: p.discussion,
             comment: None,
             head: review.head.clone(),
             done: false,
@@ -283,7 +297,26 @@ impl Core {
         }
         let review = thread.parent.as_ref().and_then(|review| self.supervisor.thread(review));
         notes.extend(review.and_then(|t| t.review.as_ref()).and_then(|r| moved_on(r, &told)));
+        notes.extend(review.and_then(|review| self.said_since_asked(review, id, question)));
         notes
+    }
+
+    /// What others said in the discussion the question `id` belongs to since its agent was
+    /// last sent something.
+    fn said_since_asked(
+        &self,
+        review: &Thread,
+        id: &ThreadId,
+        question: &ThreadQuestion,
+    ) -> Option<String> {
+        let discussion = self.discussion_of_question(review, id, question)?;
+        let kept = self.discussions_of(&review.id);
+        let discussion = &kept.discussion(&discussion)?.discussion;
+        let events = self.store.events(id, 0).ok()?;
+        let mut sent = events.iter().rev();
+        let sent = sent.find(|e| matches!(e.payload, EventPayload::InputSubmitted { .. }))?.ts;
+        let new: Vec<_> = discussion.notes.iter().filter(|note| note.at > sent).collect();
+        (!new.is_empty()).then(|| review_note::said_since(&new))
     }
 
     /// The notes of [`Self::review_notes`] went out with a message.
@@ -342,6 +375,10 @@ impl Core {
         }
         if p.done {
             self.pass_over_question(&p.thread_id);
+        }
+        let review = self.supervisor.thread(&p.thread_id).and_then(|thread| thread.parent.clone());
+        if let Some(review) = review {
+            self.look_at_code(&review);
         }
         self.thread_result(&p.thread_id)
     }

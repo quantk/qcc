@@ -143,6 +143,9 @@ fn generate() -> String {
         .method::<ReviewApprovalGet>()
         .method::<ReviewApprove>()
         .method::<ReviewTakeBackApproval>()
+        .method::<ReviewDiscussionsGet>()
+        .method::<ReviewResolve>()
+        .method::<ReviewSee>()
         .method::<ReviewWritePrompt>()
         .method::<ReviewEndPrompt>()
         .method::<ReviewStopClone>()
@@ -208,6 +211,7 @@ fn generate() -> String {
         .register::<VoiceLiveNotification>()
         .register::<AutomationsUpdatedNotification>()
         .register::<CommentsUpdatedNotification>()
+        .register::<ReviewDiscussionsChangedNotification>()
         .register::<SecretsUpdatedNotification>()
         .register::<McpAuthUpdatedNotification>()
         .register::<DesktopUpdatedNotification>()
@@ -254,6 +258,9 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{VOICE_LIVE}\": VoiceLiveNotification,\n"));
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
+    out.push_str(&format!(
+        "\t\"{REVIEW_DISCUSSIONS_CHANGED}\": ReviewDiscussionsChangedNotification,\n"
+    ));
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{MCP_AUTH_UPDATED}\": McpAuthUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));

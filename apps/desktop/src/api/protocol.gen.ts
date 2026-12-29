@@ -575,6 +575,18 @@ export type CleanupFate =
 /**  The repository is being cloned. */
 { kind: "cloning" };
 
+/**  How a thread was closed, to tell whether it is worth another look. */
+export type ClosedThread = {
+	/**  When it was closed, or first seen closed, in milliseconds since the Unix epoch. */
+	at: number,
+	/**  The commit the review was at then. */
+	head: string,
+	/**  Its lines were in the code of that commit. */
+	stood: boolean,
+	/**  They were, and are not in the code of the commit the review is at now. */
+	changed: boolean,
+};
+
 /**
  *  Lines of a change something is said about. The text finds them again once the code
  *  moved, and tells what they were once it is gone.
@@ -738,7 +750,11 @@ export type CommentState = { kind: "draft" } |
  */
 export type CommentSubject = { kind: "finding"; finding: Finding } | 
 /**  A question about the change and its answer. */
-{ kind: "question"; thread: ThreadId; place?: CodePlace | null };
+{ kind: "question"; thread: ThreadId; place?: CodePlace | null } | 
+/**  An answer in a discussion on the code host. */
+{ kind: "discussion"; 
+/**  `ReviewDiscussion::id`. */
+discussion: string; place?: CodePlace | null };
 
 /**  Where in the change a comment stands. */
 export type CommentTarget = { kind: "lines"; 
@@ -747,7 +763,9 @@ path: string;
 /**  Where the file was before, if the change moves it. */
 old_path?: string | null; first: DiffLine; last: DiffLine } | { kind: "file"; path: string; old_path?: string | null } | 
 /**  The change as a whole. */
-{ kind: "change" };
+{ kind: "change" } | 
+/**  An answer in this discussion. */
+{ kind: "discussion"; discussion: string };
 
 export type CommentWriting = {
 	/**  Milliseconds since the Unix epoch. */
@@ -977,6 +995,35 @@ export type DirEntry = {
 export type DiscoverError = {
 	provider: ProviderId,
 	message: string,
+};
+
+export type DiscussionNote = {
+	/**  `PostedComment::id` of the comment it was. */
+	id: string,
+	author: string,
+	/**  The user wrote it. */
+	mine: boolean,
+	/**  Markdown. */
+	text: string,
+	/**  Milliseconds since the Unix epoch, by the code host's clock. */
+	at: number,
+	url: string,
+};
+
+export type DiscussionPlace = {
+	path: string,
+	old_path?: string | null,
+	/**  The first and the last. Absent: the file as a whole. */
+	lines?: [DiffLine, DiffLine] | null,
+	/**  The commit the lines are counted in. */
+	head?: string | null,
+};
+
+export type DiscussionResolution = {
+	resolved: boolean,
+	by?: string | null,
+	/**  Milliseconds since the Unix epoch, by the code host's clock. */
+	at?: number | null,
 };
 
 export type Empty = Record<string, never>;
@@ -1277,6 +1324,8 @@ export type Finding = {
 	outside?: boolean,
 	/**  Where the agent said it is, when there are no such lines. */
 	said?: string | null,
+	/**  `ReviewDiscussion::id` of the one where people talk of the same. */
+	discussion?: string | null,
 };
 
 /**
@@ -1435,6 +1484,39 @@ export type ItemTask = {
 	background?: boolean,
 	/**  The user can stop it from qcc: its provider takes `stop-task` for it. */
 	can_stop?: boolean,
+};
+
+export type KeptDiscussion = {
+	discussion: ReviewDiscussion,
+	/**
+	 *  Its lines with their text, once a commit the review was at had them: found again by
+	 *  it when the code has moved.
+	 */
+	code?: CodePlace | null,
+};
+
+/**
+ *  What is known of the threads of a review besides its journal: the discussions as they
+ *  were last read, and what the user saw of all its threads.
+ */
+export type KeptDiscussions = {
+	/**  When they were last read, in milliseconds since the Unix epoch. Absent: never. */
+	read_at?: number | null,
+	/**  Why the latest try to read them came to nothing. */
+	problem?: string | null,
+	/**  The latest commit of the change then. */
+	head?: string | null,
+	cut?: boolean,
+	/**  `ReviewSummary::discussed` of the list they were last read along with. */
+	discussed?: string | null,
+	discussions?: KeptDiscussion[],
+	/**
+	 *  Closed threads, by what they are about: `finding:1-2`, `question:thr_…`,
+	 *  `discussion:…`. One closed before qcc kept this is not here.
+	 */
+	closed?: { [key in string]: ClosedThread },
+	/**  The threads the user looked at, by what they are about. */
+	seen?: { [key in string]: SeenThread },
 };
 
 /**  Where a window stands, as the agent's service says. */
@@ -1896,6 +1978,8 @@ export type PostedComment = {
 	/**  In the code host's terms. */
 	id: string,
 	url: string,
+	/**  `ReviewDiscussion::id` of the one it is in, once that is known. */
+	discussion?: string | null,
 };
 
 export type PrereviewReport = {
@@ -2428,6 +2512,11 @@ export type ReviewAskParams = {
 	place?: CodePlace | null,
 	/**  The finding of the pre-review it is about, by `Finding::id`: the agent is told it. */
 	finding?: string | null,
+	/**
+	 *  The discussion on the code host it is about, by `ReviewDiscussion::id`: the agent is
+	 *  told what was said there.
+	 */
+	discussion?: string | null,
 };
 
 export type ReviewBegunResult = {
@@ -2511,9 +2600,11 @@ export type ReviewComment = {
 
 export type ReviewCommentAbout = 
 /**  By `Finding::id`. */
-({ finding: string }) & { question?: never } | 
+({ finding: string }) & { discussion?: never; question?: never } | 
 /**  The question's thread. */
-({ question: ThreadId }) & { finding?: never };
+({ question: ThreadId }) & { discussion?: never; finding?: never } | 
+/**  By `ReviewDiscussion::id`. */
+({ discussion: string }) & { finding?: never; question?: never };
 
 /**  A comment of a review, by `ReviewComment::id`. */
 export type ReviewCommentRef = {
@@ -2554,6 +2645,31 @@ export type ReviewDetail = {
 	 *  the only one cloned from over plain http.
 	 */
 	http_server?: string | null,
+};
+
+/**  Something said about the change, and the answers to it. */
+export type ReviewDiscussion = {
+	/**  In the code host's terms, unique in the review. */
+	id: string,
+	/**  The oldest first; at least one. */
+	notes: DiscussionNote[],
+	/**  Absent: about the change as a whole. */
+	place?: DiscussionPlace | null,
+	/**  Absent: nobody can resolve it, it is a plain comment. */
+	resolution?: DiscussionResolution | null,
+	may_resolve: boolean,
+	may_reply: boolean,
+};
+
+export type ReviewDiscussionsChangedNotification = {
+	subscription: number,
+	thread_id: ThreadId,
+};
+
+export type ReviewDiscussionsParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	fresh?: boolean,
 };
 
 export type ReviewDraftCommentParams = {
@@ -2667,12 +2783,26 @@ export type ReviewRepository =
 /**  The review cannot be started: why, and what to do about it. */
 { kind: "missing"; reason: string };
 
+export type ReviewResolveParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  `ReviewDiscussion::id`. */
+	discussion: string,
+	resolved: boolean,
+};
+
 export type ReviewRewriteCommentParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
 	comment: string,
 	/**  What the user wants changed, in their words. Absent: what was asked for last. */
 	how?: string | null,
+};
+
+export type ReviewSeeParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	about: ReviewCommentAbout,
 };
 
 export type ReviewSendCommentParams = {
@@ -2790,6 +2920,8 @@ export type ReviewSourceInfo = {
 	submits?: boolean,
 	/**  The user can approve of a change through it. */
 	approves?: boolean,
+	/**  It has the discussions of a change, takes answers in them and resolves them. */
+	discusses?: boolean,
 };
 
 /**  Whose move it is. */
@@ -3070,6 +3202,18 @@ export type SecretsUpdatedNotification = {
 	subscription: number,
 	backend: SecretBackend,
 	secrets: SecretInfo[],
+};
+
+export type SeenThread = {
+	/**  `DiscussionNote::at` of the latest note there was. */
+	until?: number,
+	/**  The commit the review was at. */
+	head?: string,
+	/**
+	 *  When the user looked, in milliseconds since the Unix epoch by the clock here. Zero:
+	 *  they did not, and what is in the thread was no news when it was first read.
+	 */
+	at?: number,
 };
 
 /**  What to do with a message that arrives while a turn is running. */
@@ -4099,6 +4243,11 @@ export type ThreadQuestion = {
 	/**  Asked of what the pre-review found there. The answer belongs to it. */
 	finding?: AskedFinding | null,
 	/**
+	 *  Asked of this discussion on the code host ([`crate::ReviewDiscussion::id`]). The answer
+	 *  belongs to it.
+	 */
+	discussion?: string | null,
+	/**
 	 *  Its agent writes this comment of the review ([`crate::ReviewComment::id`]) rather
 	 *  than answers the user.
 	 */
@@ -4969,6 +5118,9 @@ export type Methods = {
 	"review.approval": { params: ReviewThread; result: ReviewApproval },
 	"review.approve": { params: ReviewApproveParams; result: ReviewApproveResult },
 	"review.take_back_approval": { params: ReviewThread; result: ReviewApproveResult },
+	"review.discussions": { params: ReviewDiscussionsParams; result: KeptDiscussions },
+	"review.resolve": { params: ReviewResolveParams; result: KeptDiscussions },
+	"review.see": { params: ReviewSeeParams; result: KeptDiscussions },
 	"review.write_prompt": { params: ReviewWritePromptParams; result: ThreadResult },
 	"review.end_prompt": { params: ReviewEndPromptParams; result: Empty },
 	"review.stop_clone": { params: ReviewStopCloneParams; result: ThreadResult },
@@ -5036,6 +5188,7 @@ export type Notifications = {
 	"voice.live": VoiceLiveNotification,
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
+	"review.discussions_changed": ReviewDiscussionsChangedNotification,
 	"secrets.updated": SecretsUpdatedNotification,
 	"mcp.auth_updated": McpAuthUpdatedNotification,
 	"desktop.updated": DesktopUpdatedNotification,

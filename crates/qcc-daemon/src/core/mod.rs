@@ -60,6 +60,7 @@ mod questions;
 mod remote;
 mod resume;
 mod review_comments;
+mod review_discussions;
 mod review_submissions;
 mod reviews;
 mod rewind;
@@ -420,6 +421,8 @@ pub(crate) struct Core {
     /// The repositories cloned for reviews.
     clones: crate::clones::Clones,
     cloning: clones::Cloning,
+    /// What people say of the changes under review.
+    discussions: review_discussions::Discussions,
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
     watchers: Vec<Subscriber>,
@@ -623,6 +626,7 @@ impl Core {
             archive_runs: HashMap::new(),
             clones: crate::clones::Clones::open(config.review_clones()),
             cloning: clones::Cloning::default(),
+            discussions: review_discussions::Discussions::default(),
             next_archive_run: 0,
             isolating: HashSet::new(),
             subscribers: HashMap::new(),

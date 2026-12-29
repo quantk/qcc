@@ -21,7 +21,7 @@ use super::{
     Command, Core, QUERY_TIMEOUT, Responder, call_environment, environment_error, now_ms,
     thread_not_found,
 };
-use crate::prereview::{self, Changed, Written};
+use crate::prereview::{self, Changed, Discussed, Written};
 use crate::review_note;
 
 /// An answer that is no report is kept with the review as it is; one longer than this is
@@ -72,6 +72,30 @@ fn earlier(thread: &Thread) -> Vec<Finding> {
 }
 
 impl Core {
+    /// The discussions a finding may turn out to be about.
+    fn discussed(&self, id: &ThreadId) -> Vec<Discussed> {
+        let comments = self.supervisor.thread(id).map(|thread| &thread.review_comments);
+        let finding_of = |discussion: &str| {
+            let mut comments = comments.into_iter().flatten();
+            comments.find_map(|comment| {
+                let posted = comment.posted()?.discussion.as_ref()?;
+                (posted == discussion).then(|| comment.finding().map(|f| f.id.clone()))?
+            })
+        };
+        let kept = self.discussions_of(id).discussions.into_iter().map(|kept| kept.discussion);
+        let discussed = kept.map(|discussion| Discussed {
+            finding: finding_of(&discussion.id),
+            id: discussion.id,
+            paths: discussion
+                .place
+                .into_iter()
+                .flat_map(|place| [Some(place.path), place.old_path])
+                .flatten()
+                .collect(),
+        });
+        discussed.collect()
+    }
+
     fn prereview(&self, id: &ThreadId) -> Option<&ThreadPrereview> {
         self.supervisor.thread(id)?.prereview.as_ref()
     }
@@ -188,6 +212,7 @@ impl Core {
         }
         self.sessions.entry(id.clone()).or_default().prereviewing = true;
         let changes = self.change_under_review(id, Vec::new());
+        let discussions = self.read_before_telling(id);
         let (id, commands) = (id.clone(), self.commands.clone());
         tokio::spawn(async move {
             let fresh = match done.await {
@@ -198,6 +223,7 @@ impl Core {
                 Ok(()) => changes.await.map(|(changes, _)| changes),
                 Err(error) => Err(error),
             };
+            discussions.await;
             let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
                 core.brief_prereview(&id, changes);
             })));
@@ -273,7 +299,9 @@ impl Core {
             let earlier = earlier(thread);
             let earlier: Vec<&Finding> = earlier.iter().collect();
             let prompt = self.settings.reviews.prompt();
-            let text = review_note::prereview(prompt, review, &changes, &earlier);
+            let kept = self.discussions_of(id);
+            let discussions = review_note::Discussions { all: &kept.discussions, own: None };
+            let text = review_note::prereview(prompt, review, &changes, &earlier, discussions);
             self.send_prereview(id, text)
         });
         if let Err(error) = sent {
@@ -354,6 +382,7 @@ impl Core {
         };
         let (root, head) = (PathBuf::from(&thread.cwd), review.head.clone());
         let (earlier, run) = (earlier(thread), prereview.runs);
+        let discussions = self.discussed(id);
         let named = prereview::files_named(&written, &root);
         let change = self.change_under_review(id, named.clone());
         self.sessions.entry(id.clone()).or_default().prereviewing = true;
@@ -370,7 +399,16 @@ impl Core {
             let settled = tokio::task::spawn_blocking(move || {
                 let (changed, diff, earlier) = (&changed, diff.as_str(), earlier.as_slice());
                 let now = now_ms();
-                let read = prereview::Read { root: &root, head, changed, diff, earlier, run, now };
+                let read = prereview::Read {
+                    root: &root,
+                    head,
+                    changed,
+                    diff,
+                    earlier,
+                    discussions: &discussions,
+                    run,
+                    now,
+                };
                 prereview::settle(written, &read)
             });
             let report = settled.await.ok();
@@ -443,6 +481,7 @@ impl Core {
         if p.dismissed {
             self.pass_over(&p.thread_id, |comment| comment.is_about_finding(&p.finding));
         }
+        self.look_at_code(&p.thread_id);
         self.thread_result(&p.thread_id)
     }
 

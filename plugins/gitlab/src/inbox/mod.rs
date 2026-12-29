@@ -23,8 +23,8 @@ use qcc_plugin_sdk::prelude::*;
 use crate::client::{self, FORGE};
 use crate::merge_requests::{MergeRequests, api as requests};
 use crate::review::{self, api as review_api};
-pub use api::time;
 use api::{Extras, MergeRequest, Talk};
+pub use api::{graphql_url, time};
 use standing::{Discussion, Reading};
 
 /// The panels beside the threads need some of the 16 a plugin may have.
@@ -440,6 +440,12 @@ impl Server {
             new_commits: reading.and_then(|reading| reading.new_commits).filter(|count| *count > 0),
             answers: reading.and_then(|reading| reading.answers),
             verdict: reading.and_then(|reading| reading.verdict),
+            discussed: Some(format!(
+                "{} {} {:?}",
+                request.updated_at,
+                request.head.as_deref().unwrap_or_default(),
+                extras.map(|extras| extras.talk),
+            )),
         })
     }
 
@@ -466,6 +472,7 @@ impl Inbox {
             noun: "merge request".into(),
             submits: true,
             approves: true,
+            discusses: true,
         }
     }
 

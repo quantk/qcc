@@ -10,9 +10,9 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use qcc_domain::{
-    Automation, AutomationId, AutomationRun, CommentId, EventPayload, Item, ItemShape, LineComment,
-    Project, ProjectId, ProviderLimits, Role, Thread, ThreadEvent, ThreadId, ThreadUsage,
-    ToolBucket, ToolUse, TranscriptEntry, UsageBucket,
+    Automation, AutomationId, AutomationRun, CommentId, EventPayload, Item, ItemShape,
+    KeptDiscussions, LineComment, Project, ProjectId, ProviderLimits, Role, Thread, ThreadEvent,
+    ThreadId, ThreadUsage, ToolBucket, ToolUse, TranscriptEntry, UsageBucket,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -115,6 +115,14 @@ const MIGRATIONS: &[Migration] = &[
 ",
     ),
     Migration::Data(codex_input_without_cache),
+    Migration::Sql(
+        "
+    CREATE TABLE review_discussions (
+        thread_id   TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+        data        TEXT NOT NULL
+    ) STRICT;
+",
+    ),
 ];
 
 pub const AUTOMATION_RUNS_KEPT: usize = 100;
@@ -557,6 +565,28 @@ impl Store {
         Ok(())
     }
 
+    /// Not history: the code host has it, and the row is replaced by the next look at it.
+    pub fn discussions(&self, review: &ThreadId) -> Result<Option<KeptDiscussions>> {
+        let data: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT data FROM review_discussions WHERE thread_id = ?1",
+                [review.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        data.map(|data| decode(&data)).transpose()
+    }
+
+    pub fn save_discussions(&self, review: &ThreadId, kept: &KeptDiscussions) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO review_discussions (thread_id, data) VALUES (?1, ?2) \
+             ON CONFLICT (thread_id) DO UPDATE SET data = excluded.data",
+            params![review.as_str(), encode(kept)?],
+        )?;
+        Ok(())
+    }
+
     /// Not history: a provider's row is replaced by its next report.
     pub fn provider_limits(&self) -> Result<Vec<ProviderLimits>> {
         let conn = self.lock();
@@ -903,6 +933,20 @@ mod tests {
         store.delete_automation(&automation.id).unwrap();
         assert!(store.automations().unwrap().is_empty());
         assert!(store.automation_runs(&automation.id, 1000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_discussions_of_a_review_are_kept_as_last_read() {
+        let store = Store::open_in_memory().unwrap();
+        let mut supervisor = Supervisor::new(|| Box::new(SequentialMint::default()));
+        store.append(&scenario(&mut supervisor)).unwrap();
+        let review: ThreadId = "a".into();
+        assert_eq!(store.discussions(&review).unwrap(), None);
+        let mut kept = KeptDiscussions { read_at: Some(1), ..KeptDiscussions::default() };
+        store.save_discussions(&review, &kept).unwrap();
+        kept.read_at = Some(2);
+        store.save_discussions(&review, &kept).unwrap();
+        assert_eq!(store.discussions(&review).unwrap(), Some(kept));
     }
 
     #[test]
@@ -1346,7 +1390,9 @@ mod tests {
         let store = Store::open(&path).unwrap();
         store.append(&journal).unwrap();
         // As a build before the migration left it.
-        store.lock().pragma_update(None, "user_version", MIGRATIONS.len() as u32 - 1).unwrap();
+        let counted = MIGRATIONS.iter().position(|step| matches!(step, Migration::Data(_)));
+        store.lock().execute_batch("DROP TABLE review_discussions").unwrap();
+        store.lock().pragma_update(None, "user_version", counted.unwrap() as u32).unwrap();
         drop(store);
 
         let reports = |store: &Store, id: &str| -> Vec<(TokenUsage, TokenUsage)> {

@@ -1,11 +1,12 @@
 //! Changes to review on code hosts.
 
 use qcc_domain::{
-    ApprovalOutcome, BegunComment, CommentOutcome, CommentTarget, DiffLine, EnvironmentFetch,
-    PostedComment, ReviewAnswers, ReviewApproval, ReviewApprovals, ReviewChecks, ReviewDetail,
-    ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope, ReviewServer,
-    ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict, SubmissionOutcome, Submitted,
-    SubmittedComment,
+    ApprovalOutcome, BegunComment, CommentOutcome, CommentTarget, DiffLine, DiscussionNote,
+    DiscussionPlace, DiscussionResolution, EnvironmentFetch, PostedComment, ReviewAnswers,
+    ReviewApproval, ReviewApprovals, ReviewChecks, ReviewDetail, ReviewDiscussion,
+    ReviewDiscussions, ReviewFile, ReviewList, ReviewProblem, ReviewProblemKind, ReviewScope,
+    ReviewServer, ReviewStanding, ReviewState, ReviewSummary, ReviewVerdict, SubmissionOutcome,
+    Submitted, SubmittedComment,
 };
 
 use super::change_kind;
@@ -57,6 +58,10 @@ pub(super) fn request(request: ReviewRequest) -> wit::ReviewRequest {
             wit::ReviewRequest::Approve(wit::ReviewApprove { id, head })
         }
         ReviewRequest::TakeBackApproval { id } => wit::ReviewRequest::TakeBackApproval(id),
+        ReviewRequest::Discussions { id } => wit::ReviewRequest::Discussions(id),
+        ReviewRequest::Resolve { id, discussion, resolved } => {
+            wit::ReviewRequest::Resolve(wit::ResolveDiscussion { id, discussion, resolved })
+        }
     }
 }
 
@@ -71,6 +76,7 @@ fn comment_target(target: CommentTarget) -> wit::CommentTarget {
             wit::CommentTarget::File(wit::CommentFile { path, old_path })
         }
         CommentTarget::Change => wit::CommentTarget::Change,
+        CommentTarget::Discussion { discussion } => wit::CommentTarget::Discussion(discussion),
     }
 }
 
@@ -131,7 +137,50 @@ pub(super) fn approval(approval: wit::ReviewApproval) -> ReviewApproval {
 }
 
 pub(super) fn posted(comment: wit::PostedComment) -> PostedComment {
-    PostedComment { id: comment.id, url: comment.url }
+    PostedComment { id: comment.id, url: comment.url, discussion: comment.discussion }
+}
+
+pub(super) fn discussions(found: wit::ReviewDiscussions) -> ReviewDiscussions {
+    ReviewDiscussions {
+        head: found.head,
+        // One without a note says nothing.
+        discussions: found
+            .discussions
+            .into_iter()
+            .filter(|discussion| !discussion.notes.is_empty())
+            .map(discussion)
+            .collect(),
+        cut: found.cut,
+    }
+}
+
+pub(super) fn discussion(discussion: wit::ReviewDiscussion) -> ReviewDiscussion {
+    let line = |wit::DiffLine { old, new }| DiffLine { old, new };
+    let note = |note: wit::DiscussionNote| DiscussionNote {
+        id: note.id,
+        author: note.author,
+        mine: note.mine,
+        text: note.text,
+        at: note.at,
+        url: note.url,
+    };
+    ReviewDiscussion {
+        id: discussion.id,
+        notes: discussion.notes.into_iter().map(note).collect(),
+        place: discussion.place.map(|place| DiscussionPlace {
+            path: place.path,
+            old_path: place.old_path,
+            lines: place.lines.map(|(first, last)| (line(first), line(last))),
+            head: place.head,
+        }),
+        resolution: discussion.resolution.map(|resolution| DiscussionResolution {
+            resolved: resolution.resolved,
+            by: resolution.by,
+            at: resolution.at,
+        }),
+        may_resolve: discussion.may_resolve,
+        may_reply: discussion.may_reply,
+    }
 }
 
 pub(super) fn list(list: wit::ReviewList) -> ReviewList {
@@ -198,6 +247,7 @@ fn summary(summary: wit::ReviewSummary) -> ReviewSummary {
             wit::ReviewVerdict::ChangesRequested => ReviewVerdict::ChangesRequested,
             wit::ReviewVerdict::Commented => ReviewVerdict::Commented,
         }),
+        discussed: summary.discussed,
     }
 }
 

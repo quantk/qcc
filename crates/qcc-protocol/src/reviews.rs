@@ -2,8 +2,9 @@
 //! (permission `reviews`), and the threads opened to review them.
 
 use qcc_domain::{
-    ApprovalOutcome, BegunComment, CodePlace, CommentTarget, ProviderId, ReviewApproval,
-    ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState, ReviewSummary, Severity, ThreadId,
+    ApprovalOutcome, BegunComment, CodePlace, CommentTarget, KeptDiscussions, ProviderId,
+    ReviewApproval, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState, ReviewSummary,
+    Severity, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -236,6 +237,10 @@ pub struct ReviewAskParams {
     /// The finding of the pre-review it is about, by `Finding::id`: the agent is told it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finding: Option<String>,
+    /// The discussion on the code host it is about, by `ReviewDiscussion::id`: the agent is
+    /// told what was said there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discussion: Option<String>,
 }
 
 method!(
@@ -268,6 +273,10 @@ method!(
     /// thread like those of questions; how far it is, that thread tells. A comment put aside
     /// comes back with the text it had. Nothing is sent. What the comment is about is no
     /// longer put away, as saying something and passing over it exclude each other.
+    ///
+    /// About a discussion it is an answer in it, and begins empty: the user writes it, or has
+    /// the agent do so with `review.rewrite_comment`. There may be one after another; a new
+    /// one begins once the last is sent.
     ReviewDraftComment, "review.draft_comment", ReviewDraftCommentParams => ThreadResult
 );
 
@@ -285,6 +294,19 @@ pub enum ReviewCommentAbout {
     Finding(String),
     /// The question's thread.
     Question(ThreadId),
+    /// By `ReviewDiscussion::id`.
+    Discussion(String),
+}
+
+impl ReviewCommentAbout {
+    /// What `KeptDiscussions` calls the thread by.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Finding(id) => format!("finding:{id}"),
+            Self::Question(id) => format!("question:{id}"),
+            Self::Discussion(id) => format!("discussion:{id}"),
+        }
+    }
 }
 
 /// A comment of a review, by `ReviewComment::id`.
@@ -366,6 +388,60 @@ method!(
     /// is done; what came of it is in `ReviewComment::state`.
     ReviewCheckComment, "review.check_comment", ReviewCommentRef => ThreadResult
 );
+
+method!(
+    /// What people say about the change on its code host, and which threads of the review the
+    /// user has seen. Answered with what was read last, or with `fresh` once the code host
+    /// was asked again; if that failed, `KeptDiscussions::problem` says why. A source without
+    /// `ReviewSourceInfo::discusses` has no discussions, and nobody is asked about a review
+    /// that is archived.
+    ReviewDiscussionsGet, "review.discussions", ReviewDiscussionsParams => KeptDiscussions
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewDiscussionsParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    #[serde(default)]
+    pub fresh: bool,
+}
+
+method!(
+    /// Resolve a discussion on the code host as the user, who pressed the button, or open it
+    /// again. Answered when it is done; refused in the code host's words.
+    ReviewResolve, "review.resolve", ReviewResolveParams => KeptDiscussions
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewResolveParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// `ReviewDiscussion::id`.
+    pub discussion: String,
+    pub resolved: bool,
+}
+
+method!(
+    /// The user looked at a thread of the review as it is now: what is there is no news.
+    ReviewSee, "review.see", ReviewSeeParams => KeptDiscussions
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSeeParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub about: ReviewCommentAbout,
+}
+
+/// Notification to connections that watch threads: what `review.discussions` answers for this
+/// review is something else now.
+pub const REVIEW_DISCUSSIONS_CHANGED: &str = "review.discussions_changed";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewDiscussionsChangedNotification {
+    pub subscription: u64,
+    pub thread_id: ThreadId,
+}
 
 /// A review, by its thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

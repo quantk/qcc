@@ -50,6 +50,13 @@ pub enum CommentSubject {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         place: Option<CodePlace>,
     },
+    /// An answer in a discussion on the code host.
+    Discussion {
+        /// `ReviewDiscussion::id`.
+        discussion: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<CodePlace>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -90,6 +97,9 @@ pub struct PostedComment {
     /// In the code host's terms.
     pub id: String,
     pub url: String,
+    /// `ReviewDiscussion::id` of the one it is in, once that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discussion: Option<String>,
 }
 
 /// Where in the change a comment stands.
@@ -112,6 +122,8 @@ pub enum CommentTarget {
     },
     /// The change as a whole.
     Change,
+    /// An answer in this discussion.
+    Discussion { discussion: String },
 }
 
 /// A line of a diff: a removed one has only an `old` number, an added one only a `new`.
@@ -167,6 +179,9 @@ impl CommentTarget {
     pub fn problem(&self) -> Option<&'static str> {
         let (path, lines) = match self {
             Self::Change => return None,
+            Self::Discussion { discussion } => {
+                return discussion.is_empty().then_some("an answer needs its discussion");
+            }
             Self::File { path, .. } => (path, [None, None]),
             Self::Lines { path, first, last, .. } => (path, [Some(first), Some(last)]),
         };
@@ -207,7 +222,7 @@ impl ReviewComment {
     pub fn finding(&self) -> Option<&Finding> {
         match &self.subject {
             CommentSubject::Finding { finding } => Some(finding),
-            CommentSubject::Question { .. } => None,
+            CommentSubject::Question { .. } | CommentSubject::Discussion { .. } => None,
         }
     }
 
@@ -215,10 +230,28 @@ impl ReviewComment {
         matches!(&self.subject, CommentSubject::Question { thread, .. } if thread == id)
     }
 
+    /// The discussion it is an answer in.
+    pub fn answers_in(&self) -> Option<&str> {
+        match &self.subject {
+            CommentSubject::Discussion { discussion, .. } => Some(discussion),
+            _ => None,
+        }
+    }
+
+    /// The code host has it.
+    pub fn posted(&self) -> Option<&PostedComment> {
+        match &self.state {
+            CommentState::Sent { posted, .. } => Some(posted),
+            _ => None,
+        }
+    }
+
     pub fn place(&self) -> Option<&CodePlace> {
         match &self.subject {
             CommentSubject::Finding { finding } => finding.place.as_ref(),
-            CommentSubject::Question { place, .. } => place.as_ref(),
+            CommentSubject::Question { place, .. } | CommentSubject::Discussion { place, .. } => {
+                place.as_ref()
+            }
         }
     }
 

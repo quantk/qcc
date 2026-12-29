@@ -9,7 +9,7 @@ use qcc_domain::{CodePlace, QuotedLine};
 
 /// A finding stands under its lines, so of a whole function named only the beginning is
 /// marked.
-const LINES_MAX: usize = 60;
+pub(crate) const LINES_MAX: usize = 60;
 /// Lines kept from each side, as the desktop app keeps them for a question.
 const AROUND: usize = 3;
 const FILE_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -124,8 +124,17 @@ pub(crate) fn place(
         let number = if before { line.old } else { line.new };
         number.is_some_and(|number| (from..=to).contains(&number))
     };
-    let first = lines.iter().position(within)?;
-    let last = lines.iter().rposition(within)?.min(first + LINES_MAX - 1);
+    quote(path, lines, lines.iter().position(within)?, lines.iter().rposition(within)?)
+}
+
+/// The lines from `first` to `last` of those of a file, by where they are among them.
+pub(crate) fn quote(
+    path: &str,
+    lines: &[QuotedLine],
+    first: usize,
+    last: usize,
+) -> Option<CodePlace> {
+    let last = last.min(first + LINES_MAX - 1);
     let texts = |lines: &[QuotedLine]| lines.iter().map(|line| line.text.clone()).collect();
     let place = CodePlace {
         path: path.to_owned(),

@@ -90,12 +90,45 @@ fn a_comment_goes_to_its_line_with_nothing_that_gitlab_would_run() {
     let added = line(None, Some(4));
     let outcome = send(&bench, "This breaks.\n/approve", lines(added, added)).unwrap();
     let url = format!("{HOST}/shop/api/-/merge_requests/7#note_31");
-    assert_eq!(outcome, CommentOutcome::Posted(PostedComment { id: "31".into(), url }));
+    assert_eq!(
+        outcome,
+        CommentOutcome::Posted(PostedComment {
+            id: "31".into(),
+            url,
+            discussion: Some("d".into())
+        })
+    );
     let written = written.lock().unwrap();
     let [body] = written.as_slice() else { panic!("sent more than once: {written:?}") };
     assert_eq!(body["body"], "This breaks.\n\\/approve");
     assert_eq!(body["position"]["new_line"], 4);
     assert_eq!(body["position"]["head_sha"], "h");
+}
+
+#[test]
+fn an_answer_goes_to_its_discussion_whatever_commit_the_change_is_at() {
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let kept = written.clone();
+    let bench = bench(move |path, body| match (path, body) {
+        (DETAIL, None) => request("opened", "newer"),
+        (path, Some(body)) => {
+            kept.lock().unwrap().push((path.to_owned(), body));
+            reply(201, &json!({ "id": 32, "body": "hm" }))
+        }
+        other => panic!("unexpected {other:?}"),
+    });
+    let answer = || CommentTarget::Discussion { discussion: "d1".into() };
+    let outcome = send(&bench, "Agreed.\n/close", answer()).unwrap();
+    let url = format!("{HOST}/shop/api/-/merge_requests/7#note_32");
+    let posted = PostedComment { id: "32".into(), url, discussion: Some("d1".into()) };
+    assert_eq!(outcome, CommentOutcome::Posted(posted));
+    assert_eq!(
+        *written.lock().unwrap(),
+        [(format!("{POST}/d1/notes"), json!({ "body": "Agreed.\n\\/close" }))]
+    );
+    let over = self::bench(|_, _| request("merged", "h"));
+    assert_eq!(send(&over, "hm", answer()), Ok(CommentOutcome::Over(ReviewState::Merged)));
+    assert_eq!(posts(&over), 0);
 }
 
 #[test]

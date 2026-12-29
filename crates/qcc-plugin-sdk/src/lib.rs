@@ -111,12 +111,12 @@ use types::{
     HttpResponse, InteractionAnswer, InteractionOption, LostReviewComment, McpServersUpdate,
     ModelInfo, NativeMemoryRead, NativeMemoryReport, NewReviewComment, OpenRecording, OptionKind,
     Outcome, PostedComment, ProviderInfo, ProviderModels, ProviderRequest, Recognizer,
-    RecordingAudio, ReviewApproval, ReviewApprove, ReviewDetail, ReviewList, ReviewQuery,
-    ReviewRequest, ReviewSourceInfo, ReviewState, ReviewSubmission, SessionContext, SessionOpening,
-    SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
-    SubmissionOutcome, TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage,
-    TranscribeRequest, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
-    UiRender, UiRequest, UiViewInfo,
+    RecordingAudio, ResolveDiscussion, ReviewApproval, ReviewApprove, ReviewDetail,
+    ReviewDiscussion, ReviewDiscussions, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo,
+    ReviewState, ReviewSubmission, SessionContext, SessionOpening, SessionStart, SessionStarted,
+    SettingField, SettledThread, SkillInfo, SkillRef, SubmissionOutcome, TaskStop, ThreadChange,
+    ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest, TranscriptionRequest,
+    TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -541,6 +541,19 @@ pub trait Reviews {
     /// Deferred: [`Outcome::ReviewApproved`].
     fn take_back_approval(&mut self, _id: String) -> Result<Reply<ApprovalOutcome>, String> {
         Err("changes cannot be approved from here".into())
+    }
+
+    /// What people wrote about the change. For a source that `discusses`, as the one below;
+    /// such a source also takes a comment whose target is a discussion. Deferred:
+    /// [`Outcome::ReviewDiscussions`].
+    fn discussions(&mut self, _id: String) -> Result<Reply<ReviewDiscussions>, String> {
+        Err("discussions cannot be read from here".into())
+    }
+
+    /// Resolve a discussion, or open it again, and tell how it is then. Deferred:
+    /// [`Outcome::ReviewDiscussion`].
+    fn resolve(&mut self, _resolve: ResolveDiscussion) -> Result<Reply<ReviewDiscussion>, String> {
+        Err("discussions cannot be resolved from here".into())
     }
 }
 
@@ -1125,6 +1138,12 @@ pub mod __private {
                     }
                     ReviewRequest::TakeBackApproval(id) => {
                         reviews.take_back_approval(id).map(|r| reply(r, Outcome::ReviewApproved))
+                    }
+                    ReviewRequest::Discussions(id) => {
+                        reviews.discussions(id).map(|r| reply(r, Outcome::ReviewDiscussions))
+                    }
+                    ReviewRequest::Resolve(resolve) => {
+                        reviews.resolve(resolve).map(|r| reply(r, Outcome::ReviewDiscussion))
                     }
                 }
             }

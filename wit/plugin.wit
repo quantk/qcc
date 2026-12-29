@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.30.0;
+package qcc:plugin@0.31.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -657,6 +657,8 @@ interface types {
     submits: bool,
     /// Takes `approval`, `approve` and `take-back-approval`.
     approves: bool,
+    /// Takes `discussions` and `resolve`, and a comment whose target is a `discussion`.
+    discusses: bool,
   }
 
   /// Where a view appears in the app.
@@ -1695,6 +1697,81 @@ interface types {
     /// Take the user's approval back, by the id of the review. Answered with
     /// `review-approved`.
     take-back-approval(string),
+    /// What people wrote about the change on the service, by the id of the review, as the
+    /// server has it now. Answered with `review-discussions`.
+    discussions(string),
+    /// Resolve a discussion as the user, who pressed the button, or open it again. Answered
+    /// with `review-discussion`; fail when the server refused, in its words.
+    resolve(resolve-discussion),
+  }
+
+  record review-discussions {
+    /// The latest commit of the change, if the server told it along the way.
+    head: option<string>,
+    /// All of them, resolved ones and those the user began too, the oldest first. Leave out
+    /// what the service writes by itself.
+    discussions: list<review-discussion>,
+    /// There are more than were read.
+    cut: bool,
+  }
+
+  /// Something said about the change, and the answers to it.
+  record review-discussion {
+    /// In the server's terms, unique within the review; it never changes.
+    id: string,
+    /// The oldest first; at least one.
+    notes: list<discussion-note>,
+    /// Absent: about the change as a whole.
+    place: option<discussion-place>,
+    /// Absent for one that cannot be resolved, by anyone: a plain comment.
+    resolution: option<discussion-resolution>,
+    /// The server lets the user resolve it or open it again. True when it does not tell.
+    may-resolve: bool,
+    /// The server lets the user answer in it. False where an answer would be another comment
+    /// beside it.
+    may-reply: bool,
+  }
+
+  record discussion-note {
+    /// In the server's terms, unique within the review: `id` of the `posted-comment` it was.
+    id: string,
+    /// As people know them there: a username.
+    author: string,
+    /// The user wrote it.
+    mine: bool,
+    /// Markdown, as the server has it.
+    text: string,
+    /// Milliseconds since the Unix epoch.
+    at: u64,
+    /// Opens it in a browser.
+    url: string,
+  }
+
+  record discussion-place {
+    path: string,
+    /// Where a renamed file was.
+    old-path: option<string>,
+    /// The first and the last line, as in `comment-lines`. Absent: the file as a whole.
+    lines: option<tuple<diff-line, diff-line>>,
+    /// The commit the lines are counted in. Where the server follows the lines through the
+    /// commits, the latest one that has them.
+    head: option<string>,
+  }
+
+  record discussion-resolution {
+    resolved: bool,
+    /// Who resolved it, and when, if it is resolved.
+    by: option<string>,
+    /// Milliseconds since the Unix epoch.
+    at: option<u64>,
+  }
+
+  record resolve-discussion {
+    /// `id` of the review.
+    id: string,
+    discussion: string,
+    /// False: open it again.
+    resolved: bool,
   }
 
   record review-submission {
@@ -1792,7 +1869,8 @@ interface types {
     /// `id` of the review.
     id: string,
     /// The commit the user reads. Look at the change first, and send nothing when it has
-    /// another one by now or is no longer open.
+    /// another one by now or is no longer open. An answer in a discussion is not bound to
+    /// the commit.
     head: string,
     /// Markdown the user saw and agreed to: they mean every word to be read by the
     /// author. Where the server would take a line for a command to itself, see to it that
@@ -1806,6 +1884,8 @@ interface types {
     file(comment-file),
     /// The change as a whole.
     change,
+    /// An answer in this `review-discussion`, by its id.
+    discussion(string),
   }
 
   /// One line, or several one after another in the diff.
@@ -1849,6 +1929,8 @@ interface types {
     id: string,
     /// Opens it in a browser.
     url: string,
+    /// `id` of the `review-discussion` it is in, where the server tells.
+    discussion: option<string>,
   }
 
   record lost-review-comment {
@@ -1963,6 +2045,10 @@ interface types {
     answers: option<review-answers>,
     /// What the user said last.
     verdict: option<review-verdict>,
+    /// Another one once there may be something new in the discussions: made of what the server
+    /// tells of them in a list, such as when the change was updated and how many comments it
+    /// has. The daemon reads `discussions` again only then.
+    discussed: option<string>,
   }
 
   /// The people who approve of the change as it is now.
@@ -2163,6 +2249,8 @@ interface types {
     review-approval(review-approval),
     /// Of `approve` and of `take-back-approval`.
     review-approved(approval-outcome),
+    review-discussions(review-discussions),
+    review-discussion(review-discussion),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

@@ -65,6 +65,19 @@ impl Place {
         self.request("POST", self.url(under), Some(body))
     }
 
+    pub fn graphql(&self, query: Value) -> Request {
+        let mut request = self.request("POST", inbox::graphql_url(&self.instance.url), Some(query));
+        // The way GraphQL documents, unlike REST.
+        request.headers.retain(|(name, _)| !name.eq_ignore_ascii_case("PRIVATE-TOKEN"));
+        request.headers.push(("Authorization".into(), format!("Bearer {}", self.secret)));
+        request
+    }
+
+    /// Tells one token of one server from another. As secret as the token.
+    pub fn token_key(&self) -> String {
+        format!("{} {}", self.instance.url, self.secret)
+    }
+
     pub fn no_answer(&self, error: &str) -> String {
         format!("{} did not answer: {error}", self.instance.host)
     }

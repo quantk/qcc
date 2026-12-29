@@ -12,25 +12,26 @@ use qcc_protocol::methods::{
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe,
     ReviewApprovalGet, ReviewApprove, ReviewAsk, ReviewBegun, ReviewCheckComment, ReviewCleanup,
-    ReviewClones, ReviewDeleteQuestion, ReviewDraftComment, ReviewEditComment, ReviewEndPrompt,
-    ReviewFind, ReviewGet, ReviewList, ReviewPrereview, ReviewPutCommentAside,
-    ReviewRestoreComment, ReviewRewriteComment, ReviewSendComment, ReviewSetFindingDismissed,
-    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopClone,
-    ReviewStopComment, ReviewSubmit, ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt,
-    SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet,
-    SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
-    ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
-    ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
-    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
-    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
-    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen,
-    VoiceStatus, VoiceStopInstall, VoiceTranscribe, VoiceUninstall,
+    ReviewClones, ReviewDeleteQuestion, ReviewDiscussionsGet, ReviewDraftComment,
+    ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList, ReviewPrereview,
+    ReviewPutCommentAside, ReviewResolve, ReviewRestoreComment, ReviewRewriteComment, ReviewSee,
+    ReviewSendComment, ReviewSetFindingDismissed, ReviewSetFindingsHidden, ReviewSetQuestionDone,
+    ReviewSetViewed, ReviewStart, ReviewStopClone, ReviewStopComment, ReviewSubmit,
+    ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete,
+    SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet,
+    SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges,
+    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
+    ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
+    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
+    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns,
+    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
+    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
+    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
+    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose,
+    VoiceFinish, VoiceInstall, VoiceOpen, VoiceStatus, VoiceStopInstall, VoiceTranscribe,
+    VoiceUninstall,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -573,6 +574,18 @@ impl Core {
                 Ok(p) => self.review_take_back_approval(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            ReviewDiscussionsGet::NAME => match params::<ReviewDiscussionsGet>(raw) {
+                Ok(p) => self.review_discussions(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewResolve::NAME => match params::<ReviewResolve>(raw) {
+                Ok(p) => self.review_resolve(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ReviewSee::NAME => {
+                let result = params::<ReviewSee>(raw).and_then(|p| self.review_see(p));
+                responder.reply(result);
+            }
             ReviewWritePrompt::NAME => {
                 let result =
                     params::<ReviewWritePrompt>(raw).and_then(|p| self.review_write_prompt(p));

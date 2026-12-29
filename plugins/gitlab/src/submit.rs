@@ -73,6 +73,14 @@ fn submitted(
     Outcome::ReviewSubmitted(SubmissionOutcome::Sent(Submitted { comments, begun_left, approval }))
 }
 
+/// The discussion a comment is an answer in.
+fn answered(target: &CommentTarget) -> Option<String> {
+    match target {
+        CommentTarget::Discussion(id) => Some(id.clone()),
+        _ => None,
+    }
+}
+
 fn past(past: Past) -> Outcome {
     Outcome::ReviewSubmitted(match past {
         Past::Behind => SubmissionOutcome::Behind,
@@ -254,7 +262,10 @@ impl Batch {
         let outcome = |id: &u64| {
             if !drafts.iter().any(|draft| draft.id == *id) {
                 let id = format!("draft-{id}");
-                return CommentOutcome::Posted(PostedComment { id, url: web_url.clone() });
+                let at = self.drafts.iter().position(|draft| format!("draft-{draft}") == id);
+                let discussion = at.and_then(|at| answered(&self.submission.comments[at].target));
+                let url = web_url.clone();
+                return CommentOutcome::Posted(PostedComment { id, url, discussion });
             }
             let why = why.iter().find(|(draft, _)| draft == id).map(|(_, why)| why.clone());
             CommentOutcome::Refused(
@@ -289,7 +300,10 @@ impl Batch {
             let is_it =
                 |at: &usize| same_text(&note.body, &inert(&self.submission.comments[*at].text));
             if let Some(found) = left.iter().rposition(is_it) {
-                self.sent[left.remove(found)] = CommentOutcome::Posted(posted(&web_url, note.id));
+                let at = left.remove(found);
+                let discussion = answered(&self.submission.comments[at].target);
+                let posted = PostedComment { discussion, ..posted(&web_url, note.id) };
+                self.sent[at] = CommentOutcome::Posted(posted);
             }
         }
         match next {
@@ -348,6 +362,9 @@ impl Errand for Batch {
                 let refs = self.at.as_ref().map(|(refs, _)| refs);
                 if let Some(at) = refs.and_then(|refs| position(&comment.target, refs, *whole)) {
                     body["position"] = at;
+                }
+                if let Some(discussion) = answered(&comment.target) {
+                    body["in_reply_to_discussion_id"] = discussion.into();
                 }
                 place.post("/draft_notes", body)
             }
@@ -461,7 +478,7 @@ impl Errand for Singly {
                 match stood {
                     Ok(Ok((refs, web_url))) => {
                         let next = self.submission.comments[self.sent.len()].clone();
-                        let posting = Posting::new(next.text, next.target, refs, web_url);
+                        let posting = Posting::new(next.text, next.target, Some(refs), web_url);
                         return Ok(Next::ask(Self { posting: Some(posting), ..*self }));
                     }
                     Ok(Err(why)) if self.sent.is_empty() => return Ok(Next::done(past(why))),

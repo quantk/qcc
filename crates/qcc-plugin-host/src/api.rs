@@ -7,9 +7,9 @@ use qcc_domain::{
     EnvironmentChanges, EnvironmentFetch, EnvironmentInfo, InteractionResolution, LineComment,
     McpServer, ModelInfo, MovedFile, NativeMemory, NativeMemoryReport, PermissionMode,
     PostedComment, ProjectKey, ProviderId, ProviderInfo, RateLimits, ReviewApproval, ReviewDetail,
-    ReviewList, ReviewScope, ReviewSourceInfo, SettingField, SkillInfo, SkillRef,
-    SubmissionOutcome, SubmittedComment, Thread, ThreadId, ThreadState, TranscriptEntry,
-    TurnStatus, UiViewInfo, UserInput,
+    ReviewDiscussion, ReviewDiscussions, ReviewList, ReviewScope, ReviewSourceInfo, SettingField,
+    SkillInfo, SkillRef, SubmissionOutcome, SubmittedComment, Thread, ThreadId, ThreadState,
+    TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,6 +178,10 @@ pub enum ReviewRequest {
     },
     /// Answered with [`Outcome::ReviewApproved`].
     TakeBackApproval { id: String },
+    /// Answered with [`Outcome::ReviewDiscussions`].
+    Discussions { id: String },
+    /// Answered with [`Outcome::ReviewDiscussion`], as it is then.
+    Resolve { id: String, discussion: String, resolved: bool },
 }
 
 /// One way of a plugin to turn speech into text.
@@ -799,4 +803,6 @@ pub enum Outcome {
     ReviewSubmitted(SubmissionOutcome),
     ReviewApproval(ReviewApproval),
     ReviewApproved(ApprovalOutcome),
+    ReviewDiscussions(ReviewDiscussions),
+    ReviewDiscussion(Box<ReviewDiscussion>),
 }

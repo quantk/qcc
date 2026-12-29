@@ -22,6 +22,9 @@ pub struct ReviewSourceInfo {
     /// The user can approve of a change through it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub approves: bool,
+    /// It has the discussions of a change, takes answers in them and resolves them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discusses: bool,
 }
 
 /// Which reviews to list.
@@ -158,6 +161,9 @@ pub struct ReviewSummary {
     /// What the user said last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<ReviewVerdict>,
+    /// Another one once there may be something new in the discussions.
+    #[serde(skip)]
+    pub discussed: Option<String>,
 }
 
 /// The people who approve of the change as it is now.
@@ -400,6 +406,10 @@ pub struct ThreadQuestion {
     /// Asked of what the pre-review found there. The answer belongs to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finding: Option<AskedFinding>,
+    /// Asked of this discussion on the code host ([`crate::ReviewDiscussion::id`]). The answer
+    /// belongs to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discussion: Option<String>,
     /// Its agent writes this comment of the review ([`crate::ReviewComment::id`]) rather
     /// than answers the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,6 +1,7 @@
 //! What a pre-review of a change came to: the report the agent wrote ([`report`]), put on
 //! the lines of the change ([`place`]) and matched with what earlier ones found.
 
+pub(crate) mod code;
 mod place;
 mod report;
 
@@ -24,9 +25,20 @@ pub(crate) struct Read<'a> {
     /// Whole files of the change with a finding in them, as a diff.
     pub diff: &'a str,
     pub earlier: &'a [Finding],
+    pub discussions: &'a [Discussed],
     /// `PrereviewRun::number`.
     pub run: u32,
     pub now: u64,
+}
+
+/// A discussion the agent was told of.
+#[derive(Debug, Clone)]
+pub(crate) struct Discussed {
+    pub id: String,
+    /// The names of its file.
+    pub paths: Vec<String>,
+    /// The finding it is one thread with already.
+    pub finding: Option<String>,
 }
 
 /// The files the change edits, as `thread.changes` names them.
@@ -100,6 +112,7 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
     let Read { root, changed, .. } = read;
     let files = place::lines_of_files(read.diff);
     let mut taken = HashSet::new();
+    let mut joined = HashSet::new();
     let mut next = 0;
     let mut findings = Vec::new();
     for finding in written.findings {
@@ -116,8 +129,11 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
                 };
                 Some(CodePlace { old_path: file.and_then(|file| file.old_path.clone()), ..place? })
             });
+        let discussed = finding.discussion.as_deref();
+        let discussed = discussed.and_then(|id| discussed_as(id, place.as_ref(), read.discussions));
         let mut settled = Finding {
             id: String::new(),
+            discussion: None,
             outside: outside && place.is_some(),
             said: if place.is_none() { finding.said.clone() } else { None },
             place,
@@ -127,13 +143,28 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
             kind: finding.kind.clone(),
             seen: finding.seen,
         };
-        settled.id = match same(&finding, &settled, read.earlier, &taken) {
+        let of_discussion = discussed.and_then(|discussed| discussed.finding.as_ref());
+        let of_discussion = of_discussion
+            .filter(|id| !taken.contains(*id) && read.earlier.iter().any(|known| known.id == **id));
+        let same = of_discussion.cloned();
+        settled.id = match same.or_else(|| same_as(&finding, &settled, read.earlier, &taken)) {
             Some(id) => id,
             None => {
                 next += 1;
                 format!("{}-{next}", read.run)
             }
         };
+        let before = read.earlier.iter().find(|known| known.id == settled.id);
+        // Two findings are two threads, so only one of them has the discussion.
+        let free = |discussed: &&Discussed| {
+            discussed.finding.as_ref().is_none_or(|id| *id == settled.id)
+                && !joined.contains(&discussed.id)
+        };
+        settled.discussion = discussed
+            .filter(free)
+            .map(|discussed| discussed.id.clone())
+            .or_else(|| before?.discussion.clone().filter(|id| !joined.contains(id)));
+        joined.extend(settled.discussion.clone());
         taken.insert(settled.id.clone());
         findings.push(settled);
     }
@@ -167,7 +198,7 @@ fn in_diff(path: &str, lines: &[QuotedLine], named: (u32, u32), before: bool) ->
 
 /// The earlier finding this one is again. The agent is asked to say so; where it does not,
 /// the same code and much the same words tell.
-fn same(
+fn same_as(
     written: &WrittenFinding,
     finding: &Finding,
     earlier: &[Finding],
@@ -195,6 +226,25 @@ fn same(
         })
     };
     named.or_else(alike).map(|known| known.id.clone())
+}
+
+/// The discussion an agent means by `id`, which it may have cut short. One about another
+/// file is not believed: a finding in it would not be looked at where it stands.
+fn discussed_as<'a>(
+    id: &str,
+    place: Option<&CodePlace>,
+    known: &'a [Discussed],
+) -> Option<&'a Discussed> {
+    let id = id.trim_end_matches('…');
+    let whole = known.iter().find(|known| known.id == id);
+    let mut begins = known.iter().filter(|known| id.len() >= 8 && known.id.starts_with(id));
+    let found = whole.or_else(|| begins.next().filter(|_| begins.next().is_none()))?;
+    let there = |place: &CodePlace| {
+        found.paths.is_empty()
+            || found.paths.contains(&place.path)
+            || place.old_path.as_ref().is_some_and(|old| found.paths.contains(old))
+    };
+    place.is_none_or(there).then_some(found)
 }
 
 fn overlap(a: &CodePlace, b: &CodePlace) -> bool {
@@ -250,6 +300,7 @@ diff --git a/src/a.rs b/src/a.rs
     struct Change {
         dir: tempfile::TempDir,
         changed: Changed,
+        discussions: Vec<Discussed>,
     }
 
     impl Change {
@@ -258,7 +309,8 @@ diff --git a/src/a.rs b/src/a.rs
             std::fs::create_dir_all(dir.path().join("src")).unwrap();
             std::fs::write(dir.path().join("src/a.rs"), "fn get() {\n    refresh();\n}\n").unwrap();
             std::fs::write(dir.path().join("src/user.rs"), "a::get();\n").unwrap();
-            Self { dir, changed: Changed::named(vec!["src/a.rs".into()]) }
+            let changed = Changed::named(vec!["src/a.rs".into()]);
+            Self { dir, changed, discussions: Vec::new() }
         }
 
         fn settled(&self, findings: &str, run: u32, earlier: &[Finding]) -> Vec<Finding> {
@@ -275,6 +327,7 @@ diff --git a/src/a.rs b/src/a.rs
                     changed: &self.changed,
                     diff: DIFF,
                     earlier,
+                    discussions: &self.discussions,
                     run,
                     now: 7,
                 },
@@ -384,6 +437,38 @@ diff --git a/src/a.rs b/src/a.rs
         assert!(found.iter().all(|finding| finding.place.is_none() && !finding.outside));
         assert_eq!(found[0].said.as_deref(), Some("src/a.rs:90"));
         assert_eq!(found[1].said.as_deref(), Some("src/nowhere.rs:1"));
+    }
+
+    #[test]
+    fn a_finding_joins_the_discussion_that_says_it_already() {
+        let mut change = Change::new();
+        let discussed = |id: &str, path: &str, finding: Option<&str>| Discussed {
+            id: id.into(),
+            paths: vec![path.into()],
+            finding: finding.map(str::to_owned),
+        };
+        change.discussions =
+            vec![discussed("0123456789ab", "src/a.rs", None), discussed("ffff", "src/b.rs", None)];
+        let of = |id: &str| format!(", \"discussion\": \"{id}\"");
+        let found = change.settled(
+            &[
+                finding("a", "src/a.rs", 2, &of("0123456789…")),
+                finding("Unrelated words", "src/a.rs", 1, &of("0123456789ab")),
+                finding("c", "src/a.rs", 3, &of("ffff")),
+                finding("d", "src/user.rs", 1, &of("nowhere")),
+            ]
+            .join(","),
+            1,
+            &[],
+        );
+        let joined: Vec<_> = found.iter().map(|f| f.discussion.as_deref()).collect();
+        assert_eq!(joined, [Some("0123456789ab"), None, None, None]);
+
+        // Its own comment began the discussion: it is the finding from before.
+        let earlier = [Finding { id: "1-9".into(), title: "x".into(), ..found[1].clone() }];
+        change.discussions = vec![discussed("ffff", "src/a.rs", Some("1-9"))];
+        let again = change.settled(&finding("Said anew", "src/a.rs", 2, &of("ffff")), 2, &earlier);
+        assert_eq!((again[0].id.as_str(), again[0].discussion.as_deref()), ("1-9", Some("ffff")));
     }
 
     #[test]

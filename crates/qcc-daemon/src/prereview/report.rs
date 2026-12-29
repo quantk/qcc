@@ -40,6 +40,8 @@ pub(crate) struct WrittenFinding {
     pub said: Option<String>,
     /// The finding of an earlier pre-review it says this is.
     pub same_as: Option<String>,
+    /// The discussion on the code host it says this belongs to.
+    pub discussion: Option<String>,
 }
 
 /// Why there is no report, and in which of the messages: the one with the latest try at
@@ -255,6 +257,7 @@ fn finding(value: &Value) -> Option<WrittenFinding> {
             before: false,
             said: None,
             same_as: None,
+            discussion: None,
         });
     };
     let mut body = text(object, &["text", "description", "explanation", "details", "body"]);
@@ -298,6 +301,7 @@ fn finding(value: &Value) -> Option<WrittenFinding> {
         before: ["old", "before", "left", "removed", "deleted", "base"].contains(&side.as_str()),
         said: (!said.is_empty()).then(|| clipped(said, TITLE_MAX_CHARS)),
         same_as: Some(text(object, &["same_as"])).filter(|id| !id.is_empty()),
+        discussion: Some(text(object, &["discussion"])).filter(|id| !id.is_empty()),
     })
 }
 
@@ -402,7 +406,8 @@ mod tests {
         "findings": [{
             "title": "Two threads refresh at once", "text": "Both call `get()`.",
             "file": "auth/tokens.py", "lines": "44-48", "side": "new",
-            "severity": "high", "kind": "Bug", "seen": true, "same_as": "1-2"
+            "severity": "high", "kind": "Bug", "seen": true, "same_as": "1-2",
+            "discussion": "ab12"
         }],
         "fine": ["Public API is the same."],
         "unchecked": ["The tests were not run."]
@@ -428,6 +433,7 @@ mod tests {
                 before: false,
                 said: Some("auth/tokens.py:44-48".into()),
                 same_as: Some("1-2".into()),
+                discussion: Some("ab12".into()),
             }]
         );
     }

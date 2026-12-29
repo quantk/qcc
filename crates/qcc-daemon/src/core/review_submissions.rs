@@ -187,6 +187,7 @@ impl Core {
             self.comment_sent(id, name, at, Ok(outcome));
         }
         self.record_submission(id, Some(submission));
+        self.discussions_outdated(id);
     }
 
     /// The review went on: what came of the last time is no news any more.

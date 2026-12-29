@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use qcc_domain::{
     AskedFinding, CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
-    CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, ItemShape, PostedComment,
-    ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId, ThreadQuestion, ThreadReview,
-    ThreadState, TurnStatus, UserInput,
+    CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, Finding, ItemShape,
+    PostedComment, ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId, ThreadQuestion,
+    ThreadReview, ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -143,6 +143,10 @@ impl Core {
         let known = thread.review_comments.iter().find(|known| match &subject {
             CommentSubject::Finding { finding } => known.is_about_finding(&finding.id),
             CommentSubject::Question { thread, .. } => known.is_about_question(thread),
+            // What is said there already does not keep the user from saying more.
+            CommentSubject::Discussion { discussion, .. } => {
+                known.answers_in() == Some(discussion) && known.posted().is_none()
+            }
         });
         let mut comment = known.cloned().unwrap_or_else(|| ReviewComment {
             id: format!("c{}", thread.review_comments.len() + 1),
@@ -158,7 +162,8 @@ impl Core {
         if !comment.is_draft() {
             return self.thread_result(id);
         }
-        let has_text = !comment.text.is_empty();
+        // An answer is the user's to begin.
+        let has_text = !comment.text.is_empty() || comment.answers_in().is_some();
         if !has_text && comment.writing.is_none() {
             self.review_in_use(id)?;
         }
@@ -183,6 +188,15 @@ impl Core {
                 return Ok(CommentSubject::Finding { finding });
             }
             ReviewCommentAbout::Question(asked) => asked,
+            ReviewCommentAbout::Discussion(discussion) => {
+                let kept = self.discussions_of(id);
+                let known = kept.discussion(&discussion);
+                let known = known.ok_or_else(|| invalid("the discussion is not there any more"))?;
+                if !known.discussion.may_reply {
+                    return Err(invalid("the code host does not let you answer there"));
+                }
+                return Ok(CommentSubject::Discussion { discussion, place: known.code.clone() });
+            }
         };
         let question = self.question(&asked)?;
         let parent = self.supervisor.thread(&asked).and_then(|thread| thread.parent.as_ref());
@@ -219,7 +233,10 @@ impl Core {
                     self.record_question(thread, ThreadQuestion { done: false, ..question });
                 }
             }
+            // Whether it is resolved is the code host's to tell.
+            CommentSubject::Discussion { .. } => return,
         }
+        self.look_at_code(id);
     }
 
     /// The user passed over what a draft is about, which takes back the wish to send it.
@@ -281,7 +298,8 @@ impl Core {
         let mut comment = self.draft(&p)?;
         if comment.writing.is_some() {
             self.call_off_writing(&mut comment);
-            comment.wanted &= !comment.text.is_empty();
+            // Without a text there was only the wish to have one written, but for an answer.
+            comment.wanted &= !comment.text.is_empty() || comment.answers_in().is_some();
             self.record_comment(&p.thread_id, comment);
         }
         self.thread_result(&p.thread_id)
@@ -402,14 +420,24 @@ impl Core {
         changes: &EnvironmentChanges,
     ) -> Result<ThreadId, RpcError> {
         let (thread, review) = self.review_in_use(id)?;
-        let (finding, place) = (comment.finding(), comment.place());
+        let answers_in = comment.answers_in();
+        let finding = match answers_in {
+            Some(discussion) => self.finding_with(thread, discussion),
+            None => comment.finding(),
+        };
+        let place = comment.place().or_else(|| finding.and_then(|finding| finding.place.as_ref()));
         let outside = finding.is_some_and(|finding| finding.outside);
+        let kept = self.discussions_of(id);
         let talk = self.talk_about(thread, comment);
         let draft = review_note::Draft {
             finding,
             place,
             talk: &talk,
-            home: &Home::of(place, outside, changes),
+            home: &match answers_in {
+                Some(_) => Home::Discussion,
+                None => Home::of(place, outside, changes),
+            },
+            discussions: review_note::Discussions { all: &kept.discussions, own: answers_in },
             prompt: self.settings.reviews.prompt(),
         };
         let mut note = review_note::comment(review, changes, &draft);
@@ -424,6 +452,7 @@ impl Core {
                 title: finding.title.clone(),
                 outside: finding.outside,
             }),
+            discussion: answers_in.map(str::to_owned),
             comment: Some(comment.id.clone()),
             head: review.head.clone(),
             done: false,
@@ -439,6 +468,10 @@ impl Core {
     fn talk_about(&self, review: &Thread, comment: &ReviewComment) -> Vec<Said> {
         let is_about = |thread: &&Thread| {
             thread.question.as_ref().is_some_and(|question| {
+                if let Some(discussion) = comment.answers_in() {
+                    let of = || self.discussion_of_question(review, &thread.id, question);
+                    return question.comment.is_none() && of().as_deref() == Some(discussion);
+                }
                 let of_finding = question.finding.as_ref();
                 question.comment.is_none()
                     && (comment.is_about_question(&thread.id)
@@ -458,6 +491,21 @@ impl Core {
         }
         let over = said.len().saturating_sub(SAID_MAX);
         said.split_off(over)
+    }
+
+    /// The finding that is one thread with a discussion.
+    fn finding_with<'a>(&'a self, review: &'a Thread, discussion: &str) -> Option<&'a Finding> {
+        let sent = review.review_comments.iter().filter(|comment| {
+            comment.posted().is_some_and(|p| p.discussion.as_deref() == Some(discussion))
+        });
+        let mut commented = sent.filter_map(ReviewComment::finding);
+        let prereview = review.prereview.as_ref();
+        let shown = prereview.and_then(|prereview| prereview.report.as_ref());
+        let shown = shown.into_iter().flat_map(|report| &report.findings);
+        let mut known = shown.chain(prereview.into_iter().flat_map(|p| &p.dismissed));
+        commented
+            .next()
+            .or_else(|| known.find(|found| found.discussion.as_deref() == Some(discussion)))
     }
 
     /// Take the texts of the agents that are done with them.
@@ -562,6 +610,14 @@ impl Core {
         if let Some(problem) = target.problem() {
             return Err(invalid(problem));
         }
+        let into = match target {
+            CommentTarget::Discussion { discussion } => Some(discussion.as_str()),
+            _ => None,
+        };
+        // What is said to one is not said to others, nor in the open under some line.
+        if comment.answers_in() != into {
+            return Err(not_as_seen());
+        }
         if !comment.wanted || comment.text.is_empty() || self.at_comment(&comment) {
             return Err(invalid("there is no text to send yet"));
         }
@@ -641,7 +697,7 @@ impl Core {
         &mut self,
         id: &ThreadId,
         mut comment: ReviewComment,
-        posted: PostedComment,
+        mut posted: PostedComment,
     ) {
         let (at, target) = match &comment.state {
             CommentState::Sending { at, target } | CommentState::Unsure { at, target, .. } => {
@@ -649,10 +705,14 @@ impl Core {
             }
             CommentState::Draft | CommentState::Sent { .. } => return,
         };
+        if let CommentTarget::Discussion { discussion } = &target {
+            posted.discussion.get_or_insert_with(|| discussion.clone());
+        }
         comment.state = CommentState::Sent { at, target, posted };
         comment.problem = None;
         self.discard_writer(&mut comment);
         self.record_comment(id, comment);
+        self.discussions_outdated(id);
     }
 
     pub(super) fn review_check_comment(&mut self, p: ReviewCommentRef, responder: Responder) {

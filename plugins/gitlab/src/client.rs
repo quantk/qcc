@@ -80,6 +80,19 @@ pub fn approval_error_message(status: u16, body: &[u8]) -> String {
     with_reason(hint, status, body)
 }
 
+/// What GitLab said to a discussion being resolved or opened again.
+pub fn resolve_error_message(status: u16, body: &[u8]) -> String {
+    let hint = match status {
+        403 => {
+            "GitLab does not let you resolve this discussion: the token needs the api scope, and \
+             you a role in the project"
+        }
+        404 => "GitLab has no such discussion any more, or does not show it to you",
+        _ => return error_message(status, body),
+    };
+    with_reason(hint, status, body)
+}
+
 /// GitLab puts its reason in `message` or `error`.
 fn with_reason(hint: &str, status: u16, body: &[u8]) -> String {
     #[derive(Deserialize)]

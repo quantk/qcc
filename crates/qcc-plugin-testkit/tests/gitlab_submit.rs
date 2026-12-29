@@ -349,6 +349,23 @@ fn the_texts_of_the_comments_are_all_that_gitlab_gets() {
 }
 
 #[test]
+fn an_answer_goes_along_as_a_draft_of_its_discussion() {
+    let stand = Stand::new();
+    let target = CommentTarget::Discussion { discussion: "d1".into() };
+    let answer = SubmittedComment { text: "Agreed.".into(), target };
+    let sent = stand.sent(vec![whole("One"), answer], false);
+    let discussions = sent.comments.iter().map(|outcome| match outcome {
+        CommentOutcome::Posted(posted) => posted.discussion.as_deref(),
+        other => panic!("not posted: {other:?}"),
+    });
+    assert_eq!(discussions.collect::<Vec<_>>(), [None, Some("d1")]);
+    let server = stand.server();
+    let drafts = server.wrote("/draft_notes");
+    let expected = json!({ "note": "Agreed.", "in_reply_to_discussion_id": "d1" });
+    assert_eq!(drafts, [&json!({ "note": "One" }), &expected]);
+}
+
+#[test]
 fn drafts_from_the_site_go_along_only_as_the_user_saw_them() {
     let stand = Stand::new();
     let id = stand.server().draft("Begun on the site");

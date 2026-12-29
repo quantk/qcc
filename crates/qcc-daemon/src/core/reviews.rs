@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use qcc_domain::{
     EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ProviderId, ReviewDetail,
-    ReviewList, ReviewScope, ReviewSourceInfo, ReviewState, Thread, ThreadEnvironment, ThreadId,
-    ThreadReview,
+    ReviewList, ReviewScope, ReviewSourceInfo, ReviewState, ReviewSummary, Thread,
+    ThreadEnvironment, ThreadId, ThreadReview,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -132,6 +132,7 @@ impl Core {
         let folders = self.project_folders();
         let cloned: Vec<String> =
             self.clones.all().iter().flat_map(|clone| clone.remotes.clone()).collect();
+        let commands = self.commands.clone();
         tokio::spawn(async move {
             let scope = match p.scope {
                 ReviewListScope::InvolvingMe => ReviewScope::InvolvingMe,
@@ -170,7 +171,21 @@ impl Core {
             for task in asked {
                 sources.extend(task.await.ok());
             }
+            let discussed =
+                |summary: &ReviewSummary| Some((summary.id.clone(), summary.discussed.clone()?));
+            let listed: Vec<(String, Vec<_>)> = sources
+                .iter()
+                .map(|source| {
+                    let reviews = source.reviews.iter().filter_map(discussed);
+                    (source.plugin.clone(), reviews.collect())
+                })
+                .collect();
             responder.reply(Ok(ReviewListResult { sources }));
+            let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                for (plugin, reviews) in listed {
+                    core.reviews_listed(&plugin, &reviews);
+                }
+            })));
         });
     }
 
@@ -522,6 +537,7 @@ impl Core {
                 self.commit(events);
             }
             self.comments_moved(id);
+            self.discussions_moved(id);
         }
         self.thread_result(id)
     }

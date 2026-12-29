@@ -1,7 +1,8 @@
-import { ArrowRightIcon, GitPullRequestArrowIcon, KeyRoundIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowRightIcon, GitPullRequestArrowIcon, KeyRoundIcon, ListFilterIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import type { ReviewRef } from "../../api/protocol.gen";
+import { REVIEW_FILTERS, type FilterId, type FiltersByTab, type ReviewFilters, filterGroups, filtered, readFilters, toggleFilter } from "../../state/reviewFilters";
 import {
   type ReviewEntry,
   type ReviewGroup,
@@ -17,6 +18,7 @@ import {
   needsSetup,
   notesOf,
   reviewKey,
+  stampOf,
   threadOf,
   troublesOf,
 } from "../../state/reviews";
@@ -25,8 +27,10 @@ import { store, useApp } from "../../state/store";
 import { Card, DiffStat, EmptyLine, EmptyState, ScreenHeader, SectionHeading } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
 import { errorMessage, relativeTime } from "../../util/format";
+import { readJson, saveJson } from "../../util/storage";
 import { useNow } from "../../util/useNow";
-import { ChecksMark, SourceMark } from "./parts";
+import { ApprovalsMark, ChecksMark, SourceMark } from "./parts";
+import { FilterMenu, PickedFilters } from "./ReviewFilters";
 import { ReviewPreview } from "./ReviewPreview";
 import { reviewSources, reviews, useReviews } from "./reader";
 import { Badge } from "@/components/ui/badge";
@@ -45,12 +49,17 @@ const TABS: readonly { id: ReviewTab; title: string }[] = [
 const ALL_MAX_AGE_MS = 5 * 60_000;
 
 /** Coming back from a review finds the screen as it was left. */
-let left: { tab: ReviewTab; picked: ReviewRef | null } = { tab: "forMe", picked: null };
+let left: { tab: ReviewTab; picked: ReviewRef | null; filters: FiltersByTab } = {
+  tab: "forMe",
+  picked: null,
+  filters: readFilters(readJson(REVIEW_FILTERS)),
+};
 
 export function ReviewsView() {
   const { lists } = useReviews();
   const [tab, setTab] = useState(left.tab);
   const [picked, setPicked] = useState(left.picked);
+  const [filtersOf, setFiltersOf] = useState(left.filters);
   const [query, setQuery] = useState("");
   const now = useNow(30_000);
   const connected = useApp((state) => state.daemon.status === "connected");
@@ -60,8 +69,8 @@ export function ReviewsView() {
   const scope = tab === "all" ? "inProjects" : "involvingMe";
   const list = lists[scope];
   useEffect(() => {
-    left = { tab, picked };
-  }, [tab, picked]);
+    left = { tab, picked, filters: filtersOf };
+  }, [tab, picked, filtersOf]);
   useEffect(() => {
     if (connected && sources && tab === "all") void reviews.refresh("inProjects", { maxAge: ALL_MAX_AGE_MS });
   }, [connected, sources, tab]);
@@ -71,9 +80,24 @@ export function ReviewsView() {
   const link = isLink(query) ? query.trim() : null;
   const found = useLink(link, setPicked);
   const words = link ? "" : query.trim();
-  const groups = useMemo(() => {
-    return groupsOf(tab, words ? entries.filter((entry) => matches(entry, words)) : entries);
-  }, [tab, entries, words]);
+  const filters = filtersOf[tab];
+  const { groups, choices, hidden } = useMemo(() => {
+    const all = groupsOf(tab, entries).flatMap((group) => group.entries);
+    const matching = words ? all.filter((entry) => matches(entry, words)) : all;
+    const passing = filtered(matching, filters);
+    return {
+      groups: groupsOf(tab, passing),
+      choices: filterGroups(all, matching, filters),
+      hidden: matching.length - passing.length,
+    };
+  }, [tab, entries, words, filters]);
+  const setFilters = (next: ReviewFilters) => {
+    const all = { ...filtersOf, [tab]: next };
+    setFiltersOf(all);
+    saveJson(REVIEW_FILTERS, all);
+  };
+  const toggle = (id: FilterId, value: string) => setFilters(toggleFilter(filters, id, value));
+  const clear = () => setFilters({});
   const count = (of: ReviewTab) => {
     const known = of === "all" ? lists.inProjects.result : lists.involvingMe.result;
     if (!known) return null;
@@ -106,7 +130,7 @@ export function ReviewsView() {
               disabled={!connected || !sources || list.loading}
               onClick={() => {
                 void reviews.refresh(scope, { fresh: true });
-                if (shown) void reviews.open(shown, entry?.review.updated_at ?? null, true);
+                if (shown) void reviews.open(shown, entry ? stampOf(entry.review) : null, true);
               }}
             >
               <RefreshCwIcon className={list.loading ? "animate-spin" : undefined} />
@@ -133,24 +157,28 @@ export function ReviewsView() {
                   })}
                 </TabsList>
               </Tabs>
-              <InputGroup className="min-w-52 flex-1">
-                <InputGroupAddon>
-                  {found.state === "looking" ? <LoaderCircleIcon className="animate-spin" /> : <SearchIcon />}
-                </InputGroupAddon>
-                <InputGroupInput
-                  value={query}
-                  placeholder="Filter, or paste a link"
-                  aria-label="Filter the reviews, or paste a link to one"
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && query) {
-                      event.preventDefault();
-                      setQuery("");
-                    }
-                  }}
-                />
-              </InputGroup>
+              <div className="flex min-w-72 flex-1 items-center gap-2">
+                <InputGroup className="min-w-0 flex-1">
+                  <InputGroupAddon>
+                    {found.state === "looking" ? <LoaderCircleIcon className="animate-spin" /> : <SearchIcon />}
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    value={query}
+                    placeholder="Search, or paste a link"
+                    aria-label="Search the reviews, or paste a link to one"
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape" && query) {
+                        event.preventDefault();
+                        setQuery("");
+                      }
+                    }}
+                  />
+                </InputGroup>
+                <FilterMenu groups={choices} toggle={toggle} />
+              </div>
             </div>
+            <PickedFilters filters={filters} hidden={hidden} toggle={toggle} clear={clear} />
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-10 narrow:px-gutter">
               {found.state === "missing" && <EmptyLine>{found.message}</EmptyLine>}
               <Troubles list={list} />
@@ -159,6 +187,8 @@ export function ReviewsView() {
                 tab={tab}
                 words={words}
                 groups={groups}
+                hidden={hidden}
+                clear={clear}
                 now={now}
                 shown={shownKey}
                 pick={(chosen) => setPicked(refOf(chosen))}
@@ -280,11 +310,14 @@ function List(props: {
   tab: ReviewTab;
   words: string;
   groups: readonly ReviewGroup[];
+  /** How many the filters hide. */
+  hidden: number;
+  clear: () => void;
   now: number;
   shown: string | null;
   pick: (entry: ReviewEntry) => void;
 }) {
-  const { list, tab, words, groups } = props;
+  const { list, tab, words, groups, hidden, clear } = props;
   if (!list.result) {
     if (list.error) {
       return (
@@ -300,6 +333,21 @@ function List(props: {
     );
   }
   if (groups.length > 0) return groups.map((group) => <Group key={group.id} group={group} {...props} />);
+  if (hidden > 0) {
+    return (
+      <EmptyState icon={ListFilterIcon} title="The filters hide everything here">
+        <span className="flex flex-col items-center gap-3">
+          <span>
+            {hidden === 1 ? "One review" : `${hidden} reviews`}
+            {words && ` that ${hidden === 1 ? "matches" : "match"} “${words}”`} would be here without them.
+          </span>
+          <Button variant="outline" size="sm" onClick={clear}>
+            Clear filters
+          </Button>
+        </span>
+      </EmptyState>
+    );
+  }
   if (words) return <EmptyLine>Nothing here matches “{words}”.</EmptyLine>;
   const troubles = troublesOf(list.result);
   if (needsSetup(list.result)) {
@@ -341,7 +389,7 @@ function Group({ group, now, shown, pick }: { group: ReviewGroup; now: number; s
 function Row({ entry, now, current, pick }: { entry: ReviewEntry; now: number; current: boolean; pick: (entry: ReviewEntry) => void }) {
   const { review, source, plugin } = entry;
   const opened = useApp((state) => threadOf(state.threads, { plugin, id: review.id }) !== undefined);
-  const { additions, deletions, checks } = review;
+  const { additions, deletions, checks, approvals } = review;
   return (
     <button
       type="button"
@@ -372,7 +420,10 @@ function Row({ entry, now, current, pick }: { entry: ReviewEntry; now: number; c
       </span>
       <span className="flex flex-none flex-col items-end gap-0.5 text-meta tabular-nums">
         {additions != null && deletions != null && <DiffStat additions={additions} deletions={deletions} />}
-        {checks && <ChecksMark checks={checks} />}
+        <span className="flex items-center gap-2 narrow:flex-col narrow:items-end narrow:gap-0.5">
+          {approvals && <ApprovalsMark approvals={approvals} />}
+          {checks && <ChecksMark checks={checks} />}
+        </span>
       </span>
     </button>
   );

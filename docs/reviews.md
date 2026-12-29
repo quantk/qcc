@@ -19,12 +19,42 @@ list, the preview and new commits cost nothing.
 | **All open** | everything open in the repositories of your [projects](projects-and-worktrees.md#projects) and in those qcc [cloned](#repositories-and-clones), by repository |
 
 A row shows the title, the repository, the author, what happened last (when you were asked, how many
-of your threads are answered, how many commits came since), the lines added and removed and the state
-of the checks. The field above filters by all of these words. It also takes a **link**: paste the
-address of a merge request, and it opens in the preview even if it is in none of the tabs.
+of your threads are answered, how many commits came since), the lines added and removed, the
+approvals and the state of the checks. Approvals are a thumb with how many there are of how many are
+needed (`1/2`), green once that is enough, with **you** if one is yours; a server that does not tell
+them leaves the thumb out. The field above searches in the title, the number, the repository and the
+author. It also takes a **link**: paste the address of a merge request, and it opens in the preview
+even if it is in none of the tabs.
 
 The preview has the branches, checks, conflicts, approvals, open discussions, the description and the
 changed files.
+
+### Filters
+
+**Filter** next to the field has them all in one list. Pick as many as you like, or type to find one:
+an author, a repository, `failed`. With the keyboard: `↑` `↓` to move, `Enter` to pick or let go,
+`Esc` to close.
+
+| Filter | What there is to pick |
+| --- | --- |
+| **Approvals** | **Approved**: as many as the server requires, or at least one if it requires none; **Not approved yet** |
+| **Your approval** | whether you approved it. Your own reviews are in neither |
+| **Checks** | passed, failed, running, stopped, none |
+| **Drafts** | hide them, or show only them |
+| **Repository**, **Author** | those in the list |
+
+- Choices of one filter add up (`mara` or `tomas`); the filters and the search narrow each other.
+- Only what is in the tab's list is offered, and a filter that would tell nothing apart is left out.
+  The number is how many reviews the choice shows next to the other filters and the search.
+- What is on stands under the field, with how many reviews it hides. Click one to take it off, or
+  **Clear all**.
+- Every tab has filters of its own. Each device remembers them, also when the author or the repository
+  is not in the list at the moment.
+- The numbers on the tabs and on the icon of Reviews are of everything, whatever the filters hide.
+- A review whose approvals the server does not tell is neither approved nor not approved: both
+  choices leave it out.
+
+### When it is read
 
 The list is read when the app starts, every five minutes while the window is in sight, and when you
 come back to it; the button in the corner looks again at once. A server that fails, or has no token,

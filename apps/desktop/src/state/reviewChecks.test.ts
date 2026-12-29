@@ -103,11 +103,11 @@ describe("the check of all threads", () => {
     const review = { review: { head: "bbb" }, prereview: found } as Thread;
     const plan = (open: number, latest: string, kept: KeptDiscussions = {}) => checkAllPlan({ review, kept, open, latest });
     expect(plan(0, "bbb")).toHaveProperty("blocked");
-    expect(plan(2, "bbb")).toEqual({ does: "The agent compares 2 open threads with the code. It closes and sends nothing" });
+    expect(plan(2, "bbb")).toEqual({ does: "The agent compares 2 open threads with the code. It closes and sends nothing. If the author has pushed since, the review is updated first" });
     expect(plan(1, "ccc")).toEqual({
-      does: "The agent takes the review on to the newest commits, compares the open thread with the code and looks for new problems in the new commits. It closes and sends nothing",
+      does: "The agent compares the open thread with the code and looks for new problems in the new commits. It closes and sends nothing. The review is updated to the newest commits first",
     });
-    expect(plan(0, "bbb", { searched: { head: "aaa", at: 5 } })).toEqual({ does: "The agent looks for new problems in the new commits. It closes and sends nothing" });
+    expect(plan(0, "bbb", { searched: { head: "aaa", at: 5 } })).toEqual({ does: "The agent looks for new problems in the new commits. It closes and sends nothing. If the author has pushed since, the review is updated first" });
     const begun = { review: { head: "bbb", started: "aaa" } } as Thread;
     expect(checkAllPlan({ review: begun, kept: {}, open: 0, latest: "bbb" })).toHaveProperty("does");
   });

@@ -68,10 +68,9 @@ export function checkAllPlan(props: { review: Thread; kept: KeptDiscussions; ope
   const searches = newer || from !== head;
   if (open === 0 && !searches) return { blocked: "No open threads, and no commits the agent has not looked at" };
   const parts = [
-    newer && "takes the review on to the newest commits",
     open > 0 && `compares ${open === 1 ? "the open thread" : plural(open, "open thread")} with the code`,
     searches && "looks for new problems in the new commits",
   ].filter((part) => part !== false);
-  const last = parts.pop()!;
-  return { does: `The agent ${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last}. It closes and sends nothing` };
+  const update = newer ? "The review is updated to the newest commits first" : "If the author has pushed since, the review is updated first";
+  return { does: `The agent ${parts.join(" and ")}. It closes and sends nothing. ${update}` };
 }

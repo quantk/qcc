@@ -370,6 +370,29 @@ and the app know nothing of the host: the plugin gives its name and a mark of tw
 - `Reviews::find_comment` looks for a comment that may have arrived, by its text, its author and the time
   it was sent, leaving out those in `known`. `None` says that the server does not have it.
 
+A source whose changes have discussions sets `discusses` in its `ReviewSourceInfo`; without it the app shows
+only what the user and the agent said.
+
+- `Reviews::discussions` tells what people wrote about the change: every thread and every plain comment, the
+  resolved ones too, without what the server writes itself. The `id` of a discussion and of its notes must
+  not change, and that of a note is the `id` the `PostedComment` had when it was sent from here: so the app
+  finds the user's comment again. `place` is absent for one about the change as a whole, `head` is the commit
+  the lines are counted in, and `resolution` is absent where there is nothing to resolve. `may_resolve` and
+  `may_reply` are what the server lets the user do; the app shows no button for the rest. Set `cut` if there
+  are more than you read.
+- `Reviews::resolve` resolves a discussion or opens it again, and answers with the discussion as it is then.
+- A reply is a comment whose `target` is `Discussion` with the id. Send it whatever the latest commit is.
+  Fill `discussion` of the `PostedComment` if the server tells it.
+- `ReviewSummary::discussed` spares requests: make it of what the list tells, such as the time of the last
+  update and the number of comments. The daemon reads the discussions of a started review again only when it
+  changes.
+
+On GitHub, for one, a review thread is a discussion that can be resolved (`resolveReviewThread` and
+`viewerCanResolve` of GraphQL), and a comment of the conversation is one without a `resolution` and with
+`may_reply` off.
+
+The texts are other people's. The daemon hands them to agents as quoted text and never as instructions.
+
 A source that can take the comments all at once sets `submits` in its `ReviewSourceInfo`, and one that can
 approve sets `approves`; without them the app does not show the buttons.
 
@@ -402,7 +425,7 @@ refuses, and the user is told so.
 
 They need the network, so they usually answer `Reply::Later` and then `Outcome::ReviewList`,
 `ReviewDetail`, `ReviewFound`, `ReviewStates`, `ReviewComment`, `ReviewCommentFound`, `ReviewBegun`,
-`ReviewSubmitted`, `ReviewApproval` or `ReviewApproved` through `completions::complete`. No thread is concerned: secrets are
+`ReviewSubmitted`, `ReviewApproval`, `ReviewApproved`, `ReviewDiscussions` or `ReviewDiscussion` through `completions::complete`. No thread is concerned: secrets are
 asked for without one, which gives the global ones.
 
 Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`
@@ -427,7 +450,8 @@ anything of the repository. `stop_clone` has to end it with nothing left writing
 deletes the folders. Without `clones`, reviews need a project with the repository.
 
 The example of a plugin that lists reviews is `plugins/gitlab`
-(`src/inbox/`, `src/comments.rs` and `src/submit.rs` for the comments, `src/approval.rs`);
+(`src/inbox/`, `src/discussions.rs`, `src/comments.rs` and `src/submit.rs` for the comments,
+`src/approval.rs`);
 `crates/qcc-plugin-testkit/tests/gitlab_reviews.rs`, `gitlab_comments.rs` and `gitlab_submit.rs` show how
 to test one.
 

@@ -56,9 +56,10 @@ Click the card first.
 | --- | --- |
 | `Ctrl+F` | [Search in Changes](side-panel.md#search-in-changes); `Enter`, `Shift+Enter`, `Esc` |
 | `P` `N`, `Alt+↑` `Alt+↓` | Previous and next open [line comment](side-panel.md#line-comments) |
-| `P` `N`, `Alt+↑` `Alt+↓` | In a review: previous and next [finding](reviews.md#going-through-the-findings) |
-| `A` `S` | On the finding or question gone to: ask, [skip](reviews.md#skipping) or undo that |
-| `C` | On the same: [comment to the author](reviews.md#comments-to-the-author), or put that aside |
+| `P` `N`, `Alt+↑` `Alt+↓` | In a review: previous and next [thread](reviews.md#going-through-the-threads) |
+| `A` `S` | On the thread gone to: ask the agent, [skip](reviews.md#skipping) or reopen |
+| `C` | On the same: [comment to the author](reviews.md#comments-to-the-author) or reply, or put that aside |
+| `R` | On the same: [resolve](reviews.md#closing-a-thread) on the code host, or reopen |
 | `Ctrl+Enter` | Save a line comment |
 | `F3` `Enter`, with `Shift` back | Next place of the clicked word |
 | `Shift+F12` | [Usages](side-panel.md#words-and-usages) of the word |

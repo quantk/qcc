@@ -744,12 +744,14 @@ read again whenever the agent settles an edit or a command, so it keeps up with 
 name suggests (`state/languages.ts`); a view adds its own rows to a diff through a
 `DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines. `ChangesDiff` takes
 them all as `DiffNotes`, and with `select` lets lines be picked by their numbers or text
-(`modules/changes/useLineSelect.ts`): the Reviews screen draws its questions and
-the findings of the pre-review so (`modules/reviews/useNotes.tsx`), in the same `NoteCard` as a comment.
-The result of the pre-review is in the projection of the review's thread (`Thread.prereview`, read by
-`state/prereview.ts`); its page (`modules/reviews/Prereview.tsx`) lies over the diff, which stays mounted
-under it. A question is a hidden thread, with the finding it is about in `question.finding`. The
-`CodePlace` of either is found in the diff as it is now by its text (`state/codePlace.ts`,
+(`modules/changes/useLineSelect.ts`): the Reviews screen draws its threads so
+(`modules/reviews/useThreads.tsx`). `state/reviewThreads.ts` makes one list of `ReviewThread` out of the
+findings (`Thread.prereview`), the questions (hidden threads, with the finding or discussion they are about in
+`question`), the comments (`Thread.review_comments`) and the discussions of the code host (`review.discussions`,
+kept by the daemon and read by `modules/reviews/useDiscussions.ts`); every count, mark and step is taken from it.
+`modules/reviews/ThreadCard.tsx` is the card of a thread, in the diff and on the page **Review**
+(`modules/reviews/ReviewPage.tsx`), which lies over the diff; the diff stays mounted under it. The
+`CodePlace` of a thread is found in the diff as it is now by its text (`state/codePlace.ts`,
 `state/questionPlaces.ts`). In a panel too narrow
 for both, the list folds into a button that opens it over the diff; the section goes by its own width,
 not the window's.

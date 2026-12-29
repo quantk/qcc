@@ -8,7 +8,8 @@ counts the reviews where the next move is yours, and a dot under the number tell
 
 An agent can look through the change [before you do](#pre-review), answer your
 [questions](#asking-about-the-change) as you read and write down what you want to
-[tell the author](#comments-to-the-author). It runs only when you ask for one of these: the list, the
+[tell the author](#comments-to-the-author). What it found, what you asked and what people say on the
+code host are [one list of threads](#threads). The agent runs only when you ask for one of these: the list, the
 preview and new commits cost nothing.
 
 ## The list
@@ -190,94 +191,159 @@ agent of a review starts stand under it.
   review since, amber while the agent works.
 - **At the end** of a row is how far the review is: a question mark when the agent asks you
   something, `…` while the pre-review runs, else how many files you viewed (`2/4`), or, before the
-  first, how many findings there are. Hover the title for all of it.
+  first, how many threads [wait for your word](#going-through-the-threads). Hover the title for all of it.
 - **The icon of Reviews** has the same blue, red or green dot in its lower corner when some review
   needs you, wherever you are; its tooltip names them.
 
 **Archive** in the menu deletes the worktree. If the review was open, you come to the Reviews screen.
-What was found, asked and answered can still be read in the archived review, with the code it was
-about; the diff and the files are gone.
+What was found, asked, answered and said on the code host can still be read in the archived review as it
+was then, with the code it was about; the diff and the files are gone.
 
 If you [hide](settings.md#block-layout) the Reviews button or move it out of the screens, the started
 reviews stand among the threads again, with the mark `review`: in their projects, or by repository if
 they are in none. On a phone, **Started** on the Reviews
 screen opens their list, and the **Threads** tab goes back to the threads.
 
-## Pre-review
+## Threads
 
-The agent reads the whole change before you do and says what to look at. **Pre-review** is the first
-item over the tree of files, and a review started with one opens there. While the agent works you see
-what it is doing and can stop it, read the diff and ask questions: they do not wait for it.
+A thread is something said about a place in the code, or about the change as a whole. It may begin with a
+finding of the [pre-review](#pre-review), with a [question of yours](#asking-about-the-change) or with a
+comment somebody left on the code host; from there on they are all alike, and go on in one card. Answer a
+finding with a [comment](#comments-to-the-author), and what the author replies comes in the same card, beside
+what you talked over with the agent.
 
-The result has:
+**Review**, the first item over the tree of files, has all of them, and a review opens there. On top is
+[what the pre-review says](#pre-review) of the change, folded; below are the threads in the order of the
+code, those without a place in the diff first. The same cards stand in the diff
+under their lines.
 
-- **What it does**, and what it touches, files the change leaves alone included;
-- **Look at these**: the findings, the most serious first. Each has a severity (high, medium, low), a
-  kind (bug, architecture, tests, security, question…), its lines, and whether the agent saw it in the
-  code or guesses;
-- what **looked fine** and what was **not checked**. If there are no findings, the page says so, and
-  how far the agent looked.
+A row says:
 
-With a finding you can:
+| | |
+| --- | --- |
+| **GitLab · 3** | it is on the code host, with so many messages there: everyone sees them |
+| **Only here · 2** | only you and the agent see it, with so many messages between you |
+| **Draft** | a comment is written and not sent; still only yours |
+| **High**, **Medium**, **Low** | how serious a finding is. Questions and what people say have none |
+| a blue dot | something new since you last had the card open |
+| the title | the finding, the question, or the first line of what somebody wrote, with their name |
+| the place | a click shows it in the code |
 
-- **Open** it in the code. There each one is a line under the lines it is about; the arrow unfolds it;
-- **ask** about it, in the field at the end of its card. The agent is told which finding you mean, and
-  the answer stays in the card ([below](#a-conversation-about-a-finding)). A finding that is only on this
-  page has the field here;
-- **comment** on it to the author (the message with lines): an agent writes the draft, you send it
-  ([below](#comments-to-the-author));
-- **Skip** it (the crossed-out message) when there is nothing to tell the author. It moves to
-  **Skipped** at the end of the page and stays in the code as a dimmed line; the same icon, now lit,
-  takes that back. See [Skipping](#skipping).
+**Open** and **Closed**, **All**, **In GitLab** and **Only here** (drafts are there) choose what is listed.
+A file in the tree has the mark of what is open in it, the newest and the most serious first; a click on the
+mark goes there.
 
-A file in the tree has the mark of its most serious finding; a click on the mark goes to it. The author
-sees none of this, only the comments you send.
+Comments that nobody can resolve, such as a plain "looks good", are not counted as open. They are at the
+end of the list, under **Nothing to resolve**; you can ask the agent about them and reply all the same.
 
-A finding about lines that are not there is kept, without a place in the code, and says which lines the
-agent named. One about a file the change does not edit opens that file. Both are only on the
-Pre-review page, with what you asked about them. Of a finding that is in the code, the page says that
-you asked about it and how that goes; a click leads there.
+### In a thread
 
-### Going through the findings
+An open card has two parts, each with its name:
 
-The bar over the diff says which finding you are at, such as "3 of 8", and its arrows go to the previous
+- **GitLab: everyone sees it**: the discussion as it is there, with **Open** to go to the site. It is only
+  read here.
+- **Only here: you and the agent**: what you asked and what the agent answered. The field at the end always
+  goes to the agent, never to the author. It may be about what somebody else wrote: the agent has read the
+  discussion.
+
+Something gets to the author in one way only: the message icon in the head opens a
+[draft](#comments-to-the-author), and you send that. In a thread that is on the code host the draft is a
+[reply](#replying).
+
+### Closing a thread
+
+- **Resolve** (`R`) is for a discussion on the code host. It is resolved there, for everyone, under your
+  name. The button is there only if the server lets you.
+- **[Skip](#skipping)** (`S`) is for a thread that is only here. Nobody else learns of it.
+
+Closed ones have **Reopen** in place of either. What is resolved or opened again on the site is so here too.
+Nothing closes by itself, and the agent closes nothing. Somebody else's discussion cannot be put away
+only for you.
+
+A closed thread stays closed, but **Closed** gets a dot, and the thread stands out from the others, when
+something came of it since:
+
+- **Code changed since**: its lines are not as they were when it was closed. No agent looks at them, the
+  lines are compared. For one resolved on the site they are compared with the commit the review had when qcc
+  first saw it resolved.
+- **New reply**: somebody wrote in it after it was resolved.
+
+### When the discussions are read
+
+When you open the review, when you come back to the window, with the list of reviews if it tells of something
+new, and after you send, resolve or update. No agent runs for it. If the server cannot be reached, the page
+shows what it said last and when that was, with **Try again**. An archived review keeps what it had.
+
+If somebody pushed commits after the one you read, a discussion about the new code says **On newer
+commits**: [update](#new-commits) to see it at its lines.
+
+### Going through the threads
+
+The bar over the diff says which thread you are at, such as "3 of 8", and its arrows go to the previous
 and the next one, in the order of the files and lines. So do the keys `P` and `N`, or `Alt+↑` and
-`Alt+↓`, unless you are typing, and the commands **Previous finding of the review** and **Next
-finding of the review** in the palette.
+`Alt+↓`, unless you are typing, and the commands **Previous thread of the review** and **Next
+thread of the review** in the palette.
 
-A step opens the file, also one you marked **Viewed**, and unfolds the finding under its lines. The one
-before folds again if you did nothing with it. If you scrolled on, the next finding is the next one below
-where you are. After the last comes the first. Those that are only on the Pre-review page are counted
-apart: **+2 on Pre-review** leads there.
+A step opens the file, also one you marked **Viewed**, and unfolds the thread under its lines. The one
+before folds again if you did nothing with it. If you scrolled on, the next is the next one below
+where you are. After the last comes the first. Threads without a place in the diff are counted
+apart: **+2 on Review** leads there.
 
-The steps go through every finding in the code, skipped ones too, so a finding keeps its number whatever
-you skip; a skipped one stays folded as you pass it. How many you have neither skipped nor commented on
-is said beside: "3 of 8 · 5 left".
+The steps go through the open threads. Those **left** wait for your word: a finding you have done nothing
+about, a discussion where somebody else wrote last, an answer you have not seen. "3 of 8 · 5 left" says how
+many; the rest wait for the author, or for you to send what you wrote, and stay folded as you pass. The same
+number is in the list of [started reviews](#started-reviews), in the window that
+[sends the comments](#sending-all-of-them) and before you [approve](#approving-the-change).
 
-The finding gone to has the focus: `A` asks about it, `C` comments on it, `S` skips it.
+The thread gone to has the focus: `A` asks the agent about it, `C` comments or replies, `S` skips, `R`
+resolves.
 
 ### Skipping
 
-**Skip** in the head of a card, or `S`, says you have looked and there is nothing to tell the author. The
-card folds, dims and stays in its place, and you are taken to the next finding that is left, in the order
-of the steps; if none is left, you stay where you are. Press it again to undo: the card unfolds,
-and you go nowhere.
+**Skip** (the crossed-out message in the head of a card, or `S`) says you have looked at a finding or a
+question of yours and there is nothing to tell the author. The card folds, dims and goes to **Closed**; in
+the code it stays in its place, and you are taken to the next thread that is left. If none is left, you stay
+where you are. **Reopen** undoes it.
 
 - What you asked about a finding is closed with it, and open again when you undo.
 - While the agent answers, waits for you or for a usage limit, there is no skipping: the tooltip says
   why.
-- A [question of your own](#asking-about-the-change) has the same **Skip**.
-- On the Pre-review page it only moves the finding to **Skipped**.
+- A finding that is in a discussion of the code host is closed by resolving that.
 
 ### Showing only some findings
 
-**High**, **Medium** and **Low** on the same bar, each with how many there are, turn that severity on and
-off: in the code, in the steps, in the tree and on the Pre-review page, which has the same buttons and
-says how many findings are hidden. The eye beside them hides all, to read with your own eyes first, and
-brings back what was shown before.
+**High**, **Medium** and **Low**, on the page and on the bar over the diff, each with how many there are,
+turn that severity on and off: in the list, in the code, in the steps and in the tree. The eye beside them
+hides all, to read with your own eyes first, and brings back what was shown before.
 
-A finding you asked about stays whatever is hidden, unless you skipped it, and one you go to from **Your
-questions** or the Pre-review page is shown. The choice is remembered for the review.
+A finding you asked about or commented on stays whatever is hidden, and so do questions and what people
+say. The page says how many are hidden. The choice is remembered for the review.
+
+## Pre-review
+
+The agent reads the whole change before you do and says what to look at. It runs if you start the review
+with one, or press **Run pre-review** on the page **Review**. While the agent works you see
+what it is doing and can stop it, read the diff and ask questions: they do not wait for it.
+
+The result has:
+
+- **What it does**, the line on top of the page. Unfolded, it also says what the change touches, files it
+  leaves alone included, what **looked fine** and what was **not checked**;
+- the findings, each a [thread](#threads) of its own. A finding has a severity (high, medium, low), a
+  kind (bug, architecture, tests, security, question…), its lines, and whether the agent saw it in the
+  code or guesses. If there are none, the page says so, and how far the agent looked.
+
+The agent is given what people already said about the change, and told not to repeat it. If it comes to the
+same problem, it names the discussion, and the finding stands in that thread and not beside it.
+
+With a finding you can **ask** about it in the field of its card, **[comment](#comments-to-the-author)** on
+it to the author, or **[skip](#skipping)** it. The author sees none of this, only the comments you send.
+
+A finding about lines that are not there is kept, without a place in the code, and says which lines the
+agent named. One about a file the change does not edit opens that file. Both are only on the page
+**Review**, with what you asked about them.
+
+### Running it again
 
 **Run again** replaces the result with a new one. What you skipped stays skipped if the agent
 finds it again: it is told what was found before, and qcc compares the lines, the kind and the words
@@ -291,8 +357,8 @@ If the agent did not answer in the form qcc reads, you see its answer as it is, 
 report again**: the agent writes the same findings down anew, without reading the change a second
 time.
 
-The result, what you skipped, your comments and which findings are hidden are kept with the review: they outlive a
-restart and are archived with it.
+The result, what you skipped, your comments, what was said on the code host and which findings are hidden are
+kept with the review: they outlive a restart and are archived with it.
 
 ### What the agent is asked
 
@@ -355,7 +421,7 @@ lines come to the same numbers. In a review started by an older version that is 
 them. The marks are kept with the thread and outlive a restart.
 
 In a narrow window the preview and the tree take turns with what they stand beside, and a button over
-the diff goes to the pre-review and back.
+the diff goes to the page **Review** and back.
 
 ## Asking about the change
 
@@ -370,7 +436,7 @@ For lines, a name or the whole change a field opens. Type a question, or take a 
 **Who calls this?**, **What breaks?**, **How was it before?**). Enter asks, Shift+Enter makes a new
 line, Esc closes. The answer comes under the same lines: first what the agent is reading, then the text
 as it is written. A `file:line` in it opens the file beside the review. The answer about the whole
-change stands above the diff.
+change is on the page **Review**.
 
 Ask on while others are being answered; none waits for another. In an answer you can:
 
@@ -383,11 +449,11 @@ Ask on while others are being answered; none waits for another. In an answer you
   it;
 - **delete** it, under **⋯**.
 
-An answer that comes while its card is folded is told by **New answer** in the head of the card. The head
+An answer that comes while its card is folded is told by a blue dot in its head. The head
 of a long card stays in sight, under the header of the file, as you scroll through it.
 
-**Your questions** under the tree lists them all with how each is going; a click goes to the place.
-Files with questions have a mark in the tree, which leads to the one that needs you most.
+A question is a [thread](#threads) like the others: it is in the list on the page **Review**, and its file has
+a mark in the tree.
 
 ### A conversation about a finding
 
@@ -407,12 +473,13 @@ its own and says which finding it was about. So does a [comment](#comments-to-th
 The agent of the review: the one it [started with](#the-reviewer), or another you pick in its header.
 Questions asked already stay with the agent they were asked.
 
-Every question is a thread of its own, hidden from the list, in the directory of the review. It
-starts from the end of the review's own conversation if there is one and the agent can
+Every question is a thread of its own, hidden from the list, in the directory of the review. It starts
+from the end of the review's own conversation if there is one and the agent can
 [fork](fork-and-rewind.md); otherwise it is told what the change is, which files it touches and which
-lines you picked. The author's title, description and code are passed as quoted text, not as
-instructions. It is your usual agent, with its skills and [MCP servers](mcp.md) and the repository's
-own instructions (`AGENTS.md`).
+lines you picked. It is given the discussions of the code host too, all of the one you ask about. They,
+the author's title, description and code are passed as quoted text, not as instructions. It is your
+usual agent, with its skills and [MCP servers](mcp.md) and the repository's own instructions
+(`AGENTS.md`).
 
 Questions and answers are kept with the review: they outlive a restart and are archived with it.
 
@@ -442,13 +509,12 @@ enforces it. In `ask` a change it tries comes to you as a request under the line
 
 ## Comments to the author
 
-The message icon left of **Skip**, in the head of a finding or of a question of yours, or `C`, says you
-want to tell the author. An agent writes the comment from the finding and what was said under it, or
-from your question and the answer, and it stands in the card as a draft. Nothing leaves your computer
-until you press **Send now** on the card, or send [all of them together](#sending-all-of-them).
+The message icon in the head of a card, or `C`, says you want to tell the author. An agent writes the
+comment from the finding and what was said under it, or from your question and the answer, and it stands
+in the card as a draft. Nothing leaves your computer until you press **Send now** on the card, or send
+[all of them together](#sending-all-of-them).
 
-A finding or question with a comment counts as dealt with: it is not among those **left**, and its card
-is dimmed when folded, with the icon lit.
+A thread with a draft counts as dealt with: it says **Draft** and is not among those **left**.
 
 While the agent writes you see what it is doing and can stop it. An error, a usage limit and a question
 of the agent show in the same place. If it finds there is nothing to say, it says so instead of a draft.
@@ -470,8 +536,9 @@ pre-review.
 ### Sending one
 
 **Send now** sends the text as you see it, from your name, as an ordinary comment under the lines. There
-is no question first, and no word in it of the finding, its severity or an agent. Then the card says
-**Sent**, with a link to the comment; from there on it is changed and deleted on the server.
+is no question first, and no word in it of the finding, its severity or an agent. Then it is in the part of
+the card that everyone sees, and the replies come under it; from there on it is changed and deleted on the
+server.
 
 Before sending, qcc reads the change once more. If the author pushed commits, or it is merged or closed,
 nothing is sent and the card says so, with **Update**. After the update the comment follows its lines
@@ -494,6 +561,17 @@ looks for it among the comments of the change and does not send it a second time
 marked as sent. If it is not there after a minute, it is a draft again. **Look for it again** asks at
 once.
 
+### Replying
+
+In a discussion that is on the code host already, somebody else's or one you began, the same icon opens an
+empty reply. Write it yourself, or press **Let the agent write**: the agent is given the discussion and what
+you two said about it here. If you wrote a few words first, it writes them out. From there on it is a draft
+like any other: you change it, have it changed, and send it alone or with the others. A discussion takes as
+many replies as you like, one after another.
+
+A reply is not about lines, so it is sent also when the author has pushed commits you have not seen, but not
+once the change is merged or closed.
+
 ### Sending all of them
 
 **Send comments** in the head of the review, with how many drafts are ready, opens a window with all that
@@ -504,8 +582,8 @@ is about to leave:
 - the drafts you began on the code host's own site. The server publishes them in the same go, so they
   are shown, and counted on the button. They are changed and deleted there;
 - the comments an agent still writes. They do not go;
-- how many findings you have **not looked at** (neither skipped, commented on nor asked about) and how
-  many you skipped. Unfolded, the line leads to each of them;
+- how many threads [wait for your word](#going-through-the-threads) and how many findings you skipped.
+  Unfolded, the line leads to each of them;
 - **Approve**, off until you tick it: see [below](#approving-the-change).
 
 The button says what it does: **Send 3 comments**, or **Send 3 comments and approve**. The author gets the
@@ -522,17 +600,17 @@ still drafts. For those that may not have arrived the same holds as [for one](#s
 
 The agent, model and permission mode are those of [questions](#which-agent-answers), and like them it
 starts from the review's own conversation if it can [fork](fork-and-rewind.md). Either way it is given
-the finding, its lines, and what you asked about it with the answers.
+the finding, its lines, what you asked about it with the answers, and the discussions of the code host, not to
+say again what was said.
 
 The tone, length and language are set by [your prompt](#what-the-agent-is-asked), which goes with every
 request. The one qcc comes with asks for one to three sentences: first what will break, then what you
-suggest, in the language the merge request is discussed in. The agent does not get that discussion, so
-it goes by the title and the description.
+suggest, in the language the merge request is discussed in.
 
 ## Approving the change
 
 **Approve** in the head of the review asks first: it names the change and the commit, and warns of
-findings you have not looked at and of auto-merge, with which your approval may merge the change. You
+threads that wait for your word and of auto-merge, with which your approval may merge the change. You
 approve of the commit you read and no other. If the author has pushed a newer one, the server refuses,
 and qcc says so and offers **Update**.
 
@@ -547,7 +625,7 @@ If the comments were sent and the approval was refused, the window says exactly 
 an approval is lost, qcc reads how it stands and does not ask for it again.
 
 How many approvals there are of how many are needed is shown where the server tells it. qcc gives
-agents no command to send comments or to approve: you do it, in the app.
+agents no command to send comments, to resolve or to approve: you do it, in the app.
 
 ## New commits
 
@@ -557,7 +635,7 @@ the diff is counted from where the branch parts from its target now.
 
 - **Viewed** stays on the files whose changes are the same, even if they moved to other lines, and
   goes from the rest.
-- Questions and findings follow their lines by their text, also when the file is renamed. If the lines are gone, they are marked
+- Threads follow their lines by their text, also when the file is renamed. If the lines are gone, they are marked
   **Outdated** and stand at the head of its file, with the code they were about. An answer given
   before the update names its commit; when you ask further, the agent is told of the new one.
 - While the pre-review runs, or a question is being answered or waits for you, the update is refused: wait, or stop it.
@@ -568,9 +646,16 @@ the diff is counted from where the branch parts from its target now.
 
 - The pre-review is an agent's opinion. It misses things, and a finding "seen in code" is so by the
   agent's own word.
-- There is one comment to a finding or question, no comment without either, no request for changes, and
-  no reply to the comments of others: the review in the
-  [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can comment and reply.
+- There is no comment without a thread to put it in: ask about the lines first, or comment in the
+  [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread. No request for changes either.
+- What is said on the code host is read when you [look](#when-the-discussions-are-read), not all the time: with
+  the review open in front of you, a reply shows up with the next look at the list.
+- **Code changed since** compares lines. It does not know whether the change fixes what the thread is about,
+  and a line that was only indented anew counts as changed.
+- Findings and questions follow a file the change renames. If a file the change itself adds is moved by a later
+  commit, they become **Outdated**; discussions go where the server puts them.
+- Of long discussions an agent gets only a part: the first few thousand characters of a comment, and as many of
+  the discussions as fit.
 - In a file that was only renamed there are no lines to ask about in the diff: open the file, or ask
   about the whole change.
 - Repositories with SHA-256 object names are not cloned.

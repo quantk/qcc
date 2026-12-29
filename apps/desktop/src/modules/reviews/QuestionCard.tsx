@@ -12,12 +12,11 @@ import { type Exchange, type QuestionState, exchangesOf, questionLabel, question
 import { failureText, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { emptyTimeline } from "../../state/timeline";
-import { type TimelineRow, groupSteps } from "../../state/traceGroups";
-import { InteractionPrompt, Markdown, Remembered, StopButton } from "../../ui/kit";
+import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
 import { NoteCard, NoteHead } from "../changes/review";
 import { ResumeBar } from "../resume/ResumeViews";
-import { ItemView, StepsContext } from "../timeline/ItemView";
-import { StepGroupTrace } from "../timeline/StepGroup";
+import { StepsContext } from "../timeline/ItemView";
+import { AgentSteps } from "./Steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,6 +24,8 @@ import { Textarea } from "@/components/ui/textarea";
 export type QuestionProps = {
   question: Thread;
   standing: Standing;
+  /** The finding it asks about, where that does not stand right above it. */
+  about?: string;
   flashed: boolean;
   /** One the user is done with is folded until it is opened. */
   opened: boolean;
@@ -33,7 +34,7 @@ export type QuestionProps = {
   memory: Map<string, unknown>;
 };
 
-export function QuestionCard({ question, standing, flashed, opened, open, memory }: QuestionProps) {
+export function QuestionCard({ question, standing, about, flashed, opened, open, memory }: QuestionProps) {
   const state = questionState(question);
   const done = question.question?.done ?? false;
   const folded = done && !opened && state === "done";
@@ -99,6 +100,7 @@ export function QuestionCard({ question, standing, flashed, opened, open, memory
       {!folded && (
         <>
           {place && standing.at !== "lines" && <Quote place={place} />}
+          {about && <p className="text-compact text-muted-foreground wrap-anywhere">About the finding: {about}</p>}
           <Conversation question={question} state={state} memory={memory} />
         </>
       )}
@@ -127,8 +129,8 @@ function StateBadge({ state }: { state: QuestionState }) {
   }
 }
 
-/** The code as it was, where it can no longer be seen above the question. */
-function Quote({ place }: { place: CodePlace }) {
+/** The code as it was, where it can no longer be seen above what is said of it. */
+export function Quote({ place }: { place: CodePlace }) {
   return (
     <pre className="max-h-40 overflow-auto rounded-sm bg-muted px-2 py-1 text-code whitespace-pre">
       {place.lines.map((line) => `${line.new == null ? "−" : line.old == null ? "+" : " "} ${line.text}`).join("\n")}
@@ -171,11 +173,6 @@ function ExchangeView(props: {
   const { exchange, question, first, state, memory } = props;
   const { asked, answer, error, queueId, requests, steps } = exchange;
   const working = state === "working";
-  // What runs now is said in the line below.
-  const rows = useMemo(() => {
-    const over = working ? steps.filter(({ item }) => item.status !== "pending") : steps;
-    return groupSteps(over, { live: false });
-  }, [steps, working]);
   const failed = state === "failed" ? (error ?? failureText(question)) : error;
   return (
     <div className={first ? "flex min-w-0 flex-col gap-1" : "flex min-w-0 flex-col gap-1 border-t pt-1.5"}>
@@ -192,11 +189,7 @@ function ExchangeView(props: {
           </>
         )}
       </div>
-      {rows.map((row) => (
-        <Remembered key={row.key} memory={memory} entryKey={`${question.id}/${row.key}`}>
-          <StepRow row={row} question={question} />
-        </Remembered>
-      ))}
+      <AgentSteps steps={steps} thread={question} working={working} memory={memory} />
       {answer && <Markdown text={answer} streaming={working} />}
       {requests.map((request) => (
         <InteractionPrompt key={request.id} threadId={question.id} id={request.id} request={request.request} />
@@ -220,11 +213,6 @@ function ExchangeView(props: {
       )}
     </div>
   );
-}
-
-function StepRow({ row, question }: { row: TimelineRow; question: Thread }) {
-  if (row.kind === "steps") return <StepGroupTrace group={row} step={(entry) => <ItemView key={entry.key} entry={entry} thread={question} />} />;
-  return row.kind === "item" ? <ItemView entry={row} thread={question} /> : null;
 }
 
 function Further({ question }: { question: Thread }) {

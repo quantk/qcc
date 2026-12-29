@@ -43,7 +43,7 @@ export function useKnownChanges(threadId: string) {
 
 /**
  * The list of files is read again when the agent settles an edit or a command, when a turn
- * ends, and on `reload`; each file's diff is read when a view shows it (`reader.want`).
+ * ends, when a review moves to another commit, and on `reload`; each file's diff is read when a view shows it (`reader.want`).
  */
 export function useChanges(thread: Thread) {
   const reader = useReader(thread.id);
@@ -60,7 +60,8 @@ export function useChanges(thread: Thread) {
   // A view opening reads the list afresh, unless another view just did.
   useEffect(() => reader.refresh(FRESH_MS), [reader]);
   // Later reads wait for a burst of edits to pass; views that saw the same edits read once.
-  useEffect(() => reader.follow(`${active}:${edits}`, SETTLE_MS), [reader, active, edits]);
+  const head = thread.review?.head ?? "";
+  useEffect(() => reader.follow(`${active}:${edits}:${head}`, SETTLE_MS), [reader, active, edits, head]);
 
   const sum = useMemo(() => totals(state.changes), [state.changes]);
   return {

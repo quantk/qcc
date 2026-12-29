@@ -14,6 +14,15 @@ export function withReviewMode(settings: Settings, mode: PermissionMode): Settin
   return { ...settings, reviews: { ...settings.reviews, permission_mode: mode === DEFAULT_MODE ? null : mode } };
 }
 
+/** What the pre-review asks for. A field emptied on the way to other words stays empty; saved so, it is `standard`. */
+export function reviewPrompt(settings: Settings, standard: string): string {
+  return settings.reviews?.prompt ?? standard;
+}
+
+export function withReviewPrompt(settings: Settings, prompt: string, standard: string): Settings {
+  return { ...settings, reviews: { ...settings.reviews, prompt: prompt === standard ? null : prompt } };
+}
+
 export const READ_ONLY_LIMITS = "In this mode Claude Code cannot use its skills and MCP servers";
 
 /** Every mode of qcc, whichever of them an agent has. */

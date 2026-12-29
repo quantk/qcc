@@ -49,33 +49,58 @@ export function lockReason(thread: Thread): string | null {
   return null;
 }
 
-/** The thread's own agent stays on the list even when its plugin is hidden. */
-function useProviders(thread: Thread) {
+/** What is chosen now: by a thread, or for one about to start. */
+export type AgentChosen = Pick<Thread, "provider" | "model" | "effort" | "session_model" | "session_effort">;
+
+type ApplyAgent = (choice: Pick<AgentChange, "provider" | "model" | "effort">) => Promise<boolean>;
+
+const applyTo =
+  (thread: Thread): ApplyAgent =>
+  ({ provider, model, effort }) =>
+    store().setAgent(thread.id, provider, model, effort);
+
+/** An agent that never ran has nothing to lose by the switch to another. */
+const hasRun = (thread: Thread) => Boolean(thread.provider_session || thread.last_turn_status);
+
+/** The agent chosen stays on the list even when its plugin is hidden. */
+function useProviders(chosen: ProviderId) {
   const plugins = useApp((state) => state.plugins);
   const allPlugins = useApp((state) => state.allPlugins);
   const agents = useApp((state) => state.agents);
   return useMemo(() => {
     const shown = pickableProviders(plugins, agents);
-    const own = findProvider(allPlugins, thread.provider);
+    const own = findProvider(allPlugins, chosen);
     return own && !shown.some((candidate) => candidate.id === own.id) ? [own, ...shown] : shown;
-  }, [plugins, allPlugins, agents, thread.provider]);
+  }, [plugins, allPlugins, agents, chosen]);
 }
 
 /** The chip beside the composer: agent and model opening the selector, and the effort beside it. */
 export function ModelChip({ thread }: ThreadContext) {
+  return <AgentChip chosen={thread} locked={lockReason(thread)} apply={applyTo(thread)} confirmFor={hasRun(thread) ? thread : undefined} />;
+}
+
+/** The same chip wherever an agent is chosen. */
+export function AgentChip(props: {
+  chosen: AgentChosen;
+  /** Why it cannot be changed now. */
+  locked?: string | null;
+  apply: ApplyAgent;
+  /** The thread that would lose its session to another agent, which is then confirmed. */
+  confirmFor?: Thread;
+}) {
+  const { chosen, locked = null, apply, confirmFor } = props;
   const allPlugins = useApp((state) => state.allPlugins);
-  const list = useApp((state) => state.models[thread.provider]);
+  const list = useApp((state) => state.models[chosen.provider]);
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<AgentChange | null>(null);
-  const locked = lockReason(thread);
 
   useEffect(() => {
-    void store().loadModels(thread.provider);
-  }, [thread.provider]);
+    void store().loadModels(chosen.provider);
+  }, [chosen.provider]);
 
   const models = list?.items ?? [];
-  const model = runningModelLabel(models, thread);
-  const agent = providerName(allPlugins, thread.provider);
+  const model = runningModelLabel(models, chosen);
+  const agent = providerName(allPlugins, chosen.provider);
   const mark = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLSpanElement>(null);
   const named = useNameRoom(mark, name, model);
@@ -107,7 +132,7 @@ export function ModelChip({ thread }: ThreadContext) {
           }
         >
           <span ref={mark} className="contents">
-            <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
+            <AgentMarkView mark={agentMark(allPlugins, chosen.provider)} className="w-4" />
           </span>
           {named && (
             <span ref={name} className="truncate">
@@ -116,9 +141,9 @@ export function ModelChip({ thread }: ThreadContext) {
           )}
         </ModelSelectorTrigger>
         <ModelSelectorContent title="Agent and model" filter={modelFilter} showCloseButton={false} className="sm:max-w-md">
-          {confirming ? (
+          {confirming && confirmFor ? (
             <SwitchConfirm
-              thread={thread}
+              thread={confirmFor}
               change={confirming}
               onDone={() => {
                 setConfirming(null);
@@ -127,11 +152,17 @@ export function ModelChip({ thread }: ThreadContext) {
               onCancel={() => setConfirming(null)}
             />
           ) : (
-            <SelectorBody thread={thread} onChosen={() => setOpen(false)} onSwitch={setConfirming} />
+            <SelectorBody
+              chosen={chosen}
+              locked={locked}
+              apply={apply}
+              onChosen={() => setOpen(false)}
+              onSwitch={confirmFor && setConfirming}
+            />
           )}
         </ModelSelectorContent>
       </ModelSelector>
-      <EffortChip thread={thread} locked={locked} />
+      <EffortChip chosen={chosen} locked={locked} apply={apply} />
     </span>
   );
 }
@@ -237,39 +268,48 @@ export function ModelPanel({ thread }: ThreadContext) {
   }
   return (
     <Command className="h-auto rounded-none! bg-transparent p-0" filter={modelFilter}>
-      <SelectorBody thread={thread} onSwitch={setConfirming} />
+      <SelectorBody
+        chosen={thread}
+        locked={lockReason(thread)}
+        apply={applyTo(thread)}
+        onSwitch={hasRun(thread) ? setConfirming : undefined}
+      />
     </Command>
   );
 }
 
-/** A pick of another agent goes to `onSwitch` to be confirmed; one of the same agent applies at once. */
-function SelectorBody(props: { thread: Thread; onChosen?: () => void; onSwitch: (change: AgentChange) => void }) {
-  const { thread, onChosen } = props;
-  const providers = useProviders(thread);
+/** A pick of another agent goes to `onSwitch`, if there is one, to be confirmed; any other applies at once. */
+function SelectorBody(props: {
+  chosen: AgentChosen;
+  locked: string | null;
+  apply: ApplyAgent;
+  onChosen?: () => void;
+  onSwitch?: (change: AgentChange) => void;
+}) {
+  const { chosen, locked, onChosen } = props;
+  const providers = useProviders(chosen.provider);
   const lists = useApp((state) => state.models);
   const [search, setSearch] = useState("");
   const [seen, setSeen] = useState<ReadonlySet<ProviderId>>(new Set());
   const [saving, setSaving] = useState(false);
-  const locked = lockReason(thread);
 
-  const toList = providersToList(providers, thread.provider, search, seen).join("\n");
+  const toList = providersToList(providers, chosen.provider, search, seen).join("\n");
   useEffect(() => {
     for (const provider of toList.split("\n")) void store().loadModels(provider);
   }, [toList]);
 
-  const groups = useMemo(() => selectorGroups(providers, lists, thread, search), [providers, lists, thread, search]);
+  const groups = useMemo(() => selectorGroups(providers, lists, chosen, search), [providers, lists, chosen, search]);
   const markSeen = useCallback(
     (provider: ProviderId) => setSeen((current) => (current.has(provider) ? current : new Set(current).add(provider))),
     [],
   );
 
   const choose = async (item: SelectorItem) => {
-    const change = agentChange(thread, item.provider, item.model, lists[item.provider]?.items ?? []);
+    const change = agentChange(chosen, item.provider, item.model, lists[item.provider]?.items ?? []);
     if (!change) return onChosen?.();
-    // An agent that never ran has nothing to lose by the switch.
-    if (change.switches && (thread.provider_session || thread.last_turn_status)) return props.onSwitch(change);
+    if (change.switches && props.onSwitch) return props.onSwitch(change);
     setSaving(true);
-    const done = await store().setAgent(thread.id, change.provider, change.model, change.effort);
+    const done = await props.apply(change);
     setSaving(false);
     if (done) onChosen?.();
   };
@@ -404,13 +444,13 @@ function GroupHeading({ group, onSeen }: { group: SelectorGroup; onSeen: (provid
   );
 }
 
-/** Shown only where the model takes levels, or the thread already has one. */
-function EffortChip({ thread, locked }: { thread: Thread; locked: string | null }) {
-  const list = useApp((state) => state.models[thread.provider]);
-  const current = thread.effort ?? null;
+/** Shown only where the model takes levels, or one is chosen already. */
+function EffortChip({ chosen: agent, locked, apply }: { chosen: AgentChosen; locked: string | null; apply: ApplyAgent }) {
+  const list = useApp((state) => state.models[agent.provider]);
+  const current = agent.effort ?? null;
   // Without a model of its own the thread runs the one its session said, at the level it said.
-  const model = thread.model ?? thread.session_model ?? null;
-  const choices = effortChoices(list?.items ?? [], model, current, thread.session_effort ?? null);
+  const model = agent.model ?? agent.session_model ?? null;
+  const choices = effortChoices(list?.items ?? [], model, current, agent.session_effort ?? null);
   if (choices.length === 0) return null;
   const chosen = choices.find((choice) => choice.value === current);
   return (
@@ -424,7 +464,7 @@ function EffortChip({ thread, locked }: { thread: Thread; locked: string | null 
       disabled={locked !== null}
       title={locked ?? `${chosen?.label ?? "Effort"}: ${chosen?.detail ?? "how hard the agent thinks"}, from the next message`}
       onChange={(effort) => {
-        if (effort !== current) void store().setAgent(thread.id, thread.provider, thread.model ?? null, effort);
+        if (effort !== current) void apply({ provider: agent.provider, model: agent.model ?? null, effort });
       }}
     />
   );

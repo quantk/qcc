@@ -1,14 +1,16 @@
-import { CheckIcon, ChevronRightIcon, MessageCircleQuestionIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MessageCircleQuestionIcon, ScanSearchIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId } from "../../api/protocol.gen";
 import { type ReviewNode, linesOf, reviewTree, viewedCount } from "../../state/reviews";
 import { placeName } from "../../state/codePlace";
+import { fileFindings, findingsInDiff, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severityLabel } from "../../state/prereview";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { type QuestionState, fileQuestions, questionLabel, questionState, questionTone } from "../../state/reviewQuestions";
 import { threadTitle } from "../../state/selectors";
 import { ChangeKindMark, DiffStat, EmptyLine, SectionHeading, StatusDot } from "../../ui/kit";
 import { plural } from "../../util/format";
+import { SeverityIcon } from "./findings";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
@@ -17,6 +19,10 @@ const INDENT = 14;
 
 /** The changed files as a tree, to go about the diff by and to see how much of it is left. */
 export function ReviewFiles(props: {
+  thread: Thread;
+  /** The Pre-review screen is what is shown. */
+  prereview: boolean;
+  openPrereview: () => void;
   files: readonly ChangedFile[];
   /** The one in view. */
   current: string | null;
@@ -26,7 +32,8 @@ export function ReviewFiles(props: {
   standings: ReadonlyMap<ThreadId, Standing>;
   goTo: (question: Thread) => void;
 }) {
-  const { files, current, viewed, open, questions } = props;
+  const { thread, files, current, viewed, open, questions } = props;
+  const found = useMemo(() => fileFindings(findingsInDiff(thread.prereview)), [thread.prereview]);
   const asked = useMemo(() => fileQuestions(questions), [questions]);
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -48,6 +55,7 @@ export function ReviewFiles(props: {
   const done = viewedCount(files, viewed);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <PrereviewRow thread={thread} current={props.prereview} open={props.openPrereview} />
       <div className="flex-none p-2">
         <InputGroup>
           <InputGroupAddon>
@@ -68,7 +76,7 @@ export function ReviewFiles(props: {
       </div>
       <ul ref={list} className="min-h-0 flex-1 overflow-y-auto pb-2 text-sm">
         {/* A filter shows what it found, folded away or not. */}
-        <Nodes nodes={tree} depth={0} folded={words ? NONE : folded} toggle={toggle} current={current} viewed={viewed} asked={asked} open={open} />
+        <Nodes nodes={tree} depth={0} folded={words ? NONE : folded} toggle={toggle} current={current} viewed={viewed} asked={asked} found={found} open={open} />
         {tree.length === 0 && words && <EmptyLine className="px-3 py-1">No file matches.</EmptyLine>}
       </ul>
       <QuestionList questions={questions} standings={props.standings} goTo={props.goTo} />
@@ -82,6 +90,25 @@ export function ReviewFiles(props: {
   );
 }
 
+/** What a question with no lines of its own is about. */
+function aboutOf({ question }: Thread): string | null {
+  return question?.finding && !question.place ? plainTitle(question.finding) : null;
+}
+
+function PrereviewRow({ thread, current, open }: { thread: Thread; current: boolean; open: () => void }) {
+  const phase = prereviewPhase(thread);
+  return (
+    <button type="button" className={cn(ROW, "flex-none gap-2 border-b px-3 py-2.5", current && "bg-accent")} aria-current={current ? "page" : undefined} onClick={open}>
+      <ScanSearchIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
+      <span className="flex-none text-sm font-medium">Pre-review</span>
+      <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-meta text-muted-foreground">
+        {isUnderWay(phase) && phase !== "waiting" && <span aria-hidden className="spinner" />}
+        <span className="truncate">{prereviewStatus(thread)}</span>
+      </span>
+    </button>
+  );
+}
+
 /** Where each question stands and how it is going; a click goes to it. */
 function QuestionList(props: { questions: readonly Thread[]; standings: ReadonlyMap<ThreadId, Standing>; goTo: (question: Thread) => void }) {
   const { questions, standings, goTo } = props;
@@ -91,7 +118,7 @@ function QuestionList(props: { questions: readonly Thread[]; standings: Readonly
         Your questions
       </SectionHeading>
       {questions.length === 0 ? (
-        <EmptyLine className="px-3 pb-1">Select lines or a name in the code and ask: the answer stays there.</EmptyLine>
+        <EmptyLine className="px-3 pb-1">Ask about a finding, or select lines or a name in the code: the answer stays there.</EmptyLine>
       ) : (
         <ul className="min-h-0 overflow-y-auto text-sm">
           {questions.map((question) => {
@@ -105,7 +132,7 @@ function QuestionList(props: { questions: readonly Thread[]; standings: Readonly
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={cn("truncate", state === "done" && "text-muted-foreground")}>{threadTitle(question)}</span>
                     <span className="truncate text-meta text-muted-foreground">
-                      {[placeName(question.question?.place, lines), ...(isOutdated(standing) ? ["outdated"] : [])].join(" · ")}
+                      {[aboutOf(question) ?? placeName(question.question?.place, lines), ...(isOutdated(standing) ? ["outdated"] : [])].join(" · ")}
                     </span>
                   </span>
                 </button>
@@ -133,6 +160,7 @@ type Shared = {
   current: string | null;
   viewed: ReadonlySet<string>;
   asked: ReturnType<typeof fileQuestions>;
+  found: ReturnType<typeof fileFindings>;
   open: (path: string) => void;
 };
 
@@ -140,7 +168,7 @@ const ROW =
   "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-none border-0 bg-transparent py-1 pr-3 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset narrow:min-h-touch";
 
 function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<ChangedFile>[]; depth: number } & Shared) {
-  const { folded, toggle, current, viewed, asked, open } = shared;
+  const { folded, toggle, current, viewed, asked, found, open } = shared;
   const paddingLeft = 10 + depth * INDENT;
   return nodes.map((node) => {
     if (node.type === "folder") {
@@ -167,6 +195,7 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
     const { file } = node;
     const seen = viewed.has(file.path);
     const questions = asked.get(file.path);
+    const findings = found.get(file.path);
     const said = questions && `${plural(questions.count, "question")}: ${questionLabel[questions.state].toLowerCase()}`;
     return (
       <li key={node.path}>
@@ -184,6 +213,9 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
             <ChangeKindMark kind={file.kind} className="w-3.5 flex-none text-center text-meta" />
           )}
           <span className={cn("min-w-0 flex-1 truncate font-mono text-code", seen && "text-muted-foreground")}>{node.name}</span>
+          {findings && (
+            <SeverityIcon severity={findings.severity} label={`${plural(findings.count, "finding")}, the most serious: ${severityLabel[findings.severity].toLowerCase()}`} />
+          )}
           {questions && (
             <span className="flex-none" title={said}>
               <MessageCircleQuestionIcon aria-label={said} className={cn("size-3.5", ASKED_TONE[questions.state] ?? "text-muted-foreground")} />

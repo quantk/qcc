@@ -1,15 +1,15 @@
 // One reader for the window: the sidebar's count and the screen show the same answer.
 
-import { useSyncExternalStore } from "react";
+import { useReducer, useSyncExternalStore } from "react";
 
 import type { ProviderId } from "../../api/protocol.gen";
 import { NEW_THREAD_MEMORY, agentChoice, readNewThreadMemory, startingProvider } from "../../state/newThread";
-import { REVIEW_AGENT, readReviewAgent, reviewMemory, reviewSettings } from "../../state/reviewQuestions";
+import { REVIEW_AGENT, type ReviewAgent, readReviewAgent, reviewMemory, reviewSettings } from "../../state/reviewQuestions";
 import { isMissing } from "../../state/agents";
 import { ReviewsReader, type ReviewsState } from "../../state/reviews";
 import { pickableProviders } from "../../state/selectors";
-import { type AppState, store } from "../../state/store";
-import { readJson } from "../../util/storage";
+import { type AppState, store, useApp } from "../../state/store";
+import { readJson, saveJson } from "../../util/storage";
 
 const EVERY_MS = 5 * 60_000;
 /** Coming back to the window looks again if the answer is older. */
@@ -78,4 +78,19 @@ export function agentParams(state: AppState, provider: ProviderId): { provider: 
   const memory = reviewMemory(readNewThreadMemory(readJson(NEW_THREAD_MEMORY)), pickedAgent());
   const { model, effort } = agentChoice(memory, state.settings?.settings, provider, state.models[provider]);
   return { provider, model, effort };
+}
+
+/** The agent the next review starts with, and a way to pick another, as one is picked on a review. */
+export function useReviewAgent(): { picked: ReviewAgent | undefined; pick: (agent: ReviewAgent) => void } {
+  const [, reread] = useReducer((count: number) => count + 1, 0);
+  const provider = useApp(reviewAgent);
+  // Its default model is known once its models are listed.
+  useApp((state) => (provider ? state.models[provider] : undefined));
+  return {
+    picked: provider ? agentParams(store().getState(), provider) : undefined,
+    pick: (agent) => {
+      saveJson(REVIEW_AGENT, agent);
+      reread();
+    },
+  };
 }

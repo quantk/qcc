@@ -157,6 +157,8 @@ export type AskedFinding = {
 	/**  [`crate::prereview::Finding::id`]. */
 	id: string,
 	title: string,
+	/**  Its lines are in a file the change does not edit ([`crate::prereview::Finding::outside`]). */
+	outside?: boolean,
 };
 
 /**

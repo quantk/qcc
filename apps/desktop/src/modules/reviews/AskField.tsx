@@ -24,7 +24,7 @@ async function ask(review: ThreadId, text: string, preset: boolean) {
   const draft = askDraft(review);
   if (!draft || draft.sending || !text.trim()) return;
   setAskDraft(review, { ...draft, sending: true, error: undefined });
-  const answer = await store().ask({ thread_id: review, text: text.trim(), place: draft.place });
+  const answer = await store().ask({ thread_id: review, text: text.trim(), place: draft.place, finding: draft.finding?.id });
   const typed = askDraft(review)?.text ?? "";
   if ("error" in answer) setAskDraft(review, { ...draft, text: typed, error: answer.error });
   // What was typed when a ready question was picked instead is still to be asked.
@@ -33,7 +33,7 @@ async function ask(review: ThreadId, text: string, preset: boolean) {
 
 /** The field a question about a change is typed in, under the lines it is about. */
 export function AskField({ thread, draft }: { thread: Thread; draft: AskDraft }) {
-  const { place, text, sending = false } = draft;
+  const { place, finding, text, sending = false } = draft;
   const field = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const update = (change: Partial<AskDraft>) => setAskDraft(thread.id, { ...draft, ...change });
@@ -51,22 +51,22 @@ export function AskField({ thread, draft }: { thread: Thread; draft: AskDraft })
     // The row takes its place in the diff a frame after it is measured.
     const frame = requestAnimationFrame(() => box.current?.scrollIntoView({ block: "nearest" }));
     return () => cancelAnimationFrame(frame);
-  }, [place]);
+  }, [place, finding?.id]);
 
   const wanted = useApp((state) => reviewMode(state.settings?.settings));
   const provider = useApp((state) => findProvider(state.allPlugins, thread.provider));
   const { mode, note, problem: unfit } = questionMode(wanted, provider);
   const problem = (place && placeProblem(place)) ?? unfit;
   const error = problem ?? draft.error;
-  const about = place ? placeName(place) : "About the whole change";
+  const about = finding ? ["About the finding", ...(place ? [placeName(place)] : [])].join(", ") : place ? placeName(place) : "About the whole change";
   return (
     <div ref={box} className="flex flex-col gap-2">
       <Textarea
         ref={field}
         id={FIELD}
         value={text}
-        aria-label={place ? `A question about ${about}` : "A question about the whole change"}
-        placeholder={place ? "Ask about these lines…" : "Ask about the whole change…"}
+        aria-label={finding ? "A question about the finding" : place ? `A question about ${about}` : "A question about the whole change"}
+        placeholder={finding ? "Ask about this finding…" : place ? "Ask about these lines…" : "Ask about the whole change…"}
         className="min-h-14 bg-background"
         onChange={(event) => update({ text: event.target.value })}
         // The diff around takes keys for scrolling and search.

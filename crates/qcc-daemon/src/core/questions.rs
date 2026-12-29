@@ -176,7 +176,11 @@ impl Core {
         };
         let note = review_note::question(review, changes, about);
         let finding = finding
-            .map(|Finding { id, title, .. }| AskedFinding { id: id.clone(), title: title.clone() });
+            .map(|Finding { id, title, outside, .. }| AskedFinding {
+                id: id.clone(),
+                title: title.clone(),
+                outside: *outside,
+            });
         let question = ThreadQuestion { place, finding, head: review.head.clone(), done: false };
         let params = ThreadSpawnParams {
             provider: thread.provider.clone(),

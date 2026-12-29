@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PermissionMode, ProviderInfo } from "../api/protocol.gen";
-import { fitMode, questionMode, reviewMode, reviewModeChoices, reviewModeNotes, withReviewMode } from "./reviewMode";
+import { fitMode, questionMode, reviewMode, reviewModeChoices, reviewModeNotes, reviewPrompt, withReviewMode, withReviewPrompt } from "./reviewMode";
 import { sameSettings } from "./settings";
 
 const agent = (name: string, ...permission_modes: PermissionMode[]) =>
@@ -43,5 +43,16 @@ describe("the mode of reviews", () => {
     expect(reviewModeNotes("read-only", [claude, opencode])).toEqual([
       "opencode: no Read only and nothing stricter, so questions are refused.",
     ]);
+  });
+});
+
+describe("the prompt of the pre-review", () => {
+  it("is qcc's until another is typed, and stays empty while it is typed anew", () => {
+    expect(reviewPrompt({}, "standard")).toBe("standard");
+    const own = withReviewPrompt(withReviewMode({}, "ask"), "/our-review", "standard");
+    expect(reviewPrompt(own, "standard")).toBe("/our-review");
+    expect(reviewMode(own)).toBe("ask");
+    expect(reviewPrompt(withReviewPrompt(own, "", "standard"), "standard")).toBe("");
+    expect(sameSettings(withReviewPrompt(withReviewPrompt({}, "x", "standard"), "standard", "standard"), {})).toBe(true);
   });
 });

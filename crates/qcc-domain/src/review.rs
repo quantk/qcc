@@ -360,6 +360,9 @@ pub struct AskedFinding {
     /// [`crate::prereview::Finding::id`].
     pub id: String,
     pub title: String,
+    /// Its lines are in a file the change does not edit ([`crate::prereview::Finding::outside`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 // Where the questions of a review stand in its diff as it is now.
 
-import type { CodePlace, QuotedLine } from "../api/protocol.gen";
+import type { AskedFinding, CodePlace, QuotedLine } from "../api/protocol.gen";
 import { type ChangesState, isBinary, shownDiffs } from "./changes";
 import { type LineRange, findPlace, quotedAt } from "./codePlace";
 import { shownFile } from "./diffRows";
@@ -36,6 +36,11 @@ export function standingOf(state: ChangesState, place: CodePlace | null | undefi
   const numbers = quotedAt(whole.file, inWhole).flatMap((line) => (line.new == null ? [] : [line.new]));
   if (numbers.length === 0) return { at: "head", why: "outdated" };
   return { at: "folded", hidden: { from: numbers[0]!, to: numbers.at(-1)! } };
+}
+
+/** Lines of a file the change leaves alone are not in the diff, and it did not lose them. */
+export function noteStanding(state: ChangesState, place: CodePlace | null | undefined, finding?: AskedFinding | null): Standing {
+  return finding?.outside ? { at: "lead", outdated: false } : standingOf(state, place);
 }
 
 export function isOutdated(standing: Standing | undefined): boolean {

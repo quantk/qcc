@@ -336,7 +336,7 @@ export function SettingsView() {
             title="Reviews"
             hint="How agents work on the changes you review. Saved in the daemon, so the CLI sees it too (qcc settings reviews)."
           >
-            <ReviewSettings Setting={Setting} settings={settings} providers={offered} change={setDraft} />
+            <ReviewSettings Setting={Setting} settings={settings} defaultPrompt={loaded?.prereview_prompt ?? ""} providers={offered} change={setDraft} />
           </Pane>
         </TabsContent>
         <TabsContent value={PLUGINS_TAB} className="min-h-0 overflow-auto">

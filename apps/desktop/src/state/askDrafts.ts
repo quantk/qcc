@@ -3,11 +3,13 @@
 
 import { useSyncExternalStore } from "react";
 
-import type { CodePlace, ThreadId } from "../api/protocol.gen";
+import type { AskedFinding, CodePlace, ThreadId } from "../api/protocol.gen";
 
 export type AskDraft = {
   /** Null: about the whole change. */
   place: CodePlace | null;
+  /** What the pre-review found there, when the question is about that. */
+  finding?: AskedFinding;
   text: string;
   /** Selecting text keeps it selected, to be copied, so the field waits to be typed in. */
   focus: boolean;
@@ -46,10 +48,10 @@ export function setAskDraft(review: ThreadId, draft: AskDraft | null): void {
 }
 
 /** Opens the field elsewhere with what was typed in it already. */
-export function moveAskDraft(review: ThreadId, place: CodePlace | null, focus: boolean): void {
+export function moveAskDraft(review: ThreadId, place: CodePlace | null, focus: boolean, finding?: AskedFinding): void {
   const before = drafts.get(review);
   if (before?.sending) return;
-  setAskDraft(review, { place, text: before?.text ?? "", focus });
+  setAskDraft(review, { place, text: before?.text ?? "", focus, ...(finding ? { finding } : {}) });
 }
 
 /** What is typed under an answer, by the question's thread. */

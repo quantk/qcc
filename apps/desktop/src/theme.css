@@ -84,6 +84,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--green);
+  --color-warning: var(--yellow);
   --color-success-muted: var(--green-bg);
   --color-danger-muted: var(--red-bg);
   --color-chart-1: var(--series-1);

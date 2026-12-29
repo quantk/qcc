@@ -69,7 +69,7 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     /** As the daemon tells watchers after `qcc mcp add` or `qcc settings`. */
     settingsElsewhere: (next: Settings) => {
       answers["settings.get"] = () => ({ settings: next, programs: [] });
-      notify({ method: "settings.updated", params: { subscription: 1, result: { settings: next, programs: [] } } });
+      notify({ method: "settings.updated", params: { subscription: 1, result: { settings: next, programs: [], prereview_prompt: "" } } });
     },
     models: () => calls.filter((call) => call.method === "provider.models").length,
     /** As the daemon tells watchers after another client (the CLI) changed them. */

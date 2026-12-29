@@ -1200,6 +1200,28 @@ export class AppStore {
     }
   }
 
+  /** `reformat`: only the last answer again, as a report. Why it does not run, if it does not. */
+  async runPrereview(threadId: ThreadId, reformat = false): Promise<string | null> {
+    try {
+      const { thread } = await this.api.call("review.prereview", { thread_id: threadId, reformat });
+      this.mergeThreads([thread]);
+      return null;
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+
+  async setFindingDismissed(threadId: ThreadId, finding: string, dismissed: boolean): Promise<void> {
+    const params = { thread_id: threadId, finding, dismissed };
+    const result = await this.attempt(() => this.api.call("review.set_finding_dismissed", params));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
+  async setFindingsHidden(threadId: ThreadId, hidden: boolean): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.set_findings_hidden", { thread_id: threadId, hidden }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
   async setViewed(threadId: ThreadId, path: string, viewed: boolean): Promise<void> {
     const result = await this.attempt(() => this.api.call("review.set_viewed", { thread_id: threadId, path, viewed }));
     if (result) this.mergeThreads([result.thread]);

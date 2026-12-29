@@ -6,10 +6,12 @@ import { NO_DETAIL, type ReviewEntry, reviewKey, sizeOf, startBlocker, threadOf 
 import { store, useApp } from "../../state/store";
 import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
 import { plural } from "../../util/format";
+import { AgentChip } from "../thread-controls/ModelSelect";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
-import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
+import { reviews, useReviewAgent, useReviews } from "./reader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /** All there is to know of a review before it is opened. `entry` is absent for one found by its link. */
 export function ReviewPreview({ at, entry, back }: { at: ReviewRef; entry: ReviewEntry | undefined; back: (() => void) | null }) {
@@ -142,29 +144,54 @@ function Fact({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
 
 function Start({ at, result }: { at: ReviewRef; result: Parameters<typeof startBlocker>[0] }) {
   const thread = useApp((state) => threadOf(state.threads, at));
-  const agent = useApp(reviewAgent);
+  const { picked, pick } = useReviewAgent();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const blocker = thread ? null : startBlocker(result, agent !== undefined);
-  const start = async () => {
-    if (thread) return store().select(thread.id);
-    if (!agent) return;
+  const blocker = thread ? null : startBlocker(result, picked !== undefined);
+  const start = async (prereview: boolean) => {
+    if (!picked) return;
     setStarting(true);
     setError(null);
-    const answer = await store().startReview({ ...at, ...agentParams(store().getState(), agent) });
+    const answer = await store().startReview({ ...at, ...picked, prereview });
     setStarting(false);
     if ("error" in answer) setError(answer.error);
   };
   return (
-    <footer className="flex flex-none flex-wrap items-center justify-end gap-3 border-t px-5 py-3 narrow:px-gutter">
+    <footer className="flex flex-none flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t px-5 py-3 narrow:px-gutter">
       {(error ?? blocker) && (
-        <p className={error ? "min-w-0 flex-1 text-compact wrap-anywhere text-destructive" : "min-w-0 flex-1 text-compact wrap-anywhere text-muted-foreground"} role="status">
+        <p className={cn("min-w-0 flex-1 basis-60 text-compact wrap-anywhere", error ? "text-destructive" : "text-muted-foreground")} role="status">
           {error ?? blocker}
         </p>
       )}
-      <Button disabled={blocker !== null || starting} onClick={() => void start()}>
-        {thread ? "Open review" : starting ? "Starting…" : "Start review"}
-      </Button>
+      {thread ? (
+        <Button onClick={() => store().select(thread.id)}>Open review</Button>
+      ) : (
+        <>
+          {picked && (
+            <span className="mr-auto flex min-w-0 items-center gap-1">
+              <AgentChip
+                chosen={picked}
+                apply={async (agent) => {
+                  pick(agent);
+                  return true;
+                }}
+              />
+            </span>
+          )}
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="ghost" disabled={blocker !== null || starting} title="Only open the change. No agent runs until you ask it" onClick={() => void start(false)}>
+              Open without pre-review
+            </Button>
+            <Button
+              disabled={blocker !== null || starting}
+              title="Open the change and have the agent look through it first. Nothing is sent to the author"
+              onClick={() => void start(true)}
+            >
+              {starting ? "Starting…" : "Start review"}
+            </Button>
+          </span>
+        </>
+      )}
     </footer>
   );
 }

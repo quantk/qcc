@@ -2,7 +2,8 @@
 
 import { SectionHeading } from "../../ui/kit/SectionHeading";
 
-export function Setting(props: { title: string; hint: string; children: React.ReactNode }) {
+/** `below` has the whole width, for a control that needs it. */
+export function Setting(props: { title: string; hint: string; children: React.ReactNode; below?: React.ReactNode }) {
   return (
     <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b py-4 last:border-b-0">
       <div className="min-w-60 flex-1">
@@ -10,6 +11,7 @@ export function Setting(props: { title: string; hint: string; children: React.Re
         <p className="text-compact text-muted-foreground">{props.hint}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">{props.children}</div>
+      {props.below && <div className="basis-full">{props.below}</div>}
     </section>
   );
 }

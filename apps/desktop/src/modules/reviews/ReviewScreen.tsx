@@ -1,11 +1,13 @@
-// A thread opened for a review: the change in full, with no conversation. Its agent does not run.
+// A thread opened for a review: what its agent made of the change, if it was asked to, and the
+// change in full. The conversation itself is not shown.
 
-import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, RefreshCwIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
 import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
 import { tabsOf } from "../../state/openTabs";
+import { openFindings, prereviewStatus } from "../../state/prereview";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
@@ -15,25 +17,51 @@ import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
 import { ModelChip } from "../thread-controls/ModelSelect";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
+import { Prereview } from "./Prereview";
 import { ReviewFiles } from "./ReviewFiles";
 import { agentParams, reviewAgent, reviews, useReviews } from "./reader";
-import { useQuestions } from "./useQuestions";
+import { type ReviewPane, useNotes } from "./useNotes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 export const REVIEWS_VIEW = "reviews";
+
+/** Coming back to a review finds what was looked at in it. */
+const left = new Map<ThreadId, ReviewPane>();
+
+/** Until one is picked: the pre-review, if it was asked for by the time the review opened. */
+function usePane(thread: Thread): [ReviewPane, (pane: ReviewPane) => void] {
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const { id } = thread;
+  const pane = left.get(id) ?? (thread.prereview?.run ? "prereview" : "diff");
+  const ready = thread.environment?.state === "ready";
+  useEffect(() => {
+    if (ready) left.set(id, pane);
+  }, [ready, id, pane]);
+  const show = useCallback(
+    (next: ReviewPane) => {
+      left.set(id, next);
+      redraw();
+    },
+    [id],
+  );
+  return [pane, show];
+}
 
 export function ReviewScreen(context: ThreadContext) {
   const { thread, timeline } = context;
   const { review, environment } = thread;
+  const [pane, show] = usePane(thread);
   if (!review) return null;
+  const waits = thread.prereview?.run?.state.kind === "waiting";
   return (
     <div className="@container/review flex min-h-0 flex-1 flex-col">
-      <Head context={context} review={review} />
+      <Head context={context} review={review} show={show} />
       {environment?.state === "ready" ? (
-        <Change key={review.head} thread={thread} review={review} />
+        <Change key={review.head} thread={thread} review={review} timeline={timeline} pane={pane} show={show} />
       ) : environment?.state === "removed" ? (
         <Middle>
           <EmptyState icon={FolderXIcon} title="The files of this review are gone">
@@ -47,6 +75,7 @@ export function ReviewScreen(context: ThreadContext) {
           <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
             <LoaderCircleIcon aria-hidden className="size-4 animate-spin" /> Getting the commits of {review.label}…
           </p>
+          {waits && <p className="pt-1 text-center text-compact text-muted-foreground">The pre-review starts once they are there.</p>}
         </Middle>
       )}
     </div>
@@ -71,7 +100,7 @@ function useNowOnServer({ plugin, id, head }: ThreadReview) {
   return (useReviews().details.get(reviewKey({ plugin, id })) ?? NO_DETAIL).result?.review;
 }
 
-function Head({ context, review }: { context: ThreadContext; review: ThreadReview }) {
+function Head({ context, review, show }: { context: ThreadContext; review: ThreadReview; show: (pane: ReviewPane) => void }) {
   const { thread } = context;
   const threadId: ThreadId = thread.id;
   const panel = useApp((state) => (tabsOf(state.threadTabs, threadId).open.length > 0 ? store().panelShown() : null));
@@ -99,7 +128,7 @@ function Head({ context, review }: { context: ThreadContext; review: ThreadRevie
             {now && now.state !== "open" && <Badge variant="secondary">{now.state}</Badge>}
           </p>
         </div>
-        <span className="min-w-0 max-w-full @max-[899px]/review:hidden @min-[900px]/review:max-w-2/5">
+        <span className="min-w-0 max-w-2/5 @max-[1279px]/review:hidden">
           <Branches source={review.source_branch} target={review.target_branch} />
         </span>
         {thread.environment?.state === "ready" && (
@@ -107,10 +136,19 @@ function Head({ context, review }: { context: ThreadContext; review: ThreadRevie
             <span className="flex min-w-0 items-center gap-1">
               <ModelChip {...context} />
             </span>
-            <Button variant="outline" size="sm" title="Ask about the whole change" onClick={() => moveAskDraft(threadId, null, true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              title="Ask about the whole change"
+              onClick={() => {
+                show("diff");
+                moveAskDraft(threadId, null, true);
+              }}
+            >
               <MessageCircleQuestionIcon />
               <span className="@max-[1099px]/review:sr-only">Ask about the whole change</span>
             </Button>
+            {openFindings(thread.prereview).length > 0 && <HideFindings thread={thread} />}
           </>
         )}
         <OpenOutside url={review.url} name={service} />
@@ -118,6 +156,24 @@ function Head({ context, review }: { context: ThreadContext; review: ThreadRevie
       </header>
       {moved && <NewCommits key={review.head} threadId={threadId} review={review} />}
     </>
+  );
+}
+
+/** Reading without them first is reading with one's own eyes. */
+function HideFindings({ thread }: { thread: Thread }) {
+  const hidden = thread.prereview?.hidden ?? false;
+  const label = hidden ? "Show findings" : "Hide findings";
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={hidden}
+      title={hidden ? "Show the findings in the code and the file list again" : "Hide the findings from the code and the file list"}
+      onClick={() => void store().setFindingsHidden(thread.id, !hidden)}
+    >
+      {hidden ? <EyeIcon /> : <EyeOffIcon />}
+      <span className="@max-[1099px]/review:sr-only">{label}</span>
+    </Button>
   );
 }
 
@@ -170,6 +226,7 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
       plugin: review.plugin,
       id: review.id,
       ...agentParams(store().getState(), agent ?? thread.provider),
+      prereview: thread.prereview?.run?.state.kind === "waiting",
     });
     setTrying(false);
     if ("error" in answer) setError(answer.error);
@@ -188,13 +245,21 @@ function Failed({ thread, review, timeline }: { thread: Thread; review: ThreadRe
   );
 }
 
-function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
+function Change(props: {
+  thread: Thread;
+  review: ThreadReview;
+  timeline: Timeline | undefined;
+  pane: ReviewPane;
+  show: (pane: ReviewPane) => void;
+}) {
+  const { thread, review, timeline, pane, show } = props;
   const { reader, state, changes, error, loading, totals } = useChanges(thread);
   const viewed = useMemo(() => new Set(review.viewed), [review.viewed]);
   const diff = useRef<DiffHandle>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
-  const { notes, select, lead, questions, standings, go } = useQuestions(thread, reader, state, diff);
+  const scrolled = useRef(0);
+  const { notes, select, lead, questions, standings, go, ...links } = useNotes({ thread, reader, state, diff, show });
   // The field for the whole change opens over the diff, wherever that was scrolled to.
   const wide = useAskDraft(thread.id)?.place === null;
   useEffect(() => {
@@ -238,8 +303,14 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
   }
   const tree = (leave: () => void) => (
     <ReviewFiles
+      thread={thread}
+      prereview={pane === "prereview"}
+      openPrereview={() => {
+        leave();
+        show("prereview");
+      }}
       files={files}
-      current={current}
+      current={pane === "diff" ? current : null}
       viewed={viewed}
       open={(path) => {
         leave();
@@ -253,7 +324,10 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
       }}
     />
   );
-  const jump = (path: string) => diff.current?.jump(path);
+  const jump = (path: string) => {
+    show("diff");
+    diff.current?.jump(path);
+  };
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Changed files" className="hidden w-64 flex-none flex-col border-r bg-muted @min-[760px]/review:flex @min-[1100px]/review:w-72">
@@ -275,25 +349,41 @@ function Change({ thread, review }: { thread: Thread; review: ThreadReview }) {
           <span className="text-meta">
             <DiffStat {...totals} />
           </span>
+          <Button
+            variant={pane === "prereview" ? "secondary" : "ghost"}
+            size="sm"
+            className="ml-auto min-w-0"
+            aria-pressed={pane === "prereview"}
+            onClick={() => show(pane === "prereview" ? "diff" : "prereview")}
+          >
+            <ScanSearchIcon className="text-muted-foreground" />
+            <span className="truncate">Pre-review · {prereviewStatus(thread)}</span>
+          </Button>
         </div>
-        <ChangesDiff
-          thread={thread}
-          reader={reader}
-          state={state}
-          review={notes}
-          select={select}
-          folded={viewed}
-          fileActions={actions}
-          inset={12}
-          handle={diff}
-          onCurrent={setCurrent}
-          lead={
-            <div className="flex max-w-2xl flex-col gap-2 empty:hidden">
-              {files.length === 0 && <p className="hint">This change has no files.</p>}
-              {lead}
-            </div>
-          }
-        />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* Hidden, not gone: it keeps what was read, unfolded and scrolled to. */}
+          <div className={cn("flex min-h-0 flex-1 flex-col", pane !== "diff" && "invisible")}>
+            <ChangesDiff
+              thread={thread}
+              reader={reader}
+              state={state}
+              review={notes}
+              select={select}
+              folded={viewed}
+              fileActions={actions}
+              inset={12}
+              handle={diff}
+              onCurrent={setCurrent}
+              lead={
+                <div className="flex max-w-2xl flex-col gap-2 empty:hidden">
+                  {files.length === 0 && <p className="hint">This change has no files.</p>}
+                  {lead}
+                </div>
+              }
+            />
+          </div>
+          {pane === "prereview" && <Prereview thread={thread} review={review} timeline={timeline} scrolled={scrolled} jump={jump} {...links} />}
+        </div>
       </div>
     </div>
   );

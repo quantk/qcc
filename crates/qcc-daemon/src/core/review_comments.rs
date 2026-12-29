@@ -184,10 +184,11 @@ impl Core {
         if parent != Some(id) || question.comment.is_some() {
             return Err(invalid(format!("thread {asked} is not a question of the review {id}")));
         }
-        // The answer belongs to the finding, and so does what is said of it.
-        if let Some(finding) = &question.finding {
-            let finding = Box::new(self.finding(id, &finding.id)?.clone());
-            return Ok(CommentSubject::Finding { finding });
+        // The answer belongs to the finding, and so does what is said of it, unless a later
+        // pre-review dropped the finding.
+        let finding = question.finding.as_ref();
+        if let Some(finding) = finding.and_then(|asked| self.finding(id, &asked.id).ok()) {
+            return Ok(CommentSubject::Finding { finding: Box::new(finding.clone()) });
         }
         Ok(CommentSubject::Question { thread: asked, place: question.place.clone() })
     }

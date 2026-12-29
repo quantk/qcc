@@ -8025,7 +8025,8 @@ mod reviews {
         let (daemon, _gitlab, repositories, review) = opened(dir.path());
         let before = daemon.events(&review).len();
 
-        let slow = ask(&daemon, &review, "/slow one two three four five six seven", place());
+        let long = format!("/slow {}", "word ".repeat(6000));
+        let slow = ask(&daemon, &review, &long, place());
         let notes = ask(&daemon, &review, "/notes", place());
         let whole = ask(&daemon, &review, "/notes", Value::Null);
         let told = answered(&daemon, &notes);

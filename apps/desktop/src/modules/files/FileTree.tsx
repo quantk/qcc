@@ -1,7 +1,7 @@
 import { ChevronRightIcon, EyeOffIcon, FileIcon, FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { ChangeKind, Thread } from "../../api/protocol.gen";
+import type { ChangedFile, Thread } from "../../api/protocol.gen";
 import {
   type Dir,
   EMPTY_TREE,
@@ -32,7 +32,7 @@ const memory = new Map<string, { tree: FileTree; ignored: boolean }>();
 /** Tells reads apart, so an answer overtaken by a later read of its folder is dropped. */
 let reads = 0;
 
-const NO_CHANGES: ReadonlyMap<string, ChangeKind> = new Map();
+const NO_CHANGES: ReadonlyMap<string, ChangedFile> = new Map();
 
 export function FileTree(context: ThreadContext) {
   const plugins = useApp((state) => state.allPlugins);
@@ -42,13 +42,13 @@ export function FileTree(context: ThreadContext) {
 function TreeWithChanges({ thread }: { thread: Thread }) {
   const { changes } = useChanges(thread);
   const changed = useMemo(
-    () => new Map((changes?.files ?? []).map((file) => [file.path, file.kind] as const)),
+    () => new Map((changes?.files ?? []).map((file) => [file.path, file] as const)),
     [changes],
   );
   return <TreeView thread={thread} changed={changed} />;
 }
 
-function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<string, ChangeKind> }) {
+function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<string, ChangedFile> }) {
   const showIgnored = useShowIgnored();
   // A saved tree read with ignored files drops them at once if they are hidden now;
   // either way a tree read with the other choice is read again.
@@ -148,7 +148,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
         );
       case "entry": {
         const { entry, path, open } = row;
-        const kind = changed.get(path);
+        const change = changed.get(path);
         const marked = entry.dir && changedDirs.has(path);
         const shown = !entry.dir && openIds.has(openTabId(FILE_TAB, path));
         const Icon = entry.dir ? (open ? FolderOpenIcon : FolderIcon) : FileIcon;
@@ -178,12 +178,12 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
                   "min-w-0 flex-1 truncate",
                   entry.link && "italic",
                   entry.ignored && "text-muted-foreground opacity-70",
-                  kind && changeKindColor[kind],
+                  change && changeKindColor[change.kind],
                 )}
               >
                 {entry.name}
               </span>
-              {kind && <ChangeKindMark kind={kind} className="text-meta" />}
+              {change && <ChangeKindMark kind={change.kind} from={change.old_path} className="text-meta" />}
               {marked && <span className="size-1.5 flex-none rounded-full bg-(--orange)" title="Changed files inside" />}
             </button>
           </li>

@@ -21,7 +21,7 @@ const readers = new ChangesReaders(
       {
         changes: (id, scope) =>
           store()
-            .api.call("thread.changes", scope.kind === "all" ? { thread_id: id } : { thread_id: id, scope })
+            .api.call("thread.changes", { thread_id: id, renames: true, ...(scope.kind === "all" ? {} : { scope }) })
             .then(({ changes }) => changes),
         diff: (params) => store().api.call("thread.diff", params),
       },

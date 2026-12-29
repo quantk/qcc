@@ -32,6 +32,7 @@ export { AgentMarkView } from "./AgentMark";
 export { useAgentName } from "./agentName";
 export { useChanges } from "./useChanges";
 export { ChangeKindMark, changeKindColor } from "./ChangeKindMark";
+export { ChangedPath } from "./ChangedPath";
 export { OpenWithAppButton, canOpenWithApp, openWithApp, threadFilePath } from "./OpenWithApp";
 export { RepoChip } from "./RepoChip";
 export { PanelToggle } from "./PanelToggle";

@@ -4,10 +4,11 @@
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, RotateCcwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { LineComment, Thread } from "../../api/protocol.gen";
+import type { ChangedFile, LineComment, Thread } from "../../api/protocol.gen";
 import { type CommentStop, type StopPlace, commentStops, stepStop, stopIndex } from "../../state/commentNav";
 import { type Placement, lineAnchor, placeComments } from "../../state/comments";
 import type { DiffFile } from "../../state/diff";
+import { pathNow } from "../../state/renames";
 import { store, useApp } from "../../state/store";
 import { type DiffAddon, Markdown } from "../../ui/kit";
 import { plural } from "../../util/format";
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
 const NO_COMMENTS: readonly LineComment[] = [];
+const NO_FILES: readonly ChangedFile[] = [];
 
 /** The comments themselves reach the agent in full in a note. */
 const REQUEST = "Please address my comments on your changes.";
@@ -43,8 +45,10 @@ export type Review = DiffNotes & {
   placement: Placement;
 };
 
-export function useReview(thread: Thread, files: readonly DiffFile[], changed?: ReadonlySet<string>): Review {
-  const comments = useApp((state) => state.comments[thread.id]) ?? NO_COMMENTS;
+export function useReview(thread: Thread, files: readonly DiffFile[], changed = NO_FILES): Review {
+  const kept = useApp((state) => state.comments[thread.id]) ?? NO_COMMENTS;
+  // Left on a file by the name it had then.
+  const comments = useMemo(() => kept.map((comment) => ({ ...comment, path: pathNow(changed, comment.path) })), [kept, changed]);
   const [draft, setDraft] = useState<{ path: string; index: number } | null>(null);
   const [flashed, setFlashed] = useState<LineComment["id"] | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -60,7 +64,10 @@ export function useReview(thread: Thread, files: readonly DiffFile[], changed?: 
     setDraft(null);
   }, [thread.id]);
 
-  const placement = useMemo(() => placeComments(files, comments, changed), [files, comments, changed]);
+  const placement = useMemo(
+    () => placeComments(files, comments, new Set(changed.map(({ path }) => path))),
+    [files, comments, changed],
+  );
 
   const marks = useMemo(() => {
     const below = new Map<string, Set<number>>();

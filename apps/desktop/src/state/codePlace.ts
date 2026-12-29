@@ -15,7 +15,9 @@ export type LineRange = { from: number; to: number };
 
 const isCode = (line: DiffLine) => line.kind === "add" || line.kind === "del" || line.kind === "context";
 
-function codeLines(file: DiffFile): { line: DiffLine; index: number }[] {
+type CodeLine = { line: DiffLine; index: number };
+
+function codeLines(file: DiffFile): CodeLine[] {
   return file.lines.flatMap((line, index) => (isCode(line) ? [{ line, index }] : []));
 }
 
@@ -37,6 +39,7 @@ export function placeOf(file: DiffFile, { from, to }: LineRange, selected?: stri
   const name = first === last ? selected?.trim() : undefined;
   return {
     path: file.path,
+    ...(file.oldPath ? { old_path: file.oldPath } : {}),
     lines: code.slice(first, last + 1).map(({ line }) => quoted(line)),
     before: text(code.slice(Math.max(0, first - AROUND), first)),
     after: text(code.slice(last + 1, last + 1 + AROUND)),
@@ -53,9 +56,9 @@ export function placeProblem(place: CodePlace): string | null {
 
 const isRemoved = (line: QuotedLine) => line.new == null;
 
-function reads(line: DiffLine, wanted: QuotedLine): boolean {
-  return line.text === wanted.text && (line.kind === "del") === isRemoved(wanted);
-}
+type Reads = (line: DiffLine, wanted: QuotedLine) => boolean;
+
+const reads: Reads = (line, wanted) => line.text === wanted.text && (line.kind === "del") === isRemoved(wanted);
 
 function alike(code: readonly { line: DiffLine }[], at: number, step: 1 | -1, texts: readonly string[]): number {
   let count = 0;
@@ -92,12 +95,24 @@ function runs(lines: readonly QuotedLine[]): QuotedLine[][] {
  * places, the one whose surroundings fit best, then the one nearest to where it was.
  */
 export function findPlace(file: DiffFile, place: CodePlace): LineRange | null {
-  const { before = [], after = [] } = place;
   const code = codeLines(file);
+  return findBy(reads, code, place) ?? (file.oldPath ? findOneSide(code, place) : null);
+}
+
+/** Of a file shown as deleted or as new before it was known to have moved: one side of it is as it was. */
+function findOneSide(code: readonly CodeLine[], place: CodePlace): LineRange | null {
+  const removed = place.lines.every(isRemoved);
+  if (!removed && !place.lines.every(({ old }) => old == null)) return null;
+  const other = removed ? "add" : "del";
+  return findBy((line, wanted) => line.text === wanted.text, code.filter(({ line }) => line.kind !== other), place);
+}
+
+function findBy(reads: Reads, code: readonly CodeLine[], place: CodePlace): LineRange | null {
+  const { before = [], after = [] } = place;
   const parts = runs(place.lines);
   let range = null as LineRange | null;
   for (const [index, lines] of parts.entries()) {
-    const found = findRun(code, lines, index === 0 ? before : [], index === parts.length - 1 ? after : [], range ? range.to + 1 : 0);
+    const found = findRun(reads, code, lines, index === 0 ? before : [], index === parts.length - 1 ? after : [], range ? range.to + 1 : 0);
     if (!found) return null;
     range = { from: range?.from ?? found.from, to: found.to };
   }
@@ -105,7 +120,8 @@ export function findPlace(file: DiffFile, place: CodePlace): LineRange | null {
 }
 
 function findRun(
-  code: readonly { line: DiffLine; index: number }[],
+  reads: Reads,
+  code: readonly CodeLine[],
   lines: readonly QuotedLine[],
   before: readonly string[],
   after: readonly string[],

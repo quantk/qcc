@@ -82,6 +82,39 @@ describe("reading diffs a few files at a time", () => {
     expect(nextBatch(read, ["a.ts", "b.ts"])).toEqual([]);
   });
 
+  it("reads a file that moved against what it was, and one that only moved not at all", async () => {
+    const files = [changed("lib/a.ts", { old_path: "src/a.ts" }), changed("lib/b.ts", { old_path: "src/b.ts", additions: 0, deletions: 0 }), A];
+    const asked: ThreadDiffParams[] = [];
+    const reader = new ThreadChangesReader("thr", {
+      changes: async () => list(...files),
+      diff: async (params) => {
+        asked.push(params);
+        return { diff: patch("a.ts", "x", "y") + patch("lib/a.ts", "p", "q") };
+      },
+    });
+    reader.reload();
+    await vi.waitFor(() => expect(reader.getState().changes).not.toBeNull());
+    const only = reader.getState().diffs.get("lib/b.ts");
+    expect(only).toMatchObject({ state: "read", file: { oldPath: "src/b.ts", lines: [] } });
+    reader.want(["lib/a.ts", "lib/b.ts", "a.ts"]);
+    await vi.waitFor(() => expect(reader.busy).toBe(false));
+    expect(asked).toEqual([{ thread_id: "thr", paths: ["lib/a.ts", "a.ts"], moved: [{ path: "lib/a.ts", old_path: "src/a.ts" }] }]);
+    expect(reader.getState().diffs.get("lib/a.ts")).toMatchObject({ state: "read", file: { path: "lib/a.ts", oldPath: "src/a.ts" } });
+    reader.wantWhole("lib/a.ts");
+    expect(asked[1]).toEqual({ thread_id: "thr", paths: ["lib/a.ts"], moved: [{ path: "lib/a.ts", old_path: "src/a.ts" }], full: true });
+    // Nothing is read or drawn again for it.
+    const again = withChanges(reader.getState(), list(...files));
+    expect(again.diffs.get("lib/b.ts")).toBe(only);
+    expect(nextBatch(withFull(again, "lib/b.ts", true), ["lib/b.ts"])).toEqual([]);
+    reader.dispose();
+  });
+
+  it("does not take the diff of a new file for that of one found to have moved meanwhile", () => {
+    const asked = reading(state, ["a.ts"]);
+    const listed = withChanges(asked, list({ ...A, old_path: "old.ts" }));
+    expect(withDiff(listed, ["a.ts"], { diff: patch("a.ts", "x", "y") }).diffs.get("a.ts")).toEqual({ state: "unread" });
+  });
+
   it("takes a file without a textual change as empty", () => {
     const read = withDiff(reading(state, ["a.ts"]), ["a.ts"], { diff: "" });
     const a = read.diffs.get("a.ts");

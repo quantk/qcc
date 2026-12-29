@@ -10,6 +10,7 @@ import { arrangeNotes, opensByItself, talkState, talksOf } from "../../state/fin
 import { tabsOf } from "../../state/openTabs";
 import { prereviewStatus } from "../../state/prereview";
 import type { Standing } from "../../state/questionPlaces";
+import { pathNow, reviewNow } from "../../state/renames";
 import { questionsOf } from "../../state/reviewQuestions";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
@@ -351,8 +352,9 @@ function Change(props: {
   pane: ReviewPane;
   show: (pane: ReviewPane) => void;
 }) {
-  const { thread, review, timeline, pane, show } = props;
-  const { reader, state, changes, error, loading, totals } = useChanges(thread);
+  const { review, timeline, pane, show } = props;
+  const { reader, state, changes, error, loading, totals } = useChanges(props.thread);
+  const thread = useMemo(() => reviewNow(changes?.files ?? [], props.thread), [changes, props.thread]);
   const viewed = useMemo(() => new Set(review.viewed), [review.viewed]);
   const diff = useRef<DiffHandle>(null);
   const [current, setCurrent] = useState<string | null>(null);
@@ -433,7 +435,7 @@ function Change(props: {
   );
   const jump = (path: string) => {
     show("diff");
-    diff.current?.jump(path);
+    diff.current?.jump(pathNow(files, path));
   };
   return (
     <div className="flex min-h-0 flex-1">

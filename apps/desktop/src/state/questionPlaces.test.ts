@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChangedFile, CodePlace } from "../api/protocol.gen";
 import { type ChangesState, EMPTY, withRevealed } from "./changes";
 import { parseDiff } from "./diff";
-import { standingOf } from "./questionPlaces";
+import { isOutdated, standingOf } from "./questionPlaces";
 
 const HEAD = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n";
 const DIFF = parseDiff(`${HEAD}@@ -30,2 +30,3 @@\n fn main() {\n+    new();\n }\n`)[0]!;
@@ -55,6 +55,13 @@ describe("standingOf", () => {
     expect(standingOf(shown, hidden)).toMatchObject({ at: "lines" });
     expect(withRevealed(shown, "a.rs", { from: 5, to: 5 })).toBe(shown);
     expect(standingOf(read, place("gone"))).toEqual({ at: "head", why: "outdated" });
+  });
+
+  it("keeps one about a file that only moved with the file", () => {
+    const only = { ...changed("a.rs", 0), old_path: "b.rs" };
+    const standing = standingOf(state({ changes: { files: [only] } as ChangesState["changes"] }), place("fn main() {"));
+    expect(standing).toEqual({ at: "head", why: "moved" });
+    expect(isOutdated(standing)).toBe(false);
   });
 
   it("does not call it outdated where the diff is cut short", () => {

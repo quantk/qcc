@@ -33,6 +33,15 @@ const shape = (rows: ReturnType<typeof diffRows>) =>
   );
 
 describe("diffRows", () => {
+  it("draws a file that only moved as its header", () => {
+    const only = changed("b.ts", { old_path: "src/b.ts", additions: 0, deletions: 0 });
+    const { diffs } = withChanges(EMPTY, { files: [only], branch: null, base: null });
+    const rows = (input: Partial<Parameters<typeof diffRows>[0]> = {}) => shape(diffRows({ files: [only], diffs, opened: new Map(), ...input }));
+    expect(rows()).toEqual(["file:b.ts", "end:b.ts"]);
+    expect(rows({ heads: new Set(["b.ts"]) })).toEqual(["file:b.ts", "head:b.ts", "end:b.ts"]);
+    expect(rows({ heads: new Set(["b.ts"]), opened: new Map([["b.ts", false]]) })).toEqual(["file:b.ts", "end:b.ts"]);
+  });
+
   it("lays out read files line by line, and notes for the rest", () => {
     const rows = diffRows({ files, diffs: readA().diffs, opened: new Map() });
     expect(shape(rows)).toEqual([

@@ -3,7 +3,7 @@
 
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { CodePlace, Finding, Thread, ThreadId } from "../../api/protocol.gen";
+import type { ChangedFile, CodePlace, Finding, Thread, ThreadId } from "../../api/protocol.gen";
 import { askDraft, isTyped, moveAskDraft, setAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import type { ChangesState, ThreadChangesReader } from "../../state/changes";
 import { shownDiffs } from "../../state/changes";
@@ -15,6 +15,7 @@ import { type FindingStop, type Gone, findingStops, goneTo } from "../../state/f
 import { type Noted, type Talks, arrangeNotes, isShown, opensByItself, pressingQuestion, settledQuestions, talkState, talksOf } from "../../state/findingTalks";
 import { isDismissed, isElsewhere, openFindings } from "../../state/prereview";
 import { type Standing, noteStanding } from "../../state/questionPlaces";
+import { placeNow, questionsNow } from "../../state/renames";
 import { questionsOf } from "../../state/reviewQuestions";
 import { store, useApp } from "../../state/store";
 import type { DiffAddon } from "../../ui/kit";
@@ -25,6 +26,8 @@ import { AskField, focusAskField } from "./AskField";
 import { FindingCard } from "./findings";
 import { QuestionCard } from "./QuestionCard";
 import { FindingTalk } from "./talk";
+
+const NO_FILES: readonly ChangedFile[] = [];
 
 const FLASH_MS = 1600;
 /** Lines kept in view over a question gone to, when it is about more of them. */
@@ -85,8 +88,9 @@ export function useNotes(props: {
   show: (pane: ReviewPane) => void;
 }): Notes {
   const { thread, reader, state, diff, show } = props;
+  const files = state.changes?.files ?? NO_FILES;
   const threads = useApp((app) => app.threads);
-  const questions = useMemo(() => questionsOf(threads, thread.id), [threads, thread.id]);
+  const questions = useMemo(() => questionsNow(files, questionsOf(threads, thread.id)), [threads, thread.id, files]);
   const draft = useAskDraft(thread.id);
   // What the user folded or unfolded; the rest is as it comes.
   const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -118,7 +122,7 @@ export function useNotes(props: {
   const known = useRef<{ state: ChangesState; standings: Map<string, Standing> }>({ state, standings: new Map() });
   const found = prereview?.report?.at;
   const asking = draft !== null;
-  const draftPlace = draft?.place;
+  const draftPlace = useMemo(() => placeNow(files, draft?.place), [files, draft?.place]);
   const { notes, standings } = useMemo(() => {
     if (known.current.state !== state) known.current = { state, standings: new Map() };
     const once = (key: string, find: () => Standing) => {
@@ -162,8 +166,7 @@ export function useNotes(props: {
     if (unread.length > 0) reader.want([...new Set(unread.map(pathOf))]);
   }, [moved, notes, reader]);
 
-  const files = state.changes?.files;
-  const paths = useMemo(() => files?.map(({ path }) => path) ?? [], [files]);
+  const paths = useMemo(() => files.map(({ path }) => path), [files]);
   const fileOf = useCallback((path: string) => shownFile(shownDiffs(state).get(path)), [state]);
   const stops = useMemo(() => {
     const shown = notes.flatMap((note) => (note.kind === "finding" && !isDismissed(prereview, note.id) ? [note] : []));

@@ -53,6 +53,43 @@ describe("parseDiff", () => {
     expect(files[1]!.lines.at(-1)).toEqual({ kind: "note", text: "No newline at end of file" });
   });
 
+  it("reads the paths of a file that moved, and names git had to quote", () => {
+    const moved = parseDiff(
+      [
+        "diff --git a/src/a b.rs b/lib/much longer name.rs",
+        "similarity index 90%",
+        "rename from src/a b.rs",
+        "rename to lib/much longer name.rs",
+        "--- a/src/a b.rs\t",
+        "+++ b/lib/much longer name.rs\t",
+        "@@ -1 +1 @@",
+        "-a",
+        "+b",
+        'diff --git "a/\\321\\217.txt" "b/tab\\there \\\\ \\"q\\".txt"',
+        "similarity index 100%",
+        'rename from "\\321\\217.txt"',
+        'rename to "tab\\there \\\\ \\"q\\".txt"',
+        // Two blobs, as they are asked for by their paths.
+        "diff --git a/src/one.rs b/lib/two words.rs",
+        "index 1234567..89abcde 100644",
+        "--- a/src/one.rs",
+        "+++ b/lib/two words.rs",
+        "@@ -1 +1 @@",
+        "-a",
+        "+b",
+        "diff --git a/old.png b/new name.png",
+        "Binary files a/old.png and b/new name.png differ",
+        "",
+      ].join("\n"),
+    );
+    expect(moved.map(({ path, oldPath }) => [path, oldPath])).toEqual([
+      ["lib/much longer name.rs", "src/a b.rs"],
+      ['tab\there \\ "q".txt', "я.txt"],
+      ["lib/two words.rs", undefined],
+      ["new name.png", undefined],
+    ]);
+  });
+
   it("reads bare hunks, naming the file from the caller", () => {
     const files = parseDiff("@@ -4,2 +4,2 @@\n ctx\n-a\n+b\n", "src/lib.rs");
     expect(files).toHaveLength(1);

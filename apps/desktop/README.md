@@ -772,6 +772,10 @@ in those the user expanded, taken from the file read whole (`thread.diff` with `
 in the reader's `wholes`), so rows, comments, highlighting and search all index the same
 lines. Search (`state/diffSearch.ts`) runs over those files and the paths; its marks are
 the `search` source decorations.
+A renamed file is one file with an `old_path`: the reader asks for the list with `renames` and for such
+a diff with `moved`. What was said of it under another name (places, comments, a tab, a link) goes
+through `state/renames.ts` first, which finds the file by either path; its two paths are drawn by
+`ChangedPath` in the kit.
 Where a comment goes once the code has moved is decided in `state/comments.ts`; the
 comments themselves live in the store, read with `comment.list` and kept current by
 `comments.updated`.

@@ -29,6 +29,16 @@ const diffs = new Map<string, FileDiff>([
 ]);
 
 describe("searchChanges", () => {
+  it("finds a file that moved by where it was", () => {
+    const moved = changed("lib/a.ts", { old_path: "src/a.ts", additions: 0, deletions: 0 });
+    const { hits } = searchChanges("a.ts", [moved], new Map([["lib/a.ts", read("--- a/lib/a.ts\n+++ b/lib/a.ts\n")]]));
+    // As `src/a.ts → lib/a.ts` is drawn.
+    expect(hits).toEqual([
+      { path: "lib/a.ts", index: null, start: 4, end: 8 },
+      { path: "lib/a.ts", index: null, start: 15, end: 19 },
+    ]);
+  });
+
   it("finds the query in paths and lines, ignoring case, in the order shown", () => {
     const { hits, unread, capped } = searchChanges("foo", files, diffs);
     expect(hits).toEqual([

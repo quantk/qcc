@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { ReviewDetail, ReviewRef } from "../../api/protocol.gen";
 import { guessHome, tildePath } from "../../state/folders";
 import { usesProjects } from "../../state/reviewClones";
+import { onlyMoved, pathLabel, shortPathLabel } from "../../state/renames";
 import { NO_DETAIL, type ReviewEntry, placeMayChange, reviewKey, sizeOf, stampOf, startBlocker, startPlace, threadOf } from "../../state/reviews";
 import { store, useApp } from "../../state/store";
 import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
@@ -117,12 +118,12 @@ function Details({ detail }: { detail: ReviewDetail }) {
         <ul className="flex flex-col text-compact">
           {files.map((file) => (
             <li key={file.path} className="flex min-w-0 items-center gap-2 py-0.5">
-              <ChangeKindMark kind={file.kind} className="w-3 flex-none text-meta" />
+              <ChangeKindMark kind={file.kind} from={file.old_path} className="w-3 flex-none text-meta" />
               {/* The end of a long path tells more than its start. */}
-              <span className="min-w-0 flex-1 truncate text-left font-mono text-code [direction:rtl]" title={file.old_path ? `${file.old_path} → ${file.path}` : file.path}>
-                <bdi>{file.path}</bdi>
+              <span className="min-w-0 flex-1 truncate text-left font-mono text-code [direction:rtl]" title={pathLabel(file)}>
+                <bdi>{shortPathLabel(file)}</bdi>
               </span>
-              {file.additions != null && (
+              {file.additions != null && !onlyMoved(file) && (
                 <span className="flex-none text-meta">
                   <DiffStat additions={file.additions} deletions={file.deletions ?? 0} />
                 </span>

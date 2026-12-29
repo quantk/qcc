@@ -112,3 +112,24 @@ describe("labels", () => {
     expect(placeName(null)).toBe("The whole change");
   });
 });
+
+describe("a place in a file that moved", () => {
+  const moved: DiffFile = { ...BEFORE, oldPath: "lib/a.rs" };
+
+  it("has both paths", () => {
+    expect(placeOf(moved, { from: 2, to: 2 })).toMatchObject({ path: "src/a.rs", old_path: "lib/a.rs", lines: [{ old: 11 }] });
+    expect(placeOf(BEFORE, { from: 2, to: 2 })).not.toHaveProperty("old_path");
+  });
+
+  it("is found from when the file was shown as deleted and as new", () => {
+    const place = (lines: { old?: number; new?: number; text: string }[]) => ({ path: "src/a.rs", lines });
+    const gone = place([{ old: 10, text: "fn main() {" }, { old: 11, text: "    old();" }, { old: 12, text: "    done();" }]);
+    expect(findPlace(moved, gone)).toEqual({ from: 1, to: 4 });
+    expect(findPlace(BEFORE, gone)).toBeNull();
+    const fresh = place([{ new: 10, text: "fn main() {" }, { new: 11, text: "    new();" }]);
+    expect(findPlace(moved, fresh)).toEqual({ from: 1, to: 3 });
+    expect(findPlace(BEFORE, fresh)).toBeNull();
+    // A line of the new version is not one that was deleted.
+    expect(findPlace(moved, place([{ old: 11, text: "    new();" }]))).toBeNull();
+  });
+});

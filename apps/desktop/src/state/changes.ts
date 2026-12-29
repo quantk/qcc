@@ -5,6 +5,7 @@ import type {
   ChangeScope,
   ChangedFile,
   EnvironmentChanges,
+  MovedFile,
   Revision,
   ThreadDiffParams,
   ThreadDiffResult,
@@ -12,6 +13,7 @@ import type {
 import { ALL, sameScope, scopeHolds } from "./changeScope";
 import { type DiffFile, parseDiff } from "./diff";
 import { type ExpandHow, type Expansion, expandFile, expandGap, revealLines, unchangedLines } from "./diffGaps";
+import { onlyMoved } from "./renames";
 
 /** Files with more changed lines than this start folded; their diff is read when opened. */
 export const FOLD_ABOVE = 400;
@@ -93,10 +95,22 @@ export const EMPTY: ChangesState = {
 /** Kept diffs are marked stale, since a file can change and keep its counts. */
 export function withChanges(state: ChangesState, changes: EnvironmentChanges): ChangesState {
   const paths = new Set(changes.files.map((file) => file.path));
+  const were = new Map(state.changes?.files.map((file) => [file.path, file.old_path]));
+  const only = new Map(changes.files.flatMap((file) => (onlyMoved(file) ? [[file.path, file.old_path!] as const] : [])));
   const diffs = new Map<string, FileDiff>();
-  for (const [path, diff] of state.diffs) {
-    if (!paths.has(path)) continue;
-    if (diff.state === "read") diffs.set(path, diff.stale ? diff : { ...diff, stale: true });
+  for (const { path, old_path } of changes.files) {
+    const diff = state.diffs.get(path);
+    const oldPath = only.get(path);
+    if (oldPath !== undefined) {
+      const file: DiffFile = { ...emptyFile(path, "modified"), oldPath };
+      const kept = diff?.state === "read" && !diff.full && sameFile(diff.file, file);
+      diffs.set(path, kept ? diff : { state: "read", file, truncated: false, stale: false });
+      continue;
+    }
+    if (!diff) continue;
+    // Asked for as a file that was elsewhere before: the answer is of another diff.
+    if (diff.state === "reading" && (were.get(path) ?? null) !== (old_path ?? null)) diffs.set(path, { state: "unread" });
+    else if (diff.state === "read") diffs.set(path, diff.stale ? diff : { ...diff, stale: true });
     else if (diff.state === "failed") diffs.set(path, { state: "unread" });
     else diffs.set(path, diff);
   }
@@ -157,7 +171,7 @@ export function nextBatch(state: ChangesState, wanted: readonly string[]): strin
   const batch: string[] = [];
   for (const path of wanted) {
     const file = byPath.get(path);
-    if (!file || isBinary(file)) continue;
+    if (!file || isBinary(file) || onlyMoved(file)) continue;
     const diff = state.diffs.get(path);
     const full = state.full.has(path);
     if (!needsReading(diff, full)) continue;
@@ -191,7 +205,7 @@ export function reading(state: ChangesState, paths: readonly string[]): ChangesS
 
 export function sameFile(a: DiffFile, b: DiffFile): boolean {
   if (a === b) return true;
-  if (a.path !== b.path || a.status !== b.status || a.binary !== b.binary || a.lines.length !== b.lines.length) {
+  if (a.path !== b.path || a.oldPath !== b.oldPath || a.status !== b.status || a.binary !== b.binary || a.lines.length !== b.lines.length) {
     return false;
   }
   for (let index = 0; index < a.lines.length; index++) {
@@ -204,6 +218,13 @@ export function sameFile(a: DiffFile, b: DiffFile): boolean {
 
 function emptyFile(path: string, status: DiffFile["status"]): DiffFile {
   return { path, status, binary: false, additions: 0, deletions: 0, lines: [] };
+}
+
+/** The diff of a file by the paths the list has: the answer may write them another way. */
+function named(state: ChangesState, path: string, file: DiffFile): DiffFile {
+  const [moved] = movedAmong(state, [path]);
+  const oldPath = moved?.old_path;
+  return file.path === path && file.oldPath === oldPath ? file : { ...file, path, oldPath };
 }
 
 const statusOf: Record<ChangedFile["kind"], DiffFile["status"]> = {
@@ -245,7 +266,7 @@ export function withDiff(
       }
       file = emptyFile(path, statusOf[kinds.get(path) ?? "modified"]);
     }
-    if (file.path !== path) file = { ...file, path };
+    file = named(state, path, file);
     const shown = before.file;
     const truncated = Boolean(result.truncated) && file === last;
     const same = shown !== undefined && sameFile(shown, file);
@@ -329,6 +350,12 @@ export function withDiffError(state: ChangesState, paths: readonly string[], err
     if (diffs.get(path)?.state === "reading") diffs.set(path, { state: "failed", error });
   }
   return { ...state, diffs };
+}
+
+/** Where the files to diff were before, of those that moved. */
+export function movedAmong(state: ChangesState, paths: readonly string[]): MovedFile[] {
+  const wanted = new Set(paths);
+  return (state.changes?.files ?? []).flatMap(({ path, old_path }) => (old_path && wanted.has(path) ? [{ path, old_path }] : []));
 }
 
 export function totals(changes: EnvironmentChanges | null): { additions: number; deletions: number } {
@@ -425,20 +452,30 @@ export class ThreadChangesReader {
     this.set(withWhole(this.state, path, { state: "reading" }));
     const generation = this.generation;
     const current = () => generation === this.generation && this.state.wholes.get(path)?.state === "reading";
-    const params: ThreadDiffParams = { thread_id: this.threadId, paths: [path], full: true };
-    if (this.state.scope.kind !== "all") params.scope = this.state.scope;
+    const params = { ...this.diffParams([path]), full: true };
     this.api.diff(params).then(
       (result) => {
         if (!current()) return;
         const parsed = parseDiff(result.diff);
         const file = parsed.find((found) => found.path === path) ?? parsed[0];
-        const whole: WholeFile = file ? { state: "read", file } : { state: "failed", error: "the file is not in the diff" };
+        const whole: WholeFile = file ? { state: "read", file: named(this.state, path, file) } : { state: "failed", error: "the file is not in the diff" };
         this.set(withWhole(this.state, path, whole));
       },
       (error: unknown) => {
         if (current()) this.set(withWhole(this.state, path, { state: "failed", error: this.errorText(error) }));
       },
     );
+  }
+
+  private diffParams(paths: string[]): ThreadDiffParams {
+    const { scope } = this.state;
+    const moved = movedAmong(this.state, paths);
+    return {
+      thread_id: this.threadId,
+      paths,
+      ...(moved.length > 0 ? { moved } : {}),
+      ...(scope.kind === "all" ? {} : { scope }),
+    };
   }
 
   setScope(scope: ChangeScope) {
@@ -497,8 +534,7 @@ export class ThreadChangesReader {
     this.set(reading(this.state, batch));
     const generation = this.generation;
     const current = () => generation === this.generation;
-    const params: ThreadDiffParams = { thread_id: this.threadId, paths: batch };
-    if (this.state.scope.kind !== "all") params.scope = this.state.scope;
+    const params = this.diffParams(batch);
     if (full) params.full = true;
     this.api
       .diff(params)

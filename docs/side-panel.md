@@ -173,6 +173,27 @@ that one). The expanded lines can be commented on and searched. The file is read
 first click; what you expanded is forgotten when the agent changes the file. A diff tab shows only
 the changes.
 
+### Renamed files
+
+A file that was renamed or moved is one file of the change: marked **R** at its new place in the
+list, with both paths in the header (`old → new`; when they do not fit, shorter:
+`src/{chat → features/chat}/Card.tsx`, then only the ends that differ; the tooltip has them in full)
+and only the lines that changed in the diff. One
+that was renamed and not edited is a header and nothing under it. Comments left on the file under
+its old name stay with it, and the search finds it by either path.
+
+What counts as renamed is up to git: a file that is gone and a new one at least half alike. So:
+
+- an agent's `mv` shows as one file deleted and one new until git is told of the new one (`git add`,
+  `git mv` or a commit);
+- a file edited so much that less than half is left shows as deleted and added;
+- two files that swapped names, or a new file under the old name, show as edited;
+- when more than 1000 files are gone and as many are new, or the search takes over 20 seconds, git
+  tells only the exact and the obvious ones, or none; the rest show as deleted and added.
+
+[Taking the work](projects-and-worktrees.md#worktree) into your checkout, checkpoints and the patch
+of `qcc thread diff` do not depend on any of this.
+
 ### Search in changes
 
 `Ctrl+F` (`Cmd+F` on macOS) with the focus in Changes opens a search bar. It finds the text,

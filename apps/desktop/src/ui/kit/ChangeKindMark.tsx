@@ -19,10 +19,11 @@ export const changeKindColor: Record<ChangeKind, string> = {
   deleted: "text-destructive",
 };
 
-export function ChangeKindMark({ kind, className }: { kind: ChangeKind; className?: string }) {
+/** `from`: where the file was, if it moved. */
+export function ChangeKindMark({ kind, from, className }: { kind: ChangeKind; from?: string | null; className?: string }) {
   return (
-    <span className={cn("flex-none font-mono font-semibold", changeKindColor[kind], className)} title={TITLE[kind]}>
-      {MARK[kind]}
+    <span className={cn("flex-none font-mono font-semibold", changeKindColor[kind], className)} title={from ? `Renamed from ${from}` : TITLE[kind]}>
+      {from ? "R" : MARK[kind]}
     </span>
   );
 }

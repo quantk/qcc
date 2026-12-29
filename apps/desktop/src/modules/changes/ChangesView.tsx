@@ -26,8 +26,7 @@ export function ChangesView({ thread }: { thread: Thread }) {
   const { reader, state, changes, error, loading, active, totals, reload, setScope } = useChanges(thread);
   const files = useMemo(() => readFiles(state), [state]);
   const order = useMemo(() => changes?.files.map((file) => file.path) ?? [], [changes]);
-  const paths = useMemo(() => new Set(order), [order]);
-  const review = useReview(thread, files, paths);
+  const review = useReview(thread, files, changes?.files);
   const focus = useChangesFocus(thread.id);
 
   const diff = useRef<DiffHandle>(null);

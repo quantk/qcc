@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import type { ChangedFile, EnvironmentChanges } from "../../api/protocol.gen";
 import { changedFolders } from "../../state/changedFolders";
+import { onlyMoved, pathLabel } from "../../state/renames";
 import { ChangeKindMark, DiffStat } from "../../ui/kit";
 import { cn } from "@/lib/utils";
 
@@ -46,12 +47,12 @@ export function ChangedFiles({
                   type="button"
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-none border-0 bg-transparent px-3 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset narrow:min-h-touch"
                   aria-current={current === file.path}
-                  title={file.path}
+                  title={pathLabel(file)}
                   onClick={() => open(file.path)}
                 >
-                  <ChangeKindMark kind={file.kind} className="w-3 text-meta" />
+                  <ChangeKindMark kind={file.kind} from={file.old_path} className="w-3 text-meta" />
                   <span className="min-w-0 flex-1 truncate font-mono text-code">{name}</span>
-                  {file.additions != null && (
+                  {file.additions != null && !onlyMoved(file) && (
                     <span className={cn("flex-none text-xs", actions && "group-hover/file:invisible group-has-[[data-slot=button]:focus-visible]/file:invisible")}>
                       <DiffStat additions={file.additions} deletions={file.deletions ?? 0} />
                     </span>

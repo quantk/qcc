@@ -8,6 +8,7 @@ import { fileFindings, isDismissed, isUnderWay, plainTitle, prereviewPhase, prer
 import { shownInDiff, talksOf } from "../../state/findingTalks";
 import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { fileQuestions, questionLabel, questionState, questionTone } from "../../state/reviewQuestions";
+import { onlyMoved, pathLabel } from "../../state/renames";
 import { threadTitle } from "../../state/selectors";
 import { ChangeKindMark, DiffStat, EmptyLine, SectionHeading, StatusDot } from "../../ui/kit";
 import { plural } from "../../util/format";
@@ -45,7 +46,7 @@ export function ReviewFiles(props: {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const words = query.trim().toLowerCase();
   const tree = useMemo(
-    () => reviewTree(words ? files.filter((file) => file.path.toLowerCase().includes(words)) : files),
+    () => reviewTree(words ? files.filter((file) => pathLabel(file).toLowerCase().includes(words)) : files),
     [files, words],
   );
   const toggle = (path: string) =>
@@ -208,13 +209,13 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
           type="button"
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
           aria-current={current === file.path}
-          title={file.path}
+          title={pathLabel(file)}
           onClick={() => open(file.path)}
         >
           {seen ? (
             <CheckIcon aria-label="viewed" className="size-3.5 flex-none text-success" />
           ) : (
-            <ChangeKindMark kind={file.kind} className="w-3.5 flex-none text-center text-meta" />
+            <ChangeKindMark kind={file.kind} from={file.old_path} className="w-3.5 flex-none text-center text-meta" />
           )}
           <span className={cn("min-w-0 flex-1 truncate font-mono text-code", seen && "text-muted-foreground")}>{node.name}</span>
         </button>
@@ -228,7 +229,7 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
             <AskedIcon state={questions.state} />
           </button>
         )}
-        {file.additions != null && (
+        {file.additions != null && !onlyMoved(file) && (
           <span className="flex-none text-xs">
             <DiffStat additions={file.additions} deletions={file.deletions ?? 0} />
           </span>

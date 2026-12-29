@@ -4,9 +4,10 @@
 import type { ChangedFile } from "../api/protocol.gen";
 import { type FileDiff, isBinary } from "./changes";
 import type { DiffFile } from "./diff";
+import { pathLabel } from "./renames";
 import type { LineSpan } from "./sourceText";
 
-/** `index` is the line's in the file's diff; null for a match in the file's path. */
+/** `index` is the line's in the file's diff; null for a match in the file's path (`pathLabel`). */
 export type SearchHit = LineSpan & { path: string; index: number | null };
 
 export type SearchResult = {
@@ -49,7 +50,7 @@ export function searchChanges(
   const add = (hit: SearchHit) => hits.length < MAX_HITS && hits.push(hit);
   for (const changed of files) {
     const { path } = changed;
-    for (const span of spansIn(pattern, path)) add({ path, index: null, ...span });
+    for (const span of spansIn(pattern, pathLabel(changed))) add({ path, index: null, ...span });
     const diff = diffs.get(path);
     const file: DiffFile | undefined = diff?.state === "read" || diff?.state === "reading" ? diff.file : undefined;
     if (!file) {

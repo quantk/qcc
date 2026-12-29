@@ -324,6 +324,11 @@ from its target, so what the target got since is not in it. It is the diff of th
 [search](side-panel.md#search-in-changes) and
 [definitions](side-panel.md#words-and-definitions-in-a-diff); a file you open comes up beside it.
 
+A renamed file is [one file with both paths](side-panel.md#renamed-files), as on the server: what is
+alike enough is taken from the plugin of the service (30 percent for GitLab), so that the files and
+lines come to the same numbers. In a review started by an older version that is so after the next
+**Update**; until then it is git's own 50 percent.
+
 **Viewed** in a file's header folds the file and ticks it in the tree; the bar under the tree counts
 them. The marks are kept with the thread and outlive a restart.
 
@@ -419,7 +424,7 @@ the diff is counted from where the branch parts from its target now.
 
 - **Viewed** stays on the files whose changes are the same, even if they moved to other lines, and
   goes from the rest.
-- Questions and findings follow their lines by their text. If the lines are gone, they are marked
+- Questions and findings follow their lines by their text, also when the file is renamed. If the lines are gone, they are marked
   **Outdated** and stand at the head of its file, with the code they were about. An answer given
   before the update names its commit; when you ask further, the agent is told of the new one.
 - While the pre-review runs, or a question is being answered or waits for you, the update is refused: wait, or stop it.
@@ -432,5 +437,6 @@ the diff is counted from where the branch parts from its target now.
   agent's own word.
 - Comments are not written from this screen. The review in the
   [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can.
-- A renamed file shows as one deleted and one added.
+- In a file that was only renamed there are no lines to ask about in the diff: open the file, or ask
+  about the whole change.
 - Repositories with SHA-256 object names are not cloned.

@@ -4,12 +4,13 @@ import type { AskedFinding, CodePlace, QuotedLine } from "../api/protocol.gen";
 import { type ChangesState, isBinary, shownDiffs } from "./changes";
 import { type LineRange, findPlace, quotedAt } from "./codePlace";
 import { shownFile } from "./diffRows";
+import { onlyMoved } from "./renames";
 
 export type Standing =
   /** Under these lines of its file, with the numbers they have now. */
   | { at: "lines"; range: LineRange; lines: QuotedLine[] }
-  /** The file is changed, but the lines are not in its diff, or past where the diff is cut short. */
-  | { at: "head"; why: "outdated" | "cut" }
+  /** The file is changed, but its diff has no such lines, is cut short before them, or is none: the file only moved. */
+  | { at: "head"; why: "outdated" | "cut" | "moved" }
   /** The file is no longer part of the change, or the question is about the whole of it. */
   | { at: "lead"; outdated: boolean }
   /** The diff of the file is not read yet. */
@@ -22,6 +23,7 @@ export function standingOf(state: ChangesState, place: CodePlace | null | undefi
   const changed = state.changes?.files.find((file) => file.path === place.path);
   if (!changed) return { at: "lead", outdated: state.changes !== null };
   if (isBinary(changed)) return { at: "lead", outdated: true };
+  if (onlyMoved(changed)) return { at: "head", why: "moved" };
   const diff = shownDiffs(state).get(place.path);
   const file = shownFile(diff);
   if (!file) return diff?.state === "failed" ? { at: "lead", outdated: false } : { at: "unread" };

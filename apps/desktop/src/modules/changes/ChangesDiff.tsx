@@ -43,6 +43,7 @@ import {
 } from "../../state/diffSearch";
 import type { DiffView } from "../../state/findingNav";
 import { type ChangesFocus, focusRow } from "../../state/focus";
+import { onlyMoved, pathLabel, pathNow } from "../../state/renames";
 import {
   type DiffRow,
   type FileNote,
@@ -56,7 +57,7 @@ import {
 } from "../../state/diffRows";
 import type { Token } from "@/lib/highlightProtocol";
 import { type InView, diffHighlights } from "@/lib/diffHighlights";
-import { DiffStat, diffDocument } from "../../ui/kit";
+import { ChangedPath, DiffStat, diffDocument } from "../../ui/kit";
 import {
   CodeText,
   SEARCH_CURRENT_CLASS,
@@ -342,9 +343,14 @@ export function ChangesDiff({
     toggle(focus.path, true);
   }, [focus, toggle]);
   useLayoutEffect(() => {
-    const want = focusing.current;
+    const asked = focusing.current;
     const element = scrollRef.current;
-    if (!want || !element) return;
+    if (!asked || !element) return;
+    const want = { ...asked, path: pathNow(files, asked.path) };
+    if (want.path !== asked.path) {
+      focusing.current = want;
+      toggle(want.path, true);
+    }
     const failed = state.diffs.get(want.path)?.state === "failed";
     const found = focusRow(want, fileOf(want.path));
     const key = found ?? `f:${want.path}`;
@@ -355,7 +361,7 @@ export function ChangesDiff({
     anchor.current = { key, offset: room, header: `f:${want.path}`, headerOffset: 0 };
     element.scrollTop = start - room;
     if (found !== null || failed) focusing.current = null;
-  }, [rows, state, virtualizer, fileOf]);
+  }, [rows, state, virtualizer, fileOf, files, toggle]);
 
   // A comment stepped to from the bar: open and read its file, then scroll the line under
   // the stuck header.
@@ -990,26 +996,33 @@ function PinnedRow({
       const additions = changed?.additions ?? file?.additions;
       const deletions = changed?.deletions ?? file?.deletions ?? 0;
       const tag = changed && isBinary(changed) ? "binary" : changed ? statusTag[changed.kind] : "";
+      const onlyRenamed = changed !== undefined && onlyMoved(changed);
+      const unfolds = !onlyRenamed || review.heads.has(row.path);
+      const path = changed ?? { path: row.path };
+      const label = pathLabel(path);
       // A new or deleted file is shown whole anyway; a binary one not at all.
-      const canShowWhole = changed?.kind === "modified" && !isBinary(changed) && !file?.binary;
+      const canShowWhole = changed?.kind === "modified" && !isBinary(changed) && !file?.binary && !onlyRenamed;
       const whole = state.full.has(row.path);
       const wholeLabel = whole ? "Show only the changes" : "Show the whole file";
       return (
         <div
-          className={`flex overflow-hidden border bg-[var(--panel)] ${stuck ? "rounded-b-lg shadow-sm" : "rounded-t-lg border-b-0"}`}
+          className={`@container/file flex overflow-hidden border bg-[var(--panel)] ${stuck ? "rounded-b-lg shadow-sm" : "rounded-t-lg border-b-0"}`}
         >
           <Button
             variant="ghost"
             className="h-auto min-w-0 flex-1 justify-start gap-2 rounded-none bg-[var(--panel)] px-2.5 py-[5px] text-left font-normal group"
             data-panel-open={row.open ? "" : undefined}
-            aria-expanded={row.open}
-            title={row.path}
+            aria-expanded={unfolds ? row.open : undefined}
+            title={label}
             onClick={() => toggle(row.path, !row.open)}
           >
-            <ChevronRightIcon className="size-3.5 flex-none text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
-            <span className="diff-path">{pathMarks ? <MarkedText text={row.path} marks={pathMarks} /> : row.path}</span>
+            <ChevronRightIcon
+              className={cn("size-3.5 flex-none text-muted-foreground transition-transform group-data-[panel-open]:rotate-90", !unfolds && "invisible")}
+            />
+            <ChangedPath file={path}>{pathMarks && <MarkedText text={label} marks={pathMarks} />}</ChangedPath>
+            {changed?.old_path && <span className="tag @max-[639px]/file:hidden">renamed</span>}
             {tag && <span className="tag">{tag}</span>}
-            {additions !== undefined && additions !== null && <DiffStat additions={additions} deletions={deletions} />}
+            {!onlyRenamed && additions !== undefined && additions !== null && <DiffStat additions={additions} deletions={deletions} />}
           </Button>
           {status && <SourceStatusList status={status} className="my-auto mr-1.5" />}
           {fileActions && <span className="my-auto mr-1 flex flex-none items-center">{fileActions(row.path, changed)}</span>}

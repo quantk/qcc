@@ -3,6 +3,7 @@
 import type { ChangedFile } from "../api/protocol.gen";
 import { type FileDiff, isBinary, startsFolded } from "./changes";
 import type { DiffFile } from "./diff";
+import { onlyMoved } from "./renames";
 
 export type FileNote = "folded" | "reading" | "binary" | "failed" | "empty" | "truncated";
 
@@ -60,6 +61,12 @@ export function diffRows({ files, diffs, opened, heads, below }: RowsInput): Dif
     const diff = diffs.get(path);
     const open = isOpen(changed, diff, opened);
     rows.push({ kind: "file", key: `f:${path}`, path, open });
+    // Its header says all there is.
+    if (onlyMoved(changed)) {
+      if (open && heads?.has(path)) rows.push({ kind: "head", key: `h:${path}`, path });
+      rows.push({ kind: "end", key: `e:${path}`, path });
+      continue;
+    }
     if (!open) {
       rows.push({ kind: "note", key: `n:${path}`, path, note: "folded" });
       rows.push({ kind: "end", key: `e:${path}`, path });

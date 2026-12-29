@@ -11,6 +11,8 @@ export type DiffLine = {
 
 export type DiffFile = {
   path: string;
+  /** Where the file was, if the change moved it. */
+  oldPath?: string;
   status: "added" | "deleted" | "modified";
   binary: boolean;
   additions: number;
@@ -25,9 +27,29 @@ export type DiffFile = {
 
 export const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
+const ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+
+/** Git writes a name with anything but plain ASCII in it as a C string of its bytes. */
+function unquoted(name: string): string {
+  if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
+  const bytes: number[] = [];
+  for (const [, octal, escaped, plain] of name.slice(1, -1).matchAll(/\\([0-7]{1,3})|\\(.)|([^\\]+)/gsu)) {
+    if (octal) bytes.push(parseInt(octal, 8));
+    else if (escaped && escaped in ESCAPES) bytes.push(ESCAPES[escaped]!);
+    else bytes.push(...new TextEncoder().encode(escaped ?? plain));
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
 function stripPrefix(path: string): string {
-  const unquoted = path.startsWith('"') && path.endsWith('"') ? path.slice(1, -1) : path;
-  return unquoted.replace(/^[ab]\//, "");
+  return unquoted(path).replace(/^[ab]\//, "");
+}
+
+/** The new path in `a/<path> b/<path>`; for a file that moved the lines below say it for certain. */
+function headerPath(rest: string): string {
+  const half = (rest.length - 1) / 2;
+  if (Number.isInteger(half) && stripPrefix(rest.slice(0, half)) === stripPrefix(rest.slice(half + 1))) return rest.slice(half + 1);
+  return /"(?:[^"\\]|\\.)*"$/.exec(rest)?.[0] ?? rest.slice(rest.lastIndexOf(" b/") + 1);
 }
 
 export function parseDiff(text: string, fallbackPath = ""): DiffFile[] {
@@ -53,11 +75,7 @@ export function parseDiff(text: string, fallbackPath = ""): DiffFile[] {
   for (const line of lines) {
     if (inHunk && oldLeft <= 0 && newLeft <= 0 && !line.startsWith("\\")) inHunk = false;
     if (line.startsWith("diff --git ")) {
-      // `a/<path> b/<path>`: with equal halves the path is either one.
-      const rest = line.slice("diff --git ".length);
-      const half = (rest.length - 1) / 2;
-      const path = Number.isInteger(half) ? rest.slice(half + 1) : (rest.split(" ").at(-1) ?? rest);
-      open(stripPrefix(path));
+      open(stripPrefix(headerPath(line.slice("diff --git ".length))));
       continue;
     }
     if (!inHunk) {
@@ -81,6 +99,14 @@ export function parseDiff(text: string, fallbackPath = ""): DiffFile[] {
       }
       if (line.startsWith("deleted file mode")) {
         current().status = "deleted";
+        continue;
+      }
+      if (line.startsWith("rename from ")) {
+        current().oldPath = unquoted(line.slice("rename from ".length));
+        continue;
+      }
+      if (line.startsWith("rename to ")) {
+        current().path = unquoted(line.slice("rename to ".length));
         continue;
       }
       if (line.startsWith("Binary files ") || line.startsWith("GIT binary patch")) {

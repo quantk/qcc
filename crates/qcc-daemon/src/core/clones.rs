@@ -833,7 +833,8 @@ async fn clean_reviews(
             let dir = on_core(commands, move |core| {
                 core.supervisor.thread(&thread).and_then(|thread| core.review_dir(thread))
             });
-            let bytes = match dir.await? {
+            let dir = dir.await?;
+            let bytes = match dir.clone() {
                 Some(dir) => size_of(dir).await,
                 None => 0,
             };
@@ -855,6 +856,12 @@ async fn clean_reviews(
                             done.freed += bytes;
                         }
                         Some(reason) => {
+                            let reason = match &dir {
+                                Some(dir) => {
+                                    reason.replace(&dir.display().to_string(), "its worktree")
+                                }
+                                None => reason,
+                            };
                             done.kept.push(format!("{label}: {reason}"));
                             on_core(commands, move |core| core.set_review_kept(&id, Some(reason)))
                                 .await?;

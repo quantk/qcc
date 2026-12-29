@@ -221,6 +221,13 @@ they are close, not exact:
 - the lines added and removed and the state of the pipeline come from GraphQL in one go; a server that
   refuses it leaves them out of the list (the preview has them).
 
+A review is made from a repository of your projects or from a
+[clone](reviews.md#repositories-and-clones). GitLab tells the addresses to clone from
+(`ssh_url_to_repo` and `http_url_to_repo` of the project); git uses its own access, never the token of
+the plugin. Plain `http` is used only for a server named here with `http://`, and only at that host and
+port: a GitLab on `http://127.0.0.1:8929` has to have that as its `external_url`, or the address it
+tells is refused.
+
 Each list has the hundred updated last, and **All open** reads at most forty repositories; the screen
 says when something was left out. The lists are kept for a minute, and the discussions of a merge
 request until it is updated. `Retry-After` is honoured as [above](#when-it-asks-gitlab), one pause for

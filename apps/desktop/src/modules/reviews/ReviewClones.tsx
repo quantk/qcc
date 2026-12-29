@@ -188,7 +188,7 @@ function Row(props: {
   const { text, going } = fateText(fate, now);
   const cell = "min-w-0 truncate text-muted-foreground";
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 px-4 py-2.5 @min-[620px]:grid-cols-[minmax(0,1fr)_7.5rem_8rem_4.5rem_8rem]">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-2.5 @min-[620px]:grid-cols-[minmax(0,1fr)_7.5rem_8rem_4.5rem_8rem]">
       <span className="flex min-w-0 items-center gap-2 [&>svg]:size-4 [&>svg]:flex-none [&>svg]:text-muted-foreground" title={title}>
         {icon}
         <span className="flex min-w-0 items-baseline gap-1.5">

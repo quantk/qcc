@@ -16,7 +16,7 @@ list, the preview and new commits cost nothing.
 | --- | --- |
 | **For me** | what you are asked to review: **waiting for your review**, **changed since you reviewed**, and, dimmed, **you reviewed, waiting for the author** |
 | **Mine** | what you opened yourself |
-| **All open** | everything open in the repositories of your [projects](projects-and-worktrees.md#projects), by repository |
+| **All open** | everything open in the repositories of your [projects](projects-and-worktrees.md#projects) and in those qcc [cloned](#repositories-and-clones), by repository |
 
 A row shows the title, the repository, the author, what happened last (when you were asked, how many
 of your threads are answered, how many commits came since), the lines added and removed and the state
@@ -38,19 +38,82 @@ Two buttons under the preview open the change:
   it stand beside the button; it is the same choice as in the header of a review.
 - **Open without pre-review** only opens it. No agent runs.
 
-qcc finds the repository among the folders of your projects by their git remotes, fetches the commits
-and makes a thread with a [worktree](projects-and-worktrees.md#worktree) that holds the change. It
-works for changes from forks too.
+qcc fetches the commits and makes a thread with a [worktree](projects-and-worktrees.md#worktree) that
+holds the change. It works for changes from forks too. The repository does not have to be in a
+project: if none of yours has it, qcc [clones it](#repositories-and-clones) first. A line over the
+buttons says which it will be, and where.
 
 - Your checkout stays as it is: its files, branch, uncommitted work, local and remote-tracking
   branches. The commits are kept under `refs/qcc/reviews/` until the thread is archived.
 - The code is someone else's, so nothing in it is run: no `.qcc-env-setup.sh`, no
   `.qcc-env-teardown.sh`, no git hooks, and `.worktreeinclude` is not followed.
-- The repository has to be in a project. If it is not, the preview says so; clone it and
-  [add the folder](projects-and-worktrees.md#projects).
-- Starting the same review again opens the thread there already is (**Open review**). If the commits
-  could not be fetched, the thread says why and offers **Try again**.
+- Starting the same review again opens the thread there already is (**Open review**). If the
+  repository could not be cloned or the commits fetched, the thread says why and offers **Try again**.
 - A merged or closed change is not opened.
+
+## Repositories and clones
+
+qcc looks for the repository among the folders of your projects, by their git remotes, and makes the
+worktree from there. If it is in none, qcc clones it when you start the review, and never before. One
+clone serves all reviews of its repository, and two reviews started at once wait for the same one.
+
+While it is cloned the review says so and has **Stop**. A clone that was stopped, failed or was cut
+short by a restart is deleted, and **Try again** starts anew.
+
+- **Access** is what git has on this computer: an ssh key, its agent or a credential helper. The
+  [token of the plugin](gitlab.md#setting-it-up) is not used and gets nowhere near git. Nothing asks
+  for a password: without access the review shows what git said. `git ls-remote <address>` in a
+  terminal tells whether git gets in.
+- **The address** comes from the server. qcc uses the way you reach that server in your projects, else
+  ssh, then https, and tries the next if one fails. Only plain `ssh` and `https` addresses of that same
+  repository are taken. `http` is taken only on a server that the settings of the plugin name with
+  `http://`, down to the port, and is tried last.
+- **A clone** has the whole history, branches and tags, and no files checked out. It is not a project:
+  it is not among your projects, the recent folders or the folders offered for a new thread.
+
+In Settings → **Reviews** → **Repositories**:
+
+| Setting | Default | CLI: `qcc settings reviews` |
+| --- | --- | --- |
+| **Use the project's own repository** | on | `--use-projects on\|off` |
+| **Clone the others to** | `~/.local/share/qcc/reviews` | `--clones-dir <folder>\|default` |
+| **Delete a review's worktree** | when merged or closed | `--delete-worktrees ended\|never` |
+| **Delete a clone** | unused for 30 days | `--delete-clones-after <days>\|never` |
+
+Another folder is for clones made from then on. Those made before stay where they are and in use.
+
+### Cleaning up
+
+Under the settings is what the reviews take: each clone with its open reviews, when it was used, its
+size and what will become of it, and the reviews whose change is merged or closed. **Clean up now**
+does at once what the daemon does by itself every few hours. From the command line:
+
+```sh
+qcc review clones                 # what there is and what becomes of it
+qcc review cleanup --dry-run      # only say what would be deleted
+qcc review cleanup
+```
+
+| What | Deleted when |
+| --- | --- |
+| The worktree of a review | its change was merged or closed, a day after qcc first saw that; **Clean up now** does not wait for the day |
+| A clone | no review is made from it, and none was for as long as the setting says |
+
+The review is archived the way **Archive** does it: its pre-review, questions and answers stay to be
+read, with the switch of archived threads at the foot of the sidebar. Only the reviews you started are
+asked about; if the server does not answer, nothing is deleted.
+
+What stays, with the reason in the list:
+
+- a review whose agent works or waits for your answer;
+- a worktree with uncommitted changes or commits of its own: archive it yourself when you are done;
+- a clone with anything in it that is yours: a branch, a stash, a tag, a worktree, a file;
+- a clone you added to a project: it is yours from then on, also if you take it out again.
+
+qcc deletes only the folders it made and wrote down, each by itself: never a repository of a project,
+the folder of the clones, other files in it, or anything behind a symbolic link. If it cannot tell,
+the folder stays. The size on the button is an estimate: whether a worktree has work in it is seen
+only when it is deleted.
 
 ## Started reviews
 
@@ -60,9 +123,11 @@ a review from a notification, a link or with [Back](desktop.md#back-and-forward)
 **← Threads** over the list (in the collapsed sidebar the arrow under the screens, in the palette
 "Back from the reviews to the threads") returns to where you were before the reviews.
 
-It is the same [list](desktop.md#thread-list): projects, folding, pins, the archived switch and the
-[menu](desktop.md#thread-menu). Folds, pinned projects and the archived shown are remembered for the
-reviews separately. The search looks through both, with what the list shows first. Threads that the
+It is the same [list](desktop.md#thread-list), with folding, pins, the archived switch and the
+[menu](desktop.md#thread-menu), but grouped by repository (`shop/shop-api`) and not by project, for all
+reviews. The same path on two servers is two groups, told apart by the server. What concerns
+projects, such as **Move to project…**, is not there. Folds, pinned repositories and the archived
+shown are remembered for the reviews separately. The search looks through both, with what the list shows first. Threads that the
 agent of a review starts stand under it.
 
 - **The dot** of a row is the most pressing of the review and the questions asked in it: blue if one
@@ -75,9 +140,12 @@ agent of a review starts stand under it.
   needs you, wherever you are; its tooltip names them.
 
 **Archive** in the menu deletes the worktree. If the review was open, you come to the Reviews screen.
+What was found, asked and answered can still be read in the archived review, with the code it was
+about; the diff and the files are gone.
 
 If you [hide](settings.md#block-layout) the Reviews button or move it out of the screens, the started
-reviews stand among the threads again, with the mark `review`. On a phone, **Started** on the Reviews
+reviews stand among the threads again, with the mark `review`: in their projects, or by repository if
+they are in none. On a phone, **Started** on the Reviews
 screen opens their list, and the **Threads** tab goes back to the threads.
 
 ## Pre-review
@@ -251,4 +319,4 @@ the diff is counted from where the branch parts from its target now.
 - Comments are not written from this screen. The review in the
   [GitLab panel](gitlab.md#reviewing-a-merge-request) of a thread can.
 - A renamed file shows as one deleted and one added.
-- Repositories are not cloned for you.
+- Repositories with SHA-256 object names are not cloned.

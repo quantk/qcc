@@ -10,7 +10,7 @@ export function Setting(props: { title: string; hint: string; children: React.Re
         <h4 className="text-sm font-semibold">{props.title}</h4>
         <p className="text-compact text-muted-foreground">{props.hint}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">{props.children}</div>
+      <div className="flex max-w-full shrink-0 items-center gap-2">{props.children}</div>
       {props.below && <div className="basis-full">{props.below}</div>}
     </section>
   );

@@ -9252,7 +9252,8 @@ mod reviews {
             git(cwd, &["config", "status.showUntrackedFiles", "no"]);
             let cleaned = clean(&daemon, &[]);
             assert_eq!(cleaned["archived"], json!([]));
-            assert!(cleaned["kept"][0].as_str().unwrap().contains("1 uncommitted change"));
+            let kept = cleaned["kept"][0].as_str().unwrap();
+            assert!(kept.contains(": its worktree has 1 uncommitted change;"), "{kept}");
             let ended = clones(&daemon)["ended"][0].clone();
             assert!(text(&ended["fate"], "reason").contains("uncommitted"), "{ended:#}");
             assert_eq!(clones(&daemon)["frees"], 0);

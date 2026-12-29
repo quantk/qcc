@@ -69,7 +69,8 @@ The **Usage limits** section at the bottom of the sidebar shows
 ## Thread list
 
 The sidebar lists every thread, one line each, grouped by project or folder. Reviews you started are
-listed instead of them while you are at the [reviews](reviews.md#started-reviews), and only there.
+listed instead of them while you are at the [reviews](reviews.md#started-reviews), by repository, and
+only there.
 
 ### Status dot
 

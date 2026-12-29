@@ -350,21 +350,35 @@ and the app know nothing of the host: the plugin gives its name and a mark of tw
   (`standing`). A server that fails is told in its `ReviewServer`, as `setup` when the user has to fix
   it (a token) and `trouble` otherwise, and the others' reviews are there all the same.
 - `Reviews::get` answers with all about one, by the id of its summary: branches, checks, conflicts,
-  approvals, files, and `fetch`, the way to its commits.
+  approvals, files, `fetch`, the way to its commits, and `addresses`, where the repository can be
+  cloned from, by `ssh` or `https`, without credentials. If the user's settings name the server with
+  `http://`, put its `host:port` in `http_server`: `http` addresses are taken on that server alone.
+  Fill it from the settings, never from an answer.
 - `Reviews::find` tells which review a link points to, or none.
+- `Reviews::states` tells which of the given reviews are open, merged or closed, so that the daemon can
+  clean up after those that are over. Leave out what the server did not say: what is left out is kept.
 
 They need the network, so they usually answer `Reply::Later` and then `Outcome::ReviewList`,
-`ReviewDetail` or `ReviewFound` through `completions::complete`. No thread is concerned: secrets are
+`ReviewDetail`, `ReviewFound` or `ReviewStates` through `completions::complete`. No thread is concerned: secrets are
 asked for without one, which gives the global ones.
 
 Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`
-remotes and hands `fetch` to an environment that declares `fetches` (`env-git-worktree`), as
+remotes, or has the repository cloned, and hands `fetch` to an environment that declares `fetches` (`env-git-worktree`), as
 `EnvironmentPrepare::fetch`. Such an environment gets the commits, makes its directory from them
 without touching the source folder, and runs none of their code. When the user updates the review, it
 gets `EnvironmentUpdate` (`Environment::update`) with the new `fetch` and the files the user has read:
 it moves the directory to the new commit, all or nothing, refuses if work done there would be lost,
 and answers with `EnvironmentUpdated`, the new base and the ones of those files whose changes stayed
-the same. The example of a plugin that lists reviews is `plugins/gitlab`
+the same.
+
+An environment that also declares `clones` makes a copy of a whole repository when no project has it
+(`Environment::clone_repository`), in an empty folder the daemon made: from the first of the
+`addresses` that works, with the access of the user's git, without questions and without running
+anything of the repository. `stop_clone` has to end it with nothing left writing there, and
+`check_clone` refuses if the copy holds anything its server does not have. The daemon alone creates and
+deletes the folders. Without `clones`, reviews need a project with the repository.
+
+The example of a plugin that lists reviews is `plugins/gitlab`
 (`src/inbox/`), and `crates/qcc-plugin-testkit/tests/gitlab_reviews.rs` shows how to test one.
 
 ## Turning speech into text

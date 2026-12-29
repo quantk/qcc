@@ -4,14 +4,16 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CodePlace, Finding, Thread, ThreadId } from "../../api/protocol.gen";
-import { askDraft, moveAskDraft, setAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
+import { askDraft, isTyped, moveAskDraft, setAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import type { ChangesState, ThreadChangesReader } from "../../state/changes";
 import { shownDiffs } from "../../state/changes";
 import { type LineRange, placeOf } from "../../state/codePlace";
 import type { DiffFile } from "../../state/diff";
 import { shownFile } from "../../state/diffRows";
+import { filterOf } from "../../state/findingFilter";
+import { type FindingStop, type Gone, findingStops, goneTo } from "../../state/findingNav";
 import { type Noted, type Talks, arrangeNotes, isShown, opensByItself, pressingQuestion, settledQuestions, talkState, talksOf } from "../../state/findingTalks";
-import { isDismissed, isElsewhere } from "../../state/prereview";
+import { isDismissed, isElsewhere, openFindings } from "../../state/prereview";
 import { type Standing, noteStanding } from "../../state/questionPlaces";
 import { questionsOf } from "../../state/reviewQuestions";
 import { store, useApp } from "../../state/store";
@@ -44,6 +46,17 @@ export type Notes = {
   standings: ReadonlyMap<ThreadId, Standing>;
   go: (question: Thread) => void;
   links: FindingLinks;
+  steps: {
+    /** The findings shown in the diff, in its order. */
+    stops: readonly FindingStop[];
+    /** How many are shown on the Pre-review screen alone. */
+    elsewhere: number;
+    /** The one gone to last. */
+    gone: Gone | null;
+    isOpen: (id: string) => boolean;
+    /** `focus`: the card takes the keys once it is there. */
+    go: (stop: FindingStop, focus: boolean) => void;
+  };
 };
 
 /** What the Pre-review screen does with a finding. */
@@ -88,10 +101,15 @@ export function useNotes(props: {
   }, []);
 
   const { prereview } = thread;
-  // One gone to is shown even while the findings are hidden, or after it was dismissed.
+  // One gone to is shown even while its level is hidden, or after it was dismissed.
   const [peeked, setPeeked] = useState<string | null>(null);
-  const hidden = prereview?.hidden ?? false;
-  useEffect(() => setPeeked(null), [hidden]);
+  const { hidden, off } = filterOf(prereview);
+  const filter = `${hidden} ${off.join(" ")}`;
+  useEffect(() => setPeeked(null), [filter]);
+  const [gone, setGone] = useState<Gone | null>(null);
+  // Unfolded by going to it, and not touched since.
+  const passing = useRef<string | null>(null);
+  const focusing = useRef<string | null>(null);
   const talks = useMemo(() => talksOf(questions), [questions]);
   const reported = useMemo(() => new Map(prereview?.report?.findings?.map((finding) => [finding.id, finding])), [prereview]);
 
@@ -144,10 +162,28 @@ export function useNotes(props: {
     if (unread.length > 0) reader.want([...new Set(unread.map(pathOf))]);
   }, [moved, notes, reader]);
 
+  const files = state.changes?.files;
+  const paths = useMemo(() => files?.map(({ path }) => path) ?? [], [files]);
+  const fileOf = useCallback((path: string) => shownFile(shownDiffs(state).get(path)), [state]);
+  const stops = useMemo(() => {
+    const shown = notes.flatMap((note) => (note.kind === "finding" && !isDismissed(prereview, note.id) ? [note] : []));
+    return findingStops(paths, shown, fileOf);
+  }, [notes, prereview, paths, fileOf]);
+
+  const elsewhere = useMemo(
+    () => openFindings(prereview).filter((finding) => isElsewhere(finding) && isShown(prereview, finding, talks, null)).length,
+    [prereview, talks],
+  );
+
   const open = useCallback((id: string, on: boolean) => setUnfolded((before) => new Map(before).set(id, on)), []);
   const isOpen = useCallback((id: string, about: readonly Thread[]) => unfolded.get(id) ?? opensByItself(talkState(about)), [unfolded]);
 
+  const touched = (id: string) => {
+    if (passing.current === id) passing.current = null;
+  };
   const askAbout = (finding: Finding) => {
+    touched(finding.id);
+    focusing.current = null;
     open(finding.id, true);
     updateTalkDraft(talkKey(thread.id, finding.id), { focus: true });
   };
@@ -178,6 +214,8 @@ export function useNotes(props: {
             standing={standing}
             dismissed={isDismissed(prereview, id)}
             goneTo={flashed}
+            focusing={focusing}
+            touched={() => touched(id)}
             opened={isOpen(id, note.questions)}
             open={(on) => open(id, on)}
             ask={() => askAbout(finding)}
@@ -322,9 +360,22 @@ export function useNotes(props: {
     goTo(question.id, place?.path, standings.get(question.id));
   };
   const goToFinding = (finding: Finding) => {
-    open(finding.id, true);
-    if (!isShown(prereview, finding, talks, null)) setPeeked(finding.id);
-    goTo(finding.id, finding.place?.path, noteStanding(state, finding.place, finding));
+    const { id, place } = finding;
+    open(id, true);
+    if (!isShown(prereview, finding, talks, null)) setPeeked(id);
+    const standing = noteStanding(state, place, finding);
+    const [stop] = findingStops(paths, [{ finding, standing }], fileOf);
+    if (stop) setGone(goneTo(stop));
+    goTo(id, place?.path, standing);
+  };
+  const stepTo = (stop: FindingStop, focus: boolean) => {
+    const { id } = stop.finding;
+    const before = passing.current;
+    const opened = isOpen(id, talks.get(id) ?? []);
+    if (before !== null && before !== id && !talks.has(before) && !isTyped(talkKey(thread.id, before))) open(before, false);
+    if (before !== id) passing.current = opened ? null : id;
+    focusing.current = focus ? id : null;
+    goToFinding(stop.finding);
   };
 
   return {
@@ -334,8 +385,12 @@ export function useNotes(props: {
     questions,
     standings,
     go,
+    steps: { stops, elsewhere, gone, isOpen: (id) => isOpen(id, talks.get(id) ?? []), go: stepTo },
     links: {
-      goToFinding,
+      goToFinding: (finding) => {
+        focusing.current = finding.id;
+        goToFinding(finding);
+      },
       askAbout: (finding) => {
         askAbout(finding);
         if (!isElsewhere(finding)) goToFinding(finding);

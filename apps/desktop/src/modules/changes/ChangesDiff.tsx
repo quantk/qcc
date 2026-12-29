@@ -41,6 +41,7 @@ import {
   searchChanges,
   stepHit,
 } from "../../state/diffSearch";
+import type { DiffView } from "../../state/findingNav";
 import { type ChangesFocus, focusRow } from "../../state/focus";
 import {
   type DiffRow,
@@ -84,8 +85,11 @@ const statusTag: Record<ChangedFile["kind"], string> = { added: "new", untracked
 /** Context lines kept above the first change when a file opens whole. */
 const LEAD_LINES = 4;
 
-/** Clearance for the file header stuck over the view: a header (as `estimateRowHeight` guesses it) plus a line. */
-const UNDER_HEADER = 31 + LINE_HEIGHT;
+/** As `estimateRowHeight` guesses it. */
+const FILE_HEADER = 31;
+
+/** Clearance for the file header stuck over the view: a header plus a line. */
+const UNDER_HEADER = FILE_HEADER + LINE_HEIGHT;
 
 export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
 
@@ -122,8 +126,8 @@ export function ChangesDiff({
   select?: LineSelect;
   /** Content before the diff. */
   lead: ReactNode;
-  /** Stays above the diff as it scrolls; `go` brings a comment into view. */
-  bar?: (go: (stop: CommentStop) => void) => ReactNode;
+  /** Stays above the diff as it scrolls; `go` brings a comment into view, `view` is the part that is read. */
+  bar?: (go: (stop: CommentStop) => void, view: DiffView) => ReactNode;
   inset: number;
   focus?: ChangesFocus | null;
   fileActions?: FileActions;
@@ -492,6 +496,24 @@ export function ChangesDiff({
   const currentPath =
     landed.current && Math.abs(landed.current.top - top) < 1 ? landed.current.path : (rowAt(rows, virtualizer.measurementsCache, top)?.path ?? null);
   useEffect(() => onCurrent?.(currentPath), [onCurrent, currentPath]);
+  const rowOf = useMemo(() => {
+    let at: Map<string, number> | null = null;
+    return (key: string) => (at ??= new Map(rows.map((row, index) => [row.key, index]))).get(key);
+  }, [rows]);
+  const reading = (): DiffView => {
+    const measured = virtualizer.measurementsCache;
+    const height = virtualizer.scrollRect?.height ?? 0;
+    const bottom = rowIndexAt(measured, top + height);
+    // At the end nothing more comes up to the middle.
+    const ended = top + height >= virtualizer.getTotalSize() - 1;
+    return {
+      rowOf,
+      top: top < (measured[0]?.end ?? 0) ? -1 : rowIndexAt(measured, top + FILE_HEADER),
+      middle: ended ? bottom : rowIndexAt(measured, top + height / 2),
+      bottom,
+      seeking: seeking.current?.id ?? null,
+    };
+  };
   const stuck = stuckHeader(rows, fileSpans, virtualizer.measurementsCache, top);
 
   const gutter = `calc(${extent.digits}ch + 12px)`;
@@ -524,7 +546,7 @@ export function ChangesDiff({
           close={closeFind}
         />
       )}
-      {bar?.(goToComment)}
+      {bar?.(goToComment, reading())}
       <div
         ref={scrollRef}
         tabIndex={0}
@@ -640,7 +662,7 @@ export function ChangesDiff({
 }
 
 /** `measured[i + 1]` is `rows[i]`: the first item is the lead. */
-function rowAt(rows: readonly DiffRow[], measured: readonly { end: number }[], top: number): DiffRow | undefined {
+function rowIndexAt(measured: readonly { end: number }[], top: number): number {
   let low = 1;
   let high = measured.length - 1;
   while (low < high) {
@@ -648,8 +670,10 @@ function rowAt(rows: readonly DiffRow[], measured: readonly { end: number }[], t
     if (measured[middle]!.end > top) high = middle;
     else low = middle + 1;
   }
-  return rows[low - 1];
+  return low - 1;
 }
+
+const rowAt = (rows: readonly DiffRow[], measured: readonly { end: number }[], top: number): DiffRow | undefined => rows[rowIndexAt(measured, top)];
 
 /**
  * The file header to draw stuck at `top` and how far the next file pushes it up; none

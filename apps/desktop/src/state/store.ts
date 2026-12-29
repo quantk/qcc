@@ -51,6 +51,7 @@ import type {
   ThreadRewindResult,
   RewindPreview,
   ThreadId,
+  ThreadPrereview,
   ThreadOutputNotification,
   ThreadSpawnParams,
   ThreadUnqueueResult,
@@ -80,6 +81,7 @@ import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
 import { REVIEW_AGENT, type ReviewAgent } from "./reviewQuestions";
 import { REVIEWS_VIEW, type ReviewSize, withQuestions } from "./startedReviews";
+import type { FindingFilter } from "./findingFilter";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
@@ -367,6 +369,7 @@ export class AppStore {
   private desktopSynced = false;
   private catalog: string | null = null;
   private publishedCatalog: string | null = null;
+  private filtering: Promise<void> = Promise.resolve();
   private publishTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -1269,9 +1272,15 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
-  async setFindingsHidden(threadId: ThreadId, hidden: boolean): Promise<void> {
-    const result = await this.attempt(() => this.api.call("review.set_findings_hidden", { thread_id: threadId, hidden }));
-    if (result) this.mergeThreads([result.thread]);
+  /** `change` gets the pre-review as the clicks before this one left it. */
+  setFindingFilter(threadId: ThreadId, change: (now: ThreadPrereview | null | undefined) => FindingFilter): Promise<void> {
+    this.filtering = this.filtering.then(async () => {
+      const { hidden, off } = change(this.state.threads[threadId]?.prereview);
+      const params = { thread_id: threadId, hidden, severities: [...off] };
+      const result = await this.attempt(() => this.api.call("review.set_findings_hidden", params));
+      if (result) this.mergeThreads([result.thread]);
+    });
+    return this.filtering;
   }
 
   async setViewed(threadId: ThreadId, path: string, viewed: boolean): Promise<void> {

@@ -337,7 +337,7 @@ works as a screen, a tab or a panel tab.
 | Something drawn once for the window that must outlive every screen, over them and under menus and dialogs | `ui.layer` | `modules/browser` |
 | Where links of a thread's texts go instead of the system browser; also an entry of their right-click menu | `ui.linkTarget` | `modules/browser` |
 | A key the module listens for on the window by itself, so that a page inside the window gives it up; commands' shortcuts are known already | `ui.listensFor` | `modules/voice-input` |
-| A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
+| A command (palette, shortcut, sidebar buttons); `keys` names those the module listens for by itself, to be shown with it | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | Keys of the Vim mode's NORMAL, with what they do and where ([below](#vim-mode)) | `ui.modeKey` | `modules/vim`, `modules/timeline`, `modules/thread-list`, `modules/tabs`, `modules/terminal` |
 | A line along the bottom of the window, under every screen; without one it takes no room | `ui.statusLine` | `modules/vim` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |

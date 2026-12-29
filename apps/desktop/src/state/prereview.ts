@@ -68,7 +68,8 @@ export function prereviewStatus(thread: Thread): string {
 
 export const severityLabel: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
 
-const ORDER: readonly Severity[] = ["high", "medium", "low"];
+/** The most serious first. */
+export const severities: readonly Severity[] = ["high", "medium", "low"];
 
 const NONE: readonly Finding[] = [];
 
@@ -99,7 +100,7 @@ export function fileFindings(findings: readonly Finding[]): Map<string, { count:
     if (!known) files.set(place.path, { count: 1, worst: finding });
     else {
       known.count += 1;
-      if (ORDER.indexOf(severity) < ORDER.indexOf(known.worst.severity)) known.worst = finding;
+      if (severities.indexOf(severity) < severities.indexOf(known.worst.severity)) known.worst = finding;
     }
   }
   return files;

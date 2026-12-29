@@ -2,6 +2,7 @@
 // card of that finding. Here is which findings are shown for it, and what is left to stand alone.
 
 import type { AskedFinding, Finding, Thread, ThreadPrereview } from "../api/protocol.gen";
+import { filterOf, passes } from "./findingFilter";
 import { isDismissed, isElsewhere } from "./prereview";
 import { type QuestionState, mostPressing, questionState } from "./reviewQuestions";
 
@@ -52,7 +53,7 @@ export function isShown(prereview: ThreadPrereview | null | undefined, finding: 
   const state = talkState(talks.get(finding.id) ?? NONE);
   // Put aside, it stays for as long as the user is not done with what they asked.
   if (isDismissed(prereview, finding.id)) return opensByItself(state);
-  return !prereview?.hidden || state !== null;
+  return state !== null || passes(filterOf(prereview), finding);
 }
 
 /** The findings under lines of the diff now. */

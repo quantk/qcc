@@ -76,6 +76,9 @@ export function talkDraft(key: string): TalkDraft {
   return talks.get(key) ?? NOTHING_TYPED;
 }
 
+/** There is something in the field, or the user is in it. */
+export const isTyped = (key: string): boolean => talks.has(key);
+
 export function updateTalkDraft(key: string, change: Partial<TalkDraft>): void {
   const draft = { ...talkDraft(key), ...change };
   const next = new Map(talks);

@@ -2,9 +2,8 @@
 // by it (`qcc comment resolve`).
 
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, RotateCcwIcon, SendIcon, Trash2Icon } from "lucide-react";
-import { type KeyboardEvent, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { latinKey } from "../../../electron/shared.mjs";
 import type { LineComment, Thread } from "../../api/protocol.gen";
 import { type CommentStop, type StopPlace, commentStops, stepStop, stopIndex } from "../../state/commentNav";
 import { type Placement, lineAnchor, placeComments } from "../../state/comments";
@@ -12,11 +11,10 @@ import type { DiffFile } from "../../state/diff";
 import { store, useApp } from "../../state/store";
 import { type DiffAddon, Markdown } from "../../ui/kit";
 import { plural } from "../../util/format";
+import { type Direction, STEP_KEYS, StepButton, useStepKeys } from "./stepKeys";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const NO_COMMENTS: readonly LineComment[] = [];
 
@@ -164,9 +162,6 @@ export function ReviewBar({ thread, review }: { thread: Thread; review: Review }
   );
 }
 
-/** The bar that owns the keys: the one used last (the main tab and the side panel may both show one). */
-let keysOwner: object | null = null;
-
 /**
  * `paths` are the changed files in diff order; `go` brings a comment into view, opening
  * its file. Steps with `p`/`n` and `Alt+↑`/`Alt+↓`.
@@ -188,7 +183,7 @@ export function CommentsBar(props: {
   const at = stopIndex(stops, current?.id);
 
   const step = useCallback(
-    (direction: 1 | -1) => {
+    (direction: Direction) => {
       const next = stepStop(stops, current, direction);
       if (!next) return;
       setCurrent({ id: next.comment.id, file: next.file, at: next.at });
@@ -198,35 +193,8 @@ export function CommentsBar(props: {
   );
 
   const ref = useRef<HTMLDivElement>(null);
-  const stepRef = useRef(step);
-  stepRef.current = step;
   const shown = review.comments.length > 0;
-  useEffect(() => {
-    const element = ref.current;
-    const view = element?.closest("[data-changes-view]") ?? element;
-    if (!element || !view) return;
-    const token = {};
-    keysOwner = token;
-    const claim = () => (keysOwner = token);
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (keysOwner !== token || event.defaultPrevented || event.ctrlKey || event.metaKey || isEditable(event.target)) return;
-      // A tab not drawn (behind another) keeps its bar but gives up the keys.
-      if (element.getClientRects().length === 0) return;
-      const direction = stepKey(event);
-      if (!direction) return;
-      event.preventDefault();
-      stepRef.current(direction);
-    };
-    view.addEventListener("pointerdown", claim, true);
-    view.addEventListener("focusin", claim, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      view.removeEventListener("pointerdown", claim, true);
-      view.removeEventListener("focusin", claim, true);
-      window.removeEventListener("keydown", onKey);
-      if (keysOwner === token) keysOwner = null;
-    };
-  }, [shown]);
+  useStepKeys(ref, shown, step);
 
   if (!shown) return null;
   const resolved = review.comments.length - review.open.length;
@@ -247,10 +215,10 @@ export function CommentsBar(props: {
         {outside > 0 && <span className="text-muted-foreground"> · {outside} on files no longer changed</span>}
         {resolved > 0 && <span className="text-muted-foreground"> · {resolved} resolved</span>}
       </span>
-      <StepButton label="Previous comment" keys={["P", "Alt+↑"]} disabled={stops.length === 0} onClick={() => step(-1)}>
+      <StepButton label="Previous comment" keys={STEP_KEYS.previous} disabled={stops.length === 0} onClick={() => step(-1)}>
         <ChevronUpIcon />
       </StepButton>
-      <StepButton label="Next comment" keys={["N", "Alt+↓"]} disabled={stops.length === 0} onClick={() => step(1)}>
+      <StepButton label="Next comment" keys={STEP_KEYS.next} disabled={stops.length === 0} onClick={() => step(1)}>
         <ChevronDownIcon />
       </StepButton>
       <Button
@@ -264,58 +232,6 @@ export function CommentsBar(props: {
       </Button>
     </div>
   );
-}
-
-function StepButton(props: {
-  label: string;
-  keys: string[];
-  disabled: boolean;
-  onClick: () => void;
-  children: ReactElement;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        delay={300}
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={props.label}
-            aria-keyshortcuts={props.keys.join(" ")}
-            disabled={props.disabled}
-            onClick={props.onClick}
-          />
-        }
-      >
-        {props.children}
-      </TooltipTrigger>
-      <TooltipContent>
-        {props.label}
-        {props.keys.map((key) => (
-          <Kbd key={key}>{key}</Kbd>
-        ))}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function stepKey(event: globalThis.KeyboardEvent): 1 | -1 | null {
-  if (event.altKey) {
-    if (event.key === "ArrowDown") return 1;
-    if (event.key === "ArrowUp") return -1;
-    return null;
-  }
-  if (event.shiftKey) return null;
-  const key = latinKey(event.key, event.code, false);
-  if (key === "n") return 1;
-  if (key === "p") return -1;
-  return null;
-}
-
-function isEditable(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null;
 }
 
 function CommentList(props: {
@@ -340,11 +256,25 @@ function CommentList(props: {
 }
 
 /** The card of whatever is said about lines of a diff; `flashed` as it is gone to. */
-export function NoteCard(props: { id: string; settled?: boolean; flashed?: boolean; children: ReactNode }) {
+export function NoteCard(props: {
+  id: string;
+  settled?: boolean;
+  flashed?: boolean;
+  children: ReactNode;
+  ref?: Ref<HTMLDivElement>;
+  onPointerDown?: () => void;
+  /** Of the card itself, which can have the focus then. */
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  const { onKeyDown } = props;
   return (
     <div
+      ref={props.ref}
       data-comment-id={props.id}
-      className={`flex flex-col gap-1 rounded-md border bg-card px-2.5 py-1.5 text-sm ring-primary transition-shadow duration-300 ${props.settled ? "opacity-70" : ""} ${props.flashed ? "ring-2" : "ring-0"}`}
+      tabIndex={onKeyDown && -1}
+      onPointerDown={props.onPointerDown}
+      onKeyDown={onKeyDown && ((event) => event.target === event.currentTarget && onKeyDown(event))}
+      className={`flex scroll-my-12 flex-col gap-1 rounded-md border bg-card px-2.5 py-1.5 text-sm ring-primary transition-shadow duration-300 outline-none focus-visible:border-ring ${props.settled ? "opacity-70" : ""} ${props.flashed ? "ring-2" : "ring-0"}`}
     >
       {props.children}
     </div>

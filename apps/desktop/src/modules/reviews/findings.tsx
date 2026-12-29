@@ -1,7 +1,9 @@
 // What the pre-review pointed out: the marks it is known by, and its row under the lines of the diff.
 
 import { CheckIcon, CircleHelpIcon, InfoIcon, MessageCircleQuestionIcon, OctagonAlertIcon, RotateCcwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
 
+import { latinKey } from "../../../electron/shared.mjs";
 import type { Finding, Severity, Thread } from "../../api/protocol.gen";
 import { linesLabel } from "../../state/codePlace";
 import { isLive, talkState } from "../../state/findingTalks";
@@ -10,7 +12,7 @@ import { type Standing, isOutdated } from "../../state/questionPlaces";
 import { Markdown } from "../../ui/kit";
 import { NoteCard, NoteHead } from "../changes/review";
 import { Quote } from "./QuestionCard";
-import { FindingTalk, FoldButton, StateBadge } from "./talk";
+import { FindingTalk, FoldButton, StateBadge, settle } from "./talk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -60,6 +62,9 @@ export function FindingCard(props: {
   standing: Standing;
   dismissed: boolean;
   goneTo: string | null;
+  /** The card to take the keys when it is gone to. */
+  focusing: RefObject<string | null>;
+  touched: () => void;
   opened: boolean;
   open: (opened: boolean) => void;
   ask: () => void;
@@ -67,15 +72,49 @@ export function FindingCard(props: {
   onDone: () => void;
   memory: Map<string, unknown>;
 }) {
-  const { review, finding, questions, standing, dismissed, goneTo, opened, open, ask, dismiss, onDone, memory } = props;
+  const { review, finding, questions, standing, dismissed, goneTo, focusing, touched, opened, open, ask, dismiss, onDone, memory } = props;
   const { place } = finding;
   const moved = place && standing.at !== "lines";
   const lines = place && linesLabel(place.lines);
   const state = talkState(questions);
   const title = plainTitle(finding);
   const here = goneTo === finding.id || questions.some(({ id }) => id === goneTo);
+  const card = useRef<HTMLDivElement>(null);
+  const arrived = goneTo === finding.id;
+  useEffect(() => {
+    if (!arrived) return;
+    if (focusing.current === finding.id) {
+      focusing.current = null;
+      card.current?.focus({ preventScroll: true });
+    }
+    // At the end of the diff there was no room to bring it higher before it was measured.
+    const frame = requestAnimationFrame(() => card.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [arrived, focusing, finding.id]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || dismissed) return;
+    switch (latinKey(event.key, event.code, false)) {
+      case "a":
+        ask();
+        break;
+      case "e":
+        if (state === null || state === "done" || isLive(state)) return;
+        onDone();
+        settle(questions);
+        break;
+      case "d":
+        // The card goes; the diff around it scrolls on with the keys.
+        event.currentTarget.parentElement?.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+        dismiss(true);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
   return (
-    <NoteCard id={finding.id} settled={!opened && state === "done"} flashed={here}>
+    <NoteCard ref={card} id={finding.id} settled={!opened && state === "done"} flashed={here} onPointerDown={touched} onKeyDown={onKeyDown}>
       <NoteHead>
         <FoldButton opened={opened} open={open} what="the finding" />
         <SeverityBadge severity={finding.severity} />
@@ -110,7 +149,7 @@ export function FindingCard(props: {
           </Button>
         ) : (
           <>
-            <Button variant="ghost" size="xs" title="Ask the agent about this finding" onClick={ask}>
+            <Button variant="ghost" size="xs" title="Ask the agent about this finding (A)" onClick={ask}>
               <MessageCircleQuestionIcon /> Ask
             </Button>
             <Button
@@ -118,8 +157,8 @@ export function FindingCard(props: {
               size="icon-xs"
               title={
                 isLive(state)
-                  ? "Dismiss the finding: it goes from the code once the conversation about it is over"
-                  : "Dismiss the finding: it goes from the code, and can be brought back on the Pre-review screen"
+                  ? "Dismiss the finding (D): it goes from the code once the conversation about it is over"
+                  : "Dismiss the finding (D): it goes from the code, and can be brought back on the Pre-review screen"
               }
               aria-label="Dismiss the finding"
               onClick={() => dismiss(true)}

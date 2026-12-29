@@ -1,14 +1,14 @@
 // A thread opened for a review: what its agent made of the change, if it was asked to, and the
 // change in full. The conversation itself is not shown.
 
-import { ArrowLeftIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, RefreshCwIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, RefreshCwIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
 import { moveAskDraft, useAskDraft } from "../../state/askDrafts";
 import { arrangeNotes, opensByItself, talkState, talksOf } from "../../state/findingTalks";
 import { tabsOf } from "../../state/openTabs";
-import { openFindings, prereviewStatus } from "../../state/prereview";
+import { prereviewStatus } from "../../state/prereview";
 import type { Standing } from "../../state/questionPlaces";
 import { questionsOf } from "../../state/reviewQuestions";
 import { NO_DETAIL, reviewKey, viewedCount } from "../../state/reviews";
@@ -20,6 +20,7 @@ import type { ThreadContext } from "../../ui/registry";
 import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
 import { FileHeadActions } from "../changes/FileHeadActions";
 import { ModelChip } from "../thread-controls/ModelSelect";
+import { FindingsBar } from "./FindingsBar";
 import { Branches, ChecksMark, OpenOutside } from "./parts";
 import { Prereview } from "./Prereview";
 import { QuestionCard } from "./QuestionCard";
@@ -110,7 +111,7 @@ function FilesGone({ thread, review, timeline }: { thread: Thread; review: Threa
   const talks = useMemo(() => talksOf(questions), [questions]);
   // Nothing is out of the way here: there is no code to clear.
   const rest = useMemo(
-    () => arrangeNotes({ prereview: { ...thread.prereview, dismissed: [], hidden: false, runs: 0 }, questions, peeked: null, asking: false }).flatMap((note) => (note.kind === "question" ? [note] : [])),
+    () => arrangeNotes({ prereview: { ...thread.prereview, dismissed: [], hidden: false, hidden_severities: [], runs: 0 }, questions, peeked: null, asking: false }).flatMap((note) => (note.kind === "question" ? [note] : [])),
     [thread.prereview, questions],
   );
   const kept = useKept();
@@ -247,7 +248,6 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
                 <MessageCircleQuestionIcon />
                 <span className="@max-[1099px]/review:sr-only">Ask about the whole change</span>
               </Button>
-              {openFindings(thread.prereview).length > 0 && <HideFindings thread={thread} />}
             </>
           )}
           <OpenOutside url={review.url} name={service} />
@@ -256,24 +256,6 @@ function Head({ context, review, show }: { context: ThreadContext; review: Threa
       </header>
       {moved && <NewCommits key={review.head} threadId={threadId} review={review} />}
     </>
-  );
-}
-
-/** Reading without them first is reading with one's own eyes. */
-function HideFindings({ thread }: { thread: Thread }) {
-  const hidden = thread.prereview?.hidden ?? false;
-  const label = hidden ? "Show findings" : "Hide findings";
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-pressed={hidden}
-      title={hidden ? "Show the findings in the code and the file list again" : "Hide the findings from the code and the file list, but for those you asked about"}
-      onClick={() => void store().setFindingsHidden(thread.id, !hidden)}
-    >
-      {hidden ? <EyeIcon /> : <EyeOffIcon />}
-      <span className="@max-[1199px]/review:sr-only">{label}</span>
-    </Button>
   );
 }
 
@@ -375,7 +357,7 @@ function Change(props: {
   const [current, setCurrent] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const scrolled = useRef(0);
-  const { notes, select, lead, questions, standings, go, links } = useNotes({ thread, reader, state, diff, show });
+  const { notes, select, lead, questions, standings, go, links, steps } = useNotes({ thread, reader, state, diff, show });
   // The field for the whole change opens over the diff, wherever that was scrolled to.
   const wide = useAskDraft(thread.id)?.place === null;
   useEffect(() => {
@@ -470,13 +452,13 @@ function Change(props: {
               {tree(() => setListed(false))}
             </PopoverContent>
           </Popover>
-          <span className="text-meta">
+          <span className="text-meta @max-[439px]/review:hidden">
             <DiffStat {...totals} />
           </span>
           <Button
             variant={pane === "prereview" ? "secondary" : "ghost"}
             size="sm"
-            className="ml-auto min-w-0"
+            className="ml-auto min-w-0 shrink"
             aria-pressed={pane === "prereview"}
             onClick={() => show(pane === "prereview" ? "diff" : "prereview")}
           >
@@ -498,6 +480,7 @@ function Change(props: {
               inset={12}
               handle={diff}
               onCurrent={setCurrent}
+              bar={(_, view) => <FindingsBar thread={thread} {...steps} view={view} openPrereview={() => show("prereview")} />}
               lead={
                 <div className="flex max-w-2xl flex-col gap-2 empty:hidden">
                   {files.length === 0 && <p className="hint">This change has no files.</p>}

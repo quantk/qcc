@@ -85,6 +85,13 @@ export function FoldButton({ opened, open, what }: { opened: boolean; open: (ope
   );
 }
 
+const setDone = (these: readonly Thread[], done: boolean) => {
+  for (const { id } of these) void store().setQuestionDone(id, done);
+};
+
+/** The user is done with what is answered. */
+export const settle = (questions: readonly Thread[]): void => setDone(settledQuestions(questions), true);
+
 /** What can be done with a conversation, one or several questions long. */
 export function TalkActions(props: {
   questions: readonly Thread[];
@@ -100,9 +107,6 @@ export function TalkActions(props: {
   const what = questions.length > 1 ? "the questions" : "the question";
   const remove = ofFinding ? "Delete the conversation; the finding stays" : `Delete ${what}`;
   const stoppable = questions.filter((question) => ["working", "waiting"].includes(questionState(question)));
-  const setDone = (these: readonly Thread[], done: boolean) => {
-    for (const { id } of these) void store().setQuestionDone(id, done);
-  };
   return (
     <>
       {stoppable.length > 0 && (
@@ -123,10 +127,10 @@ export function TalkActions(props: {
           <Button
             variant="ghost"
             size="xs"
-            title={ofFinding ? "You are done with this conversation: the card folds and stays under its lines" : "Fold it away: it stays under its lines"}
+            title={ofFinding ? "You are done with this conversation (E): the card folds and stays under its lines" : "Fold it away: it stays under its lines"}
             onClick={() => {
               onDone();
-              setDone(settledQuestions(questions), true);
+              settle(questions);
             }}
           >
             <CheckIcon /> Got it

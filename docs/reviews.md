@@ -202,14 +202,37 @@ With a finding you can:
 - **dismiss** it (the cross). It goes from the code and moves to the end of the page, where **Bring
   back** returns it.
 
-A file in the tree has the mark of its most serious finding; a click on the mark goes to it. **Hide
-findings** in the header clears the code and the tree of them, to read with your own eyes first; those
-you asked about stay. It is remembered for the review. Nothing of this is sent to the author.
+A file in the tree has the mark of its most serious finding; a click on the mark goes to it. Nothing of
+this is sent to the author.
 
 A finding about lines that are not there is kept, without a place in the code, and says which lines the
 agent named. One about a file the change does not edit opens that file. Both are only on the
 Pre-review page, with what you asked about them. Of a finding that is in the code, the page says that
 you asked about it and how that goes; a click leads there.
+
+### Going through the findings
+
+The bar over the diff says which finding you are at, such as "3 of 8", and its arrows go to the previous
+and the next one, in the order of the files and lines. So do the keys `P` and `N`, or `Alt+↑` and
+`Alt+↓`, unless you are typing, and the commands **Previous finding of the review** and **Next
+finding of the review** in the palette.
+
+A step opens the file, also one you marked **Viewed**, and unfolds the finding under its lines. The one
+before folds again if you did nothing with it. If you scrolled on, the next finding is the next one below
+where you are. After the last comes the first. Dismissed findings are passed by. Those that are only on
+the Pre-review page are counted apart: **+2 on Pre-review** leads there.
+
+The finding gone to has the focus: `A` asks about it, `E` is **Got it**, `D` dismisses it.
+
+### Showing only some findings
+
+**High**, **Medium** and **Low** on the same bar, each with how many there are, turn that severity on and
+off: in the code, in the steps, in the tree and on the Pre-review page, which has the same buttons and
+says how many findings are hidden. The eye beside them hides all, to read with your own eyes first, and
+brings back what was shown before.
+
+A finding you asked about stays whatever is hidden, and one you go to from **Your questions** or the
+Pre-review page is shown. The choice is remembered for the review.
 
 **Run again** replaces the result with a new one. What you dismissed stays dismissed if the agent
 finds it again: it is told what was found before, and qcc compares the lines, the kind and the words
@@ -223,7 +246,7 @@ If the agent did not answer in the form qcc reads, you see its answer as it is, 
 report again**: the agent writes the same findings down anew, without reading the change a second
 time.
 
-The result, what you dismissed and whether findings are hidden are kept with the review: they outlive a
+The result, what you dismissed and which findings are hidden are kept with the review: they outlive a
 restart and are archived with it.
 
 ### What the agent is asked

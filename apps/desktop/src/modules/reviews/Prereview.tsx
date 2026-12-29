@@ -1,12 +1,13 @@
 // What the agent made of the change before the user read it: what it does, what to look at, and
 // how far the agent looked.
 
-import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CodeIcon, InfoIcon, MessageCircleQuestionIcon, RotateCcwIcon, RotateCwIcon, ScanSearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CodeIcon, EyeOffIcon, InfoIcon, MessageCircleQuestionIcon, RotateCcwIcon, RotateCwIcon, ScanSearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Finding, PrereviewReport, Thread, ThreadReview, Touched } from "../../api/protocol.gen";
 import { linesLabel } from "../../state/codePlace";
-import { talkState } from "../../state/findingTalks";
+import { EVERYTHING } from "../../state/findingFilter";
+import { isShown, talkState } from "../../state/findingTalks";
 import {
   type PrereviewPhase,
   type PrereviewWork,
@@ -19,6 +20,8 @@ import {
   plainTitle,
   prereviewPhase,
   prereviewWork,
+  severities,
+  severityLabel,
 } from "../../state/prereview";
 import { isOutdated } from "../../state/questionPlaces";
 import { questionLabel, workLine } from "../../state/reviewQuestions";
@@ -30,6 +33,7 @@ import { plural, relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
+import { FindingFilterControl } from "./FindingsBar";
 import { SeenMark, SeverityBadge, SeverityIcon } from "./findings";
 import { Quote } from "./QuestionCard";
 import { useReadOnly } from "./readOnly";
@@ -252,6 +256,8 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
   const now = useNow(30_000);
   const readOnly = useReadOnly();
   const open = openFindings(thread.prereview);
+  // Of an archived review everything is read here alone.
+  const shown = readOnly ? open : open.filter((finding) => isShown(thread.prereview, finding, props.talks, null));
   const dismissed = dismissedFindings(thread.prereview);
   const { summary, touches = [], fine = [], unchecked = [] } = report;
   const time = relativeTime(report.at, now);
@@ -279,10 +285,16 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
         </Card>
       )}
       <section className="flex flex-col gap-2">
-        <SectionHeading hint={open.length > 0 ? `${plural(open.length, "finding")} · nothing is sent to the author` : undefined}>Look at these</SectionHeading>
+        <SectionHeading
+          hint={open.length > 0 ? `${plural(open.length, "finding")} · nothing is sent to the author` : undefined}
+          actions={!readOnly && <FindingFilterControl thread={thread} />}
+        >
+          Look at these
+        </SectionHeading>
         {open.length > 0 ? (
           <Card className="flex flex-col divide-y">
-            {open.map((finding) => (
+            {shown.length < open.length && <HiddenFindings thread={thread} hidden={open.filter((finding) => !shown.includes(finding))} />}
+            {shown.map((finding) => (
               <FindingRow key={finding.id} finding={finding} {...props} />
             ))}
           </Card>
@@ -321,6 +333,24 @@ function Report(props: { thread: Thread; report: PrereviewReport; moved: boolean
         </section>
       )}
     </>
+  );
+}
+
+function HiddenFindings({ thread, hidden }: { thread: Thread; hidden: readonly Finding[] }) {
+  const each = severities.flatMap((severity) => {
+    const count = hidden.filter((finding) => finding.severity === severity).length;
+    return count > 0 ? [`${count} ${severityLabel[severity].toLowerCase()}`] : [];
+  });
+  return (
+    <div className="flex items-center gap-2 px-4 py-2 text-compact text-muted-foreground" role="status">
+      <EyeOffIcon aria-hidden className="size-3.5 flex-none" />
+      <span className="min-w-0 flex-1">
+        {plural(hidden.length, "finding")} hidden here and in the code: {each.join(", ")}
+      </span>
+      <Button variant="outline" size="xs" className="text-foreground" onClick={() => void store().setFindingFilter(thread.id, () => EVERYTHING)}>
+        {hidden.length === 1 ? "Show it" : "Show them"}
+      </Button>
+    </div>
   );
 }
 

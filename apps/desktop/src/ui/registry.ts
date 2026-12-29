@@ -368,6 +368,8 @@ export type Command = {
    * and `Minus` name those keys, with or without Shift.
    */
   shortcut?: string;
+  /** Keys the module listens for by itself, where they mean the command: `N`, `Alt+↓`. */
+  keys?: readonly string[];
   enabled?: () => boolean;
   run: () => void;
 };

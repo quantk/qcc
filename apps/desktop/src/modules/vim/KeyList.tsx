@@ -33,7 +33,7 @@ function Section({ title, lines }: { title: string; lines: readonly Line[] }) {
 export function KeyList() {
   const bindings = useUi((snapshot) => snapshot.modeKeys);
   const commands = useUi((snapshot) => snapshot.commands);
-  const shortcuts = commands.flatMap(({ id, title, shortcut }) => (shortcut ? [{ id, title, keys: [shortcut] }] : []));
+  const shortcuts = commands.flatMap(({ id, title, shortcut, keys = [] }) => (shortcut || keys.length > 0 ? [{ id, title, keys: [...(shortcut ? [shortcut] : []), ...keys] }] : []));
   return (
     <div className="gap-x-8 sm:columns-2">
       {bindingsByContext(bindings).map((group) => (

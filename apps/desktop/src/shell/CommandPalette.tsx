@@ -27,7 +27,7 @@ export function CommandPalette({ commands, close }: { commands: readonly Command
             // The id keeps two commands with the same title apart.
             <CommandItem key={command.id} value={`${command.title} ${command.id}`} onSelect={() => run(command)}>
               <span>{command.title}</span>
-              {command.shortcut && <CommandShortcut>{command.shortcut}</CommandShortcut>}
+              {(command.shortcut ?? command.keys) && <CommandShortcut>{command.shortcut ?? command.keys?.[0]}</CommandShortcut>}
             </CommandItem>
           ))}
         </CommandList>

@@ -2,8 +2,8 @@
 //! change. Both are the plugin's to carry out; here is what is kept of them.
 //!
 //! What goes out is in the journal before the plugin is asked, each comment by itself, so
-//! one that nobody saw arrive is looked for like any other. An approval is not kept: the
-//! code host has it, and is asked.
+//! one that nobody saw arrive is looked for like any other. Of an approval
+//! only the commit is kept: whether it stands is asked of the code host.
 
 use std::time::Duration;
 
@@ -235,14 +235,25 @@ impl Core {
             .review_seen_at(&p.thread_id, &p.head)
             .and_then(|review| Ok((self.review_source(&review.plugin)?, review.id)));
         match asked {
-            Ok((plugin, id)) => decide(plugin, id, Some(p.head), responder),
+            Ok((plugin, id)) => {
+                let (thread, head, commands) = (p.thread_id, p.head.clone(), self.commands.clone());
+                decide(plugin, id, Some(p.head), responder, move || {
+                    let _ = commands.send(Command::Continue(Box::new(move |core: &mut Core| {
+                        if let Ok(engine) = core.supervisor.engine(&thread) {
+                            let approved = EventPayload::ReviewApproved { head };
+                            let events = engine.record(approved, now_ms());
+                            core.commit(events);
+                        }
+                    })));
+                });
+            }
             Err(error) => responder.reply::<Empty>(Err(error)),
         }
     }
 
     pub(super) fn review_take_back_approval(&self, p: ReviewThread, responder: Responder) {
         match self.reviewed_by(&p.thread_id) {
-            Ok((review, plugin)) => decide(plugin, review.id, None, responder),
+            Ok((review, plugin)) => decide(plugin, review.id, None, responder, || {}),
             Err(error) => responder.reply::<Empty>(Err(error)),
         }
     }
@@ -283,7 +294,13 @@ async fn approval(plugin: &PluginHandle, id: &str) -> Result<ReviewApproval, Str
 }
 
 /// Approve of `head`, or take the approval back without one, and tell how it stands then.
-fn decide(plugin: PluginHandle, id: String, head: Option<String>, responder: Responder) {
+fn decide(
+    plugin: PluginHandle,
+    id: String,
+    head: Option<String>,
+    responder: Responder,
+    done: impl FnOnce() + Send + 'static,
+) {
     tokio::spawn(async move {
         let approves = head.is_some();
         let request = match head {
@@ -306,6 +323,9 @@ fn decide(plugin: PluginHandle, id: String, head: Option<String>, responder: Res
             (ApprovalOutcome::Unsure { .. }, Some(_)) => ApprovalOutcome::Done,
             (outcome, _) => outcome,
         };
+        if outcome == ApprovalOutcome::Done {
+            done();
+        }
         responder.reply(Ok(ReviewApproveResult { outcome, approval }));
     });
 }

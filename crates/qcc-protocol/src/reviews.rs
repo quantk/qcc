@@ -472,6 +472,30 @@ pub struct ReviewSeeParams {
     pub about: ReviewCommentAbout,
 }
 
+method!(
+    /// Have an agent compare threads of the review with its code and say of each whether it
+    /// still stands (`KeptDiscussions::checks`). It closes nothing and sends nothing. Without
+    /// `about`, all open threads, after an update of the review to the newest commit; the
+    /// commits nobody looked through are searched for new problems, which become findings.
+    /// Answered as soon as it is begun: how far it is, is in `KeptDiscussions::check_runs`.
+    ReviewCheck, "review.check", ReviewCheckParams => KeptDiscussions
+);
+
+method!(
+    /// Stop such a check; what the agent said by then is kept. One that ended before it was
+    /// done is forgotten.
+    ReviewStopCheck, "review.stop_check", ReviewCheckParams => KeptDiscussions
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewCheckParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// Only this thread, at the commit the review is at, open or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<ReviewCommentAbout>,
+}
+
 /// Notification to connections that watch threads: what `review.discussions` answers for this
 /// review is something else now.
 pub const REVIEW_DISCUSSIONS_CHANGED: &str = "review.discussions_changed";

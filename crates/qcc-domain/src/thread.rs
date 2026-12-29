@@ -644,10 +644,22 @@ impl Thread {
                 self.fork_at.clone_from(fork_at);
                 self.after_rewind();
             }
-            EventPayload::ReviewAttached { review } => self.review = Some(review.clone()),
+            EventPayload::ReviewAttached { review } => {
+                let mut review = review.clone();
+                if let Some(before) = self.review.take() {
+                    let state = self.environment.as_ref().map(|environment| environment.state);
+                    review.follow(before, state == Some(EnvironmentState::Ready));
+                }
+                self.review = Some(review);
+            }
             EventPayload::QuestionChanged { question } => self.question = Some(question.clone()),
             EventPayload::ReviewCommentChanged { comment } => {
                 let known = self.review_comments.iter_mut().find(|known| known.id == comment.id);
+                let arrived = comment.posted().is_some()
+                    && known.as_ref().is_none_or(|known| known.posted().is_none());
+                if let Some(review) = self.review.as_mut().filter(|_| arrived) {
+                    review.reviewed = Some(review.head.clone());
+                }
                 match known {
                     Some(known) => known.clone_from(comment),
                     None => self.review_comments.push(ReviewComment::clone(comment)),
@@ -661,6 +673,14 @@ impl Thread {
             }
             EventPayload::PrereviewReported { report } => {
                 self.prereview.get_or_insert_default().set_report(report);
+            }
+            EventPayload::FindingsAdded { findings, .. } => {
+                self.prereview.get_or_insert_default().add(findings);
+            }
+            EventPayload::ReviewApproved { head } => {
+                if let Some(review) = &mut self.review {
+                    review.reviewed = Some(head.clone());
+                }
             }
             EventPayload::FindingDismissed { finding, dismissed } => {
                 self.prereview.get_or_insert_default().set_dismissed(finding, *dismissed);

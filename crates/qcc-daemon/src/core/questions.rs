@@ -34,7 +34,7 @@ const DELETE_LOOK: Duration = Duration::from_millis(200);
 pub(super) struct NewQuestion {
     pub question: ThreadQuestion,
     pub text: String,
-    /// What the agent is told of the change along with it.
+    /// What the agent is told of the change along with it. Empty: `text` says it all.
     pub note: String,
     /// The end of the review's own conversation, which already knows the change.
     pub fork: Option<ForkStart>,
@@ -61,13 +61,20 @@ fn told_in_review(events: &[ThreadEvent]) -> Option<String> {
 
 /// The commit a question was asked at, and the notes that went with it.
 fn asked_with(events: Vec<ThreadEvent>) -> Option<(String, Vec<String>)> {
-    let mut head = None;
+    let (mut head, mut checks) = (None, false);
     for event in events {
         match event.payload {
             EventPayload::QuestionChanged { question } => {
+                // What is to be checked is all in the message.
+                checks = question.check.is_some();
                 head.get_or_insert(question.head);
             }
-            EventPayload::InputSubmitted { notes, .. } => return Some((head?, notes)),
+            EventPayload::InputSubmitted { text, mut notes, .. } => {
+                if checks {
+                    notes.insert(0, text);
+                }
+                return Some((head?, notes));
+            }
             _ => {}
         }
     }
@@ -211,6 +218,7 @@ impl Core {
             discussion: p.discussion,
             about_comment: p.comment,
             comment: None,
+            check: None,
             head: review.head.clone(),
             done: false,
             deleted: false,

@@ -9,9 +9,9 @@ use serde_json::{Map, Value};
 /// The word after the fence of the block.
 pub(crate) const FENCE: &str = "qcc-review";
 
-const TEXT_MAX_CHARS: usize = 12_000;
+pub(super) const TEXT_MAX_CHARS: usize = 12_000;
 const TITLE_MAX_CHARS: usize = 300;
-const LIST_MAX: usize = 300;
+pub(super) const LIST_MAX: usize = 300;
 
 /// A report as the agent wrote it: where its findings are is not looked up yet.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -54,9 +54,20 @@ pub(crate) struct Unread {
 
 /// The report in `messages`, the latest first.
 pub(crate) fn read(messages: &[String]) -> Result<Written, Unread> {
+    read_block(messages, FENCE, &["summary", "unchecked"], written)
+}
+
+/// What `parse` makes of the block named `fence`. One under another name counts if it has a
+/// field of `ours`.
+pub(super) fn read_block<T>(
+    messages: &[String],
+    fence: &str,
+    ours: &[&str],
+    parse: impl Fn(&Value) -> Result<T, String>,
+) -> Result<T, Unread> {
     let mut unread = None;
     for (index, message) in messages.iter().enumerate() {
-        match in_message(message) {
+        match in_message(message, fence, ours, &parse) {
             Ok(Some(report)) => return Ok(report),
             Ok(None) => {}
             Err(problem) => {
@@ -68,10 +79,15 @@ pub(crate) fn read(messages: &[String]) -> Result<Written, Unread> {
     Err(unread.unwrap_or_else(|| Unread { problem: problem(), message: 0 }))
 }
 
-fn in_message(message: &str) -> Result<Option<Written>, String> {
+fn in_message<T>(
+    message: &str,
+    fence: &str,
+    ours: &[&str],
+    parse: impl Fn(&Value) -> Result<T, String>,
+) -> Result<Option<T>, String> {
     let mut problem = None;
-    for start in blocks(message, FENCE).into_iter().rev() {
-        match value_at(&message[start..]).and_then(|value| written(&value)) {
+    for start in blocks(message, fence).into_iter().rev() {
+        match value_at(&message[start..]).and_then(|value| parse(&value)) {
             Ok(report) => return Ok(Some(report)),
             Err(error) => {
                 problem.get_or_insert(error);
@@ -87,8 +103,8 @@ fn in_message(message: &str) -> Result<Option<Written>, String> {
     starts.extend(message.starts_with('{').then_some(0));
     let found = starts.into_iter().rev().find_map(|start| {
         let value = value_at(&message[start..]).ok()?;
-        let ours = value.get("summary").is_some() || value.get("unchecked").is_some();
-        written(&value).ok().filter(|_| ours)
+        let ours = ours.iter().any(|name| value.get(name).is_some());
+        parse(&value).ok().filter(|_| ours)
     });
     Ok(found)
 }
@@ -187,7 +203,7 @@ fn written(value: &Value) -> Result<Written, String> {
     })
 }
 
-fn field<'a>(object: &'a Map<String, Value>, names: &[&str]) -> Option<&'a Value> {
+pub(super) fn field<'a>(object: &'a Map<String, Value>, names: &[&str]) -> Option<&'a Value> {
     names.iter().find_map(|name| object.get(*name)).filter(|value| !value.is_null())
 }
 
@@ -211,16 +227,16 @@ fn plain(value: &Value) -> String {
     }
 }
 
-fn texts(value: Option<&Value>) -> Vec<String> {
+pub(super) fn texts(value: Option<&Value>) -> Vec<String> {
     let texts = list(value).into_iter().map(plain).filter(|text| !text.is_empty());
     texts.take(LIST_MAX).map(|text| clipped(text, TEXT_MAX_CHARS)).collect()
 }
 
-fn text(object: &Map<String, Value>, names: &[&str]) -> String {
+pub(super) fn text(object: &Map<String, Value>, names: &[&str]) -> String {
     field(object, names).map(plain).unwrap_or_default()
 }
 
-fn clipped(text: String, max: usize) -> String {
+pub(super) fn clipped(text: String, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text,
@@ -242,7 +258,7 @@ fn touch(value: &Value) -> Option<(String, String)> {
     (!path.is_empty() || !what.is_empty()).then(|| (path, clipped(what, TEXT_MAX_CHARS)))
 }
 
-fn finding(value: &Value) -> Option<WrittenFinding> {
+pub(super) fn finding(value: &Value) -> Option<WrittenFinding> {
     let Value::Object(object) = value else {
         let text = plain(value);
         let title = first_line(&text);
@@ -272,6 +288,32 @@ fn finding(value: &Value) -> Option<WrittenFinding> {
         }
     }
 
+    let Named { file, lines, before, said } = named(object);
+    Some(WrittenFinding {
+        title: clipped(title, TITLE_MAX_CHARS),
+        text: clipped(body, TEXT_MAX_CHARS),
+        severity: severity(&text(object, &["severity", "importance", "priority", "level"])),
+        kind: clipped(text(object, &["kind", "type", "category"]).to_lowercase(), 40),
+        seen: field(object, &["seen", "confirmed", "verified"]).is_some_and(yes),
+        file,
+        lines,
+        before,
+        said,
+        same_as: Some(text(object, &["same_as"])).filter(|id| !id.is_empty()),
+        discussion: Some(text(object, &["discussion"])).filter(|id| !id.is_empty()),
+    })
+}
+
+/// The place an entry names.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Named {
+    pub file: Option<String>,
+    pub lines: Option<(u32, u32)>,
+    pub before: bool,
+    pub said: Option<String>,
+}
+
+pub(super) fn named(object: &Map<String, Value>) -> Named {
     let named = text(object, &["file", "path"]);
     let named = named.trim_matches('`');
     let (file, in_name) = split_lines(named);
@@ -290,19 +332,12 @@ fn finding(value: &Value) -> Option<WrittenFinding> {
         None => named.to_owned(),
     };
     let side = text(object, &["side"]).to_lowercase();
-    Some(WrittenFinding {
-        title: clipped(title, TITLE_MAX_CHARS),
-        text: clipped(body, TEXT_MAX_CHARS),
-        severity: severity(&text(object, &["severity", "importance", "priority", "level"])),
-        kind: clipped(text(object, &["kind", "type", "category"]).to_lowercase(), 40),
-        seen: field(object, &["seen", "confirmed", "verified"]).is_some_and(yes),
+    Named {
         file: (!file.is_empty()).then(|| file.to_owned()),
         lines,
         before: ["old", "before", "left", "removed", "deleted", "base"].contains(&side.as_str()),
         said: (!said.is_empty()).then(|| clipped(said, TITLE_MAX_CHARS)),
-        same_as: Some(text(object, &["same_as"])).filter(|id| !id.is_empty()),
-        discussion: Some(text(object, &["discussion"])).filter(|id| !id.is_empty()),
-    })
+    }
 }
 
 fn first_line(text: &str) -> String {

@@ -562,6 +562,72 @@ export type ChangedFile = {
 	deletions?: number | null,
 };
 
+/**  Agents at work on a check, or what kept them from finishing it. */
+export type CheckRun = {
+	/**  Unique in the review. */
+	id: number,
+	/**
+	 *  Of every open thread, and of the commits nobody looked for problems in. Otherwise of
+	 *  one thread.
+	 */
+	all?: boolean,
+	/**  Milliseconds since the Unix epoch. */
+	started_at: number,
+	step: CheckStep,
+	/**  The threads it has no word on yet, by the names [`crate::KeptDiscussions`] calls them. */
+	threads?: string[],
+	/**  How many it set out to check. */
+	total?: number,
+	/**  How many there was no room for. */
+	left_out?: number,
+	/**  The agents at it: hidden threads under the review's. */
+	agents?: ThreadId[],
+	/**  The problems nobody had found before. */
+	found?: number,
+	/**  Why the new commits were not looked through, if they were not. */
+	unsearched?: string | null,
+	/**  What the agents say they did not look at. */
+	unchecked?: string[],
+	/**  What went wrong with an agent while others are still at work. */
+	problem?: string | null,
+};
+
+export type CheckStep = 
+/**  The code host is asked for newer commits, or what there is to tell is gathered. */
+{ kind: "preparing" } | 
+/**  The review is taken on to its newest commit. */
+{ kind: "updating" } | 
+/**  The agents are at work. */
+{ kind: "reading" } | 
+/**  By the user. What was known by then is kept. */
+{ kind: "stopped" } | { kind: "failed"; message: string };
+
+/**  What a hidden thread of a review checks. */
+export type CheckTask = {
+	/**  [`CheckRun::id`]. */
+	run: number,
+	/**  The threads of the review as its agent was told them, `T1` the first. */
+	threads: string[],
+	/**
+	 *  How many of them, from the first, are to be checked. The others are named only to be
+	 *  known again.
+	 */
+	asked: number,
+	/**  The agent looks for new problems too. */
+	searches?: boolean,
+	/**  Its answer could not be read, and it was asked for the same once more. */
+	again?: boolean,
+};
+
+/**  How a thread stands by the code, as an agent sees it. */
+export type CheckVerdict = 
+/**  The problem is there, or the question is not settled. */
+"relevant" | 
+/**  The code or the answers took care of it. */
+"looksFixed" | 
+/**  It is of no matter any more, or never was right. */
+"notRelevant";
+
 export type CleanedReview = {
 	thread_id: ThreadId,
 	label: string,
@@ -1307,6 +1373,10 @@ files?: RestoredFiles | null } |
 { type: "review/prereview"; run?: PrereviewRun | null } | 
 /**  The pre-review that ran came to this, in place of an earlier one's result. */
 { type: "review/prereview_report"; report: PrereviewReport } | 
+/**  A check of the review found this in the commits that came after it was looked through. */
+{ type: "review/findings_added"; findings: Finding[]; head: string } | 
+/**  The user approved of the change at this commit. */
+{ type: "review/approved"; head: string } | 
 /**  The user put a finding of the pre-review aside, or took it back. */
 { type: "review/finding_dismissed"; finding: Finding; dismissed: boolean } | 
 /**
@@ -1538,6 +1608,15 @@ export type KeptDiscussions = {
 	closed?: { [key in string]: ClosedThread },
 	/**  The threads the user looked at, by what they are about. */
 	seen?: { [key in string]: SeenThread },
+	/**
+	 *  What an agent last said of the threads it compared with the code, by what they are
+	 *  about. A thread may have gone by another name when it was checked.
+	 */
+	checks?: { [key in string]: ThreadCheck },
+	/**  The checks under way, and those that came to nothing. */
+	check_runs?: CheckRun[],
+	checked?: ReviewChecked | null,
+	searched?: SearchedCode | null,
 };
 
 /**  Where a window stands, as the agent's service says. */
@@ -2570,6 +2649,27 @@ export type ReviewBegunResult = {
 	comments: BegunComment[],
 };
 
+export type ReviewCheckParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  Only this thread, at the commit the review is at, open or closed. */
+	about?: ReviewCommentAbout | null,
+};
+
+/**  The latest check of all threads that got to its end. */
+export type ReviewChecked = {
+	head: string,
+	/**  Milliseconds since the Unix epoch. */
+	at: number,
+	/**  How many open threads it has no word on. */
+	left?: number,
+	found?: number,
+	/**  Why the new commits were not looked through for problems. */
+	unsearched?: string | null,
+	/**  What the agents say they did not look at. */
+	unchecked?: string[],
+};
+
 /**  The automatic checks of its latest commit, taken together. */
 export type ReviewChecks = "running" | "passed" | "failed" | 
 /**  Neither: cancelled, skipped or waiting for a person to start them. */
@@ -3159,6 +3259,13 @@ export type SearchMatch = {
 	 *  at character `column - 1 - text_start` of `line_text`.
 	 */
 	text_start?: number,
+};
+
+/**  The commit up to which a check looked for new problems. */
+export type SearchedCode = {
+	head: string,
+	/**  Milliseconds since the Unix epoch. */
+	at: number,
 };
 
 export type SecretAnswerParams = {
@@ -4037,6 +4144,25 @@ export type ThreadChangesResult = {
 	changes: EnvironmentChanges,
 };
 
+/**  The latest word of an agent on a thread. */
+export type ThreadCheck = {
+	/**  Absent: the agent could not tell. */
+	verdict?: CheckVerdict | null,
+	/**  Why, in Markdown. */
+	text?: string,
+	/**  The lines it went by. */
+	place?: CodePlace | null,
+	/**  The commit it looked at. */
+	head: string,
+	/**  Milliseconds since the Unix epoch. */
+	at: number,
+	/**
+	 *  When the thread last came to stand otherwise than it did: until the user looks, that
+	 *  is news. Absent: it stands as it always did.
+	 */
+	turned_at?: number | null,
+};
+
 export type ThreadCompactParams = {
 	thread_id: ThreadId,
 };
@@ -4274,6 +4400,13 @@ export type ThreadPrereview = {
 	 */
 	report?: PrereviewReport | null,
 	/**
+	 *  What was found in the commits after it, which are checked by themselves, or without
+	 *  any pre-review. The next result is of the whole change and takes the place of both.
+	 */
+	added?: Finding[],
+	/**  How many times something was added: the ids of the next are made after it. */
+	additions?: number,
+	/**
 	 *  What the user put aside, in this result or an earlier one, by [`Finding::id`]: a
 	 *  later run that finds the same leaves it aside.
 	 */
@@ -4311,6 +4444,8 @@ export type ThreadQuestion = {
 	 *  than answers the user.
 	 */
 	comment?: string | null,
+	/**  Its agent compares threads of the review with the code rather than answers the user. */
+	check?: CheckTask | null,
 	/**  The commit the agent was last told is in the directory. */
 	head: string,
 	/**  The user has what they wanted to know. */
@@ -4399,6 +4534,13 @@ export type ThreadReview = {
 	 *  directory on to `head`. Absent in a review still at its first commit.
 	 */
 	base?: string | null,
+	/**  The commit the user began to read the change at, once `head` is another. */
+	started?: string | null,
+	/**
+	 *  The commit the review was at when the user last sent a comment to the author or
+	 *  approved of the change.
+	 */
+	reviewed?: string | null,
 	/**  Files the user marked as viewed, by path, sorted. */
 	viewed?: string[],
 	/**  The change is merged or closed: the review is archived some time after. */
@@ -5181,6 +5323,8 @@ export type Methods = {
 	"review.discussions": { params: ReviewDiscussionsParams; result: KeptDiscussions },
 	"review.resolve": { params: ReviewResolveParams; result: KeptDiscussions },
 	"review.see": { params: ReviewSeeParams; result: KeptDiscussions },
+	"review.check": { params: ReviewCheckParams; result: KeptDiscussions },
+	"review.stop_check": { params: ReviewCheckParams; result: KeptDiscussions },
 	"review.write_prompt": { params: ReviewWritePromptParams; result: ThreadResult },
 	"review.end_prompt": { params: ReviewEndPromptParams; result: Empty },
 	"review.stop_clone": { params: ReviewStopCloneParams; result: ThreadResult },

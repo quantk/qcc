@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::provider::ChangeKind;
+use crate::review_check::CheckTask;
 
 /// What a plugin that lists reviews says of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -273,6 +274,13 @@ pub struct ThreadReview {
     /// directory on to `head`. Absent in a review still at its first commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// The commit the user began to read the change at, once `head` is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    /// The commit the review was at when the user last sent a comment to the author or
+    /// approved of the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<String>,
     /// Files the user marked as viewed, by path, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub viewed: Vec<String>,
@@ -308,9 +316,19 @@ impl ThreadReview {
             description: clipped(&detail.description),
             head: detail.head.clone(),
             base: None,
+            started: None,
+            reviewed: None,
             viewed: Vec::new(),
             ended: None,
         }
+    }
+
+    /// Takes over from the review as it was at another commit what the change itself does not
+    /// tell. `read`: its files were there for the user to read.
+    pub fn follow(&mut self, before: Self, read: bool) {
+        let started = before.started.or_else(|| read.then_some(before.head));
+        self.started = started.filter(|started| *started != self.head);
+        self.reviewed = before.reviewed;
     }
 
     pub fn set_viewed(&mut self, path: &str, viewed: bool) {
@@ -418,6 +436,9 @@ pub struct ThreadQuestion {
     /// than answers the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// Its agent compares threads of the review with the code rather than answers the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<CheckTask>,
     /// The commit the agent was last told is in the directory.
     pub head: String,
     /// The user has what they wanted to know.
@@ -427,6 +448,13 @@ pub struct ThreadQuestion {
     /// to be read with it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
+}
+
+impl ThreadQuestion {
+    /// It is the user's, and the answer is for them. The others work for the review.
+    pub fn is_asked(&self) -> bool {
+        self.comment.is_none() && self.check.is_none()
+    }
 }
 
 /// The finding of a pre-review a question is about, as it read then: a later result may

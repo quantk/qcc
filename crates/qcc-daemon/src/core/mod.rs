@@ -59,6 +59,7 @@ mod push;
 mod questions;
 mod remote;
 mod resume;
+mod review_checks;
 mod review_comments;
 mod review_discussions;
 mod review_submissions;
@@ -423,6 +424,7 @@ pub(crate) struct Core {
     cloning: clones::Cloning,
     /// What people say of the changes under review.
     discussions: review_discussions::Discussions,
+    checks: review_checks::Checks,
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
     watchers: Vec<Subscriber>,
@@ -627,6 +629,7 @@ impl Core {
             clones: crate::clones::Clones::open(config.review_clones()),
             cloning: clones::Cloning::default(),
             discussions: review_discussions::Discussions::default(),
+            checks: review_checks::Checks::default(),
             next_archive_run: 0,
             isolating: HashSet::new(),
             subscribers: HashMap::new(),
@@ -693,6 +696,8 @@ impl Core {
         self.end_left_prompts();
         self.settle_left_submissions();
         self.settle_left_comments();
+        self.settle_left_checks();
+        self.settle_checks();
         // Plugins following threads hear of changes from here on.
         self.report_thread_changes();
         while let Some(command) = queue.recv().await {
@@ -716,6 +721,7 @@ impl Core {
             self.drain_queues();
             self.settle_prereviews();
             self.settle_review_comments();
+            self.settle_checks();
             self.settle_waits();
             self.settle_stops();
             self.report_children();

@@ -11,18 +11,18 @@ use qcc_protocol::methods::{
     PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectDiscover, ProjectImport,
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, PushStatus, PushSubscribe, PushUnsubscribe,
-    ReviewApprovalGet, ReviewApprove, ReviewAsk, ReviewBeginComment, ReviewBegun,
+    ReviewApprovalGet, ReviewApprove, ReviewAsk, ReviewBeginComment, ReviewBegun, ReviewCheck,
     ReviewCheckComment, ReviewCleanup, ReviewClones, ReviewDeleteQuestion, ReviewDiscussionsGet,
     ReviewDraftComment, ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList,
     ReviewPrereview, ReviewPutCommentAside, ReviewResolve, ReviewRestoreComment,
     ReviewRewriteComment, ReviewSee, ReviewSendComment, ReviewSetFindingDismissed,
-    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopClone,
-    ReviewStopComment, ReviewSubmit, ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt,
-    SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet,
-    SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment,
-    ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
-    ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList,
-    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
+    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopCheck,
+    ReviewStopClone, ReviewStopComment, ReviewSubmit, ReviewTakeBackApproval, ReviewUpdate,
+    ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet,
+    SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive,
+    ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
+    ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate,
+    ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
     ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
     ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
     ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
@@ -587,6 +587,15 @@ impl Core {
                 Ok(p) => self.review_resolve(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            ReviewCheck::NAME => {
+                let result = params::<ReviewCheck>(raw).and_then(|p| self.review_check(p));
+                responder.reply(result);
+            }
+            ReviewStopCheck::NAME => {
+                let result =
+                    params::<ReviewStopCheck>(raw).and_then(|p| self.review_stop_check(&p));
+                responder.reply(result);
+            }
             ReviewSee::NAME => {
                 let result = params::<ReviewSee>(raw).and_then(|p| self.review_see(p));
                 responder.reply(result);

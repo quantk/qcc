@@ -130,7 +130,7 @@ pub const AUTOMATION_RUNS_KEPT: usize = 100;
 /// The version of what [`Thread::apply`] folds into a projection. Raise it when the
 /// fold learns something new from old events: on open, every stored projection is
 /// then folded again from the journal, so threads made before carry it too.
-const PROJECTION_VERSION: i64 = 1;
+const PROJECTION_VERSION: i64 = 2;
 
 /// The span of one bucket of [`Store::usage_history`]: an hour, so a client can
 /// group them into days of its own time zone.

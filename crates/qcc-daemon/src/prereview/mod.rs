@@ -1,6 +1,7 @@
 //! What a pre-review of a change came to: the report the agent wrote ([`report`]), put on
 //! the lines of the change ([`place`]) and matched with what earlier ones found.
 
+mod check;
 pub(crate) mod code;
 mod place;
 mod report;
@@ -12,6 +13,10 @@ use qcc_domain::{
     ChangeKind, ChangedFile, CodePlace, Finding, PrereviewReport, QuotedLine, Severity, Touched,
 };
 
+pub(crate) use check::{
+    CHECK_FENCE, KnownThread, Settled, SettledCheck, WrittenCheck, files_to_place, read_check,
+    settle_check,
+};
 pub(crate) use report::{FENCE, Written, read};
 
 use report::WrittenFinding;
@@ -26,8 +31,8 @@ pub(crate) struct Read<'a> {
     pub diff: &'a str,
     pub earlier: &'a [Finding],
     pub discussions: &'a [Discussed],
-    /// `PrereviewRun::number`.
-    pub run: u32,
+    /// What the ids of the findings nobody knew begin with.
+    pub run: String,
     pub now: u64,
 }
 
@@ -76,7 +81,11 @@ impl Changed {
 /// The files the report has findings in, by every name they may have in the change.
 pub(crate) fn files_named(written: &Written, root: &Path) -> Vec<String> {
     let named = written.findings.iter().filter(|finding| finding.lines.is_some());
-    let named = named.filter_map(|finding| place::relative(root, finding.file.as_deref()?));
+    files_of(named.filter_map(|finding| finding.file.as_deref()), root)
+}
+
+fn files_of<'a>(names: impl Iterator<Item = &'a str>, root: &Path) -> Vec<String> {
+    let named = names.filter_map(|name| place::relative(root, name));
     let mut files: Vec<String> =
         named.flat_map(|path| bare(&path).map(str::to_owned).into_iter().chain([path])).collect();
     files.sort();
@@ -116,33 +125,10 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
     let mut next = 0;
     let mut findings = Vec::new();
     for finding in written.findings {
-        let known = finding.file.as_deref().and_then(|name| known_path(name, root, changed));
-        let outside = known.as_ref().is_some_and(|known| !changed.contains(&known.path));
-        let place =
-            known.as_ref().zip(finding.lines).and_then(|(Known { path, before }, lines)| {
-                let file = changed.files.get(path);
-                // The diff has no lines of a file the change leaves alone or only moves.
-                let place = if file.is_none_or(ChangedFile::only_moved) {
-                    place::place(path, &place::lines_of_file(root, path)?, lines, false)
-                } else {
-                    in_diff(path, files.get(path)?, lines, finding.before || *before)
-                };
-                Some(CodePlace { old_path: file.and_then(|file| file.old_path.clone()), ..place? })
-            });
+        let mut settled = placed(&finding, read, &files);
         let discussed = finding.discussion.as_deref();
-        let discussed = discussed.and_then(|id| discussed_as(id, place.as_ref(), read.discussions));
-        let mut settled = Finding {
-            id: String::new(),
-            discussion: None,
-            outside: outside && place.is_some(),
-            said: if place.is_none() { finding.said.clone() } else { None },
-            place,
-            title: finding.title.clone(),
-            text: finding.text.clone(),
-            severity: finding.severity,
-            kind: finding.kind.clone(),
-            seen: finding.seen,
-        };
+        let discussed =
+            discussed.and_then(|id| discussed_as(id, settled.place.as_ref(), read.discussions));
         let of_discussion = discussed.and_then(|discussed| discussed.finding.as_ref());
         let of_discussion = of_discussion
             .filter(|id| !taken.contains(*id) && read.earlier.iter().any(|known| known.id == **id));
@@ -187,6 +173,49 @@ pub(crate) fn settle(written: Written, read: &Read<'_>) -> PrereviewReport {
         fine: written.fine,
         unchecked: written.unchecked,
     }
+}
+
+/// The finding as it is shown, but for its id and its discussion.
+fn placed(
+    finding: &WrittenFinding,
+    read: &Read<'_>,
+    files: &HashMap<String, Vec<QuotedLine>>,
+) -> Finding {
+    let Read { root, changed, .. } = read;
+    let known = finding.file.as_deref().and_then(|name| known_path(name, root, changed));
+    let outside = known.as_ref().is_some_and(|known| !changed.contains(&known.path));
+    let place = known.zip(finding.lines);
+    let place =
+        place.and_then(|(known, lines)| place_of(&known, lines, finding.before, read, files));
+    Finding {
+        id: String::new(),
+        discussion: None,
+        outside: outside && place.is_some(),
+        said: if place.is_none() { finding.said.clone() } else { None },
+        place,
+        title: finding.title.clone(),
+        text: finding.text.clone(),
+        severity: finding.severity,
+        kind: finding.kind.clone(),
+        seen: finding.seen,
+    }
+}
+
+fn place_of(
+    Known { path, before }: &Known,
+    lines: (u32, u32),
+    named_before: bool,
+    Read { root, changed, .. }: &Read<'_>,
+    files: &HashMap<String, Vec<QuotedLine>>,
+) -> Option<CodePlace> {
+    let file = changed.files.get(path);
+    // The diff has no lines of a file the change leaves alone or only moves.
+    let place = if file.is_none_or(ChangedFile::only_moved) {
+        place::place(path, &place::lines_of_file(root, path)?, lines, false)
+    } else {
+        in_diff(path, files.get(path)?, lines, named_before || *before)
+    };
+    Some(CodePlace { old_path: file.and_then(|file| file.old_path.clone()), ..place? })
 }
 
 /// A file the change adds or deletes has only one side, whichever was named.
@@ -328,7 +357,7 @@ diff --git a/src/a.rs b/src/a.rs
                     diff: DIFF,
                     earlier,
                     discussions: &self.discussions,
-                    run,
+                    run: run.to_string(),
                     now: 7,
                 },
             )

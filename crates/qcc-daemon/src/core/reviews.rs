@@ -64,7 +64,7 @@ async fn listed(
     }
 }
 
-async fn detail(plugin: &PluginHandle, id: String) -> Result<ReviewDetail, RpcError> {
+pub(super) async fn detail(plugin: &PluginHandle, id: String) -> Result<ReviewDetail, RpcError> {
     match ask(plugin, ReviewRequest::Get { id }, ONE_TIMEOUT).await.map_err(failed)? {
         Outcome::ReviewDetail(detail) => Ok(*detail),
         other => Err(failed(wrong_answer(plugin, &other))),
@@ -426,8 +426,13 @@ impl Core {
         }
         let working = self.sharing(id, &thread.cwd).into_iter().find(|other| self.working(other));
         let asked = working.and_then(|other| self.supervisor.thread(&other));
+        let checks = asked.and_then(|thread| thread.question.as_ref()?.check.as_ref()).is_some();
         match asked.map(|thread| (thread, thread.question.is_some())) {
             None => Ok((thread, review)),
+            Some(_) if checks => busy(format!(
+                "an agent compares threads of {label} with the code; update once it is done, or \
+                 stop it"
+            )),
             Some((asked, true)) if !asked.pending_interactions.is_empty() => busy(format!(
                 "a question about {label} waits for your answer; answer or stop it, then update"
             )),
@@ -468,7 +473,12 @@ impl Core {
         });
     }
 
-    fn update_review(&mut self, id: ThreadId, detail: ReviewDetail, responder: Responder) {
+    pub(super) fn update_review(
+        &mut self,
+        id: ThreadId,
+        detail: ReviewDetail,
+        responder: Responder,
+    ) {
         // Looked at again: the server took its time to tell of the change.
         let paths = match self.review_to_update(&id) {
             Ok((_, now))

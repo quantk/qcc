@@ -199,7 +199,7 @@ impl Since {
 /// Whichever of the two jobs tells the scope, with [`Since`] around it where it takes one.
 pub fn scoped(record: Record, scope: &ChangeScope, wanted: Wanted) -> Result<Job, String> {
     if let ChangeScope::Since(commit) = scope {
-        return Ok(Job::Since(Since::new(record, commit, wanted)?));
+        return Ok(Job::Since(Box::new(Since::new(record, commit, wanted)?)));
     }
     Ok(match wanted {
         Wanted::Changes(changes) => Job::Changes(changes),

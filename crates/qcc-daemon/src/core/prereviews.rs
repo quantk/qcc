@@ -58,9 +58,9 @@ fn said(events: Vec<ThreadEvent>) -> Option<Vec<String>> {
 }
 
 /// What was found before: in the latest result, or decided on by the user since.
-fn earlier(thread: &Thread) -> Vec<Finding> {
+pub(super) fn earlier(thread: &Thread) -> Vec<Finding> {
     let Some(prereview) = &thread.prereview else { return Vec::new() };
-    let shown = prereview.report.iter().flat_map(|report| &report.findings);
+    let shown = prereview.findings();
     let commented = thread.review_comments.iter().filter_map(ReviewComment::finding);
     let mut earlier: Vec<Finding> = Vec::new();
     for finding in shown.chain(&prereview.dismissed).chain(commented) {
@@ -73,7 +73,7 @@ fn earlier(thread: &Thread) -> Vec<Finding> {
 
 impl Core {
     /// The discussions a finding may turn out to be about.
-    fn discussed(&self, id: &ThreadId) -> Vec<Discussed> {
+    pub(super) fn discussed(&self, id: &ThreadId) -> Vec<Discussed> {
         let comments = self.supervisor.thread(id).map(|thread| &thread.review_comments);
         let finding_of = |discussion: &str| {
             let mut comments = comments.into_iter().flatten();
@@ -238,6 +238,15 @@ impl Core {
         id: &ThreadId,
         whole: Vec<String>,
     ) -> impl Future<Output = Result<(EnvironmentChanges, String), RpcError>> + Send + use<> {
+        self.changes_of(id, ChangeScope::All, whole)
+    }
+
+    pub(super) fn changes_of(
+        &self,
+        id: &ThreadId,
+        scope: ChangeScope,
+        whole: Vec<String>,
+    ) -> impl Future<Output = Result<(EnvironmentChanges, String), RpcError>> + Send + use<> {
         let found = self.ready_environment(id).and_then(|found| {
             found.ok_or_else(|| environment_error("the files of the review are not here"))
         });
@@ -253,7 +262,7 @@ impl Core {
                 }
             };
             let wrong = |other| environment_error(format!("the environment answered {other:?}"));
-            let (scope, inspect) = (ChangeScope::All, false);
+            let inspect = false;
             let changes = EnvironmentRequest::Changes {
                 thread: thread.clone(),
                 cwd: cwd.clone(),
@@ -406,7 +415,7 @@ impl Core {
                     diff,
                     earlier,
                     discussions: &discussions,
-                    run,
+                    run: run.to_string(),
                     now,
                 };
                 prereview::settle(written, &read)

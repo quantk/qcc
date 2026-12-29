@@ -19,6 +19,13 @@ pub struct ThreadPrereview {
     /// comes to nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<PrereviewReport>,
+    /// What was found in the commits after it, which are checked by themselves, or without
+    /// any pre-review. The next result is of the whole change and takes the place of both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<Finding>,
+    /// How many times something was added: the ids of the next are made after it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub additions: u32,
     /// What the user put aside, in this result or an earlier one, by [`Finding::id`]: a
     /// later run that finds the same leaves it aside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -32,6 +39,10 @@ pub struct ThreadPrereview {
     pub hidden_severities: Vec<Severity>,
 }
 
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 impl ThreadPrereview {
     pub fn set_run(&mut self, run: Option<&PrereviewRun>) {
         self.runs = self.runs.max(run.map_or(0, |run| run.number));
@@ -40,9 +51,23 @@ impl ThreadPrereview {
 
     pub fn set_report(&mut self, report: &PrereviewReport) {
         self.report = Some(report.clone());
+        self.added.clear();
         if let Some(run) = &mut self.run {
             run.state = PrereviewState::Reported;
         }
+    }
+
+    pub fn add(&mut self, findings: &[Finding]) {
+        self.additions += 1;
+        for finding in findings {
+            self.added.retain(|known| known.id != finding.id);
+            self.added.push(finding.clone());
+        }
+    }
+
+    /// What the change is found to have as it is now, skipped or not.
+    pub fn findings(&self) -> impl Iterator<Item = &Finding> {
+        self.report.iter().flat_map(|report| &report.findings).chain(&self.added)
     }
 
     pub fn set_dismissed(&mut self, finding: &Finding, dismissed: bool) {
@@ -54,8 +79,7 @@ impl ThreadPrereview {
 
     /// The finding `id`, of the result there is or put aside before it.
     pub fn finding(&self, id: &str) -> Option<&Finding> {
-        let shown = self.report.iter().flat_map(|report| &report.findings);
-        shown.chain(&self.dismissed).find(|finding| finding.id == id)
+        self.findings().chain(&self.dismissed).find(|finding| finding.id == id)
     }
 
     pub fn is_dismissed(&self, id: &str) -> bool {
@@ -233,6 +257,21 @@ mod tests {
         assert!(prereview.finding("1-1").is_some());
         prereview.set_dismissed(&finding("1-1"), false);
         assert!(prereview.finding("1-1").is_none());
+    }
+
+    #[test]
+    fn what_was_added_goes_with_the_next_result() {
+        let mut prereview = ThreadPrereview::default();
+        prereview.set_report(&report(vec![finding("1-1")]));
+        prereview.add(&[finding("c1-1")]);
+        prereview.add(&[finding("c2-1")]);
+        let ids = |prereview: &ThreadPrereview| -> Vec<String> {
+            prereview.findings().map(|finding| finding.id.clone()).collect()
+        };
+        assert_eq!(ids(&prereview), ["1-1", "c1-1", "c2-1"]);
+        assert!(prereview.finding("c1-1").is_some());
+        prereview.set_report(&report(vec![finding("c1-1")]));
+        assert_eq!((ids(&prereview), prereview.additions), (vec!["c1-1".to_owned()], 2));
     }
 
     #[test]

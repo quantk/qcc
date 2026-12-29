@@ -25,6 +25,7 @@ use super::review_comments::invalid;
 use super::reviews::{ONE_TIMEOUT, ask, wrong_answer};
 use super::{Command, Core, Responder, notify, now_ms, thread_not_found};
 use crate::prereview::code;
+use crate::review_threads::{discussion_key, finding_key};
 
 #[derive(Default)]
 pub(super) struct Discussions {
@@ -76,14 +77,6 @@ struct Seen {
     standing: HashSet<String>,
 }
 
-fn finding_key(id: &str) -> String {
-    format!("finding:{id}")
-}
-
-fn discussion_key(id: &str) -> String {
-    format!("discussion:{id}")
-}
-
 /// The place `code` was taken from is the one the code host names now.
 fn quotes(code: &CodePlace, place: &DiscussionPlace) -> bool {
     let Some((first, last)) = &place.lines else { return true };
@@ -122,10 +115,9 @@ fn merged(before: &KeptDiscussions, read: ReviewDiscussions, now: u64) -> KeptDi
         head: read.head,
         cut: read.cut,
         comments_blocked: read.comments_blocked,
-        discussed: before.discussed.clone(),
         discussions,
-        closed: before.closed.clone(),
         seen,
+        ..before.clone()
     }
 }
 
@@ -171,7 +163,11 @@ impl Core {
         }
     }
 
-    fn change_discussions(&mut self, id: &ThreadId, change: impl FnOnce(&mut KeptDiscussions)) {
+    pub(super) fn change_discussions(
+        &mut self,
+        id: &ThreadId,
+        change: impl FnOnce(&mut KeptDiscussions),
+    ) {
         let mut kept = self.discussions_of(id);
         change(&mut kept);
         self.keep_discussions(id, kept);
@@ -503,7 +499,7 @@ impl Core {
                 Some(comment) => format!("comment:{comment}"),
                 None => format!("question:{}", asked.id),
             };
-            (question.done && question.comment.is_none()).then(|| Closed {
+            (question.done && question.is_asked()).then(|| Closed {
                 key,
                 at: None,
                 place: question.place.clone(),

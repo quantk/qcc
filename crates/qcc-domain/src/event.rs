@@ -409,6 +409,14 @@ pub enum EventPayload {
     #[serde(rename = "review/prereview_report")]
     PrereviewReported { report: PrereviewReport },
 
+    /// A check of the review found this in the commits that came after it was looked through.
+    #[serde(rename = "review/findings_added")]
+    FindingsAdded { findings: Vec<Finding>, head: String },
+
+    /// The user approved of the change at this commit.
+    #[serde(rename = "review/approved")]
+    ReviewApproved { head: String },
+
     /// The user put a finding of the pre-review aside, or took it back.
     #[serde(rename = "review/finding_dismissed")]
     FindingDismissed { finding: Finding, dismissed: bool },

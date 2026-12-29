@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::review::CodePlace;
+use crate::review_check::{CheckRun, ReviewChecked, SearchedCode, ThreadCheck};
 use crate::review_comment::DiffLine;
 
 /// All that was said, as the plugin read it.
@@ -106,6 +107,17 @@ pub struct KeptDiscussions {
     /// The threads the user looked at, by what they are about.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub seen: BTreeMap<String, SeenThread>,
+    /// What an agent last said of the threads it compared with the code, by what they are
+    /// about. A thread may have gone by another name when it was checked.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub checks: BTreeMap<String, ThreadCheck>,
+    /// The checks under way, and those that came to nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub check_runs: Vec<CheckRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<ReviewChecked>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub searched: Option<SearchedCode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

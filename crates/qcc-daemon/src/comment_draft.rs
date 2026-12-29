@@ -121,6 +121,7 @@ mod tests {
                 file("both.rs", Some("was.rs"), Some(2)),
             ],
             revisions: Vec::new(),
+            mixed: Vec::new(),
         };
         let at = |path: &str, outside| {
             let place = CodePlace {

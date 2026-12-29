@@ -253,6 +253,8 @@ impl Timeline {
             | EventPayload::ReviewSubmissionChanged { .. }
             | EventPayload::PrereviewChanged { .. }
             | EventPayload::PrereviewReported { .. }
+            | EventPayload::FindingsAdded { .. }
+            | EventPayload::ReviewApproved { .. }
             | EventPayload::FindingDismissed { .. }
             | EventPayload::FindingsHidden { .. }
             | EventPayload::ContextCompacted { .. }

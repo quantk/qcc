@@ -315,7 +315,7 @@ pub enum Job {
     Remove(Remove),
     Changes(Changes),
     Diff(Diff),
-    Since(Since),
+    Since(Box<Since>),
     Deliver(Deliver),
     Inspect(Inspect),
     Checkpoint(Checkpoint),

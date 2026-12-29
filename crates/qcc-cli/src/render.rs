@@ -815,6 +815,13 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             1 => "(the pre-review found 1 thing to look at)".to_owned(),
             count => format!("(the pre-review found {count} things to look at)"),
         },
+        EventPayload::FindingsAdded { findings, .. } => match findings.len() {
+            1 => "(a check of the new commits found 1 thing to look at)".to_owned(),
+            count => format!("(a check of the new commits found {count} things to look at)"),
+        },
+        EventPayload::ReviewApproved { head } => {
+            format!("(approved at commit {})", short_commit(head))
+        }
         EventPayload::EnvironmentCloning => "(cloning the repository)".to_owned(),
         EventPayload::ReviewEnded { ended } => match ended.as_ref().map(|ended| ended.state) {
             Some(ReviewState::Merged) => "(the change is merged)".to_owned(),

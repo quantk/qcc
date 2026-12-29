@@ -13,7 +13,7 @@ use qcc_domain::{
     AskedFinding, CodePlace, CommentOutcome, CommentProblem, CommentProblemKind, CommentState,
     CommentSubject, CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, Finding,
     ItemShape, PostedComment, ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId,
-    ThreadQuestion, ThreadReview, ThreadState, TurnStatus, UserInput,
+    ThreadPrereview, ThreadQuestion, ThreadReview, ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -265,7 +265,7 @@ impl Core {
         };
         let question = self.question(&asked)?;
         let parent = self.supervisor.thread(&asked).and_then(|thread| thread.parent.as_ref());
-        if parent != Some(id) || question.comment.is_some() {
+        if parent != Some(id) || !question.is_asked() {
             return Err(invalid(format!("thread {asked} is not a question of the review {id}")));
         }
         // The answer belongs to the finding, and so does what is said of it, unless a later
@@ -539,6 +539,7 @@ impl Core {
             discussion: answers_in.map(str::to_owned),
             about_comment: None,
             comment: Some(comment.id.clone()),
+            check: None,
             head: review.head.clone(),
             done: false,
             deleted: false,
@@ -555,10 +556,10 @@ impl Core {
             thread.question.as_ref().is_some_and(|question| {
                 if let Some(discussion) = comment.answers_in() {
                     let of = || self.discussion_of_question(review, &thread.id, question);
-                    return question.comment.is_none() && of().as_deref() == Some(discussion);
+                    return question.is_asked() && of().as_deref() == Some(discussion);
                 }
                 let of_finding = question.finding.as_ref();
-                question.comment.is_none()
+                question.is_asked()
                     && (comment.is_about_question(&thread.id)
                         || question.about_comment.as_ref() == Some(&comment.id)
                         || of_finding.is_some_and(|asked| comment.is_about_finding(&asked.id)))
@@ -566,6 +567,11 @@ impl Core {
         };
         let mut asked: Vec<&Thread> = self.questions_of(&review.id).filter(is_about).collect();
         asked.sort_by_key(|thread| thread.created_at);
+        self.talk_of(&asked)
+    }
+
+    /// What the user asked in these threads and was told, the oldest first.
+    pub(super) fn talk_of(&self, asked: &[&Thread]) -> Vec<Said> {
         let mut said = Vec::new();
         for thread in asked {
             match self.store.events(&thread.id, 0) {
@@ -586,8 +592,7 @@ impl Core {
         });
         let mut commented = sent.filter_map(ReviewComment::finding);
         let prereview = review.prereview.as_ref();
-        let shown = prereview.and_then(|prereview| prereview.report.as_ref());
-        let shown = shown.into_iter().flat_map(|report| &report.findings);
+        let shown = prereview.into_iter().flat_map(ThreadPrereview::findings);
         let mut known = shown.chain(prereview.into_iter().flat_map(|p| &p.dismissed));
         commented
             .next()

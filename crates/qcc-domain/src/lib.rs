@@ -27,6 +27,7 @@ pub mod project;
 pub mod provider;
 pub mod remote;
 pub mod review;
+pub mod review_check;
 pub mod review_comment;
 pub mod review_discussion;
 pub mod review_submission;
@@ -80,6 +81,9 @@ pub use review::{
     ReviewChecks, ReviewDetail, ReviewEnded, ReviewFile, ReviewList, ReviewProblem,
     ReviewProblemKind, ReviewScope, ReviewServer, ReviewSourceInfo, ReviewStanding, ReviewState,
     ReviewSummary, ReviewVerdict, ThreadQuestion, ThreadReview,
+};
+pub use review_check::{
+    CheckRun, CheckStep, CheckTask, CheckVerdict, ReviewChecked, SearchedCode, ThreadCheck,
 };
 pub use review_comment::{
     CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,

@@ -69,7 +69,8 @@ impl Core {
             SpawnOrigin::Question(asked) => {
                 let NewQuestion { question: about, text, note, fork: from } = *asked;
                 p.prompt = Some(text);
-                (question, notes, fork) = (Some(about), vec![note], from);
+                (question, fork) = (Some(about), from);
+                notes.extend(Some(note).filter(|note| !note.is_empty()));
             }
         }
         if checkpoint.is_some() && p.environment.is_none() {

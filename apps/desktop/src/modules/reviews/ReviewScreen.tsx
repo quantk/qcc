@@ -1,7 +1,7 @@
 // A thread opened for a review: what its agent made of the change, if it was asked to, and the
 // change in full. The conversation itself is not shown.
 
-import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, LoaderCircleIcon, MessageCircleQuestionIcon, SquareStackIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, FolderXIcon, InfoIcon, ListTreeIcon, MessageCircleQuestionIcon, SquareStackIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import type { ChangedFile, Thread, ThreadId, ThreadReview } from "../../api/protocol.gen";
@@ -16,7 +16,7 @@ import { newLine, reviewedAt } from "../../state/sinceReview";
 import { REVIEWS_VIEW } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
-import { DiffStat, EmptyState, PanelToggle, StopButton, useChanges, useChangesSince } from "../../ui/kit";
+import { DiffStat, EmptyState, PanelToggle, Spinner, StopButton, useChanges, useChangesSince } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { sentence } from "../../util/format";
 import { ChangesDiff, type DiffHandle } from "../changes/ChangesDiff";
@@ -85,7 +85,7 @@ export function ReviewScreen(context: ThreadContext) {
       ) : (
         <Middle>
           <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
-            <LoaderCircleIcon aria-hidden className="size-4 animate-spin" /> Getting the commits of {review.label}…
+            <Spinner className="size-4" /> Getting the commits of {review.label}…
           </p>
           {waits && <p className="pt-1 text-center text-compact text-muted-foreground">The pre-review starts once they are there.</p>}
         </Middle>
@@ -117,7 +117,7 @@ function Cloning({ thread, review, waits }: { thread: Thread; review: ThreadRevi
     <Middle>
       <div className="flex flex-col items-center gap-3">
         <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
-          <LoaderCircleIcon aria-hidden className="size-4 flex-none animate-spin" />
+          <Spinner className="size-4" />
           <span className="min-w-0 wrap-anywhere">Cloning {review.repository}…</span>
           <StopButton labelled what="cloning" onStop={() => void store().stopClone(thread.id)} />
         </p>
@@ -270,7 +270,7 @@ function SendButton({ thread, send }: { thread: Thread; send: () => void }) {
     <Button size="sm" onClick={send} aria-label={sending ? "Sending the comments" : `Send comments: ${count}`}>
       {sending ? (
         <>
-          <LoaderCircleIcon className="animate-spin" /> Sending…
+          <Spinner /> Sending…
         </>
       ) : (
         <span>

@@ -13,7 +13,7 @@ import type { ReviewThread } from "../../state/reviewThreads";
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { emptyTimeline } from "../../state/timeline";
-import { InteractionPrompt, Markdown } from "../../ui/kit";
+import { InteractionPrompt, Markdown, Spinner } from "../../ui/kit";
 import { ResumeBar } from "../resume/ResumeViews";
 import { useAskMode } from "./AskField";
 import { NotSent, Trouble, type Typed, leaves, saveText, useFocus, useWriter } from "./CommentDraft";
@@ -44,7 +44,7 @@ export function Sparkles(props: { typed: boolean; busy?: boolean; blocked?: stri
   if (busy) {
     return (
       <span className="absolute top-1 right-1 flex size-6 items-center justify-center">
-        <span aria-hidden className="spinner" />
+        <Spinner className="size-3 text-primary" />
       </span>
     );
   }

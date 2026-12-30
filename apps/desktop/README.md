@@ -163,12 +163,15 @@ Tailwind's sizes are in `rem` and would not follow a font size set on an element
 follow the timeline uses the same form; arbitrary `[13px]` values do not scale.
 `.timeline-text-input` scales only the text of the composer, not its frame.
 
-An endless animation — `animate-pulse`, `animate-spin`, `shimmer`, a `@keyframes` of one's own
-with `infinite` — moves ten times a second, not on every frame of the screen, and all of them
+An endless animation — `animate-pulse`, `shimmer`, a `@keyframes` of one's own with
+`infinite` — moves ten times a second, not on every frame of the screen, and all of them
 move together: `ui/animationClock.ts` holds each to one clock as it starts, so a window with
 several agents at work draws about ten frames a second. A new one needs nothing for this, and its
 CSS keeps its duration and curve. What plays a few times and is over stays smooth; so does what
-JavaScript draws frame by frame, like the wave of a voice recording.
+JavaScript draws frame by frame, like the wave of a voice recording, and `animate-spin`, which is
+only for the arrow of a refresh button. Whatever may go on for long is shown by `Spinner` of
+`ui/kit`: its light goes from ray to ray, so steps are how it is meant to look. A ring that turns
+ten times a second jerks.
 
 ### Design tokens and primitives
 

@@ -1,7 +1,7 @@
 // Writes the prompt of the pre-review with the user: a question at a time, then an agent
 // makes the prompt of the answers. The settings get it only by the button for that.
 
-import { ArrowLeftIcon, ArrowRightIcon, ColumnsIcon, LoaderCircleIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ColumnsIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Question, Settings } from "../../api/protocol.gen";
@@ -21,7 +21,7 @@ import { type Draft, choose, emptyDraft, keyAction, rowCount, write } from "../.
 import { reviewPrompt } from "../../state/reviewMode";
 import { findProvider } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { InteractionPrompt, StopButton } from "../../ui/kit";
+import { InteractionPrompt, Spinner, StopButton } from "../../ui/kit";
 import { QuestionStep } from "../../ui/kit/QuestionsPrompt";
 import { useReviewer } from "./reader";
 import { Button } from "@/components/ui/button";
@@ -379,7 +379,7 @@ function StepBody(props: {
       </Field>
       {loading && (
         <p className="flex items-center gap-2 text-compact text-muted-foreground" role="status">
-          <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" /> Asking the agent for its skills…
+          <Spinner className="size-3.5" /> Asking the agent for its skills…
         </p>
       )}
       {step.options.length > 0 && (
@@ -410,7 +410,7 @@ function Work(props: { state: WriterState; writer: PromptWriter; words: string |
     case "working":
       return (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <LoaderCircleIcon aria-hidden className="size-4 flex-none animate-spin" />
+          <Spinner className="size-4" />
           <span className="min-w-0 flex-1 wrap-anywhere">{words ?? "The agent"} is writing…</span>
           <StopButton labelled what="writing" onStop={stop} />
         </p>

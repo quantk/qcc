@@ -12,7 +12,7 @@ import { type Exchange, type QuestionState, exchangesOf, questionLabel, question
 import { failureText, threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { emptyTimeline } from "../../state/timeline";
-import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
+import { InteractionPrompt, Markdown, Spinner, StopButton } from "../../ui/kit";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
 import { AskTerms, Presets, useAskMode } from "./AskField";
@@ -30,7 +30,7 @@ export function StateBadge({ state, short = false }: { state: QuestionState | nu
     case "working":
       return (
         <Badge variant="outline">
-          <span aria-hidden className="spinner" /> <span className={word}>Working</span>
+          <Spinner className="size-3 text-primary" /> <span className={word}>Working</span>
         </Badge>
       );
     case "failed":
@@ -200,7 +200,7 @@ function ExchangeView(props: {
           ))}
           {working && !answer && (
             <p className="flex min-w-0 items-center gap-2 text-compact text-muted-foreground" role="status">
-              <span aria-hidden className="spinner" />
+              <Spinner className="size-3 text-primary" />
               <span className="min-w-0 truncate">{workLine(steps, question.cwd) || (question.status === "active" ? "Thinking…" : "Starting…")}</span>
             </p>
           )}

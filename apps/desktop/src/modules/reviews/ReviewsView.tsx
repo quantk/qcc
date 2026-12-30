@@ -1,4 +1,4 @@
-import { ArrowRightIcon, GitPullRequestArrowIcon, KeyRoundIcon, ListFilterIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowRightIcon, GitPullRequestArrowIcon, KeyRoundIcon, ListFilterIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import type { ReviewRef } from "../../api/protocol.gen";
@@ -24,7 +24,7 @@ import {
 } from "../../state/reviews";
 import { threadsIn } from "../../state/startedReviews";
 import { store, useApp } from "../../state/store";
-import { Card, DiffStat, EmptyLine, EmptyState, ScreenHeader, SectionHeading } from "../../ui/kit";
+import { Card, DiffStat, EmptyLine, EmptyState, ScreenHeader, SectionHeading, Spinner } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
 import { errorMessage, relativeTime } from "../../util/format";
 import { readJson, saveJson } from "../../util/storage";
@@ -160,7 +160,7 @@ export function ReviewsView() {
               <div className="flex min-w-72 flex-1 items-center gap-2">
                 <InputGroup className="min-w-0 flex-1">
                   <InputGroupAddon>
-                    {found.state === "looking" ? <LoaderCircleIcon className="animate-spin" /> : <SearchIcon />}
+                    {found.state === "looking" ? <Spinner /> : <SearchIcon />}
                   </InputGroupAddon>
                   <InputGroupInput
                     value={query}
@@ -328,7 +328,7 @@ function List(props: {
     }
     return (
       <EmptyLine className="flex items-center gap-2">
-        <LoaderCircleIcon aria-hidden className="size-4 animate-spin" /> Asking for the reviews…
+        <Spinner className="size-4" /> Asking for the reviews…
       </EmptyLine>
     );
   }

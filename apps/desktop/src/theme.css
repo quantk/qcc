@@ -60,6 +60,14 @@
   --text-code: 0.78rem;
   /* Counters and times, and the names under the phone's tabs, which 12px would cut off. */
   --text-count: 0.6875rem;
+
+  /* `Spinner`: a step for each of its eight rays. */
+  --animate-rays: rays 0.8s steps(8) infinite;
+  @keyframes rays {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 }
 
 @theme inline {

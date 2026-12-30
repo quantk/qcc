@@ -6,6 +6,7 @@ export { FILE_TAB, FileBase, FileLink, OpenFileButton, ThreadFiles, openFile, us
 export { StopButton } from "./StopButton";
 export { CommandTrace, DataTrace, ItemTrace, ReasoningTrace, type StopState, ToolTrace } from "./AgentTrace";
 export { StatusBadge, StatusDot, StatusMark } from "./StatusMark";
+export { Spinner } from "./Spinner";
 export { Duration } from "./Duration";
 export { Choice, type ChoiceOption } from "./Choice";
 export { InteractionOutcome, InteractionPrompt } from "./InteractionPrompt";

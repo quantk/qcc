@@ -1,12 +1,13 @@
 // Shown only once an archive has taken longer than `PROGRESS_DELAY_MS`, so a quick one
 // does not flash anything.
 
-import { CircleCheckIcon, CircleDashedIcon, CircleMinusIcon, CircleXIcon, LoaderCircleIcon } from "lucide-react";
+import { CircleCheckIcon, CircleDashedIcon, CircleMinusIcon, CircleXIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { ArchiveProgress, ArchiveStep } from "../../api/protocol.gen";
 import { archiveSummary, isFinal, PROGRESS_DELAY_MS, stepLabel, treeOrder } from "../../state/archive";
 import { useApp } from "../../state/store";
+import { Spinner } from "../../ui/kit";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 
 /** False again as soon as `active` is. */
@@ -35,7 +36,7 @@ function StepIcon({ step }: { step: ArchiveStep }) {
     case "kept":
       return <CircleMinusIcon className={`${className} text-muted-foreground`} aria-label="kept" />;
     default:
-      return <LoaderCircleIcon className={`${className} animate-spin text-muted-foreground`} aria-label="in progress" />;
+      return <Spinner className={`${className} text-muted-foreground`} aria-label="in progress" />;
   }
 }
 

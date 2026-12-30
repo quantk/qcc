@@ -1,7 +1,7 @@
 // Every comment that is ready, sent to the author at once, with the approval of the change if the
 // user wants it. What is on the screen is what goes, and nothing besides.
 
-import { ChevronRightIcon, LoaderCircleIcon, MessageSquareTextIcon, PencilIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, MessageSquareTextIcon, PencilIcon, XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { BegunComment, ReviewComment, Severity, Thread, ThreadReview } from "../../api/protocol.gen";
@@ -11,7 +11,7 @@ import { type Destination, aboutOf } from "../../state/reviewComments";
 import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "../../state/reviewSending";
 import { type ReviewThread, answersTo, isLeft, skippedFindings } from "../../state/reviewThreads";
 import { store, useApp } from "../../state/store";
-import { Markdown } from "../../ui/kit";
+import { Markdown, Spinner } from "../../ui/kit";
 import { plural, sentence } from "../../util/format";
 import { AUTO_MERGE, Warning } from "./ApproveButton";
 import { Editor, Trouble, saveText } from "./CommentDraft";
@@ -173,7 +173,7 @@ function Window({ asked, thread, review, approval, to, threads, goTo, close }: P
           </Trouble>
         ) : begun.comments === null ? (
           <p className="flex items-center gap-2 text-compact text-muted-foreground" role="status">
-            <span aria-hidden className="spinner" /> Looking for drafts on the {service} site…
+            <Spinner className="size-3 text-primary" /> Looking for drafts on the {service} site…
           </p>
         ) : (
           begun.comments.length > 0 && (
@@ -216,7 +216,7 @@ function Window({ asked, thread, review, approval, to, threads, goTo, close }: P
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => void send()}
           >
-            {(sending || asking) && <LoaderCircleIcon className="animate-spin" />}
+            {(sending || asking) && <Spinner />}
             {sending || asking ? "Sending…" : sendLabel(count, approves)}
           </Button>
         )}
@@ -320,7 +320,7 @@ function Unwritten({ comment, about }: { comment: ReviewComment; about: ReviewTh
           "Nothing is written yet"
         ) : (
           <>
-            <span aria-hidden className="spinner" /> The agent is writing it…
+            <Spinner className="size-3 text-primary" /> The agent is writing it…
           </>
         )}
       </p>

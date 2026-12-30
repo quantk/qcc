@@ -1,10 +1,10 @@
-import { ArrowRightIcon, CircleCheckIcon, CircleDashedIcon, CircleSlashIcon, CircleXIcon, ExternalLinkIcon, LoaderCircleIcon, type LucideIcon, RefreshCwIcon, ThumbsUpIcon } from "lucide-react";
+import { ArrowRightIcon, CircleCheckIcon, CircleDashedIcon, CircleSlashIcon, CircleXIcon, ExternalLinkIcon, type LucideIcon, RefreshCwIcon, ThumbsUpIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { ReviewApprovals, ReviewChecks, ReviewSourceInfo, ThreadId } from "../../api/protocol.gen";
 import { approvalsLine } from "../../state/reviews";
 import { store } from "../../state/store";
-import { StatusDot } from "../../ui/kit";
+import { Spinner, StatusDot } from "../../ui/kit";
 import { openExternal } from "../../ui/kit/openExternal";
 import { relativeTime } from "../../util/format";
 import { Badge } from "@/components/ui/badge";
@@ -106,7 +106,7 @@ export function UpdateButton({ threadId, size = "xs", done }: { threadId: Thread
         disabled={updating}
         onClick={() => void update()}
       >
-        {updating ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
+        {updating ? <Spinner /> : <RefreshCwIcon />}
         {updating ? "Updating…" : "Update"}
       </Button>
       {error && (

@@ -21,7 +21,7 @@ import { type PlaceFilter, NOTHING_KEPT, firstLine, isIn, levelOf } from "../../
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { type Timeline, emptyTimeline } from "../../state/timeline";
-import { Card, EmptyLine, InteractionPrompt, Markdown, SectionHeading, StopButton, openFile } from "../../ui/kit";
+import { Card, EmptyLine, InteractionPrompt, Markdown, SectionHeading, Spinner, StopButton, openFile } from "../../ui/kit";
 import { plural, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
@@ -328,7 +328,7 @@ function State(props: { thread: Thread; phase: PrereviewPhase; work: PrereviewWo
       return (
         <Card as="section" className="flex flex-col gap-2 px-4 py-3" aria-label="The pre-review is under way">
           <div className="flex min-w-0 items-center gap-2">
-            {phase !== "waiting" && <span aria-hidden className="spinner" />}
+            {phase !== "waiting" && <Spinner className="size-3 text-primary" />}
             <p className="min-w-0 flex-1 truncate text-sm font-medium" role="status" title={doing}>
               {doing}
             </p>

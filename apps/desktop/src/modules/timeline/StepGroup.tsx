@@ -1,4 +1,4 @@
-import { CircleAlertIcon, ListCollapseIcon, LoaderCircleIcon } from "lucide-react";
+import { CircleAlertIcon, ListCollapseIcon } from "lucide-react";
 import { type ReactNode, createContext, useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
@@ -16,7 +16,7 @@ import {
   stepFailed,
   stepsSummary,
 } from "../../state/traceGroups";
-import { Duration, ItemTrace, PictureStrip } from "../../ui/kit";
+import { Duration, ItemTrace, PictureStrip, Spinner } from "../../ui/kit";
 import { TraceCode } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
 import { useSilenceClock } from "./useSilenceClock";
@@ -137,7 +137,7 @@ function LiveSteps({ group, thread, children }: { group: StepGroup; thread: Thre
         waiting || lost ? (
           <CircleAlertIcon className={waiting ? "text-info" : "text-primary"} />
         ) : (
-          <LoaderCircleIcon className="animate-spin text-primary motion-reduce:animate-none" />
+          <Spinner className="text-primary" />
         )
       }
       title={

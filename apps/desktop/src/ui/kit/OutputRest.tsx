@@ -1,9 +1,9 @@
 // A step's output that came as an excerpt (`Item.cut`) is read whole once it is on the screen.
-import { LoaderCircleIcon } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 
 import type { Item, ThreadId } from "../../api/protocol.gen";
 import { store, useApp } from "../../state/store";
+import { Spinner } from "./Spinner";
 import { Button } from "@/components/ui/button";
 
 export type OutputSource = { item: Item; thread: ThreadId };
@@ -46,7 +46,7 @@ export function OutputState({ rest }: { rest: OutputRest }): ReactNode {
         role="status"
         className="flex animate-in items-center gap-1.5 font-sans text-xs fade-in delay-300 fill-mode-backwards"
       >
-        <LoaderCircleIcon aria-hidden className="size-3 animate-spin motion-reduce:animate-none" /> Loading the rest…
+        <Spinner className="size-3" /> Loading the rest…
       </span>
     );
   }

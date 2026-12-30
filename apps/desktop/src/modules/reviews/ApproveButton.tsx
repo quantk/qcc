@@ -1,13 +1,14 @@
 // The user's approval of the change, in the head of its review. Giving it is confirmed, taking it
 // back is not.
 
-import { CheckIcon, LoaderCircleIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { ApprovalOutcome, Thread, ThreadReview } from "../../api/protocol.gen";
 import { leftWords } from "../../state/reviewSending";
 import { isLeft } from "../../state/reviewThreads";
 import { store } from "../../state/store";
+import { Spinner } from "../../ui/kit";
 import { sentence } from "../../util/format";
 import { UpdateButton, shortCommit } from "./parts";
 import type { Approval } from "./useApproval";
@@ -59,7 +60,7 @@ export function ApproveButton({ thread, review, approval, service }: { thread: T
             />
           }
         >
-          {deciding ? <LoaderCircleIcon className="animate-spin" /> : <CheckIcon />}
+          {deciding ? <Spinner /> : <CheckIcon />}
           {mine ? "Approved" : "Approve"}
         </TooltipTrigger>
         <TooltipContent side="bottom">{blocked ? sentence(blocked) : "Approved by you, press to take it back"}</TooltipContent>
@@ -123,7 +124,7 @@ function Confirmation({ thread, review, approval, close }: { thread: Thread; rev
           <UpdateButton threadId={thread.id} size="sm" done={close} />
         ) : (
           <Button size="sm" disabled={deciding} onClick={() => void approve()}>
-            {deciding && <LoaderCircleIcon className="animate-spin" />}
+            {deciding && <Spinner />}
             {deciding ? "Approving…" : "Approve"}
           </Button>
         )}

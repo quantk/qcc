@@ -10,7 +10,7 @@ import { exchangesOf, questionState } from "../../state/reviewQuestions";
 import { NOTHING_KEPT, type ReviewThread } from "../../state/reviewThreads";
 import { store, useApp } from "../../state/store";
 import { emptyTimeline } from "../../state/timeline";
-import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
+import { InteractionPrompt, Markdown, Spinner, StopButton } from "../../ui/kit";
 import { plural, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
@@ -176,7 +176,7 @@ export function CheckAll({ thread, open }: { thread: Thread; open: number }) {
   if (!readOnly && run && isUnderWay(run)) {
     return (
       <span className="ml-auto flex min-w-0 items-center gap-2 text-compact text-muted-foreground">
-        <span aria-hidden className="spinner" />
+        <Spinner className="size-3 text-primary" />
         <span className="min-w-0 truncate tabular-nums" role="status">
           {progressLine(run)}
         </span>

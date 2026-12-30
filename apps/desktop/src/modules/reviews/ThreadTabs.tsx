@@ -13,7 +13,7 @@ import { talkState } from "../../state/reviewTalks";
 import { type ReviewThread, type ThreadTab, answersTo, messagesHere, messagesThere } from "../../state/reviewThreads";
 import { store, useApp } from "../../state/store";
 import { showTab } from "../../state/threadTabs";
-import { Markdown, StatusDot } from "../../ui/kit";
+import { Markdown, Spinner, StatusDot } from "../../ui/kit";
 import { relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { useAskMode } from "./AskField";
@@ -86,7 +86,7 @@ function Sign({ says, children }: { says: string; children: ReactNode }) {
 
 const Working = ({ says }: { says: string }) => (
   <Sign says={says}>
-    <span aria-hidden className="spinner" />
+    <Spinner className="size-3 text-primary" />
   </Sign>
 );
 const Asks = () => (

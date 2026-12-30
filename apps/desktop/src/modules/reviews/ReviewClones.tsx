@@ -1,12 +1,12 @@
 // What the reviews take on the disk, what will become of it, and deleting now what is no longer needed.
 
-import { BrushCleaningIcon, FolderGit2Icon, GitPullRequestArrowIcon, LoaderCircleIcon } from "lucide-react";
+import { BrushCleaningIcon, FolderGit2Icon, GitPullRequestArrowIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import type { CleanupFate, EndedReview, ReviewClone, ReviewClonesResult, ReviewCleanupResult } from "../../api/protocol.gen";
 import { cleanupText, fateText, openReviewsText, usedText } from "../../state/reviewClones";
 import { type AppState, store, useApp } from "../../state/store";
-import { Card, EmptyLine, SectionHeading } from "../../ui/kit";
+import { Card, EmptyLine, SectionHeading, Spinner } from "../../ui/kit";
 import { errorMessage, formatSize } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,7 @@ export function ReviewClones() {
             title="Asks the servers which changes are merged or closed, and deletes the worktrees of those and the clones out of use for long enough"
             onClick={() => void clean()}
           >
-            {cleaning ? <LoaderCircleIcon className="animate-spin" /> : <BrushCleaningIcon />}
+            {cleaning ? <Spinner /> : <BrushCleaningIcon />}
             {cleaning ? "Cleaning up…" : frees > 0 ? `Clean up now · frees ${formatSize(frees)}` : "Clean up now"}
           </Button>
         }
@@ -133,7 +133,7 @@ function CloneRow({ clone, now, ambiguous }: { clone: ReviewClone; now: number; 
   const { fate, open_reviews: open } = clone;
   return (
     <Row
-      icon={fate.kind === "cloning" ? <LoaderCircleIcon aria-hidden className="animate-spin" /> : <FolderGit2Icon aria-hidden />}
+      icon={fate.kind === "cloning" ? <Spinner /> : <FolderGit2Icon aria-hidden />}
       name={clone.repository}
       also={ambiguous ? clone.host : undefined}
       title={clone.dir}

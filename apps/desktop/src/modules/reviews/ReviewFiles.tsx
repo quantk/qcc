@@ -6,7 +6,7 @@ import { isUnderWay, prereviewPhase, severityLabel } from "../../state/prereview
 import { onlyMoved, pathLabel } from "../../state/renames";
 import { type ReviewNode, linesOf, reviewTree, viewedCount } from "../../state/reviews";
 import { type FileMark, type ReviewThread, fileMarks, reviewStatus } from "../../state/reviewThreads";
-import { ChangeKindMark, DiffStat, EmptyLine, StatusDot } from "../../ui/kit";
+import { ChangeKindMark, DiffStat, EmptyLine, Spinner, StatusDot } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { SeverityIcon } from "./findings";
 import type { PlacedThread } from "./useThreads";
@@ -97,7 +97,7 @@ function PageRow(props: { thread: Thread; threads: readonly PlacedThread[]; curr
       <SquareStackIcon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none text-sm font-medium">Review</span>
       <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-meta text-muted-foreground">
-        {isUnderWay(phase) && phase !== "waiting" && <span aria-hidden className="spinner" />}
+        {isUnderWay(phase) && phase !== "waiting" && <Spinner className="size-3 text-primary" />}
         {news && <StatusDot tone="waiting" title="There is something new in the threads" />}
         <span className="truncate">{reviewStatus(thread, threads)}</span>
       </span>

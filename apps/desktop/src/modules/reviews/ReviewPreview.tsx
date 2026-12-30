@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, CircleCheckIcon, FolderGit2Icon, GitMergeConflictIcon, LoaderCircleIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, CircleCheckIcon, FolderGit2Icon, GitMergeConflictIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import type { ReviewDetail, ReviewRef } from "../../api/protocol.gen";
@@ -7,7 +7,7 @@ import { usesProjects } from "../../state/reviewClones";
 import { onlyMoved, pathLabel, shortPathLabel } from "../../state/renames";
 import { NO_DETAIL, type ReviewEntry, placeMayChange, reviewKey, sizeOf, stampOf, startBlocker, startPlace, threadOf } from "../../state/reviews";
 import { store, useApp } from "../../state/store";
-import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading } from "../../ui/kit";
+import { Card, ChangeKindMark, DiffStat, EmptyLine, EmptyState, Markdown, SectionHeading, Spinner } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { REVIEWS_TAB, openSettings } from "../settings/tabs";
 import { AgentChip } from "../thread-controls/ModelSelect";
@@ -69,7 +69,7 @@ export function ReviewPreview({ at, entry, back }: { at: ReviewRef; entry: Revie
         )}
         {!detail && !error && (
           <EmptyLine className="flex items-center gap-2">
-            <LoaderCircleIcon aria-hidden className="size-4 animate-spin" /> Reading it…
+            <Spinner className="size-4" /> Reading it…
           </EmptyLine>
         )}
         {detail && <Details detail={detail} />}

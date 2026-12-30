@@ -1,4 +1,3 @@
-import { Loader2Icon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ProviderId, Thread } from "../../api/protocol.gen";
@@ -16,7 +15,7 @@ import {
 } from "../../state/modelSelector";
 import { agentMark, findProvider, modeLabel, pickableProviders, providerName } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { LevelSelect, effortMark } from "../../ui/kit";
+import { LevelSelect, Spinner, effortMark } from "../../ui/kit";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
 import type { ThreadContext } from "../../ui/registry";
 import { rowRoom } from "../../util/flexRow";
@@ -439,7 +438,7 @@ function GroupHeading({ group, onSeen }: { group: SelectorGroup; onSeen: (provid
       <span>{group.name}</span>
       {group.switches && <span className="font-normal">· switches agent</span>}
       {state && <span className="truncate font-normal">· {state}</span>}
-      {group.loading && <Loader2Icon className="size-3 animate-spin" />}
+      {group.loading && <Spinner className="size-3" />}
     </span>
   );
 }

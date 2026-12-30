@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { holdToClock, startAnimationClock } from "./animationClock";
 
-function animation(timing: { iterations: number; duration: number | string }) {
+function animation(timing: { iterations: number; duration: number | string }, animationName = "pulse") {
   const updateTiming = vi.fn();
-  return { startTime: 4321, effect: { getTiming: () => timing, updateTiming }, updateTiming };
+  return { animationName, startTime: 4321, effect: { getTiming: () => timing, updateTiming }, updateTiming };
 }
 
-const held = (timing: { iterations: number; duration: number | string }) => {
-  const found = animation(timing);
+const held = (...of: Parameters<typeof animation>) => {
+  const found = animation(...of);
   holdToClock(found as unknown as Animation);
   return found;
 };
@@ -21,6 +21,12 @@ describe("holdToClock", () => {
       expect(found.updateTiming).toHaveBeenCalledWith({ easing: `steps(${steps})` });
       expect(found.startTime).toBe(0);
     }
+  });
+
+  it("leaves the arrow of a refresh button to turn smoothly", () => {
+    const found = held({ iterations: Infinity, duration: 1000 }, "spin");
+    expect(found.updateTiming).not.toHaveBeenCalled();
+    expect(found.startTime).toBe(4321);
   });
 
   it("leaves what is over after a while as it is", () => {

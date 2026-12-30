@@ -1,14 +1,13 @@
 // What the user is about to say on the code host: how it goes, its text while it is typed, and
 // what is on its way there.
 
-import { LoaderCircleIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { CommentState, ReviewComment, ReviewCommentAbout, Thread, ThreadId } from "../../api/protocol.gen";
 import { talkDraft, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
 import { aboutOf, sentText, writingState } from "../../state/reviewComments";
 import { store, useApp } from "../../state/store";
-import { Markdown } from "../../ui/kit";
+import { Markdown, Spinner } from "../../ui/kit";
 import { openExternal } from "../../ui/kit/openExternal";
 import { sentence } from "../../util/format";
 import { UpdateButton } from "./parts";
@@ -31,7 +30,7 @@ export function CommentBadge({ comment }: { comment: ReviewComment | undefined }
   if (state.kind === "sending" || writing === "working") {
     return (
       <Badge variant="outline">
-        <span aria-hidden className="spinner" /> <span className="@max-[559px]/review:sr-only">{writing ? "Writing" : "Sending"}</span>
+        <Spinner className="size-3 text-primary" /> <span className="@max-[559px]/review:sr-only">{writing ? "Writing" : "Sending"}</span>
       </Badge>
     );
   }
@@ -156,7 +155,7 @@ export function Out(props: { review: Thread; comment: ReviewComment; state: Extr
         <>
           <Head>
             <span className="flex items-center gap-2" role="status">
-              <span aria-hidden className="spinner" /> Sending to {service}…
+              <Spinner className="size-3 text-primary" /> Sending to {service}…
             </span>
           </Head>
           <Markdown text={sentText(comment)} />
@@ -177,7 +176,7 @@ export function Out(props: { review: Thread; comment: ReviewComment; state: Extr
             action={
               !readOnly && (
                 <Button variant="outline" size="xs" className="text-foreground" disabled={checking} onClick={() => void check()}>
-                  {checking && <LoaderCircleIcon className="animate-spin" />} Look for it again
+                  {checking && <Spinner />} Look for it again
                 </Button>
               )
             }

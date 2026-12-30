@@ -1,6 +1,9 @@
 /** Milliseconds between two steps of an endless animation: ten frames a second. */
 export const TICK = 100;
 
+/** The keyframes of `animate-spin`: an arrow that turns while a list is read again, for a moment. */
+const SMOOTH = "spin";
+
 /**
  * Holds an endless animation to one clock: a step every `TICK` since the page was opened, whatever
  * its duration and whenever it began, so that any number of them costs the frames of one. Left to
@@ -12,7 +15,7 @@ export const TICK = 100;
  */
 export function holdToClock(animation: Animation) {
   const { effect } = animation;
-  if (!effect) return;
+  if (!effect || (animation as CSSAnimation).animationName === SMOOTH) return;
   const { iterations, duration } = effect.getTiming();
   // What plays a few times and is over stays smooth.
   if (iterations !== Infinity || typeof duration !== "number") return;

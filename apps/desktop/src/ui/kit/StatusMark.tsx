@@ -3,10 +3,11 @@ import { cn } from "@/lib/utils";
 
 import type { ItemStatus } from "../../api/protocol.gen";
 import type { StatusTone } from "../../state/status";
+import { Spinner } from "./Spinner";
 
 export function StatusMark({ status }: { status: ItemStatus }) {
   if (status === "completed") return null;
-  if (status === "pending") return <span className="spinner" aria-label="running" />;
+  if (status === "pending") return <Spinner className="size-3 text-primary" aria-label="running" />;
   return <span className={`tag ${status}`}>{status}</span>;
 }
 

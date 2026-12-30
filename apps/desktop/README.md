@@ -429,7 +429,16 @@ Stopping one task is `store().stopTask`: which steps and waits offer it, and whi
 stopped, `state/stops.ts` reads from the `Thread` (`waits`, `stopping`, `stopped`), so the timeline
 (`modules/timeline/stopStep.tsx`) and the bar always agree. The button (`StopButton` from the kit)
 goes in `ItemTrace`'s `actions`, beside what folds the line, never in it. A stopped step keeps
-`stoppedTs` in its timeline entry, which also keeps it out of step groups.
+`stoppedTs` in its timeline entry; the group of steps it is folded into counts it as stopped.
+
+What the agent does between two replies is one row, a **group of steps**
+(`modules/timeline/StepGroup.tsx`). `state/traceGroups.ts` decides what goes in, what stays apart and
+what the row counts; it keeps the groups that did not change, as it runs on every delta.
+`state/liveSteps.ts` decides what the group under way says: the current step, the last line of it,
+and when silence is worth a word (`COMMAND_SILENCE_MS`, `AGENT_SILENCE_MS`). A turn under way always
+ends with such a group, an empty one (`NEXT_STEPS`) when no step has begun. Its second line has
+a fixed height, so that nothing moves as output comes and goes. The setting `expand_steps` changes
+only what is unfolded by default, never what is in a group.
 
 Threads an agent starts through `qcc thread spawn` are drawn in the timeline as a **Subthreads**
 card (`modules/subthreads/SubthreadsTrace.tsx`) instead of the commands. Which threads a step

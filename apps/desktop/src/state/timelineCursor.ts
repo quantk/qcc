@@ -3,7 +3,7 @@
 // now, at the end.
 
 import type { SpawnGroup } from "./subthreads";
-import { type StepGroup, type TimelineRow, shownSteps } from "./traceGroups";
+import { type StepGroup, type TimelineRow, rowIndexOf, shownSteps, stepKey } from "./traceGroups";
 
 /** `entry` is null for a line of the timeline's own (what shows earlier conversations). */
 export type CursorRow = { key: string; entry: TimelineRow | SpawnGroup | null };
@@ -19,13 +19,6 @@ export type Stop = {
   /** The agent waits for the user there. */
   waiting: boolean;
 };
-
-const ORIGIN = "origin:";
-
-/** A step's key as the timeline draws it: under a fork, what came before it keeps keys of its own. */
-export function stepKey(rowKey: string, step: string): string {
-  return rowKey.startsWith(ORIGIN) ? ORIGIN + step : step;
-}
 
 /** The last block of an entry, however many there are or come to be. */
 export const LAST = Number.POSITIVE_INFINITY;
@@ -48,6 +41,8 @@ export function stopsOf(
   rows.forEach((row, index) => {
     const { key, entry } = row;
     if (entry?.kind === "conversation" || !drawn(index)) return;
+    // The line that says the agent works has nothing in it yet: the end is what is above it.
+    if (entry?.kind === "steps" && entry.steps === 0) return;
     stops.push({
       key,
       row: index,
@@ -69,9 +64,7 @@ export function placeOf(stops: readonly Stop[], rows: readonly CursorRow[], key:
   if (key === null) return last;
   const place = stops.findIndex((stop) => stop.key === key);
   if (place !== -1) return place;
-  const row = rows.findIndex(
-    ({ key: rowKey, entry }) => entry?.kind === "steps" && entry.entries.some((step) => stepKey(rowKey, step.key) === key),
-  );
+  const row = rowIndexOf(rows, key);
   const group = row === -1 ? -1 : stops.findIndex((stop) => stop.row === row);
   return group === -1 ? last : group;
 }

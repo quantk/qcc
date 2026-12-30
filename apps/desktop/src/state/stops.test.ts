@@ -78,9 +78,9 @@ describe("a stopped step", () => {
     expect(timeline.entries.map((entry) => entry.kind === "item" && entry.stoppedTs !== undefined)).toEqual([false, true]);
   });
 
-  it("is not folded away with the finished ones", () => {
+  it("is told of by the group it is folded into", () => {
     const entries = ["1", "2", "3", "4"].map((id) => ({ kind: "item" as const, key: id, ts: 1, item: done(id) }));
-    expect(groupSteps(entries, { live: false })).toHaveLength(1);
-    expect(groupSteps([...entries.slice(0, 3), { ...entries[3]!, stoppedTs: 5 }], { live: false })).toHaveLength(2);
+    const [group] = groupSteps([...entries.slice(0, 3), { ...entries[3]!, stoppedTs: 5 }], { live: false });
+    expect(group).toMatchObject({ kind: "steps", steps: 4, marks: { stopped: 1, failed: 0 } });
   });
 });

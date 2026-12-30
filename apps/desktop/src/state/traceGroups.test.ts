@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import type { Item, ItemShape, ItemStatus } from "../api/protocol.gen";
-import type { Entry } from "./timeline";
-import { type StepCounts, type TimelineRow, groupSteps, stepsSummary } from "./traceGroups";
+import type { Entry, ItemEntry } from "./timeline";
+import {
+  type StepCounts,
+  type StepGroup,
+  type TimelineRow,
+  groupSteps,
+  markTexts,
+  rowIndexOf,
+  stepsSummary,
+  unfoldedSince,
+} from "./traceGroups";
 
 const THREAD = "thr_0123456789abcdef0123456789abcdef";
 
 let seq = 0;
-function item(shape: ItemShape, options: { status?: ItemStatus; ts?: number; endTs?: number; key?: string } = {}): Entry {
+function item(shape: ItemShape, options: { status?: ItemStatus; ts?: number; endTs?: number; key?: string } = {}): ItemEntry {
   const key = options.key ?? String(++seq);
   const ts = options.ts ?? 1000;
   return {
@@ -33,120 +42,206 @@ function shape(rows: readonly TimelineRow[]): (string | string[])[] {
 
 const keys = (entries: readonly Entry[]) => entries.map((entry) => entry.key);
 
-describe("step groups", () => {
-  it("folds three or more finished steps between replies", () => {
-    const steps = [command(), read(), thought()];
-    const entries = [user(), ...steps, reply()];
-    expect(shape(groupSteps(entries, { live: false }))).toEqual([entries[0]!.key, keys(steps), entries[4]!.key]);
+const pending = { status: "pending" } as const;
+const running = (options?: Parameters<typeof item>[1]) => command({ ...pending, ...options });
+const background = (options?: Parameters<typeof item>[1]) => task(command({ ...pending, ...options }));
+const task = (entry: ItemEntry): ItemEntry => ({ ...entry, item: { ...entry.item, task: { id: "t", background: true } } });
+const question = (resolved = false): Entry =>
+  ({
+    kind: "interaction",
+    key: String(++seq),
+    ts: 0,
+    id: "i",
+    request: { type: "approval", title: "", options: [] },
+    ...(resolved && { resolution: { type: "text", text: "yes" } }),
+  }) as Entry;
+
+const done = (...entries: Entry[]) => groupSteps(entries, { live: false });
+const live = (...entries: Entry[]) => groupSteps(entries, { live: true });
+const groupsIn = (rows: readonly TimelineRow[]) => rows.filter((row): row is StepGroup => row.kind === "steps");
+/** The phase of each group; an empty one is `next`. */
+const phases = (rows: readonly TimelineRow[]) => groupsIn(rows).map((group) => (group.steps === 0 ? "next" : group.phase));
+
+describe("what a group holds", () => {
+  it("is all the agent did between two replies", () => {
+    const edit = item({ type: "fileChange", path: "/a.rs", diff: "+a" });
+    const todos = item({ type: "todos", todos: [] });
+    const steps = [command(), read(), thought(), edit, todos, command({}, { exit_code: 1 }), command({ status: "declined" })];
+    const entries = [user(), ...steps, reply(), read(), read(), reply()];
+    expect(shape(done(...entries))).toEqual([entries[0]!.key, keys(steps), entries[8]!.key, keys(entries.slice(9, 11)), entries[11]!.key]);
   });
 
-  it("gives the same group again until its steps change", () => {
-    const entries = [user(), command(), read(), thought(), reply("Do")];
-    const [, group] = groupSteps(entries, { live: true });
-    const [, again] = groupSteps([...entries.slice(0, -1), reply("Done")], { live: true });
-    expect(again).toBe(group);
-    const [, more] = groupSteps([...entries.slice(0, -1), command(), reply()], { live: true });
-    expect(more).not.toBe(group);
-    const [, open] = groupSteps(entries.slice(0, -1), { live: true });
-    expect(open).toMatchObject({ kind: "steps", live: true });
+  it("is never one finished step alone, whatever it is", () => {
+    for (const step of [read(), command({}, { exit_code: 1 }), background(), item({ type: "fileChange", path: "/a.rs", diff: "+a" })]) {
+      expect(shape(done(user(), step, reply()))[1]).toBe(step.key);
+    }
+    const alone = command();
+    expect(shape(done(thought(""), alone, thought(""), reply()))[0]).toBe(alone.key);
   });
 
-  it("leaves one or two steps as they are", () => {
-    const entries = [user(), command(), read(), reply(), read()];
-    expect(shape(groupSteps(entries, { live: false }))).toEqual(keys(entries));
+  it("is not sub-agents, questions, notices and whatever names a thread", () => {
+    const agent = item({ type: "tool", name: "Agent", subagent: { description: "Look" } });
+    const spawn = item({ type: "command", command: "qcc thread spawn --prompt x" }, pending);
+    const listed = command(undefined, { output: `${THREAD}\n` });
+    const mention = thought(`Wait for ${THREAD}`);
+    const toolCall = item({ type: "tool", name: "wait", input: { thread: THREAD } });
+    const notice: Entry = { kind: "notice", key: "n", ts: 0, level: "error", text: "The turn failed" };
+    const entries = [read(), agent, read(), spawn, listed, mention, toolCall, question(true), notice];
+    expect(shape(done(...entries))).toEqual(keys(entries));
   });
 
-  it("keeps running, failed and declined steps out, where they were", () => {
-    const failed = command(undefined, { exit_code: 1 });
-    const declined = command({ status: "declined" });
-    const running = read({ status: "pending" });
-    const before = [read(), read(), read()];
-    const after = [read(), read(), read()];
-    const entries = [...before, failed, declined, ...after, running];
-    expect(shape(groupSteps(entries, { live: true }))).toEqual([
-      keys(before),
-      failed.key,
-      declined.key,
-      keys(after),
-      running.key,
+  it("is not what it is told to leave out", () => {
+    const noted = read();
+    const entries = [read(), read(), noted, read()];
+    expect(shape(groupSteps(entries, { live: false, apart: (entry) => entry === noted }))).toEqual([
+      keys(entries.slice(0, 2)),
+      noted.key,
+      entries[3]!.key,
     ]);
   });
 
-  it("keeps edits, sub-agents and whatever names a thread apart", () => {
-    const edit = item({ type: "fileChange", path: "/a.rs" });
-    const agent = item({ type: "tool", name: "Agent", subagent: { description: "Look" } });
-    const spawn = command(undefined, { output: `${THREAD}\n` });
-    const mention = thought(`Wait for ${THREAD}`);
-    const toolCall = item({ type: "tool", name: "wait", input: { thread: THREAD } });
-    const entries = [read(), read(), edit, read(), agent, spawn, mention, toolCall];
-    expect(shape(groupSteps(entries, { live: false }))).toEqual(keys(entries));
+  it("counts no thinking without text, though it is among the steps", () => {
+    const entries = [read(), thought(""), read()];
+    const [group] = groupsIn(done(...entries));
+    expect(group).toMatchObject({ steps: 2, counts: { read: 2, thought: 0 } });
+    expect(shape([group!])).toEqual([keys(entries)]);
   });
 
-  it("keeps out what it is told to", () => {
-    const noted = read();
-    const entries = [read(), read(), noted, read()];
-    expect(shape(groupSteps(entries, { live: false, apart: (entry) => entry === noted }))).toEqual(keys(entries));
+  it("times it by the wall clock, without what went on in the background", () => {
+    const [group] = groupsIn(
+      done(read({ ts: 1000, endTs: 5000 }), task(command({ ts: 1500, endTs: 90_000 })), command({ ts: 2000, endTs: 9000 }), read({ ts: 8000 })),
+    );
+    expect(group!.timing).toEqual({ startedAt: 1000, endedAt: 9000 });
+  });
+});
+
+describe("what a finished group tells of", () => {
+  const marks = (...entries: Entry[]) => markTexts(groupsIn(done(...entries))[0]!.marks).map(({ text }) => text);
+
+  it("is what failed, was declined or was stopped", () => {
+    expect(marks(read(), command())).toEqual([]);
+    expect(marks(read({ status: "failed" }), command({}, { exit_code: 2 }), command({ status: "declined" }))).toEqual(["2 failed", "1 declined"]);
+    // Its exit code says nothing: the user killed it.
+    expect(marks(read(), { ...command({ status: "failed" }, { exit_code: 137 }), stoppedTs: 5 })).toEqual(["1 stopped by you"]);
+    expect(marks(read(), command({ status: "interrupted" }))).toEqual(["1 interrupted"]);
   });
 
-  it("does not count thinking without text, but folds it with the steps around it", () => {
-    const silent = thought("");
-    const entries = [read(), silent, read()];
-    expect(shape(groupSteps(entries, { live: false }))).toEqual(keys(entries));
-    const more = [read(), silent, read(), read()];
-    const [group] = groupSteps(more, { live: false });
-    expect(group?.kind === "steps" && group.counts).toEqual({ command: 0, read: 3, search: 0, tool: 0, thought: 0 });
-    expect(shape(groupSteps(more, { live: false }))).toEqual([keys(more)]);
+  it("is a command left in the background until it ends", () => {
+    expect(marks(read(), background(), reply())).toEqual(["1 in the background"]);
+    expect(marks(read(), task(command()), reply())).toEqual([]);
+  });
+});
+
+describe("the work under way", () => {
+  it("is the last group, from its first step on, until the agent replies", () => {
+    expect(phases(live(user(), running()))).toEqual(["working"]);
+    expect(phases(live(user(), read(), reply(), read()))).toEqual(["working"]);
+    expect(phases(live(user(), read(), read(), reply()))).toEqual(["done", "next"]);
+    expect(phases(done(user(), read(), read()))).toEqual(["done"]);
   });
 
-  it("times a group by the wall clock, not the sum of its steps", () => {
-    const entries = [
-      read({ ts: 1000, endTs: 5000 }),
-      read({ ts: 1500, endTs: 4000 }),
-      command({ ts: 2000, endTs: 9000 }),
-      read({ ts: 8000 }),
-    ];
-    const [group] = groupSteps(entries, { live: false });
-    expect(group?.kind === "steps" && group.timing).toEqual({ startedAt: 1000, endedAt: 9000 });
+  it("is said even where there is no step yet", () => {
+    expect(phases(live(user()))).toEqual(["next"]);
+    expect(phases(live(user(), thought("", pending)))).toEqual(["next"]);
+    expect(phases(live())).toEqual(["next"]);
+    expect(phases(live(user(), read(), reply()))).toEqual(["next"]);
+    // Steered into the turn: what is at the end says it was heard.
+    expect(phases(live(user(), running(), user()))).toEqual(["next"]);
+    expect(phases(done(user()))).toEqual([]);
   });
 
-  it("is live until the agent answers after it, while the turn is under way", () => {
-    const steps = [read(), read(), read()];
-    const live = (entries: Entry[], open: boolean) =>
-      groupSteps(entries, { live: open }).flatMap((row) => (row.kind === "steps" ? [row.live] : []));
-    expect(live([user(), ...steps], true)).toEqual([true]);
-    // A step still running does not end the series; it only stands apart from it.
-    expect(live([user(), ...steps, command({ status: "pending" })], true)).toEqual([true]);
-    expect(live([user(), ...steps, reply()], true)).toEqual([false]);
-    expect(live([user(), ...steps], false)).toEqual([false]);
+  it("counts the time from what the agent works on after", () => {
+    const [group] = groupsIn(live({ ...reply(), ts: 1000, endTs: 4000 } as Entry));
+    expect(group!.timing).toEqual({ startedAt: 4000 });
   });
 
-  it("keys a group by its first step, so it stays the same row as it grows", () => {
-    const steps = [read(), read(), read()];
-    const [before] = groupSteps(steps, { live: true });
-    const [after] = groupSteps([...steps, read()], { live: true });
-    expect(before?.key).toBe(after?.key);
+  it("is not said twice while something at the end shows it", () => {
+    const writing = item({ type: "agentMessage", text: "So" }, pending);
+    const agent = item({ type: "tool", name: "Agent", subagent: { description: "Look" } }, pending);
+    expect(phases(live(user(), writing))).toEqual([]);
+    expect(phases(live(user(), agent))).toEqual([]);
+    expect(phases(live(user(), task(agent)))).toEqual(["next"]);
+    expect(phases(groupSteps([user(), writing], { live: true, stalled: true }))).toEqual(["next"]);
+  });
+
+  it("goes on while a reply has no words yet", () => {
+    const blank = item({ type: "agentMessage", text: "" }, pending);
+    const entries = [user(), read(), read(), blank];
+    expect(shape(live(...entries))).toEqual([entries[0]!.key, keys(entries.slice(1, 3))]);
+    expect(phases(live(...entries))).toEqual(["working"]);
+  });
+
+  it("waits while the user is asked, and goes on where the step they allowed is", () => {
+    expect(phases(live(user(), read(), running(), question()))).toEqual(["waiting"]);
+    expect(phases(live(user(), reply(), question()))).toEqual([]);
+    expect(phases(live(user(), read(), running(), question(true)))).toEqual(["working"]);
+    expect(phases(live(user(), read(), command(), question(true)))).toEqual(["done", "next"]);
+  });
+
+  it("knows of what runs beside it", () => {
+    const agent = item({ type: "tool", name: "Agent", subagent: { description: "Look" } }, pending);
+    expect(groupsIn(live(user(), agent, read()))[0]!.elsewhere).toBe(true);
+    expect(groupsIn(live(agent, user(), read()))[0]!.elsewhere).toBe(false);
+  });
+
+  it("is the same row, and the same object, until something in it changes", () => {
+    const entries = [user(), read(), read()];
+    const [group] = groupsIn(live(...entries));
+    expect(groupsIn(live(...entries))[0]).toBe(group);
+    const [more] = groupsIn(live(...entries, read()));
+    expect(more).not.toBe(group);
+    expect(more!.key).toBe(group!.key);
+    const [over] = groupsIn(live(...entries, reply()));
+    expect(over).toMatchObject({ key: group!.key, phase: "done" });
+    expect(groupsIn(live(...entries, reply("More")))[0]).toBe(over);
+    const said = reply();
+    expect(live(user(), said).at(-1)).toBe(live(user(), said).at(-1));
+  });
+});
+
+describe("what the user unfolded", () => {
+  const rowsOf = (rows: readonly TimelineRow[], prefix = "") => rows.map((entry) => ({ key: prefix + entry.key, entry }));
+  const [a, b, c, d, e] = [read(), read(), read(), read(), read()];
+  const open = (...keys: string[]) => (key: string) => (keys.includes(key) ? true : null);
+
+  it("stays so when the group is done: it is the same row", () => {
+    expect(unfoldedSince(rowsOf(live(a, b)), rowsOf(live(a, b, reply())), open(`steps:${a.key}`))).toEqual([]);
+    expect(live(a, b)[0]!.key).toBe(live(a, b, reply())[0]!.key);
+  });
+
+  it("stays so in the parts a note splits it into", () => {
+    const whole = rowsOf(done(a, b, c, d, e));
+    const split = rowsOf(groupSteps([a, b, c, d, e], { live: false, apart: (entry) => entry === c }));
+    expect(unfoldedSince(whole, split, open(`steps:${a.key}`))).toEqual([`steps:${d.key}`]);
+    expect(unfoldedSince(whole, split, () => null)).toEqual([]);
+    expect(unfoldedSince(rowsOf(done(a, b, c, d, e), "origin:"), split.map((row) => ({ ...row, key: `origin:${row.key}` })), open(`origin:steps:${a.key}`))).toEqual([
+      `origin:steps:${d.key}`,
+    ]);
+  });
+
+  it("stays in view when a step gets company", () => {
+    expect(unfoldedSince(rowsOf(done(a)), rowsOf(done(a, b)), open(a.key))).toEqual([`steps:${a.key}`]);
+    // A folded one stays folded, and so does what the user folded.
+    expect(unfoldedSince(rowsOf(done(a)), rowsOf(done(a, b)), () => null)).toEqual([]);
+    expect(unfoldedSince(rowsOf(done(a)), rowsOf(done(a, b)), (key) => key === a.key)).toEqual([]);
+  });
+
+  it("is found by the key of a step or of the group it was in", () => {
+    const rows = rowsOf(done(user(), a, b, reply(), c));
+    expect(rowIndexOf(rows, b.key)).toBe(1);
+    expect(rowIndexOf(rows, `steps:${b.key}`)).toBe(1);
+    expect(rowIndexOf(rows, `steps:${c.key}`)).toBe(3);
+    expect(rowIndexOf(rowsOf(done(a, b), "origin:"), `origin:${b.key}`)).toBe(0);
+    expect(rowIndexOf(rows, "nowhere")).toBe(-1);
   });
 });
 
 describe("step summaries", () => {
-  const counts = (some: Partial<StepCounts>): StepCounts => ({
-    command: 0,
-    read: 0,
-    search: 0,
-    tool: 0,
-    thought: 0,
-    ...some,
-  });
+  const counts = (some: Partial<StepCounts>): StepCounts => ({ edit: 0, command: 0, read: 0, search: 0, tool: 0, todos: 0, thought: 0, ...some });
 
   it("counts steps by kind", () => {
-    expect(stepsSummary(counts({ command: 2, read: 2, thought: 2 }))).toEqual({
-      title: "6 steps",
-      detail: "2 commands · 2 reads · 2 thoughts",
-    });
-    expect(stepsSummary(counts({ command: 1, search: 1, tool: 1 }))).toEqual({
-      title: "3 steps",
-      detail: "1 command · 1 search · 1 tool call",
-    });
+    expect(stepsSummary(counts({ command: 4, read: 3, edit: 2 }))).toEqual({ title: "9 steps", detail: "2 edits · 4 commands · 3 reads" });
+    expect(stepsSummary(counts({ command: 1, search: 1, tool: 1 }))).toEqual({ title: "3 steps", detail: "1 command · 1 search · 1 tool call" });
   });
 
   it("names steps of one kind alone", () => {

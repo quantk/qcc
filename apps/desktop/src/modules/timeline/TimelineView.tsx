@@ -9,6 +9,7 @@ import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import {
   type Entry,
+  type ItemEntry,
   type Timeline,
   conversationStart,
   earlierConversations,
@@ -18,7 +19,8 @@ import {
 import { RewindMark } from "../rewind/RewindMark";
 import type { Spot } from "../../state/timelineCursor";
 import { type SpawnGroup, groupSpawns } from "../../state/subthreads";
-import { type TimelineRow, groupSteps } from "../../state/traceGroups";
+import { AGENT_SILENCE_MS, AWAITED_MS } from "../../state/liveSteps";
+import { type TimelineRow, groupSteps, rowIndexOf, stepKey, unfoldedSince } from "../../state/traceGroups";
 import {
   InteractionOutcome,
   InteractionPrompt,
@@ -27,6 +29,7 @@ import {
   type Place,
   Remembered,
   rememberOpen,
+  remembersOpen,
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
@@ -40,6 +43,7 @@ import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentN
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
+import { useSilenceClock } from "./useSilenceClock";
 import { CursorMark, CursorMarks } from "./CursorMark";
 import { useTimelineCursor } from "./useTimelineCursor";
 import { SpawnGroupView } from "./SpawnGroup";
@@ -173,6 +177,35 @@ function ForkedFrom(props: { thread: Thread; origin: Origin | null; shown: boole
   );
 }
 
+const FLASH = "ring-2 ring-primary/50 ring-offset-4 ring-offset-background";
+
+/** A step of an unfolded group. Memoized: the group is drawn anew with each word of its thinking. */
+const StepRow = memo(function StepRow(props: {
+  threadId: string;
+  /** As it would be keyed on a row of its own. */
+  entryKey: string;
+  entry: ItemEntry;
+  thread: Thread;
+  flash: boolean;
+  memory: Map<string, unknown>;
+}) {
+  const { threadId, entryKey, memory } = props;
+  return (
+    <Remembered memory={memory} entryKey={entryKey}>
+      <NoteTargetProvider threadId={threadId} entryKey={entryKey}>
+        <div
+          data-entry-key={entryKey}
+          className={cn("relative flex min-w-0 flex-col rounded-md transition-shadow duration-500", props.flash && FLASH)}
+        >
+          <CursorMark at={entryKey} step />
+          <EntryView thread={props.thread} entry={props.entry} />
+          <EntryNotes threadId={threadId} entryKey={entryKey} />
+        </div>
+      </NoteTargetProvider>
+    </Remembered>
+  );
+});
+
 /**
  * What a row draws. Memoized, as the timeline renders each time a row comes into view, and the
  * rows already there must not cost anything then.
@@ -186,7 +219,8 @@ const EntryRow = memo(function EntryRow(props: {
   thread: Thread;
   ofOrigin: boolean;
   rewound: boolean;
-  flash: boolean;
+  /** The key of what a jump led to, the row itself or a step in it. */
+  flash: string | null;
   turn?: Timing;
   rewind: ReactNode;
   memory: Map<string, unknown>;
@@ -200,7 +234,7 @@ const EntryRow = memo(function EntryRow(props: {
           <div
             className={cn(
               "flex min-w-0 flex-col rounded-md transition-shadow duration-500",
-              props.flash && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
+              props.flash === entryKey && FLASH,
             )}
           >
             <div
@@ -218,19 +252,19 @@ const EntryRow = memo(function EntryRow(props: {
               ) : entry.kind === "steps" ? (
                 <StepGroupTrace
                   group={entry}
+                  thread={thread}
                   step={(step) => {
-                    // Keyed as it would be on a row of its own.
-                    const key = props.ofOrigin ? `origin:${step.key}` : step.key;
+                    const key = stepKey(entryKey, step.key);
                     return (
-                      <Remembered key={key} memory={memory} entryKey={key}>
-                        <NoteTargetProvider threadId={threadId} entryKey={key}>
-                          <div data-entry-key={key} className="relative flex min-w-0 flex-col">
-                            <CursorMark at={key} step />
-                            <EntryView thread={thread} entry={step} />
-                            <EntryNotes threadId={threadId} entryKey={key} />
-                          </div>
-                        </NoteTargetProvider>
-                      </Remembered>
+                      <StepRow
+                        key={key}
+                        threadId={threadId}
+                        entryKey={key}
+                        entry={step}
+                        thread={thread}
+                        flash={props.flash === key}
+                        memory={memory}
+                      />
                     );
                   }}
                 />
@@ -267,6 +301,13 @@ function passageIn(
   range.setStart(nodes[anchor.start.piece]!, anchor.start.offset);
   range.setEnd(nodes[anchor.end.piece]!, anchor.end.offset);
   return { range, top: range.getBoundingClientRect().top - entry.getBoundingClientRect().top };
+}
+
+/** How far below the top of its group a step is; 0 while it is not drawn. */
+function stepOffset(viewport: HTMLElement, group: string, step: string): number {
+  const row = viewport.querySelector(`[data-row="${CSS.escape(group)}"]`);
+  const element = row?.querySelector(`[data-entry-key="${CSS.escape(step)}"]`);
+  return row && element ? element.getBoundingClientRect().top - row.getBoundingClientRect().top : 0;
 }
 
 function markRevealed(current: { current: Range | null }, range: Range | null) {
@@ -362,12 +403,20 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     ]);
   }, [thread.id, origin, timeline.entries]);
   const viewers = useUi((snapshot) => snapshot.itemViewers);
+  // Expansion state of entries that scrolled out, for when they come back.
+  const [memory] = useState(() => new Map<string, unknown>());
+  const expand = useApp((state) => state.desktop.expand_steps ?? false);
+  const { heardAt, awaited } = timeline;
+  const live = timeline.turnOpen || (awaited !== undefined && Date.now() - awaited < AWAITED_MS);
+  const now = useSilenceClock(live && heardAt !== undefined ? { of: "agent", since: heardAt, limit: AGENT_SILENCE_MS } : null);
+  const stalled = live && heardAt !== undefined && now - heardAt >= AGENT_SILENCE_MS;
   const rows = useMemo<Row[]>(() => {
     const seenAtOnce = (entry: Entry) =>
       entry.kind === "item" && viewers.some((viewer) => viewer.apart?.(entry.item) && viewer.takes(entry.item));
     const list: Row[] = groupSpawns(
       groupSteps(entries, {
-        live: timeline.turnOpen,
+        live,
+        stalled,
         apart: (entry) => noted.has(entry.key) || seenAtOnce(entry),
       }),
     ).map((entry) => ({ key: entry.key, entry, rewound: rewound.has(entry.key) || undefined }));
@@ -383,7 +432,13 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
           ).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
-  }, [entries, timeline.turnOpen, noted, viewers, start, thread.forked_from, originShown, origin, rewound]);
+  }, [entries, live, stalled, noted, viewers, start, thread.forked_from, originShown, origin, rewound]);
+  // Before the rows are drawn, as a group takes the choice from memory when it is first.
+  const known = useRef<readonly Row[]>([]);
+  if (known.current !== rows) {
+    for (const key of unfoldedSince(known.current, rows, (key) => remembersOpen(memory, key))) rememberOpen(memory, key);
+    known.current = rows;
+  }
   // The fork's origin has its own turns.
   const { turns, stats } = timeline;
   const turnsHere = useMemo(() => turnTimings(turns, stats.turns), [turns, stats.turns]);
@@ -394,9 +449,6 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  // Expansion state of entries that scrolled out, for when they come back.
-  const [memory] = useState(() => new Map<string, unknown>());
-
   // Holds one entry `offset` px below the top while what is around it is measured,
   // until the reader scrolls: used for a new turn's message and for showing earlier
   // conversations without moving what was in view.
@@ -492,13 +544,13 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     }
     if (!hold.current || nextRoom !== room) return;
     const held = hold.current.key;
-    const start = startOf(
-      rows.find((row) => row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === held))?.key ?? held,
-    );
-    if (start === undefined) {
+    const row = rows[rowIndexOf(rows, held)];
+    let start = row && startOf(row.key);
+    if (row === undefined || start === undefined) {
       hold.current = null;
       return;
     }
+    if (row.key !== held) start += stepOffset(viewport, row.key, held);
     // Written straight to the element: the virtualizer's own scrolling would keep
     // to the offset it was given and undo how it makes up for the guessed heights
     // of entries above as they are measured.
@@ -610,9 +662,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       );
       return;
     }
-    const row = rows.find(
-      (row) => row.key === wanted.key || (row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === wanted.key)),
-    );
+    const row = rows[rowIndexOf(rows, wanted.key)];
     if (!row) {
       // Before the conversation shown: show the earlier ones, and look again with the rows.
       if (!earlierShown && timeline.entries.some((entry) => entry.key === wanted.key)) setShownFor(thread.id);
@@ -620,15 +670,14 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       return;
     }
     setWanted(null);
-    if (wanted.options?.open) {
-      rememberOpen(memory, wanted.key);
-      if (row.key !== wanted.key) rememberOpen(memory, row.key);
-      setOpened({ row: row.key, at: performance.now() });
-    }
+    const inGroup = row.key !== wanted.key;
+    if (wanted.options?.open) rememberOpen(memory, wanted.key);
+    if (inGroup) rememberOpen(memory, row.key);
+    if (inGroup || wanted.options?.open) setOpened({ row: row.key, at: performance.now() });
     place.pin();
-    hold.current = { key: wanted.options?.passage ? wanted.key : row.key, offset: PEEK, passage: wanted.options?.passage };
+    hold.current = { key: wanted.key, offset: PEEK, passage: wanted.options?.passage };
     markRevealed(revealed, null);
-    setFlash(row.key);
+    setFlash(wanted.key);
     setPinnedAt(performance.now());
   }, [wanted, rows, earlierShown, timeline, origin, sent, thread.id, memory, place]);
   useEffect(() => {
@@ -645,6 +694,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
     archived: thread.archived ?? false,
     rows,
     memory,
+    expand,
     viewport: viewportRef,
     virtualizer,
     pin: place.pin,
@@ -734,7 +784,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
                           thread={row.source ?? thread}
                           ofOrigin={row.source !== undefined}
                           rewound={row.rewound === true}
-                          flash={flash === row.key}
+                          flash={flash !== null && (flash === row.key || row.entry.kind === "steps") ? flash : null}
                           turn={
                             row.entry.kind === "item"
                               ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)

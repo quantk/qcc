@@ -30,9 +30,9 @@ import {
   scrollOnto,
   scrollWithin,
   sentenceFrom,
-  stepKey,
   stopsOf,
 } from "../../state/timelineCursor";
+import { stepKey } from "../../state/traceGroups";
 import { remembersOpen } from "../../ui/kit";
 import { copyText } from "../../util/clipboard";
 import { Mark, TRIGGER, flash } from "./CursorMark";
@@ -51,6 +51,8 @@ export type CursorTimeline = {
   archived: boolean;
   rows: readonly CursorRow[];
   memory: Map<string, unknown>;
+  /** The group the agent works on stands unfolded unless the user folds it. */
+  expand: boolean;
   viewport: RefObject<HTMLDivElement | null>;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   /** Keep the view still instead of following the end. */
@@ -82,10 +84,10 @@ export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTi
 
   const [cursor] = useState(() => {
     const read = () => {
-      const { rows, memory, virtualizer } = latest.current;
+      const { rows, memory, expand, virtualizer } = latest.current;
       const stops = stopsOf(
         rows,
-        ({ key, entry }) => remembersOpen(memory, key) ?? entry.live,
+        ({ key, entry }) => remembersOpen(memory, key) ?? (expand && entry.phase !== "done"),
         (row) => (virtualizer.measurementsCache[row]?.size ?? 1) > 0,
       );
       return { stops, place: placeOf(stops, rows, at.current?.key ?? null) };

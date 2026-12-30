@@ -142,14 +142,18 @@ export function OutputBlock(props: { output: Printed; live: boolean; failed?: bo
 
 /** Under the folded line of a running command. */
 export function LastLine({ text }: { text: string }): ReactNode {
-  const line = useMemo(() => lastLine(text), [text]);
-  if (line === null) return null;
+  return <Glimpse words={useMemo(() => lastLine(text), [text])} />;
+}
+
+/** Under the folded line of a step: the last thing it has to show. */
+export function Glimpse({ words }: { words: string | null }): ReactNode {
+  if (words === null) return null;
   return (
     <div
       data-slot="last-line"
       className="-mt-1 truncate pl-6 font-mono text-(length:--timeline-mono-text) text-faint"
     >
-      {line}
+      {words}
     </div>
   );
 }

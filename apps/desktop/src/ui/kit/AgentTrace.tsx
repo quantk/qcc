@@ -6,12 +6,13 @@ import { type MouseEvent, type ReactNode, useMemo, useRef } from "react";
 import type { ItemStatus } from "../../api/protocol.gen";
 import { type Timing, durationLabel, timingHint } from "../../state/durations";
 import type { Printed } from "../../state/liveOutput";
+import { lastThought } from "../../state/liveSteps";
 import { previewText } from "../../state/preview";
 import { hasThreadId } from "../../state/threadRefs";
 import { Duration } from "./Duration";
 import { useKeepInPlace } from "./KeepInPlace";
 import { Markdown } from "./Markdown";
-import { LastLine, OutputBlock } from "./OutputBlock";
+import { Glimpse, LastLine, OutputBlock } from "./OutputBlock";
 import { useRemembered } from "./Remembered";
 import { linkThreadIds } from "./ThreadRef";
 import { Button } from "@/components/ui/button";
@@ -52,10 +53,7 @@ function hasContent(children: ReactNode): boolean {
   return children !== undefined && children !== null && children !== false;
 }
 
-/**
- * Until the user opens or closes it, it is open exactly while `open` holds, so thinking
- * shows as it goes and folds away once finished.
- */
+/** Until the user opens or closes it, it is open exactly while `open` holds. */
 export function ItemTrace(props: {
   icon: ReactNode;
   title: ReactNode;
@@ -109,7 +107,14 @@ export function ItemTrace(props: {
     ) : (
       head
     );
-  if (!hasContent(props.children)) return <Trace>{withActions(line)}</Trace>;
+  if (!hasContent(props.children)) {
+    return (
+      <Trace>
+        {withActions(line)}
+        {props.glimpse}
+      </Trace>
+    );
+  }
   const open = chosen ?? props.open ?? false;
   return (
     <Trace>
@@ -182,6 +187,7 @@ export function CommandTrace(props: {
   stop?: StopState;
   timing?: Timing;
   actions?: ReactNode;
+  open?: boolean;
   /** What the command did, shown under its output: the files it changed. */
   children?: ReactNode;
 }) {
@@ -211,7 +217,7 @@ export function CommandTrace(props: {
       description={running && props.background && "in the background"}
       stop={props.stop}
       actions={props.actions}
-      open={!!props.children}
+      open={props.open}
       glimpse={running && printed && <LastLine text={printed.text} />}
     >
       {printed || props.children ? (
@@ -277,7 +283,8 @@ export function ToolTrace(props: {
   );
 }
 
-export function ReasoningTrace(props: { text: string; status: ItemStatus; timing?: Timing }) {
+/** `follow`: the text shows as it comes, and folds away once the thinking is over. */
+export function ReasoningTrace(props: { text: string; status: ItemStatus; timing?: Timing; follow?: boolean }) {
   const thinking = props.status === "pending";
   // Once done, how long it took is part of the title; while it streams, a live count follows.
   const took = thinking ? null : durationLabel(props.timing, false, 0);
@@ -288,7 +295,8 @@ export function ReasoningTrace(props: { text: string; status: ItemStatus; timing
       hint={took && props.timing ? timingHint(props.timing) : undefined}
       status={props.status}
       timing={thinking ? props.timing : undefined}
-      open={thinking}
+      open={thinking && props.follow}
+      glimpse={thinking && <Glimpse words={lastThought(props.text)} />}
     >
       {/* The step's size, not the answer's: thinking is part of the work, not what it says. */}
       {props.text ? (

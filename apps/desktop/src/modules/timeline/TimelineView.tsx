@@ -195,7 +195,8 @@ const StepRow = memo(function StepRow(props: {
       <NoteTargetProvider threadId={threadId} entryKey={entryKey}>
         <div
           data-entry-key={entryKey}
-          className={cn("relative flex min-w-0 flex-col rounded-md transition-shadow duration-500", props.flash && FLASH)}
+          // The margin is room for the ring, which what unfolds would cut off.
+          className={cn("relative mr-1.5 flex min-w-0 flex-col rounded-md transition-shadow duration-500", props.flash && FLASH)}
         >
           <CursorMark at={entryKey} step />
           <EntryView thread={props.thread} entry={props.entry} />

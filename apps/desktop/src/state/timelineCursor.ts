@@ -5,8 +5,11 @@
 import type { SpawnGroup } from "./subthreads";
 import { type StepGroup, type TimelineRow, rowIndexOf, shownSteps, stepKey } from "./traceGroups";
 
-/** `entry` is null for a line of the timeline's own (what shows earlier conversations). */
-export type CursorRow = { key: string; entry: TimelineRow | SpawnGroup | null };
+/**
+ * `entry` is null for a line of the timeline's own (what shows earlier conversations); `source` is the
+ * thread an entry is from, when it is not the one on the screen.
+ */
+export type CursorRow = { key: string; entry: TimelineRow | SpawnGroup | null; source?: { id: string } };
 
 export type Stop = {
   key: string;

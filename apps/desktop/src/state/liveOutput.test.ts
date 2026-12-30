@@ -47,6 +47,8 @@ describe("the last line", () => {
     expect(lastLine("one\n\x1b[32mtwo\x1b[0m\n\n  \n")).toBe("two");
     expect(lastLine("\n\n")).toBeNull();
     expect(lastLine(`first\n${"\n".repeat(5000)}`)).toBe("first");
+    // From where it begins, also when that is far back.
+    expect(lastLine(`first\nlast ${"x".repeat(9000)}\n`)).toBe(`last ${"x".repeat(395)}`);
   });
 
   it("is where a progress bar stands now", () => {

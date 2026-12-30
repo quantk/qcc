@@ -13,6 +13,7 @@ import { Duration } from "./Duration";
 import { useKeepInPlace } from "./KeepInPlace";
 import { Markdown } from "./Markdown";
 import { Glimpse, LastLine, OutputBlock } from "./OutputBlock";
+import { type OutputRest, type OutputSource, OutputState, useOutput } from "./OutputRest";
 import { useRemembered } from "./Remembered";
 import { linkThreadIds } from "./ThreadRef";
 import { Button } from "@/components/ui/button";
@@ -143,9 +144,10 @@ function DurationSlot(props: { title: string; children: ReactNode }) {
  */
 const PREVIEW = { lines: 12, chars: 1600 };
 
-function Code(props: { text: string; language: string; failed?: boolean; name: string }) {
+function Code(props: { text: string; language: string; failed?: boolean; name: string; rest?: OutputRest | null }) {
+  const { rest } = props;
   const [all, setAll] = useRemembered(`code-all:${props.name}`, false);
-  const preview = useMemo(() => previewText(props.text, PREVIEW), [props.text]);
+  const preview = useMemo(() => previewText(props.text, PREVIEW, rest?.lines), [props.text, rest?.lines]);
   const highlighted = useHighlightedCode(all || !preview.clipped ? props.text : preview.text, props.language);
   const mentions = useMemo(() => hasThreadId(props.text), [props.text]);
   const lines = useMemo(() => (mentions ? highlighted.map(linkThreadIds) : highlighted), [mentions, highlighted]);
@@ -169,15 +171,31 @@ function Code(props: { text: string; language: string; failed?: boolean; name: s
           <Button variant="ghost" size="xs" className="-ml-2 text-muted-foreground" onClick={toggle}>
             {all ? "Show less" : preview.lines > 1 ? `Show all ${preview.lines} lines` : "Show all"}
           </Button>
+          {rest && <OutputState rest={rest} />}
         </CodeBlockFooter>
       )}
     </CodeBlock>
   );
 }
 
+/** What a command printed: so far, or all of it. One block, so that it does not start anew as the command ends. */
+function CommandOutput(props: { live?: Printed; text: string; source?: OutputSource; running: boolean; failed?: boolean }) {
+  const { live } = props;
+  const { text, rest } = useOutput(props.text, props.source);
+  const printed = useMemo(() => live ?? { text, skipped: 0 }, [live, text]);
+  return <OutputBlock output={printed} live={props.running} failed={props.failed} rest={rest} />;
+}
+
+function ToolOutput({ text, source, failed }: { text: string; source?: OutputSource; failed?: boolean }) {
+  const output = useOutput(text, source);
+  return <Code name="output" text={output.text} language="ansi" failed={failed} rest={output.rest} />;
+}
+
 export function CommandTrace(props: {
   command: string;
   output?: string | null;
+  /** Reads the rest of an output that came cut. */
+  source?: OutputSource;
   /** What it printed so far, while it runs. */
   live?: Printed;
   /** The agent went on without waiting for it. */
@@ -195,7 +213,8 @@ export function CommandTrace(props: {
   const failed = props.stop !== "stopped" && props.exitCode !== undefined && props.exitCode !== null && props.exitCode !== 0;
   const running = props.status === "pending";
   const verb = running ? "Running" : "Ran";
-  const printed = useMemo(() => props.live ?? (props.output ? { text: props.output, skipped: 0 } : null), [props.live, props.output]);
+  const { live, output } = props;
+  const last = live?.text ?? output;
   return (
     <ItemTrace
       icon={<TerminalIcon />}
@@ -218,11 +237,13 @@ export function CommandTrace(props: {
       stop={props.stop}
       actions={props.actions}
       open={props.open}
-      glimpse={running && printed && <LastLine text={printed.text} />}
+      glimpse={running && last && <LastLine text={last} />}
     >
-      {printed || props.children ? (
+      {live || output || props.children ? (
         <div className="flex min-w-0 flex-col gap-2">
-          {printed && <OutputBlock output={printed} live={running} failed={failed} />}
+          {(live || output) && (
+            <CommandOutput live={live} text={output ?? ""} source={props.source} running={running} failed={failed} />
+          )}
           {props.children}
         </div>
       ) : null}
@@ -237,6 +258,8 @@ export function ToolTrace(props: {
   status: ItemStatus;
   input?: unknown;
   output?: string | null;
+  /** Reads the rest of an output that came cut. */
+  source?: OutputSource;
   /** What it printed so far, while it runs. */
   live?: Printed;
   /** It runs a task of its own, so its output reads as a command's: from the end. */
@@ -248,10 +271,10 @@ export function ToolTrace(props: {
   actions?: ReactNode;
 }) {
   const running = props.status === "pending";
-  const printed = useMemo(
-    () => props.live ?? (props.task && props.output ? { text: props.output, skipped: 0 } : null),
-    [props.live, props.task, props.output],
-  );
+  const { live, output, source } = props;
+  const printed = live || (props.task && output);
+  const last = live?.text ?? output;
+  const failed = props.status === "failed";
   // An empty object says nothing a reader needs to unfold.
   const hasInput =
     props.input !== undefined &&
@@ -267,15 +290,15 @@ export function ToolTrace(props: {
       description={props.description}
       stop={props.stop}
       actions={props.actions}
-      glimpse={running && printed && <LastLine text={printed.text} />}
+      glimpse={running && printed && last && <LastLine text={last} />}
     >
-      {hasInput || printed || props.output ? (
+      {hasInput || printed || output ? (
         <div className="flex flex-col gap-2">
           {hasInput && <Code name="input" text={JSON.stringify(props.input, null, 2)} language="json" />}
           {printed ? (
-            <OutputBlock output={printed} live={running} failed={props.status === "failed" && props.stop !== "stopped"} />
-          ) : props.output ? (
-            <Code name="output" text={props.output} language="ansi" failed={props.status === "failed"} />
+            <CommandOutput live={live} text={output ?? ""} source={source} running={running} failed={failed && props.stop !== "stopped"} />
+          ) : output ? (
+            <ToolOutput text={output} source={source} failed={failed} />
           ) : null}
         </div>
       ) : null}

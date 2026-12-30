@@ -21,6 +21,8 @@ import type {
   DesktopSettings,
   InteractionId,
   InteractionResolution,
+  Item,
+  ItemId,
   LineComment,
   McpAuthStatus,
   McpLoginResult,
@@ -74,6 +76,7 @@ import type { ColorPreview } from "./projectColor";
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
 import { type Layout, parseLayout } from "./blocks";
+import { briefTimeline } from "./briefTimeline";
 import {
   type CatalogBlock,
   type DesktopKey,
@@ -115,6 +118,7 @@ import { noteUiChange, type UiChanges } from "./uiChanges";
 import * as tabs from "./openTabs";
 import { readSidebarCollapsed, saveSidebarCollapsed, sidebarColumn } from "./sidebar";
 import { listPrefs } from "./threadList";
+import { type WholeOutput, type WholeOutputs, wholeOutput } from "./wholeOutputs";
 
 const SEEN = "qcc.seen";
 const COLLAPSED = "qcc.collapsed-families";
@@ -231,6 +235,8 @@ export type AppState = {
   timelines: Readonly<Record<ThreadId, Timeline>>;
   /** What the running commands of the followed threads have printed so far. */
   outputs: Outputs;
+  /** Of the steps whose output came cut, as far as asked for. */
+  wholeOutputs: WholeOutputs;
   loading: boolean;
   error: string | null;
   notice: string | null;
@@ -333,6 +339,7 @@ export class AppStore {
     view: null,
     timelines: {},
     outputs: {},
+    wholeOutputs: {},
     loading: false,
     error: null,
     notice: null,
@@ -660,6 +667,7 @@ export class AppStore {
         thread_id: threadId,
         after,
         subscription: live.id,
+        brief: briefTimeline(this.state.threads[threadId]?.waits),
       });
       this.fold(threadId, events);
       if (!current()) {
@@ -683,6 +691,32 @@ export class AppStore {
       if (shown()) this.set({ loading: false });
     }
   }
+
+  private readingOutputs = new Map<ItemId, Promise<string | null>>();
+
+  /** The whole output of a step, asked for unless known; null when it could not be read, which `wholeOutputs` tells of. */
+  readOutput = (threadId: ThreadId, item: Item): Promise<string | null> => {
+    const { id, cut } = item;
+    const known = wholeOutput(item, this.state.wholeOutputs);
+    if (known !== null || !cut) return Promise.resolve(known);
+    const reading = this.readingOutputs.get(id);
+    if (reading) return reading;
+    const put = (output: WholeOutput) => this.set({ wholeOutputs: { ...this.state.wholeOutputs, [id]: output } });
+    put({ state: "loading" });
+    const asked = this.api.call("thread.item_output", { thread_id: threadId, item_id: id, seq: cut.seq }).then(
+      ({ output }) => {
+        put({ state: "ready", text: output });
+        return output;
+      },
+      (error: unknown) => {
+        put({ state: "failed", error: errorMessage(error) });
+        return null;
+      },
+    );
+    this.readingOutputs.set(id, asked);
+    void asked.then(() => this.readingOutputs.delete(id));
+    return asked;
+  };
 
   private fail(error: unknown) {
     // A lost connection is already on screen as the daemon's state.
@@ -1570,7 +1604,7 @@ export class AppStore {
     return this.attempt(async () => {
       const [{ thread }, { events }] = await Promise.all([
         this.api.call("thread.get", { thread_id: origin.thread }),
-        this.api.call("thread.events", { thread_id: origin.thread, after: 0 }),
+        this.api.call("thread.events", { thread_id: origin.thread, after: 0, brief: briefTimeline() }),
       ]);
       const until = events.filter((event) => event.seq <= origin.seq);
       return { source: thread, timeline: applyEvents(emptyTimeline, until) };

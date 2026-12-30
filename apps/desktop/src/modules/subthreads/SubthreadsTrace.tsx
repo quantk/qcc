@@ -253,6 +253,7 @@ export function SubthreadsWaitTrace(props: { item: CommandItem; thread: Thread; 
         <CommandTrace
           command={item.command}
           output={item.output}
+          source={{ item, thread: thread.id }}
           live={live}
           background={item.task?.background}
           exitCode={item.exit_code}

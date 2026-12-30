@@ -7,6 +7,7 @@ import { type Printed, countLines, lastLine, settledLines, shownOutput, withoutE
 import { store } from "../../state/store";
 import { hasThreadId } from "../../state/threadRefs";
 import { copyText } from "../../util/clipboard";
+import { type OutputRest, OutputState } from "./OutputRest";
 import { linkThreadIds } from "./ThreadRef";
 import { Button } from "@/components/ui/button";
 import { CodeBlock, CodeBlockContent, CodeBlockFooter, CodeBlockLine } from "@/components/ui/code-block";
@@ -50,7 +51,8 @@ function useEntered() {
   };
 }
 
-function CopyOutput({ text }: { text: string }) {
+/** `read`: gives the text, where the block has only a part of it. */
+function CopyOutput({ text, read }: { text: string; read?: () => Promise<string | null> }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -58,7 +60,9 @@ function CopyOutput({ text }: { text: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   const copy = async () => {
-    if (await copyText(withoutEscapes(settledLines(text)))) setCopied(true);
+    const whole = read ? await read() : text;
+    if (whole === null) store().notify("Could not read the whole output to copy it");
+    else if (await copyText(withoutEscapes(settledLines(whole)))) setCopied(true);
     else store().notify("Could not copy to the clipboard");
   };
   return (
@@ -69,8 +73,9 @@ function CopyOutput({ text }: { text: string }) {
   );
 }
 
-export function OutputBlock(props: { output: Printed; live: boolean; failed?: boolean }) {
-  const { output, live } = props;
+/** `rest`: `output` is an excerpt, and this is known of the whole. */
+export function OutputBlock(props: { output: Printed; live: boolean; failed?: boolean; rest?: OutputRest | null }) {
+  const { output, live, rest } = props;
   // While the reader looks at earlier lines, those stay as they were: neither the lines
   // that arrive nor the ones let go at the start move what is being read.
   const [held, setHeld] = useState<Printed | null>(null);
@@ -90,7 +95,8 @@ export function OutputBlock(props: { output: Printed; live: boolean; failed?: bo
     const element = box.current;
     if (!element) return;
     const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop <= AT_END;
-    if (atEnd) setHeld(null);
+    // An excerpt is not held: the whole output takes its place.
+    if (atEnd || rest) setHeld(null);
     else setHeld((known) => known ?? output);
   };
   // The timeline keeps following its end while only the box is scrolled.
@@ -132,9 +138,10 @@ export function OutputBlock(props: { output: Printed; live: boolean; failed?: bo
       <CodeBlockFooter className="border-t px-2.5 py-0.5! font-sans text-xs">
         <span className="tabular-nums">
           {live && "Live · "}
-          {countLines(latest.lines)}
+          {countLines(rest?.lines ?? latest.lines)}
         </span>
-        <CopyOutput text={output.text} />
+        {rest && <OutputState rest={rest} />}
+        <CopyOutput text={output.text} read={rest?.read} />
       </CodeBlockFooter>
     </CodeBlock>
   );

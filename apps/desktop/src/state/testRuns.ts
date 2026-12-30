@@ -100,6 +100,9 @@ const SUCCESS = [
   /^OK(?: \(.*\))?\s*$/m,
 ];
 
+/** The lines of an output its outcome is read off. */
+export const VERDICT_LINES: readonly RegExp[] = [...FAILURE, ...SUCCESS];
+
 /** Exit codes that say the run was cut short or never began. */
 const NO_VERDICT = new Set([124, 126, 127, 130, 137, 143]);
 /** Commands whose failure would be unusual, so a failure of the line is the tests'. */

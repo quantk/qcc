@@ -27,6 +27,11 @@ const BLOCK = /^--- page ([0-9a-f]{8}): [^\n]* ---\n([\s\S]*?)^--- end of page \
 const TAB = /^Tab: (\d+)(?: of \d+)?$/gm;
 const FAILED_TAB = /^tab (\d+): /;
 const PICTURE = /^Picture: (.+) \(\d+x\d+\)$/gm;
+/** The lines of an output a step is told by; what a page says starts after them. */
+export const PAGE_LINES: readonly RegExp[] = [
+  /^--- (?:page|end of page) [0-9a-f]{8}\b/,
+  /^(?:address|title|element|Tab|Picture|qcc): /,
+];
 /** Beside `qcc browser` these change nothing worth telling. */
 const BESIDE = new Set(["cd", "sleep", "true", "echo", "export", "set"]);
 const FILTERS = new Set(["head", "tail", "grep", "rg", "sed", "awk", "jq", "cat", "wc", "tee", "cut", "tr"]);
@@ -66,7 +71,8 @@ function browserCommands(line: string): readonly (readonly string[])[] | null {
 function readBlocks(output: string): { told: Told[]; rest: string } {
   const told: Told[] = [];
   const rest = output.replace(BLOCK, (_, _word: string, body: string) => {
-    const head = body.split("\n\n", 1)[0]!;
+    // A cut output has `…` for what the page says.
+    const head = body.split(/\n…?\n/, 1)[0]!;
     const line = (name: string) => new RegExp(`^${name}: (.*)$`, "m").exec(head)?.[1] ?? null;
     told.push({ address: line("address"), element: line("element") });
     return "";

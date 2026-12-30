@@ -95,6 +95,22 @@ reaches into. A page with scripts gets none of that:
 - Full screen is the same frame, its `<dialog>` made modal: a frame moved in the document or made
   again would lose its state.
 
+## Outputs that come cut
+
+The backlog of a thread is asked for as a brief timeline (`BriefTimeline` in
+`crates/qcc-protocol/src/methods.rs`): the long outputs of finished steps come as excerpts, marked
+by `Item.cut`. Events that arrive while the thread is open are whole.
+
+- What is shown without unfolding must be the same as with the whole output. An excerpt has the
+  first and last lines and those that match `TELLING_LINES` of `state/briefTimeline.ts`. Code that
+  reads anything else off `item.output` adds the pattern of its lines there, exported beside the
+  code that reads them, and a case to `state/briefTimeline.test.ts`. The core knows none of this: it
+  gets the patterns with the request, in the syntax of Rust's `regex`.
+- What shows, copies or quotes an output takes it from `useOutput` (`ui/kit/OutputRest.tsx`) or
+  `readOutput` of the store, which read the whole once and keep it.
+- `state/fixtures/brief-timeline.json` is what the daemon makes of `brief-journal.json`. A test on
+  each side holds to it; the head of `briefTimeline.test.ts` says how to write both again.
+
 ## Smooth scrolling
 
 A frame of a 144 Hz screen is 6.9 ms, so scrolling must not wait for the main thread:

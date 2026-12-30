@@ -3,10 +3,10 @@
 
 import { EACH_PROJECT, isLoopbackHost, sameAddress, toAddress } from "../../electron/shared.mjs";
 import type { BrowserProfiles, ColorScheme, LinkRule, PageRef } from "../../electron/bridge.cjs";
-import type { Thread } from "../api/protocol.gen";
+import type { Item, Thread } from "../api/protocol.gen";
 import type { ThreadOutputs } from "./liveOutput";
 import { folderOf, rootOf } from "./selectors";
-import type { Timeline } from "./timeline";
+import type { Entry, Timeline } from "./timeline";
 
 export { EACH_PROJECT, sameAddress, toAddress };
 export { chosenProfile, cookieJar } from "../../electron/shared.mjs";
@@ -287,6 +287,9 @@ const ESCAPES = /\u001b\[[0-9;]*m/g;
 const LOOPBACK_ADDRESS =
   /(?<![\w.@/-])(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.localhost)(?::\d{2,5})?(?:\/[^\s"'`<>)\]}|\\*]*)?/gi;
 
+/** The lines of an output such an address may be found in. */
+export const LOOPBACK_LINE = /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]/i;
+
 /** Addresses of this machine named in a text, in order. */
 export function loopbackAddresses(text: string): string[] {
   const found: string[] = [];
@@ -301,17 +304,28 @@ export function loopbackAddresses(text: string): string[] {
   return found;
 }
 
+/** Items are replaced, never changed, and a long output is not to be read at every streamed delta. */
+const printedPages = new WeakMap<Item, readonly string[]>();
+
+function pagesOf(entry: Entry): readonly string[] {
+  if (entry.kind === "user") return loopbackAddresses(entry.text);
+  if (entry.kind !== "item") return [];
+  const { item } = entry;
+  if (item.type !== "agentMessage" && item.type !== "command") return [];
+  let pages = printedPages.get(item);
+  if (!pages) {
+    pages = loopbackAddresses((item.type === "command" ? item.output : item.text) ?? "");
+    printedPages.set(item, pages);
+  }
+  return pages;
+}
+
 /** The pages a thread spoke of, the latest first. */
 export function mentionedPages(timeline: Timeline | undefined): string[] {
   const pages = new Set<string>();
   const entries = timeline?.entries ?? [];
   for (let index = entries.length - 1; index >= Math.max(0, entries.length - ENTRIES_READ); index--) {
-    const entry = entries[index]!;
-    let text = "";
-    if (entry.kind === "user") text = entry.text;
-    else if (entry.kind === "item" && entry.item.type === "agentMessage") text = entry.item.text;
-    else if (entry.kind === "item" && entry.item.type === "command") text = (entry.item.output ?? "").slice(-20_000);
-    for (const url of loopbackAddresses(text).reverse()) pages.add(url);
+    for (const url of pagesOf(entries[index]!).toReversed()) pages.add(url);
     if (pages.size >= MENTIONED) break;
   }
   return [...pages].slice(0, MENTIONED);

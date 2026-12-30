@@ -77,6 +77,11 @@ thoughts open, until the agent replies.
 
 A tool's output unfolds to its first 12 lines, with "Show all N lines" under them.
 
+A thread opens without the long outputs of its finished steps: they are loaded as you unfold a step,
+copy its output or quote it, once each. Here that goes unnoticed; on a phone with a slow connection
+the box shows a part of the output and "Loading the rest…" until all of it is there. If it cannot be
+loaded, the box says why and has "Try again".
+
 Steps say how long they took after their title, faintly: "Ran cargo test · 47s", "Thought for
 12s".
 

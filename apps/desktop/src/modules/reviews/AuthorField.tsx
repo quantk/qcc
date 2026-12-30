@@ -162,7 +162,7 @@ export function AuthorField(props: AuthorFieldProps) {
             aria-busy={busy}
             placeholder={`${name}…`}
             title={has ? "Markdown. Saved once you leave the field" : undefined}
-            className={cn("max-h-96 min-h-8 bg-card py-1 pr-9 wrap-anywhere dark:bg-card", busy && !entered && "text-muted-foreground opacity-60")}
+            className={cn("max-h-96 min-h-8 resize-none bg-card py-1 pr-9 wrap-anywhere dark:bg-card", busy && !entered && "text-muted-foreground opacity-60")}
             onChange={(event) => updateTalkDraft(fieldKey, entered ? { text: event.target.value } : { text: event.target.value, from: saved, entered: true })}
             // Another window took the focus, not another part of this one.
             onBlur={(event) => event.currentTarget !== document.activeElement && entered && void save()}
@@ -199,11 +199,11 @@ export function AuthorField(props: AuthorFieldProps) {
               </Button>
             )}
             {has && comment && back && !entered && (
-              <Button variant={back === "yours" ? "outline" : "ghost"} size="xs" title={back === "yours" ? "The text as you typed it" : "The text before this one"} onClick={() => void store().restoreComment(review.id, comment.id, back === "yours")}>
+              <Button variant={back === "yours" ? "outline" : "ghost"} size="xs" className="touch-hit" title={back === "yours" ? "The text as you typed it" : "The text before this one"} onClick={() => void store().restoreComment(review.id, comment.id, back === "yours")}>
                 <Undo2Icon /> {back === "yours" ? "Back to yours" : "Earlier text"}
               </Button>
             )}
-            <Button variant="outline" size="xs" title={`Everyone in ${service} will see it`} disabled={!has || saving || sending || !to.target} {...STAY} onClick={() => void send()}>
+            <Button variant="outline" size="xs" className="touch-hit" title={`Everyone in ${service} will see it`} disabled={!has || saving || sending || !to.target} {...STAY} onClick={() => void send()}>
               <SendIcon /> {sending ? "Sending…" : "Send now"}
             </Button>
           </span>

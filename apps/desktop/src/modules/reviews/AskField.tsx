@@ -185,7 +185,7 @@ export function AskField(props: FieldProps) {
           readOnly={toAuthor && sending}
           aria-label={toAuthor ? `A comment to the author about ${about}, in Markdown` : `A question about ${about}`}
           placeholder={toAuthor ? "Write to the author…" : place ? "Ask about these lines…" : "Ask about the whole change…"}
-          className={cn("min-h-14 bg-background", toAuthor && "pr-9 dark:bg-background")}
+          className={cn("min-h-14 bg-background", toAuthor && "resize-none pr-9 dark:bg-background")}
           onChange={(event) => update({ text: event.target.value })}
           // The diff around takes keys for scrolling and search.
           onKeyDown={(event) => {

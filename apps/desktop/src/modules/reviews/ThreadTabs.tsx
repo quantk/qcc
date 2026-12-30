@@ -285,7 +285,7 @@ function PassOn({ review, thread }: Pick<Props, "review" | "thread">) {
     setPassing(false);
   };
   return (
-    <Button variant="outline" size="xs" className="mt-0.5 self-start" title={busy ? "The comment is being written or sent" : "The agent makes a draft of it. Nothing is sent"} disabled={busy || passing} {...STAY} onClick={() => void pass()}>
+    <Button variant="outline" size="xs" className="touch-hit mt-0.5 self-start" title={busy ? "The comment is being written or sent" : "The agent makes a draft of it. Nothing is sent"} disabled={busy || passing} {...STAY} onClick={() => void pass()}>
       <MessageSquareTextIcon /> {name}
     </Button>
   );

@@ -96,7 +96,7 @@ function TabsSegment({ className, ...props }: TabsPrimitive.Tab.Props) {
       data-slot="tabs-segment"
       className={cn(
         toggleVariants({ variant: "outline", size: "sm" }),
-        "relative touch-hit gap-1.5 rounded-none border-l-0 text-muted-foreground first:rounded-l-control first:border-l last:rounded-r-control focus-visible:z-10 data-active:bg-input data-active:text-foreground",
+        "relative touch-hit gap-1.5 rounded-none border-l-0 text-muted-foreground first:rounded-l-control first:border-l last:rounded-r-control focus-visible:z-10 data-active:bg-input data-active:text-foreground data-active:hover:bg-input",
         className
       )}
       {...props}

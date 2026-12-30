@@ -58,7 +58,8 @@ impl From<&str> for UserInput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadEvent {
     pub thread_id: ThreadId,
-    /// Starts at 1 and has no gaps within a thread.
+    /// Starts at 1 and has no gaps within a thread. A brief timeline leaves events out, so
+    /// there it only grows.
     pub seq: u64,
     /// Milliseconds since the Unix epoch.
     pub ts: u64,

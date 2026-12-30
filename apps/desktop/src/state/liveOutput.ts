@@ -113,7 +113,9 @@ export function lastLine(text: string): string | null {
   // A long output is not looked through whole for each piece that arrives.
   for (const part of [text.slice(-4096), text]) {
     const lines = withoutEscapes(settledLines(part)).split("\n");
-    for (let index = lines.length - 1; index >= 0; index--) {
+    // The first line of a part may have begun before it.
+    const whole = part.length === text.length ? 0 : 1;
+    for (let index = lines.length - 1; index >= whole; index--) {
       const line = lines[index]!.trim();
       if (line) return line.slice(0, 400);
     }

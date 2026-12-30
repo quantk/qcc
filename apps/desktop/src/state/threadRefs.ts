@@ -6,6 +6,9 @@ import { Children, type ReactNode, cloneElement, isValidElement } from "react";
 /** The full id only: a shortened one would match too much, and qcc prints ids whole. */
 const THREAD_ID = /(?<![\w/])thr_[0-9a-f]{32}(?![\w/])/g;
 
+/** The lines of an output an id may be found in. */
+export const THREAD_LINE = /thr_[0-9a-f]{32}/;
+
 export type ThreadIdPart = string | { thread: string };
 
 /**

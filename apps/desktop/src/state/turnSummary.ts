@@ -84,7 +84,7 @@ function editsOf(item: FileChange): readonly Edit[] {
 }
 
 /** `[main 1a2b3c4] Subject`, which git prints only for a commit it has made. */
-const COMMITTED = /^\[(?:detached HEAD|[^\s\]]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\] (.*)$/gm;
+export const COMMITTED = /^\[(?:detached HEAD|[^\s\]]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\] (.*)$/gm;
 const GIT_VALUES = new Set(["-C", "-c", "--git-dir", "--work-tree"]);
 
 /** The arguments of a `git commit`; null for any other command. */

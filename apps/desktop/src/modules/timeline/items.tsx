@@ -165,6 +165,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
         <CommandTrace
           command={item.command}
           output={item.output}
+          source={{ item, thread: thread.id }}
           exitCode={item.exit_code}
           live={live}
           background={item.task?.background}
@@ -260,6 +261,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
           status={item.status}
           input={item.input}
           output={item.output}
+          source={{ item, thread: thread.id }}
           live={live}
           task={!!item.task}
           description={item.status !== "pending" ? undefined : watching ? "watching" : item.task?.background ? "in the background" : undefined}

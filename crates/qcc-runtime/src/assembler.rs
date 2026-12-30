@@ -471,6 +471,7 @@ impl DeltaAssembler {
             status: ItemStatus::Pending,
             parent: place.parent.as_ref().map(|(_, id)| id.clone()),
             task: None,
+            cut: None,
             shape,
         }
     }

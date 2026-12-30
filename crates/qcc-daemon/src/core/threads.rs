@@ -1,17 +1,18 @@
 use qcc_domain::{
-    AutomationId, EnvironmentFetch, EnvironmentState, EventPayload, PermissionMode, ProviderId,
-    Thread, ThreadEnvironment, ThreadEvent, ThreadId, ThreadPrereview, ThreadReview, ThreadState,
-    UserInput,
+    AutomationId, EnvironmentFetch, EnvironmentState, EventPayload, ItemShape, PermissionMode,
+    ProviderId, Thread, ThreadEnvironment, ThreadEvent, ThreadId, ThreadPrereview, ThreadReview,
+    ThreadState, UserInput,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome, ProviderRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Delivery, Empty, InteractionResolveParams, MessageContext, SendMode, StopMode,
     ThreadCompactParams, ThreadDeliverParams, ThreadDeliverResult, ThreadEventsParams,
-    ThreadEventsResult, ThreadIsolateParams, ThreadRenameParams, ThreadResetParams, ThreadResult,
-    ThreadSendParams, ThreadSendResult, ThreadSetAgentParams, ThreadSetMcpParams,
-    ThreadSetModeParams, ThreadSetParentParams, ThreadSetProjectParams, ThreadSpawnParams,
-    ThreadStopParams, ThreadUnqueueParams, ThreadUnqueueResult,
+    ThreadEventsResult, ThreadIsolateParams, ThreadItemOutputParams, ThreadItemOutputResult,
+    ThreadRenameParams, ThreadResetParams, ThreadResult, ThreadSendParams, ThreadSendResult,
+    ThreadSetAgentParams, ThreadSetMcpParams, ThreadSetModeParams, ThreadSetParentParams,
+    ThreadSetProjectParams, ThreadSpawnParams, ThreadStopParams, ThreadUnqueueParams,
+    ThreadUnqueueResult,
 };
 use qcc_runtime::{EngineError, ForkStart, NewThread, Resolved};
 
@@ -35,6 +36,7 @@ use super::{
     Action, Core, MAX_SPAWN_DEPTH, QUERY_TIMEOUT, Responder, Subscriber, call_environment,
     environment_error, now_ms, thread_not_found,
 };
+use crate::brief::{Keep, brief};
 
 impl Core {
     pub(super) fn thread_spawn(&mut self, p: ThreadSpawnParams) -> Result<ThreadResult, RpcError> {
@@ -1071,13 +1073,32 @@ impl Core {
         if self.supervisor.thread(&p.thread_id).is_none() {
             return responder.reply::<Empty>(Err(thread_not_found(&p.thread_id)));
         }
-        let events = match self.store.events(&p.thread_id, p.after) {
-            Ok(events) => events,
+        let keep = match p.brief.as_ref().map(Keep::new).transpose() {
+            Ok(keep) => keep,
+            Err(message) => {
+                return responder
+                    .reply::<Empty>(Err(RpcError::new(codes::INVALID_PARAMS, message)));
+            }
+        };
+        if p.until.is_some() && p.subscription.is_some() {
+            // What came between the two would be missing.
+            let message = "until: a subscription goes on from the end of the thread";
+            return responder.reply::<Empty>(Err(RpcError::new(codes::INVALID_PARAMS, message)));
+        }
+        let until = p.until.unwrap_or(u64::MAX);
+        let events = match self.store.events_until(&p.thread_id, p.after, until) {
+            Ok(events) => match keep {
+                Some(keep) => brief(events, &keep),
+                None => events,
+            },
             Err(error) => {
                 return responder
                     .reply::<Empty>(Err(RpcError::new(codes::INTERNAL_ERROR, error.to_string())));
             }
         };
+        if p.until.is_some() {
+            return responder.reply(Ok(ThreadEventsResult { events, outputs: Vec::new() }));
+        }
         // Those who follow already get what they miss first: what is printed from here
         // on goes to all alike.
         self.flush_output(&p.thread_id);
@@ -1094,6 +1115,34 @@ impl Core {
                 out,
             });
         }
+    }
+
+    pub(super) fn thread_item_output(
+        &self,
+        p: ThreadItemOutputParams,
+    ) -> Result<ThreadItemOutputResult, RpcError> {
+        let ThreadItemOutputParams { thread_id, item_id, seq } = p;
+        if self.supervisor.thread(&thread_id).is_none() {
+            return Err(thread_not_found(&thread_id));
+        }
+        let event = self
+            .store
+            .event(&thread_id, seq)
+            .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error.to_string()))?;
+        let output = match event.map(|event| event.payload) {
+            Some(EventPayload::ItemCompleted { item, .. }) if item.id == item_id => {
+                match item.shape {
+                    ItemShape::Command { output, .. } | ItemShape::Tool { output, .. } => output,
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let output = output.ok_or_else(|| {
+            let message = format!("the journal has no output of item {item_id} at event {seq}");
+            RpcError::new(codes::INVALID_PARAMS, message)
+        })?;
+        Ok(ThreadItemOutputResult { output })
     }
 
     pub(super) fn interaction_resolve(

@@ -24,7 +24,13 @@ export function PageStep({ item, thread, timing }: ItemRendererProps) {
         failed={(item.exit_code ?? 0) !== 0}
         timing={timing}
       >
-        <CommandTrace command={item.command} output={item.output} exitCode={item.exit_code} status={item.status} />
+        <CommandTrace
+          command={item.command}
+          output={item.output}
+          source={{ item, thread: thread.id }}
+          exitCode={item.exit_code}
+          status={item.status}
+        />
       </ItemTrace>
       {pictures.map((path) => (
         <span key={path} className="mt-1 block pl-6">

@@ -1172,11 +1172,35 @@ pub struct ThreadEventsParams {
     /// Return events with `seq > after`. Zero reads from the beginning.
     #[serde(default)]
     pub after: u64,
+    /// Read the thread as it was at this event: what came later is neither returned nor counted
+    /// as finishing or replacing anything, and `outputs` stays empty. Not with a subscription.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
     /// A client-chosen id. When present, events appended later are pushed as
     /// [`THREAD_EVENT`] notifications carrying it, until [`ThreadUnsubscribe`] or
     /// the connection closes. The backlog and the live stream never have a gap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription: Option<u64>,
+    /// Asks for the brief timeline. Absent: every event as it was journaled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<BriefTimeline>,
+}
+
+/// A backlog for a client that folds it into items and shows their outputs on demand. It folds
+/// into the same items, except that a long output is an excerpt ([`Item::cut`]), whose whole is
+/// read by [`ThreadItemOutput`]. Left out is what a later event of the same answer replaces: the
+/// text deltas of a finished item and what its `item/started` held, and all but the last of the
+/// events that each replace the one before. What is pushed to the subscription is never cut.
+///
+/// [`Item::cut`]: qcc_domain::Item::cut
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct BriefTimeline {
+    /// Regular expressions, in the syntax of Rust's `regex`, for the lines the client reads
+    /// something off without showing them. A line that one of them matches stays in the excerpt
+    /// whole. It is matched as printed, and again without colors, by each part that a carriage
+    /// return ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
@@ -1186,6 +1210,25 @@ pub struct ThreadEventsResult {
     /// only an item's final output is kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<LiveOutput>,
+}
+
+method!(
+    /// Read the whole output of an item whose output a brief timeline cut.
+    ThreadItemOutput, "thread.item_output", ThreadItemOutputParams => ThreadItemOutputResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadItemOutputParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+    /// [`CutOutput::seq`](qcc_domain::CutOutput::seq) of the item: with it the journal of the
+    /// thread is not looked through.
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadItemOutputResult {
+    pub output: String,
 }
 
 method!(ThreadUnsubscribe, "thread.unsubscribe", ThreadUnsubscribeParams => Empty);

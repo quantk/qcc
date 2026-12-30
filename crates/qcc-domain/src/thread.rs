@@ -876,6 +876,7 @@ mod tests {
         let todo = |text: &str, status| Todo { text: text.into(), status, active_form: None };
         let list = |status, todos: Vec<Todo>| Item {
             task: None,
+            cut: None,
             parent: None,
             id: ItemId::new("i"),
             status,
@@ -959,6 +960,7 @@ mod tests {
         let turn = TurnId::new("u");
         let command = |status| Item {
             task: None,
+            cut: None,
             parent: None,
             id: ItemId::new("i"),
             status,
@@ -1151,6 +1153,7 @@ mod tests {
         let turn = TurnId::new("u");
         let message = |id: &str, text: &str, parent: Option<&str>| Item {
             task: None,
+            cut: None,
             id: ItemId::new(id),
             status: ItemStatus::Completed,
             parent: parent.map(ItemId::new),
@@ -1184,6 +1187,7 @@ mod tests {
         let long = "x".repeat(ACTIVITY_MAX_CHARS * 2);
         let item = Item {
             task: None,
+            cut: None,
             parent: None,
             id: ItemId::new("i"),
             status: ItemStatus::Completed,

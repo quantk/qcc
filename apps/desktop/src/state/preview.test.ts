@@ -30,6 +30,11 @@ describe("previewText", () => {
     expect(preview.lines).toBe(20);
   });
 
+  it("shows the start of an excerpt and counts the lines of the whole, however few there are", () => {
+    expect(previewText(numbered(40), limits, 300)).toEqual({ text: numbered(12), lines: 300, clipped: true });
+    expect(previewText("one\n…\nlast", limits, 3)).toMatchObject({ lines: 3, clipped: true });
+  });
+
   it("is a prefix of the output, so the highlighting carries on when all is shown", () => {
     const text = numbered(400);
     expect(text.startsWith(previewText(text, limits).text)).toBe(true);

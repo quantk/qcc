@@ -14,7 +14,12 @@ function input(value: unknown): string | null {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
-function itemText(item: Item): string | null {
+/** The whole output of an item, whose own may be an excerpt. */
+export type OutputOf = (item: Item & { output?: string | null }) => string | null | undefined;
+
+const ownOutput: OutputOf = (item) => item.output;
+
+function itemText(item: Item, outputOf: OutputOf = ownOutput): string | null {
   switch (item.type) {
     case "agentMessage":
     case "reasoning":
@@ -23,7 +28,7 @@ function itemText(item: Item): string | null {
     case "todos":
       return item.todos.map((todo) => `- [${todo.status === "completed" ? "x" : " "}] ${todo.text}`).join("\n");
     case "command":
-      return lines(item.command, item.output);
+      return lines(item.command, outputOf(item));
     case "fileChange":
       return lines(item.path, item.diff);
     case "fileRead":
@@ -31,7 +36,7 @@ function itemText(item: Item): string | null {
     case "search":
       return item.query;
     case "tool":
-      return lines(item.name, input(item.input), item.output);
+      return lines(item.name, input(item.input), outputOf(item));
     case "extension":
       return null;
   }
@@ -56,13 +61,13 @@ function stepLine(item: Item): string | null {
 }
 
 /** Null where only what is drawn tells: a plugin's own item, a mark between conversations. */
-export function blockText(entry: Entry | TimelineRow | SpawnGroup): string | null {
+export function blockText(entry: Entry | TimelineRow | SpawnGroup, outputOf?: OutputOf): string | null {
   switch (entry.kind) {
     case "user":
     case "notice":
       return entry.text;
     case "item":
-      return itemText(entry.item);
+      return itemText(entry.item, outputOf);
     case "interaction":
       return requestText(entry.request);
     case "steps":

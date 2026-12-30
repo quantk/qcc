@@ -407,6 +407,9 @@ function currentTurn(entries: readonly Entry[]): readonly Entry[] {
   return start < 0 ? entries : entries.slice(start + 1);
 }
 
+/** A shorter id says nothing when an output has it. */
+export const MIN_WAIT_ID = 3;
+
 /**
  * The agent's wait on the task a step started. Steps from before items named their task
  * said its id in their output.
@@ -416,7 +419,7 @@ export function backgroundWait(item: Item, waits: readonly AgentWait[]): AgentWa
   if (task) return waits.find((wait) => wait.id === task.id);
   if (item.type !== "command") return undefined;
   const output = item.output ?? "";
-  return output ? waits.find((wait) => wait.id.length >= 3 && output.includes(wait.id)) : undefined;
+  return output ? waits.find((wait) => wait.id.length >= MIN_WAIT_ID && output.includes(wait.id)) : undefined;
 }
 
 /**
@@ -431,7 +434,7 @@ export function startedBy(entries: readonly Entry[], wait: AgentWait): ItemEntry
     if (item.type === "command") return backgroundWait(item, [wait]) !== undefined;
     if (item.type !== "tool") return false;
     if (item.subagent) return item.subagent.wait === wait.id;
-    return wait.kind === "monitor" && wait.id.length >= 3 && (item.output ?? "").includes(wait.id);
+    return wait.kind === "monitor" && wait.id.length >= MIN_WAIT_ID && (item.output ?? "").includes(wait.id);
   });
 }
 

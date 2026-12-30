@@ -96,6 +96,7 @@ fn generate() -> String {
         .method::<CommentDelete>()
         .method::<ThreadWait>()
         .method::<ThreadEvents>()
+        .method::<ThreadItemOutput>()
         .method::<ThreadUnsubscribe>()
         .method::<InteractionResolve>()
         .method::<SecretList>()

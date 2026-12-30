@@ -33,6 +33,7 @@ import {
   stopsOf,
 } from "../../state/timelineCursor";
 import { stepKey } from "../../state/traceGroups";
+import { wholeOutput } from "../../state/wholeOutputs";
 import { remembersOpen } from "../../ui/kit";
 import { copyText } from "../../util/clipboard";
 import { Mark, TRIGGER, flash } from "./CursorMark";
@@ -378,6 +379,7 @@ export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTi
         focusOn(stop);
       },
       copy(whole) {
+        if (readFirst(() => controls.copy(whole))) return;
         const taken = take(whole);
         if (!taken) return;
         void copyText(taken.text).then((copied) => {
@@ -386,6 +388,7 @@ export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTi
         });
       },
       reply(whole) {
+        if (readFirst(() => controls.reply(whole))) return;
         const { stop } = here();
         const taken = latest.current.archived ? null : take(whole);
         if (!stop || !taken) return;
@@ -393,6 +396,7 @@ export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTi
         startReply(latest.current.threadId, { entryKey: stop.key, quote, fragment, at });
       },
       note(whole) {
+        if (readFirst(() => controls.note(whole))) return;
         const { stop, block, sentence } = here();
         const taken = latest.current.archived ? null : take(whole);
         if (!stop || !taken) return;
@@ -430,6 +434,28 @@ export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTi
       return null;
     };
 
+    const entryAt = (stop: Stop | undefined) => {
+      const row = stop && latest.current.rows[stop.row];
+      return stop?.step && row?.entry?.kind === "steps"
+        ? row.entry.entries.find((step) => stepKey(row.key, step.key) === stop.key)
+        : row?.entry;
+    };
+
+    /** Whether the step under the cursor has an output to read first; `then` runs once it is read, unless the cursor went on. */
+    const readFirst = (then: () => void): boolean => {
+      const { stop } = here();
+      const entry = entryAt(stop);
+      if (!stop || entry?.kind !== "item" || wholeOutput(entry.item, store().getState().wholeOutputs) !== null) return false;
+      const thread = latest.current.rows[stop.row]?.source?.id ?? latest.current.threadId;
+      void store()
+        .readOutput(thread, entry.item)
+        .then((output) => {
+          if (output === null) store().notify("Could not read the whole output");
+          else if (here().stop?.key === stop.key) then();
+        });
+      return true;
+    };
+
     /** What is under the cursor. What draws no words and has none written has nothing to give. */
     const take = (whole: boolean): Taken | null => {
       const { stop, block, sentence } = here();
@@ -457,9 +483,9 @@ export function useTimelineCursor(at: RefObject<Spot | null>, timeline: CursorTi
         const [text, quote] = [source || read, read || source];
         return text === "" ? nothing() : { text, quote, fragment: true, at: charactersBefore(range), range };
       }
-      const entry =
-        stop.step && row.entry?.kind === "steps" ? row.entry.entries.find((step) => stepKey(row.key, step.key) === stop.key) : row.entry;
-      const text = ((entry && blockText(entry)) ?? element?.innerText ?? "").trim();
+      const entry = entryAt(stop);
+      const outputs = store().getState().wholeOutputs;
+      const text = ((entry && blockText(entry, (item) => wholeOutput(item, outputs))) ?? element?.innerText ?? "").trim();
       if (text === "") return nothing();
       const range = element && document.createRange();
       range?.selectNodeContents(element!.querySelector("[data-note-text]") ?? element!);

@@ -2326,6 +2326,146 @@ fn a_running_command_is_followed_live() {
     daemon.stop();
 }
 
+/// A window opens a thread with the brief timeline: long outputs come as excerpts, each read
+/// whole on demand. What comes on its subscription afterwards is whole and starts right where
+/// the backlog ends.
+#[test]
+fn a_brief_backlog_is_cut_and_what_follows_it_is_whole() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let printed = |word: &str| -> String {
+        (1..=700)
+            .map(|n| if n == 350 { format!("{word}\n") } else { format!("строка {n}\n") })
+            .collect()
+    };
+    let step = |ms: u64, command: &str, output: &str| {
+        format!("{ms} {command} ::: {}", output.trim_end().replace('\n', "\\n"))
+    };
+    let steps = [
+        step(0, "make one", &printed("told: one")),
+        step(0, "ls", "a"),
+        step(4000, "make two", &printed("told: two")),
+    ];
+    let id = daemon.spawn(&format!("/commands\n{}", steps.join("\n")));
+    daemon.eventually(&id, "ran two commands", |events| {
+        types(events).iter().filter(|kind| **kind == "item/completed").count() == 2
+    });
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (client, mut notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        let brief = json!({ "keep": ["^told: "] });
+        let opened = client
+            .call_raw(
+                "thread.events",
+                json!({ "thread_id": id, "subscription": 5, "brief": brief }),
+            )
+            .await
+            .unwrap();
+        let backlog = opened["events"].as_array().unwrap().clone();
+        let mut live = Vec::new();
+        while live.last().is_none_or(|event: &Value| event["type"] != "turn/completed") {
+            let notification = tokio::time::timeout(Duration::from_secs(30), notifications.recv())
+                .await
+                .expect("the turn ends")
+                .unwrap();
+            if notification.method == "thread.event" {
+                live.push(notification.params["event"].clone());
+            }
+        }
+
+        // The same thread as everyone else reads it.
+        let journal = daemon.events(&id);
+        let at = usize::try_from(backlog.last().unwrap()["seq"].as_u64().unwrap()).unwrap();
+        // Not `assert_eq!`: it would print the outputs.
+        let followed = &journal[at..at + live.len()];
+        assert!(live == followed, "what is followed is whole, without a gap or a repeat");
+        let open = |event: &&Value| event["item"]["command"] == "make two";
+        assert_eq!(backlog.iter().find(open).unwrap(), journal.iter().find(open).unwrap());
+        assert!(journal.iter().all(|event| event["item"].get("cut").is_none()));
+
+        let completed = |events: &[Value]| -> Vec<Value> {
+            events.iter().filter(|e| e["type"] == "item/completed").cloned().collect()
+        };
+        let (cut, whole) = (&completed(&backlog)[0], &completed(&journal)[0]);
+        let output = whole["item"]["output"].as_str().unwrap();
+        assert_eq!(
+            cut["item"]["cut"],
+            json!({ "seq": whole["seq"], "bytes": output.len(), "lines": 700 })
+        );
+        let excerpt = cut["item"]["output"].as_str().unwrap();
+        assert!(excerpt.len() < 1500 && excerpt.contains("\n…\ntold: one\n…"), "{excerpt}");
+        assert_eq!(completed(&backlog)[1], completed(&journal)[1], "a short output is not cut");
+
+        let ask =
+            |item: &Value, seq: &Value| json!({ "thread_id": id, "item_id": item, "seq": seq });
+        let (item, seq) = (&cut["item"]["id"], &cut["item"]["cut"]["seq"]);
+        let read = client.call_raw("thread.item_output", ask(item, seq)).await.unwrap();
+        assert_eq!(read, json!({ "output": output }));
+        for (item, seq) in [(&json!("itm_none"), seq), (item, &json!(1)), (item, &json!(9999))] {
+            let refused = client.call_raw("thread.item_output", ask(item, seq)).await.unwrap_err();
+            assert!(refused.to_string().contains("the journal has no output of item"), "{refused}");
+        }
+        let bad = json!({ "thread_id": id, "brief": { "keep": ["("] } });
+        let refused = client.call_raw("thread.events", bad).await.unwrap_err();
+        assert!(refused.to_string().contains("keep: "), "{refused}");
+    });
+    daemon.stop();
+}
+
+/// A fork shows its origin as it was at the fork: a command that still ran then has ended since,
+/// which the brief timeline up to the fork must not know.
+#[test]
+fn the_brief_origin_of_a_fork_has_the_command_that_outlived_the_turn() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run-bg 2 300 serve the docs");
+    let command = |events: &[Value], kind: &str| {
+        let of = |e: &&Value| e["type"] == kind && e["item"]["type"] == "command";
+        events.iter().find(of).cloned()
+    };
+    let ended = |events: &[Value]| command(events, "item/completed").is_some();
+    daemon.eventually(&id, "ran the command", ended);
+    let forked = daemon.qcc(&["thread", "fork", &id, "1", "--json"]);
+    assert!(forked.ok, "{}", forked.stderr);
+    let until = forked.json()["thread"]["forked_from"]["seq"].as_u64().unwrap();
+
+    let journal = daemon.events(&id);
+    let then = &journal[..usize::try_from(until).unwrap()];
+    assert!(!ended(then), "it outlived the turn");
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (client, _notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        let ask = |extra: Value| {
+            let mut params = json!({ "thread_id": id, "until": until });
+            params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            client.call_raw("thread.events", params)
+        };
+        assert_eq!(ask(json!({})).await.unwrap(), json!({ "events": then }));
+
+        let brief = ask(json!({ "brief": {} })).await.unwrap();
+        let brief = brief["events"].as_array().unwrap();
+        let started = command(brief, "item/started").unwrap();
+        assert_eq!(started["item"]["command"], "serve the docs");
+        assert_eq!(command(then, "item/started"), Some(started));
+        let waits =
+            |events: &[Value]| events.iter().rfind(|e| e["type"] == "thread/waits").cloned();
+        assert_eq!(waits(then).unwrap()["waits"].as_array().unwrap().len(), 1);
+        assert_eq!(waits(brief), waits(then));
+        assert_eq!(brief.last(), then.last());
+
+        let refused = ask(json!({ "subscription": 5 })).await.unwrap_err();
+        assert!(refused.to_string().contains("until: "), "{refused}");
+    });
+    daemon.stop();
+}
+
 /// What the desktop app does: one raw connection that watches every thread and
 /// receives notifications untouched.
 #[test]

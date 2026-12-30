@@ -3,8 +3,7 @@
 
 import type { Item } from "../api/protocol.gen";
 import type { Timing } from "./durations";
-import { isSpawnItem } from "./subthreads";
-import { hasThreadId } from "./threadRefs";
+import { isSpawnItem, isWaitItem } from "./subthreads";
 import { type Entry, type ItemEntry, sameEntries } from "./timeline";
 
 export type StepKind = "edit" | "command" | "read" | "search" | "tool" | "todos" | "thought";
@@ -66,13 +65,13 @@ function stepKind(entry: Entry): Kind {
 }
 
 /**
- * `null` for what stays a line of its own: replies, sub-agents, what links to threads and what a
- * plugin draws. `"silent"` for thinking with nothing to show.
+ * `null` for what stays a line of its own: replies, sub-agents, the start of subthreads and the
+ * wait for them, and what a plugin draws. `"silent"` for thinking with nothing to show.
  */
 function itemStepKind(item: Item): Kind {
   switch (item.type) {
     case "command":
-      return hasThreadId(item.command) || hasThreadId(item.output ?? "") || isSpawnItem(item) ? null : "command";
+      return isSpawnItem(item) || isWaitItem(item) ? null : "command";
     case "fileChange":
       return "edit";
     case "fileRead":
@@ -82,11 +81,9 @@ function itemStepKind(item: Item): Kind {
     case "todos":
       return "todos";
     case "reasoning":
-      if (hasThreadId(item.text)) return null;
       return item.text.trim() === "" ? "silent" : "thought";
     case "tool":
-      if (item.subagent) return null;
-      return hasThreadId(JSON.stringify(item.input ?? null)) || hasThreadId(item.output ?? "") ? null : "tool";
+      return item.subagent ? null : "tool";
     default:
       return null;
   }

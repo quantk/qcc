@@ -9,17 +9,30 @@
 import type { AgentWait, Item, StoppedTask, Thread } from "../api/protocol.gen";
 import { activityText, failureText, saidText } from "./selectors";
 import { stoppedTitle, taskLabel, untoldStops } from "./stops";
-import { commandLabel } from "./shell";
+import { commandLabel, parseShell, programName, startedPrograms } from "./shell";
 import { splitThreadIds } from "./threadRefs";
 import { type Entry, type ItemEntry, sameEntries } from "./timeline";
 import type { TimelineRow } from "./traceGroups";
 
 export type CommandItem = Extract<Item, { type: "command" }>;
 
-/** `qcc …`, `/path/to/qcc …`, `"$QCC_BIN" …`, `${QCC_BIN} …`. */
-const QCC = String.raw`(?:(?<![\w-])qcc|\$\{?QCC_BIN\}?)["']?\s+`;
-const SPAWN = new RegExp(`${QCC}thread\\s+spawn\\b`, "g");
-const WAIT = new RegExp(`${QCC}thread\\s+wait\\b`, "g");
+const QCC_BIN = /^\$(?:QCC_BIN|\{QCC_BIN\})$/;
+/** Whether a command line is worth parsing: most are not, and all are asked about at every streamed delta. */
+const SAYS = { spawn: /\bthread\s+spawn\b/, wait: /\bthread\s+wait\b/ };
+/** Leads to another daemon, whose threads are none of this window's. */
+const OTHER_DAEMON = /^QCC_(?:SOCKET|DATA_DIR)=/;
+
+/** The arguments of each `qcc thread <verb>` a command runs, called as `qcc`, by its path or as `"$QCC_BIN"`. */
+function threadCalls(command: string, verb: keyof typeof SAYS): (readonly string[])[] {
+  if (!SAYS[verb].test(command)) return [];
+  if (parseShell(command).commands.some(({ words }) => words.some((word) => OTHER_DAEMON.test(word)))) return [];
+  const calls: (readonly string[])[] = [];
+  for (const [program = "", noun, said, ...args] of startedPrograms(command)) {
+    if (programName(program) !== "qcc" && !QCC_BIN.test(program)) continue;
+    if (noun === "thread" && said === verb && !args.includes("--help") && !args.includes("-h")) calls.push(args);
+  }
+  return calls;
+}
 
 function threadIds(text: string | null | undefined): string[] {
   if (!text || !text.includes("thr_")) return [];
@@ -32,7 +45,7 @@ function threadIds(text: string | null | undefined): string[] {
 
 /** How many times the command line starts a thread: what a spawn still running is about to create. */
 export function spawnCount(command: string): number {
-  return command.match(SPAWN)?.length ?? 0;
+  return threadCalls(command, "spawn").length;
 }
 
 export function isSpawnCommand(command: string): boolean {
@@ -44,12 +57,9 @@ export function spawnedIds(item: CommandItem): string[] {
   return threadIds(item.output);
 }
 
-/** Null when the command waits on no threads; the ids named after `qcc thread wait`. */
+/** Null when the command waits on no threads; the ids given to `qcc thread wait`. */
 export function waitedIds(command: string): string[] | null {
-  WAIT.lastIndex = 0;
-  const match = WAIT.exec(command);
-  if (!match) return null;
-  const ids = threadIds(command.slice(match.index + match[0].length));
+  const ids = threadIds(threadCalls(command, "wait").flat().join(" "));
   return ids.length > 0 ? ids : null;
 }
 

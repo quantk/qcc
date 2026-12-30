@@ -47,7 +47,7 @@ under the line.
 These are never folded in:
 
 - questions and permission requests, and an error that ended the turn;
-- sub-agents, [subthreads](#subthreads) and anything that names a thread;
+- sub-agents, and [subthreads](#subthreads) with the wait for them;
 - a step with a note on it;
 - what a plugin draws, and screenshots of a page.
 

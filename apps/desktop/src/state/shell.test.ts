@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { commandLabel, parseShell, shellSteps, unwrap } from "./shell";
+import { commandLabel, parseShell, shellSteps, startedPrograms, unwrap } from "./shell";
 
 const commands = (text: string) => parseShell(text).commands.map((command) => [command.words, command.next]);
 
@@ -88,5 +88,23 @@ describe("shellSteps", () => {
     expect(proven(`bash -c 'x && y' | tail`)).toEqual([false, false, true]);
     expect(proven(`bash -c 'x | y' && z`)).toEqual([false, true, true]);
     expect(shellSteps(`bash -c 'for a in b; do x; done'`).opaque).toBe(true);
+  });
+});
+
+describe("startedPrograms", () => {
+  const started = (text: string) => startedPrograms(text).map((words) => words.join(" "));
+
+  it("looks into loops, functions, substitutions and nested shells", () => {
+    expect(started("for x in a; do make $x; done")).toContain("make $x");
+    expect(started("if ! make; then ls; fi")).toEqual(["make", "ls"]);
+    expect(started("build() { make; }; build")).toEqual(["make", "build"]);
+    expect(started("(cd a && make)")).toEqual(["cd a", "make"]);
+    expect(started('at=$(date) && echo "on `hostname`"')).toEqual(["date", "hostname", "echo on `hostname`"]);
+    expect(started("sh -c 'x=$(ls) make'")).toEqual(["ls", "make"]);
+  });
+
+  it("leaves out what is only text", () => {
+    expect(started("echo 'a $(b)' \"\\$(c)\" # d")).toEqual(["echo a $(b) $(c)"]);
+    expect(started("cat <<EOF\nmake\nEOF")).toEqual(["cat"]);
   });
 });

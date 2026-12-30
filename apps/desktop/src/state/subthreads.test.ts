@@ -63,11 +63,40 @@ describe("reading qcc commands", () => {
     expect(spawnCount(`echo "my-qcc thread spawn"`)).toBe(0);
   });
 
+  it("knows a spawn wherever the line runs it", () => {
+    expect(spawnCount(`cd /w && FOO=1 qcc thread spawn --prompt a`)).toBe(1);
+    expect(spawnCount(`for p in a b; do qcc thread spawn --prompt "$p"; done`)).toBe(1);
+    expect(spawnCount(`id=$(qcc thread spawn --prompt a) && echo "$(qcc thread spawn --prompt b)"`)).toBe(2);
+    expect(spawnCount(`start() { qcc thread spawn --prompt "$1"; }; start a`)).toBe(1);
+    expect(spawnCount(`bash -lc 'qcc thread spawn --prompt a'`)).toBe(1);
+    expect(spawnCount(`qcc thread spawn --prompt "$(cat <<'EOF'\nRun \`QCC_SOCKET=/s qcc thread spawn\`, don't ask\nEOF\n)"`)).toBe(1);
+  });
+
+  it("takes no mention of a spawn or a wait for one", () => {
+    for (const verb of ["spawn", `wait ${A}`]) {
+      expect(isSpawnItem(command(`qcc thread ${verb} --help`, { status: "pending" }))).toBe(false);
+      for (const text of [
+        `qcc thread ${verb} --help | head -50`,
+        `grep -rn 'qcc thread ${verb}' docs`,
+        `cat > run.sh <<'EOF'\nqcc thread ${verb}\nEOF`,
+        `git commit -m "Describe \\\`qcc thread ${verb}\\\`"`,
+        `ls # qcc thread ${verb}`,
+        `./dev qcc thread ${verb}`,
+        `QCC_SOCKET=/tmp/d.sock qcc thread ${verb}`,
+        `export QCC_DATA_DIR=/tmp/d; qcc thread ${verb}`,
+      ]) {
+        expect(spawnCount(text), text).toBe(0);
+        if (!text.includes("--help")) expect(waitedIds(text), text).toBeNull();
+      }
+    }
+  });
+
   it("takes the ids a wait is given", () => {
     expect(waitedIds(`qcc thread wait ${A} ${B}`)).toEqual([A, B]);
     expect(waitedIds(`qcc thread wait --any ${A}`)).toEqual([A]);
     expect(waitedIds(`qcc thread show ${A}`)).toBeNull();
     expect(waitedIds(`qcc thread wait`)).toBeNull();
+    expect(waitedIds(`qcc thread wait ${A} & qcc thread wait ${B}; qcc thread show ${C}`)).toEqual([A, B]);
   });
 
   it("draws a spawn as subthreads only while it runs or once it printed ids", () => {

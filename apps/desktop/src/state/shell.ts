@@ -14,6 +14,8 @@ export type ShellScript = {
   commands: readonly ShellCommand[];
   /** Groups, loops and the like: which commands ran, and whose exit code came out, is unknown. */
   opaque: boolean;
+  /** What is inside each `$(…)` and pair of backticks, without those in one another. */
+  substitutions: readonly string[];
 };
 
 const OPAQUE_WORDS = new Set([
@@ -82,8 +84,28 @@ function skipDouble(text: string, from: number): number {
   return at;
 }
 
+/** The insides of the substitutions in a string in double quotes. */
+function substitutionsIn(quoted: string): string[] {
+  const found: string[] = [];
+  let at = 0;
+  while (at < quoted.length) {
+    if (quoted[at] === "\\") at += 2;
+    else if (quoted[at] === "$" && quoted[at + 1] === "(") {
+      const end = skipSubstitution(quoted, at + 2);
+      found.push(quoted.slice(at + 2, end - 1));
+      at = end;
+    } else if (quoted[at] === "`") {
+      const end = closing(quoted, at + 1, "`");
+      found.push(quoted.slice(at + 1, end - 1));
+      at = end;
+    } else at++;
+  }
+  return found;
+}
+
 export function parseShell(text: string): ShellScript {
   const commands: { words: string[]; next: ShellOperator }[] = [];
+  const substitutions: string[] = [];
   let words: string[] = [];
   let word: string | null = null;
   let opaque = false;
@@ -125,14 +147,17 @@ export function parseShell(text: string): ShellScript {
       at = end;
     } else if (char === '"') {
       const end = skipDouble(text, at + 1);
+      substitutions.push(...substitutionsIn(text.slice(at + 1, end - 1)));
       add(text.slice(at + 1, end - 1).replace(/\\(["\\$`])/g, "$1"));
       at = end;
     } else if (char === "$" && next === "(") {
       const end = skipSubstitution(text, at + 2);
+      substitutions.push(text.slice(at + 2, end - 1));
       add(text.slice(at, end));
       at = end;
     } else if (char === "`") {
       const end = closing(text, at + 1, "`");
+      substitutions.push(text.slice(at + 1, end - 1));
       add(text.slice(at, end));
       at = end;
     } else if (char === "#" && word === null) {
@@ -184,7 +209,7 @@ export function parseShell(text: string): ShellScript {
   endCommand("");
   const last = commands.at(-1);
   if (last && last.next === ";") last.next = "";
-  return { commands, opaque };
+  return { commands, opaque, substitutions };
 }
 
 const SHELLS = /^(?:.*\/)?(?:ba|z|da)?sh$/;
@@ -275,4 +300,23 @@ export function shellSteps(text: string, depth = 0): { steps: readonly Step[]; o
     for (const step of nested.steps) steps.push({ ...step, provenBySuccess: proven && step.provenBySuccess });
   });
   return { steps: unsure ? steps.map((step) => ({ ...step, provenBySuccess: false })) : steps, opaque: unsure };
+}
+
+/**
+ * The words of every program the line may start, those of nested shells, substitutions, loops and
+ * functions included. What a line only has as text, in quotes or a heredoc, is no program of it.
+ */
+export function startedPrograms(text: string, depth = 0): (readonly string[])[] {
+  if (depth > 3) return [];
+  const { commands, substitutions } = parseShell(text);
+  const found = substitutions.flatMap((inner) => startedPrograms(inner, depth + 1));
+  for (const { words } of commands) {
+    // `name() { …`: the brackets are no words.
+    const body = words[1] === "{" ? 2 : 0;
+    const start = words.findIndex((word, index) => index >= body && !OPAQUE_WORDS.has(word));
+    const inner = unwrap(start < 0 ? [] : words.slice(start));
+    if ("script" in inner) found.push(...startedPrograms(inner.script, depth + 1));
+    else if (inner.words.length > 0) found.push(inner.words);
+  }
+  return found;
 }

@@ -491,17 +491,19 @@ Threads an agent starts through `qcc thread spawn` are drawn in the timeline as 
 card (`modules/subthreads/SubthreadsTrace.tsx`) instead of the commands. Which threads a step
 started comes from the ids the command printed, kept only when the store knows a thread by that id
 whose `parent` (or `started_by`) is this thread; the command line only tells a spawn from other
-commands and, while it runs, how many threads it is about to create. Spawn steps in a row are one
-row of the timeline (`groupSpawns`, after `groupSteps`); a lone one drawn elsewhere (in a group of
-steps, a sub-agent's log) is a card of its own through the `command` renderer, which also draws
-`qcc thread wait` as a "Waiting for subthreads" line. A spawn that found no thread falls back to
-the plain command. The message qcc sends a parent when its children finish (`input/submitted`
-with `origin.kind === "children_finished"`, kept as `origin` on the timeline's `user` entry) is
-drawn as a `ChildReport` card (`modules/subthreads/ChildReport.tsx`): a compact row per child and
-the text the agent got, folded; not as a bubble of the user's. The states, counts and segment colors are pure functions in
-`state/subthreads.ts`; the colors are the palette's `--progress-*` variables (`text-progress-done`,
-`bg-progress-running-segment`, …). The repository chip is `RepoChip` from `ui/kit`, shared with the
-sidebar rows.
+commands and, while it runs, how many threads it is about to create. It is parsed for that
+(`state/shell.ts`), as commands often only mention a spawn: `--help`, a `grep`, a script they
+write. Spawn steps in a row are one row of the timeline (`groupSpawns`, after `groupSteps`); a
+lone one drawn elsewhere (in a group of steps, a sub-agent's log) is a card of its own through the
+`command` renderer, which also draws `qcc thread wait` as a "Waiting for subthreads" line. A spawn
+that found no thread falls back to the plain command. The message qcc sends a parent when its
+children finish (`input/submitted` with `origin.kind === "children_finished"`, kept as `origin` on
+the timeline's `user` entry) is drawn as a `ChildReport` card
+(`modules/subthreads/ChildReport.tsx`): a compact row per child and the text the agent got,
+folded; not as a bubble of the user's. The states, counts and segment colors are pure functions in
+`state/subthreads.ts`; the colors are the palette's `--progress-*` variables
+(`text-progress-done`, `bg-progress-running-segment`, …). The repository chip is `RepoChip` from
+`ui/kit`, shared with the sidebar rows.
 
 The `sidebar` slot is for what is worth having always in view whatever is open. By
 default `modules/limits` puts **Usage limits** there (block `limits.glance`): the

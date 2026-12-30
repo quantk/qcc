@@ -79,15 +79,24 @@ describe("what a group holds", () => {
     expect(shape(done(thought(""), alone, thought(""), reply()))[0]).toBe(alone.key);
   });
 
-  it("is not sub-agents, questions, notices and whatever names a thread", () => {
+  it("is not sub-agents, subthreads, the wait for them, questions and notices", () => {
     const agent = item({ type: "tool", name: "Agent", subagent: { description: "Look" } });
     const spawn = item({ type: "command", command: "qcc thread spawn --prompt x" }, pending);
-    const listed = command(undefined, { output: `${THREAD}\n` });
-    const mention = thought(`Wait for ${THREAD}`);
-    const toolCall = item({ type: "tool", name: "wait", input: { thread: THREAD } });
+    const wait = item({ type: "command", command: `qcc thread wait ${THREAD}` });
     const notice: Entry = { kind: "notice", key: "n", ts: 0, level: "error", text: "The turn failed" };
-    const entries = [read(), agent, read(), spawn, listed, mention, toolCall, question(true), notice];
+    const entries = [read(), agent, read(), spawn, wait, question(true), notice];
     expect(shape(done(...entries))).toEqual(keys(entries));
+  });
+
+  it("is also what only names a thread", () => {
+    const steps = [
+      command(undefined, { output: `${THREAD}\n` }),
+      item({ type: "command", command: `qcc thread diff ${THREAD}` }),
+      item({ type: "command", command: "qcc thread spawn --help", output: `[env: QCC_THREAD_ID=${THREAD}]` }),
+      thought(`Look at ${THREAD}`),
+      item({ type: "tool", name: "show", input: { thread: THREAD } }),
+    ];
+    expect(shape(done(...steps, reply()))[0]).toEqual(keys(steps));
   });
 
   it("is not what it is told to leave out", () => {

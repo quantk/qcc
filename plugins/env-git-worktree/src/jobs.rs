@@ -3,6 +3,7 @@
 
 mod clone;
 mod fetched;
+mod new_files;
 #[cfg(test)]
 mod renames;
 mod since;
@@ -1749,6 +1750,7 @@ mod diff {
     pub const UNTRACKED: u32 = 1;
     pub const NEW_FILE: u32 = 2;
     pub const MOVED: u32 = 3;
+    pub const NEW_FILES: u32 = 4;
 }
 
 /// A file whose diff takes a command of its own.
@@ -1761,9 +1763,10 @@ enum Alone {
 /// `i32::MAX`, which git keeps it in, so adding a line number cannot overflow.
 const WHOLE_FILE_CONTEXT: &str = "--unified=100000000";
 
-/// New files are diffed against nothing, one by one, because git only diffs what it
-/// tracks. One that moved is diffed against the file it was: among a few of the files git
-/// would pair them another way than among all.
+/// New files are diffed by [`new_files`], all in one command, because git only diffs
+/// what it tracks. A single one, and each of them if that command fails, is diffed against
+/// nothing on its own. One that moved is diffed against the file it was: among a few of the
+/// files git would pair them another way than among all.
 pub struct Diff {
     record: Record,
     paths: Vec<String>,
@@ -1774,6 +1777,8 @@ pub struct Diff {
     untracked: Option<Exit>,
     /// Still to diff, last first.
     pending: Vec<Alone>,
+    /// New files to diff in one command once `pending` is done.
+    together: Vec<String>,
     out: String,
     truncated: bool,
 }
@@ -1789,6 +1794,7 @@ impl Diff {
             tracked: None,
             untracked: None,
             pending: Vec::new(),
+            together: Vec::new(),
             out: String::new(),
             truncated: false,
         }
@@ -1857,8 +1863,14 @@ impl Diff {
     fn next_file(&mut self) -> Step {
         if self.truncated {
             self.pending.clear();
+            self.together.clear();
         }
         let Some(file) = self.pending.pop() else {
+            if !self.together.is_empty() {
+                let cmd =
+                    new_files::command(diff::NEW_FILES, &self.record.worktree, &self.together);
+                return Step::Run(vec![cmd]);
+            }
             return Step::Finish(Ok(Answer::Diff {
                 diff: std::mem::take(&mut self.out),
                 truncated: self.truncated,
@@ -1901,6 +1913,17 @@ impl Diff {
             diff::MOVED if !exit.ok() && !exit.truncated => {
                 return Step::Finish(Err(format!("git diff: {}", exit.reason())));
             }
+            diff::NEW_FILES => {
+                let files = std::mem::take(&mut self.together);
+                // Past the limit git is cut off, and says it failed.
+                if exit.ok() || exit.stdout.len() > DIFF_LIMIT {
+                    self.append(&exit);
+                } else {
+                    // One file git cannot read fails them all; on its own it fails alone.
+                    self.pending = files.into_iter().rev().map(Alone::New).collect();
+                }
+                return self.next_file();
+            }
             _ => {
                 // `--no-index` exits with 1 when the files differ, which they do.
                 self.append(&exit);
@@ -1925,7 +1948,11 @@ impl Diff {
             self.truncated = true;
         }
         self.append(&tracked);
-        self.pending.splice(0..0, files.into_iter().rev().map(Alone::New));
+        if files.len() == 1 {
+            self.pending.splice(0..0, files.into_iter().map(Alone::New));
+        } else {
+            self.together = files;
+        }
         self.next_file()
     }
 }
@@ -2567,19 +2594,37 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         let mut job = Diff::new(record(), Vec::new(), ChangeScope::All);
         let first = run(job.start());
         assert_eq!(first[0].limit, DIFF_LIMIT);
-        assert_eq!(job.on_exit(diff::UNTRACKED, out("b.txt\0a.txt\0")), Step::Wait);
+        assert_eq!(job.on_exit(diff::UNTRACKED, out("a.txt\0b.txt\0")), Step::Wait);
         let next = run(job.on_exit(diff::TRACKED, out("diff --git a/x b/x\n")));
-        assert_eq!(&next[0].args[5..], ["--no-index", "--", "/dev/null", "b.txt"]);
-        let differ = |text: &str| Exit { code: Some(1), ..out(text) };
-        let next = run(job.on_exit(diff::NEW_FILE, differ("diff --git a/b.txt b/b.txt\n")));
-        assert_eq!(next[0].args.last().unwrap(), "a.txt");
-        let step = job.on_exit(diff::NEW_FILE, differ("diff --git a/a.txt b/a.txt\n"));
+        assert_eq!((next.len(), next[0].tag, next[0].program), (1, diff::NEW_FILES, "bash"));
+        assert_eq!(&next[0].args[3..], ["/data/thr_1/app", "2097153", "a.txt", "b.txt"]);
+        assert!(next[0].stoppable);
+        let step = job.on_exit(diff::NEW_FILES, out("diff --git a/a.txt b/a.txt\n"));
         assert_eq!(
             step,
             Step::Finish(Ok(Answer::Diff {
-                diff:
-                    "diff --git a/x b/x\ndiff --git a/b.txt b/b.txt\ndiff --git a/a.txt b/a.txt\n"
-                        .into(),
+                diff: "diff --git a/x b/x\ndiff --git a/a.txt b/a.txt\n".into(),
+                truncated: false,
+            }))
+        );
+    }
+
+    #[test]
+    fn new_files_that_fail_together_are_diffed_one_by_one() {
+        let mut job = Diff::new(record(), Vec::new(), ChangeScope::All);
+        job.start();
+        job.on_exit(diff::UNTRACKED, out("a.txt\0b.txt\0"));
+        job.on_exit(diff::TRACKED, out(""));
+        let next = run(job.on_exit(diff::NEW_FILES, fatal("fatal: cannot hash b.txt")));
+        assert_eq!(&next[0].args[5..], ["--no-index", "--", "/dev/null", "a.txt"]);
+        let differ = |text: &str| Exit { code: Some(1), ..out(text) };
+        let next = run(job.on_exit(diff::NEW_FILE, differ("diff --git a/a.txt b/a.txt\n")));
+        assert_eq!(next[0].args.last().unwrap(), "b.txt");
+        let step = job.on_exit(diff::NEW_FILE, fatal("fatal: cannot hash b.txt"));
+        assert_eq!(
+            step,
+            Step::Finish(Ok(Answer::Diff {
+                diff: "diff --git a/a.txt b/a.txt\n".into(),
                 truncated: false,
             }))
         );

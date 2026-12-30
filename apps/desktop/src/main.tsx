@@ -7,8 +7,11 @@ import { WebSocketApi, webSocketUrl } from "./api/web";
 import { builtinModules } from "./modules";
 import { App } from "./shell/App";
 import { AppStore, provideStore } from "./state/store";
+import { startAnimationClock } from "./ui/animationClock";
 import { ui } from "./ui/registry";
 import "./styles.css";
+
+startAnimationClock(document);
 
 const store = new AppStore(native ? backendApi : new WebSocketApi(webSocketUrl()));
 provideStore(store);

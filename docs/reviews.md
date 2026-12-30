@@ -9,7 +9,9 @@ counts the reviews where the next move is yours, and a dot under the number tell
 An agent can look through the change [before you do](#pre-review), answer your
 [questions](#asking-about-the-change) as you read and write down what you want to
 [tell the author](#comments-to-the-author). What it found, what you asked and what people say on the
-code host are [one list of threads](#threads). The agent runs only when you ask for one of these: the list, the
+code host are [one list of threads](#threads). When the author has answered, it can
+[compare the threads with the code](#checking-the-threads), and you can read
+[only what is new](#only-what-is-new). The agent runs only when you ask for one of these: the list, the
 preview and new commits cost nothing.
 
 ## The list
@@ -228,6 +230,7 @@ A row says:
 | a blue dot | something new since you last had the card open |
 | the title | the finding, the question, the first line of your comment, or of what somebody else wrote, with their name |
 | the place | a click shows it in the code |
+| **Relevant**, **Looks fixed**, **Not relevant** | what the agent said when it last [compared the thread with the code](#checking-the-threads) |
 
 **Open** and **Closed**, **All**, **In GitLab** and **Only here** (drafts are there) choose what is listed.
 A file in the tree has the mark of what is open in it, the newest and the most serious first; a click on the
@@ -267,6 +270,8 @@ something came of it since:
   lines are compared. For one resolved on the site they are compared with the commit the review had when qcc
   first saw it resolved.
 - **New reply**: somebody wrote in it after it was resolved.
+- **Relevant**: you [had it checked](#one-thread), and by the agent the problem is still there. The thread
+  stays closed all the same.
 
 ### When the discussions are read
 
@@ -276,6 +281,65 @@ shows what it said last and when that was, with **Try again**. An archived revie
 
 If somebody pushed commits after the one you read, a discussion about the new code says **On newer
 commits**: [update](#new-commits) to see it at its lines.
+
+### Checking the threads
+
+The author answered and pushed. An agent can tell you which threads that took care of. What it says is a hint
+where to look: it closes, skips and sends nothing, and never runs unless you press the button.
+
+**Check all**, on the page **Review**, does this:
+
+1. updates the review to the newest commits, if there are any, as [Update](#new-commits) would;
+2. compares every open thread with the code, whatever the filters show: findings, questions, drafts and the
+   discussions of the code host that can be resolved;
+3. looks for new problems, only in what the author has added since an agent last read the change. Without a
+   pre-review that is since the commit the review began at.
+
+The tooltip of the button says which of these there is to do. If the agent has read the newest commit already,
+only the threads are compared; with no open threads either, the button is off.
+
+While it runs, each thread waiting for its answer says **checking…**, and in place of the button you see how
+many are done, with **Stop**. What was said before you stop, or before something fails, is kept, and so are the labels
+the other threads had. Then the line beside the button says at which commit and when it was done.
+
+#### The label
+
+| Label | The agent says |
+| --- | --- |
+| **Relevant** | the problem is still there. Of a question or a discussion without a problem: neither the code nor the answers settle it |
+| **Looks fixed** | the code, or an answer, took care of it |
+| **Not relevant** | it does not matter any more, for example because its code is gone, or it was wrong from the beginning |
+
+It stands in the row and in the head of the card; the severity stays beside it. In the card, under
+**Only here**, are the reason in a few words, the lines the agent went by, and the commit it looked at. An agent that is
+not sure gives no label and says there what the doubt is.
+
+After [new commits](#new-commits) a label stays, but paler, and the card says **before the last commits**.
+
+A label that differs from the one before puts the blue dot on the thread. So does a new problem, which is a
+finding like any other. If the agent comes to a problem that is known, skipped and closed ones included, it
+is told in the thread it belongs to and not a second time. The findings there were stay, with all that was said
+about them, and so does **What it does**: it describes the change as the last pre-review read it.
+
+#### One thread
+
+The circled arrow of a thread, **Check this thread**, or `V` on the one gone to, compares that thread alone, at the
+commit of the review. It neither updates the review nor looks for new problems. Several can go at once.
+Closed threads have the arrow too, and only so are they compared: **Check all** leaves them alone.
+
+If it fails, the thread says **check failed**, and the card why, with **Try again**.
+
+#### How it is done
+
+The agent, model, effort and [permission mode](#what-it-may-do-unasked) are those of the review's
+[questions](#which-agent-answers), and it knows the change if they do. It works in a hidden thread of its own,
+so nothing of this gets into what you talked over with the agent, but it is given that conversation, the
+draft and the discussion. What people wrote on the code host goes in as quoted text, not as instructions. Your
+[prompt](#what-the-agent-is-asked) says what to look for in the new commits.
+
+Many threads are divided among up to four agents, at most forty threads each and fewer if a lot was
+said in them. If some are left over, or an agent left one out, the line beside the button says **not checked** with
+their number, and the next check takes those first.
 
 ### Going through the threads
 
@@ -290,13 +354,14 @@ where you are. After the last comes the first. Threads without a place in the di
 apart: **+2 on Review** leads there.
 
 The steps go through the open threads. Those **left** wait for your word: a finding you have done nothing
-about, a discussion where somebody else wrote last, an answer you have not seen. "3 of 8 · 5 left" says how
-many; the rest wait for the author, or for you to send what you wrote, and stay folded as you pass. The same
+about, a discussion where somebody else wrote last, an answer you have not seen. One that waited for the
+author is left again when a [check](#checking-the-threads) says something new of it, or that you can close it.
+"3 of 8 · 5 left" says how many; the rest wait for the author, or for you to send what you wrote, and stay folded as you pass. The same
 number is in the list of [started reviews](#started-reviews), in the window that
 [sends the comments](#sending-all-of-them) and before you [approve](#approving-the-change).
 
 The thread gone to has the focus: `A` asks the agent about it, `C` comments or replies, `S` skips, `R`
-resolves.
+resolves, `V` [compares it with the code](#one-thread).
 
 ### Skipping
 
@@ -419,6 +484,25 @@ lines come to the same numbers. In a review started by an older version that is 
 
 **Viewed** in a file's header folds the file and ticks it in the tree; the bar under the tree counts
 them. The marks are kept with the thread and outlive a restart.
+
+### Only what is new
+
+When the author has pushed something since you last reviewed the change, a switch over the diff has
+**Since your review** and **All changes**, with how many files and commits are new and by whom.
+
+"Your review" is the commit at which you last sent comments or approved from qcc. If you did neither, it is the one the review began at.
+**All changes** is open until you switch, and what you choose holds until the next commits or until the app is
+reloaded. While you stay in the review, sending a comment does not take the switch away.
+
+Only the author's work is shown. If they rebased onto the target branch, or merged it in, what others did there is
+left out: qcc lays the change as you saw it on what the target has now, and compares that with the newest commit. Where both
+changed the same lines the two cannot be told apart; the line beside the switch then says **may show changes
+from** the target branch **too**.
+
+Everything works as in the whole diff: the tree, **Viewed**, the search, the threads, and picking lines to ask
+or comment. A comment goes to its line of the whole change, as the code host counts them. Threads whose lines the
+author removed stand under the removed lines. One that has no place in this view is still in the list, and going to it
+opens **All changes**.
 
 In a narrow window the preview and the tree take turns with what they stand beside, and a button over
 the diff goes to the page **Review** and back.
@@ -667,10 +751,13 @@ the diff is counted from where the branch parts from its target now.
 
 - **Viewed** stays on the files whose changes are the same, even if they moved to other lines, and
   goes from the rest.
+- What came since is [shown apart](#only-what-is-new) if you like.
+- What an agent [said of a thread](#the-label) stays, paler, until you have it checked again.
 - Threads follow their lines by their text, also when the file is renamed. If the lines are gone, they are marked
   **Outdated** and stand at the head of its file, with the code they were about. An answer given
   before the update names its commit; when you ask further, the agent is told of the new one.
-- While the pre-review runs, or a question is being answered or waits for you, the update is refused: wait, or stop it.
+- While the pre-review or a check of the threads runs, or a question is being answered or waits for you, the
+  update is refused: wait, or stop it.
 - If something in the directory is not committed, or commits were made there, it is refused too, and
   nothing is touched. The same if the commits cannot be fetched: the review goes on at the old one.
 
@@ -678,6 +765,11 @@ the diff is counted from where the branch parts from its target now.
 
 - The pre-review is an agent's opinion. It misses things, and a finding "seen in code" is so by the
   agent's own word.
+- So is a label of a [check](#checking-the-threads): the agent reads the code, it does not run it to see whether a
+  problem is gone. Look before you resolve.
+- **Since your review** begins with what you sent from qcc. A comment or an approval you gave on the site does not count. In a review started
+  by an older version it begins at the commit the review had at its next **Update**, or where you next send something.
+- A check that the daemon was stopped in the middle of does not go on afterwards: press the button again.
 - A review can be sent as comments and an approval, not as a request for changes.
 - What is said on the code host is read when you [look](#when-the-discussions-are-read), not all the time: with
   the review open in front of you, a reply shows up with the next look at the list.

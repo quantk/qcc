@@ -443,6 +443,15 @@ Asked for the changes with `renames`, an environment tells a file that moved as 
 with both of its paths, in `moved`, and is that of the two versions. Without `renames` and `moved` it is
 one file deleted and one added: patches, plugins and checkpoints rely on that.
 
+Asked for the changes or the diff with the scope `since` and a revision the directory was at before an
+update, such an environment tells only what the work has now beyond that revision. What its target got
+meanwhile is no part of it, also when the work was rebased or the target merged into it.
+`env-git-worktree` lays the work as it was then on its base of now (`git merge-tree`) and compares that
+with the directory. Files where the two could not be told apart are in `mixed`, and `revisions` are only
+the new ones, each with its `author`. The revisions from before an update have to stay readable after it, also when
+the branch was pushed over. An environment that cannot tell this answers with an error: the daemon then shows no such view, and
+looks for no new problems.
+
 An environment that also declares `clones` makes a copy of a whole repository when no project has it
 (`Environment::clone_repository`), in an empty folder the daemon made: from the first of the
 `addresses` that works, with the access of the user's git, without questions and without running

@@ -257,6 +257,8 @@ are read, and the page says if there are more.
   were updated.
 - **Where.** At the lines GitLab names. It moves an open discussion to the new commit when the lines are
   still there; a resolved one may stay at the old commit, and the review looks for its lines by their text.
+- **Commits.** Which are new [since your review](reviews.md#only-what-is-new) is told by git in the review's
+  worktree, not by GitLab. A comment written in that view goes to the lines the merge request's own diff has.
 - **Resolve** and **Reopen** change the discussion in GitLab. You may do that as the author of the merge
   request or with the Developer role; for others, and for a token without the `api` scope, the button is not
   there.

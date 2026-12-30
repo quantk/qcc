@@ -207,8 +207,8 @@ impl Client {
             (subscription, receiver)
         });
         let subscription = live.as_ref().map(|(id, _)| *id);
-        let result =
-            self.call::<ThreadEvents>(ThreadEventsParams { thread_id, after, subscription }).await;
+        let params = ThreadEventsParams { thread_id, after, subscription, brief: None };
+        let result = self.call::<ThreadEvents>(params).await;
         match result {
             Ok(result) => Ok(EventStream {
                 client: self.clone(),

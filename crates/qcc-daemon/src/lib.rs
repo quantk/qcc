@@ -5,6 +5,7 @@
 //! ordering questions. Connections and plugin calls run as separate tasks that talk
 //! to it through a channel.
 
+mod brief;
 mod clones;
 mod comment_draft;
 mod core;

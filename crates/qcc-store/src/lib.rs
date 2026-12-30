@@ -385,6 +385,21 @@ impl Store {
         Ok(events)
     }
 
+    pub fn event(&self, id: &ThreadId, seq: u64) -> Result<Option<ThreadEvent>> {
+        let Ok(row) = i64::try_from(seq) else { return Ok(None) };
+        let found = self
+            .lock()
+            .query_row(
+                "SELECT ts, payload FROM events WHERE thread_id = ?1 AND seq = ?2",
+                params![id.as_str(), row],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        let Some((ts, payload)) = found else { return Ok(None) };
+        let (thread_id, ts) = (id.clone(), ts.cast_unsigned());
+        Ok(Some(ThreadEvent { thread_id, seq, ts, payload: decode(&payload)? }))
+    }
+
     /// The conversation of a thread since it was last started afresh: messages handed
     /// to the agent and the agent's settled replies, oldest first, without the turns
     /// rewound away. A forked thread's conversation begins with the one it was forked
@@ -1068,6 +1083,10 @@ mod tests {
         assert_eq!(store.events(&"a".into(), 0).unwrap(), a);
         assert_eq!(store.events(&"a".into(), 4).unwrap(), a[4..]);
         assert_eq!(store.events(&"a".into(), 999).unwrap(), vec![]);
+        assert_eq!(store.event(&"a".into(), 3).unwrap().as_ref(), Some(&a[2]));
+        for (id, seq) in [("a", 0), ("a", 999), ("a", u64::MAX), ("zzz", 1)] {
+            assert_eq!(store.event(&id.into(), seq).unwrap(), None);
+        }
         assert_eq!(store.thread(&"zzz".into()).unwrap(), None);
 
         // `a` settled its reply; `b` is still streaming one.

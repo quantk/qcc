@@ -337,6 +337,7 @@ mod tests {
             let turn_id = TurnId::new(format!("u{n}"));
             let item = Item {
                 task: None,
+                cut: None,
                 parent: None,
                 id: ItemId::new(format!("i{n}")),
                 status: ItemStatus::Completed,

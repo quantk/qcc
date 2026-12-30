@@ -374,6 +374,25 @@ export type BlockPlacement = {
 /**  What a block shows: something of the app, or something of one thread. */
 export type BlockScope = "app" | "thread";
 
+/**
+ *  A backlog for a client that folds it into items and shows their outputs on demand. It folds
+ *  into the same items, except that a long output is an excerpt ([`Item::cut`]), whose whole is
+ *  read by [`ThreadItemOutput`]. Left out is what a later event of the same answer replaces: the
+ *  text deltas of a finished item and what its `item/started` held, and all but the last of the
+ *  events that each replace the one before. What is pushed to the subscription is never cut.
+ * 
+ *  [`Item::cut`]: qcc_domain::Item::cut
+ */
+export type BriefTimeline = {
+	/**
+	 *  Regular expressions, in the syntax of Rust's `regex`, for the lines the client reads
+	 *  something off without showing them. A line that one of them matches stays in the excerpt
+	 *  whole. It is matched as printed, and again without colors, by each part that a carriage
+	 *  return ends.
+	 */
+	keep?: string[],
+};
+
 export type BrowserAnswerParams = {
 	request: number,
 	outcome: BrowserOutcome,
@@ -926,6 +945,18 @@ export type ContextUsage = {
 	 *  in the timeline only; a thread's projection leaves them out.
 	 */
 	entries?: ContextEntry[],
+};
+
+/**
+ *  What an excerpt was made of. It holds whole lines of the output in their order; `…` stands for
+ *  what was left out, on a line of its own or inside a line too long to keep.
+ */
+export type CutOutput = {
+	/**  The event that has the whole output. */
+	seq: number,
+	/**  How long the whole output is. */
+	bytes: number,
+	lines: number,
 };
 
 export type DaemonStatusResult = {
@@ -1539,6 +1570,8 @@ export type Item = {
 	parent?: ItemId | null,
 	/**  What the agent runs this item as, once it said. */
 	task?: ItemTask | null,
+	/**  The output here is an excerpt. Only a brief timeline has such items, never the journal. */
+	cut?: CutOutput | null,
 } & ItemShape;
 
 /**  Minted by the delta assembler, never by a provider or a bridge. */
@@ -4378,7 +4411,10 @@ export type ThreadEnvironment = {
 
 export type ThreadEvent = {
 	thread_id: ThreadId,
-	/**  Starts at 1 and has no gaps within a thread. */
+	/**
+	 *  Starts at 1 and has no gaps within a thread. A brief timeline leaves events out, so
+	 *  there it only grows.
+	 */
 	seq: number,
 	/**  Milliseconds since the Unix epoch. */
 	ts: number,
@@ -4399,6 +4435,8 @@ export type ThreadEventsParams = {
 	 *  the connection closes. The backlog and the live stream never have a gap.
 	 */
 	subscription?: number | null,
+	/**  Asks for the brief timeline. Absent: every event as it was journaled. */
+	brief?: BriefTimeline | null,
 };
 
 export type ThreadEventsResult = {
@@ -4461,6 +4499,20 @@ export type ThreadIsolateParams = {
 	branch?: string | null,
 	/**  As in `thread.spawn`. */
 	reuse_branch?: boolean,
+};
+
+export type ThreadItemOutputParams = {
+	thread_id: ThreadId,
+	item_id: ItemId,
+	/**
+	 *  [`CutOutput::seq`](qcc_domain::CutOutput::seq) of the item: with it the journal of the
+	 *  thread is not looked through.
+	 */
+	seq: number,
+};
+
+export type ThreadItemOutputResult = {
+	output: string,
 };
 
 export type ThreadListDirParams = {
@@ -5403,6 +5455,7 @@ export type Methods = {
 	"comment.delete": { params: CommentDeleteParams; result: Empty },
 	"thread.wait": { params: ThreadWaitParams; result: ThreadWaitResult },
 	"thread.events": { params: ThreadEventsParams; result: ThreadEventsResult },
+	"thread.item_output": { params: ThreadItemOutputParams; result: ThreadItemOutputResult },
 	"thread.unsubscribe": { params: ThreadUnsubscribeParams; result: Empty },
 	"interaction.resolve": { params: InteractionResolveParams; result: Empty },
 	"secret.list": { params: Empty; result: SecretListResult },

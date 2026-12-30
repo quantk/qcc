@@ -165,8 +165,22 @@ pub struct Item {
     /// What the agent runs this item as, once it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<ItemTask>,
+    /// The output here is an excerpt. Only a brief timeline has such items, never the journal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<CutOutput>,
     #[serde(flatten)]
     pub shape: ItemShape,
+}
+
+/// What an excerpt was made of. It holds whole lines of the output in their order; `…` stands for
+/// what was left out, on a line of its own or inside a line too long to keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct CutOutput {
+    /// The event that has the whole output.
+    pub seq: u64,
+    /// How long the whole output is.
+    pub bytes: u64,
+    pub lines: u64,
 }
 
 impl Item {

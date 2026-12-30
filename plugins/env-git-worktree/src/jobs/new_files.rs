@@ -2,6 +2,11 @@
 
 use super::{Cmd, DIFF_LIMIT, GIT_TIMEOUT_MS};
 
+/// Up to this many new files each takes a command of its own, which is faster: about 1 ms a
+/// file, while [`command`] costs as much as some 11 of them in a repository of 600 files,
+/// and more in a larger one, whose index it copies. Hence the margin above 11.
+pub(super) const ONE_BY_ONE_UP_TO: usize = 15;
+
 /// The patch of the new files `$3...` of the worktree `$1`, cut after `$2` bytes, as
 /// `git diff --no-index -- /dev/null <file>` tells each of them. Git otherwise diffs only
 /// what it knows of, so they are added with intent to add to a copy of the index; the copy
@@ -92,6 +97,11 @@ mod tests {
     use super::super::{Answer, Diff, Exit, Job, Record, diff};
     use super::*;
 
+    /// `count` new files that sort after those the tests name in Latin letters.
+    fn files_script(count: usize) -> String {
+        format!("for i in $(seq -w {count}); do echo $i >zz-$i; done")
+    }
+
     /// A worktree with one commit, as the plugin makes them: its index is not in `.git`.
     struct Repo {
         dir: PathBuf,
@@ -132,7 +142,14 @@ git init --quiet nested-empty
 "#;
 
     impl Repo {
+        /// With the new files of `script` and enough beside them to go in one command.
         fn new(name: &str, script: &str) -> Self {
+            let repo = Self::only(name, script);
+            repo.sh(&files_script(ONE_BY_ONE_UP_TO + 1));
+            repo
+        }
+
+        fn only(name: &str, script: &str) -> Self {
             let dir =
                 std::env::temp_dir().join(format!("qcc-new-files-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -283,6 +300,17 @@ git init --quiet nested-empty
     }
 
     #[test]
+    fn only_more_than_a_few_new_files_go_in_one_command() {
+        let repo = Repo::only("few", &files_script(ONE_BY_ONE_UP_TO));
+        let (few, truncated, together, alone) = repo.diff();
+        assert_eq!((truncated, together, alone), (false, vec![], ONE_BY_ONE_UP_TO));
+
+        repo.sh("echo more >zzz");
+        let (more, truncated) = repo.agrees("one file past those that go one by one");
+        assert!(!truncated && more.starts_with(&few) && more.contains("+++ b/zzz"), "{more}");
+    }
+
+    #[test]
     fn a_patch_past_the_limit_is_cut_where_it_was() {
         // The second file crosses the limit in the middle of letters of two bytes.
         let repo = Repo::new(
@@ -331,7 +359,8 @@ git init --quiet nested-empty
         repo.sh("git config filter.no.clean false; git config filter.no.required true
                  echo '*.no filter=no' >.gitattributes");
         let (diff, truncated, together, alone) = repo.diff();
-        assert_eq!((together, alone), (vec![Some(128)], 4));
+        // a, b.no, c and .gitattributes, and those every repository of these tests gets.
+        assert_eq!((together, alone), (vec![Some(128)], 4 + ONE_BY_ONE_UP_TO + 1));
         assert_eq!((diff.clone(), truncated), repo.one_by_one());
         assert!(diff.contains("+++ b/a") && diff.contains("+++ b/c") && !diff.contains("b.no b/"));
         assert_eq!(repo.left_behind(), Vec::<PathBuf>::new());

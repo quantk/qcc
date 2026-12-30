@@ -1763,10 +1763,10 @@ enum Alone {
 /// `i32::MAX`, which git keeps it in, so adding a line number cannot overflow.
 const WHOLE_FILE_CONTEXT: &str = "--unified=100000000";
 
-/// New files are diffed by [`new_files`], all in one command, because git only diffs
-/// what it tracks. A single one, and each of them if that command fails, is diffed against
-/// nothing on its own. One that moved is diffed against the file it was: among a few of the
-/// files git would pair them another way than among all.
+/// New files are diffed against nothing, one by one, because git only diffs what it
+/// tracks. More than [`new_files::ONE_BY_ONE_UP_TO`] of them go to [`new_files`], one command
+/// for all, and one by one only if it fails. One that moved is diffed against the file it
+/// was: among a few of the files git would pair them another way than among all.
 pub struct Diff {
     record: Record,
     paths: Vec<String>,
@@ -1948,8 +1948,8 @@ impl Diff {
             self.truncated = true;
         }
         self.append(&tracked);
-        if files.len() == 1 {
-            self.pending.splice(0..0, files.into_iter().map(Alone::New));
+        if files.len() <= new_files::ONE_BY_ONE_UP_TO {
+            self.pending.splice(0..0, files.into_iter().rev().map(Alone::New));
         } else {
             self.together = files;
         }
@@ -2594,16 +2594,51 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
         let mut job = Diff::new(record(), Vec::new(), ChangeScope::All);
         let first = run(job.start());
         assert_eq!(first[0].limit, DIFF_LIMIT);
-        assert_eq!(job.on_exit(diff::UNTRACKED, out("a.txt\0b.txt\0")), Step::Wait);
+        assert_eq!(job.on_exit(diff::UNTRACKED, out("b.txt\0a.txt\0")), Step::Wait);
         let next = run(job.on_exit(diff::TRACKED, out("diff --git a/x b/x\n")));
-        assert_eq!((next.len(), next[0].tag, next[0].program), (1, diff::NEW_FILES, "bash"));
-        assert_eq!(&next[0].args[3..], ["/data/thr_1/app", "2097153", "a.txt", "b.txt"]);
-        assert!(next[0].stoppable);
-        let step = job.on_exit(diff::NEW_FILES, out("diff --git a/a.txt b/a.txt\n"));
+        assert_eq!(&next[0].args[5..], ["--no-index", "--", "/dev/null", "b.txt"]);
+        let differ = |text: &str| Exit { code: Some(1), ..out(text) };
+        let next = run(job.on_exit(diff::NEW_FILE, differ("diff --git a/b.txt b/b.txt\n")));
+        assert_eq!(next[0].args.last().unwrap(), "a.txt");
+        let step = job.on_exit(diff::NEW_FILE, differ("diff --git a/a.txt b/a.txt\n"));
         assert_eq!(
             step,
             Step::Finish(Ok(Answer::Diff {
-                diff: "diff --git a/x b/x\ndiff --git a/a.txt b/a.txt\n".into(),
+                diff:
+                    "diff --git a/x b/x\ndiff --git a/b.txt b/b.txt\ndiff --git a/a.txt b/a.txt\n"
+                        .into(),
+                truncated: false,
+            }))
+        );
+    }
+
+    /// A diff that has been told of `count` new files and asks for their patch.
+    fn told_of(count: usize) -> (Diff, Vec<String>, Vec<Cmd>) {
+        let files: Vec<String> = (0..count).map(|number| format!("new{number:02}")).collect();
+        let mut job = Diff::new(record(), Vec::new(), ChangeScope::All);
+        job.start();
+        let listed: String = files.iter().map(|file| format!("{file}\0")).collect();
+        job.on_exit(diff::UNTRACKED, out(&listed));
+        let next = run(job.on_exit(diff::TRACKED, out("diff --git a/x b/x\n")));
+        (job, files, next)
+    }
+
+    #[test]
+    fn more_than_a_few_new_files_are_asked_for_in_one_command() {
+        let (_, _, next) = told_of(new_files::ONE_BY_ONE_UP_TO);
+        assert_eq!((next.len(), next[0].tag), (1, diff::NEW_FILE));
+        assert_eq!(next[0].args.last().unwrap(), "new00");
+
+        let (mut job, files, next) = told_of(new_files::ONE_BY_ONE_UP_TO + 1);
+        assert_eq!((next.len(), next[0].tag, next[0].program), (1, diff::NEW_FILES, "bash"));
+        assert_eq!(next[0].args[3..5], ["/data/thr_1/app", "2097153"]);
+        assert_eq!(next[0].args[5..], files);
+        assert!(next[0].stoppable);
+        let step = job.on_exit(diff::NEW_FILES, out("diff --git a/new00 b/new00\n"));
+        assert_eq!(
+            step,
+            Step::Finish(Ok(Answer::Diff {
+                diff: "diff --git a/x b/x\ndiff --git a/new00 b/new00\n".into(),
                 truncated: false,
             }))
         );
@@ -2611,23 +2646,15 @@ printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
 
     #[test]
     fn new_files_that_fail_together_are_diffed_one_by_one() {
-        let mut job = Diff::new(record(), Vec::new(), ChangeScope::All);
-        job.start();
-        job.on_exit(diff::UNTRACKED, out("a.txt\0b.txt\0"));
-        job.on_exit(diff::TRACKED, out(""));
-        let next = run(job.on_exit(diff::NEW_FILES, fatal("fatal: cannot hash b.txt")));
-        assert_eq!(&next[0].args[5..], ["--no-index", "--", "/dev/null", "a.txt"]);
-        let differ = |text: &str| Exit { code: Some(1), ..out(text) };
-        let next = run(job.on_exit(diff::NEW_FILE, differ("diff --git a/a.txt b/a.txt\n")));
-        assert_eq!(next[0].args.last().unwrap(), "b.txt");
-        let step = job.on_exit(diff::NEW_FILE, fatal("fatal: cannot hash b.txt"));
-        assert_eq!(
-            step,
-            Step::Finish(Ok(Answer::Diff {
-                diff: "diff --git a/a.txt b/a.txt\n".into(),
-                truncated: false,
-            }))
-        );
+        let (mut job, files, _) = told_of(new_files::ONE_BY_ONE_UP_TO + 1);
+        let mut next = run(job.on_exit(diff::NEW_FILES, fatal("fatal: cannot hash new01")));
+        for file in &files[..files.len() - 1] {
+            assert_eq!(next[0].args[5..], ["--no-index", "--", "/dev/null", file]);
+            next = run(job.on_exit(diff::NEW_FILE, Exit { code: Some(1), ..out("+\n") }));
+        }
+        let step = job.on_exit(diff::NEW_FILE, fatal("fatal: cannot hash the last one"));
+        let diff = format!("diff --git a/x b/x\n{}", "+\n".repeat(files.len() - 1));
+        assert_eq!(step, Step::Finish(Ok(Answer::Diff { diff, truncated: false })));
     }
 
     #[test]

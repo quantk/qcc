@@ -51,6 +51,7 @@ import type {
   SecretListResult,
   SecretScope,
   SettingsResult,
+  Severity,
   SkillStatus,
   Thread,
   ThreadEvent,
@@ -59,7 +60,6 @@ import type {
   ThreadRewindResult,
   RewindPreview,
   ThreadId,
-  ThreadPrereview,
   ThreadOutputNotification,
   ThreadSpawnParams,
   ThreadUnqueueResult,
@@ -89,7 +89,7 @@ import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
 import { type PickedAgent, REVIEW_AGENT } from "./reviewAgent";
 import { REVIEWS_VIEW, type ReviewSize, withQuestions } from "./startedReviews";
-import type { FindingFilter } from "./findingFilter";
+import { type FindingFilter, filterOf } from "./findingFilter";
 import { isOwn } from "./reviewComments";
 import { questionsOf } from "./reviewQuestions";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
@@ -1292,10 +1292,16 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
-  /** `change` gets the pre-review as the clicks before this one left it. */
-  setFindingFilter(threadId: ThreadId, change: (now: ThreadPrereview | null | undefined) => FindingFilter): Promise<void> {
+  /** Null: it has none. A finding is back to what the agent says of it once that is what is said. */
+  async setSeverity(threadId: ThreadId, about: ReviewCommentAbout, severity: Severity | null): Promise<void> {
+    const kept = await this.attempt(() => this.api.call("review.set_severity", { thread_id: threadId, about, severity }));
+    if (kept) this.keepDiscussions(threadId, kept);
+  }
+
+  /** `change` gets the filter as the clicks before this one left it. */
+  setFindingFilter(threadId: ThreadId, change: (now: FindingFilter) => FindingFilter): Promise<void> {
     this.filtering = this.filtering.then(async () => {
-      const { hidden, off } = change(this.state.threads[threadId]?.prereview);
+      const { hidden, off } = change(filterOf(this.state.threads[threadId]?.prereview));
       const params = { thread_id: threadId, hidden, severities: [...off] };
       const result = await this.attempt(() => this.api.call("review.set_findings_hidden", params));
       if (result) this.mergeThreads([result.thread]);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { Finding, Severity, Thread, ThreadPrereview } from "../api/protocol.gen";
-import { type FindingFilter, EVERYTHING, filterOf, levelsOf, withAll, withLevel } from "./findingFilter";
-import { isShown, reviewThreads } from "./reviewThreads";
+import { type FindingFilter, EVERYTHING, filterOf, withAll, withLevel } from "./findingFilter";
+import { isShown, levelsOf, reviewThreads } from "./reviewThreads";
 
 const finding = (id: string, severity: Severity): Finding => ({
   id,
@@ -27,6 +27,9 @@ const shown = (prereview: ThreadPrereview, questions: Thread[] = [], peeked: str
   reviewThreads({ review: { prereview }, questions, kept: {}, peeked })
     .filter((thread) => isShown(thread, filterOf(prereview), peeked))
     .map(({ id }) => id);
+
+const levels = (prereview?: ThreadPrereview) => levelsOf(reviewThreads({ review: { prereview }, questions: [], kept: {} }));
+const EACH = levels(reviewed());
 
 const asked = (about: string, done = false) =>
   ({ id: `q-${about}`, status: "idle", last_turn_status: "completed", question: { head: "abc", done, finding: { id: about, title: about } } }) as Thread;
@@ -66,40 +69,39 @@ describe("the filter of findings", () => {
 
   it("counts what is in the code, skipped or not, and has no level without findings", () => {
     const more = [...ALL.slice(0, 2), finding("m2", "medium")];
-    expect(levelsOf(reviewed({ hidden: false, off: ["medium"] }, more, [more[1]!]))).toEqual([
-      { severity: "high", count: 1, shown: true },
-      { severity: "medium", count: 2, shown: false },
+    expect(levels(reviewed({ hidden: false, off: ["medium"] }, more, [more[1]!]))).toEqual([
+      { severity: "high", count: 1 },
+      { severity: "medium", count: 2 },
     ]);
-    expect(levelsOf(reviewed(EVERYTHING, [ALL[0]!], [ALL[0]!]))).toEqual([{ severity: "high", count: 1, shown: true }]);
-    expect(levelsOf(reviewed(EVERYTHING, []))).toEqual([]);
-    expect(levelsOf(undefined)).toEqual([]);
+    expect(levels(reviewed(EVERYTHING, [ALL[0]!], [ALL[0]!]))).toEqual([{ severity: "high", count: 1 }]);
+    expect(levels(reviewed(EVERYTHING, []))).toEqual([]);
+    expect(levels()).toEqual([]);
   });
 
   it("turns a level off and on", () => {
-    const off = withLevel(reviewed(), "low");
+    const off = withLevel(EVERYTHING, EACH, "low");
     expect(off).toEqual({ hidden: false, off: ["low"] });
-    expect(withLevel(reviewed(off), "low")).toEqual(EVERYTHING);
+    expect(withLevel(off, EACH, "low")).toEqual(EVERYTHING);
   });
 
   it("goes back from all hidden to what was chosen before", () => {
     const chosen: FindingFilter = { hidden: false, off: ["low"] };
-    const none = withAll(reviewed(chosen));
+    const none = withAll(chosen, EACH);
     expect(none).toEqual({ hidden: true, off: ["low"] });
-    expect(withAll(reviewed(none))).toEqual(chosen);
+    expect(withAll(none, EACH)).toEqual(chosen);
   });
 
   it("takes the last level off as hiding all, to be brought back with it", () => {
-    const last = withLevel(reviewed({ hidden: false, off: ["medium", "low"] }), "high");
+    const last = withLevel({ hidden: false, off: ["medium", "low"] }, EACH, "high");
     expect(last).toEqual({ hidden: true, off: ["medium", "low"] });
-    expect(withAll(reviewed(last))).toEqual({ hidden: false, off: ["medium", "low"] });
+    expect(withAll(last, EACH)).toEqual({ hidden: false, off: ["medium", "low"] });
   });
 
   it("shows the level picked alone when all are hidden", () => {
-    expect(withLevel(reviewed({ hidden: true, off: [] }), "high")).toEqual({ hidden: false, off: ["medium", "low"] });
+    expect(withLevel({ hidden: true, off: [] }, EACH, "high")).toEqual({ hidden: false, off: ["medium", "low"] });
   });
 
   it("does not leave the button without an effect when a new result has only levels that are off", () => {
-    const only = reviewed({ hidden: false, off: ["low"] }, [ALL[2]!]);
-    expect(withAll(only)).toEqual(EVERYTHING);
+    expect(withAll({ hidden: false, off: ["low"] }, [{ severity: "low" }])).toEqual(EVERYTHING);
   });
 });

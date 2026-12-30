@@ -17,6 +17,21 @@ describe("the field of a change", () => {
     expect(askDraft("r1")).toMatchObject({ to: "author", text: "Why?", place: null });
   });
 
+  it("keeps how serious the user says it is, to whomever and of whatever lines it is said", () => {
+    const rated = (review: string) => askDraft(review)?.severity;
+    moveAskDraft("r6", place(1), true);
+    expect(rated("r6")).toBeUndefined();
+    setAskDraft("r6", { ...askDraft("r6")!, severity: "high" });
+    moveAskDraft("r6", place(2), true);
+    expect(rated("r6")).toBe("high");
+    type("r6", "Why?");
+    closeAskDraft("r6");
+    moveAskDraft("r6", place(1), true);
+    expect(rated("r6")).toBeUndefined();
+    moveAskDraft("r6", place(2), true);
+    expect(rated("r6")).toBe("high");
+  });
+
   it("has a comment closed unsaved again in the same place, and no question", () => {
     moveAskDraft("r2", place(1), true);
     type("r2", "Why?");

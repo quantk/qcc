@@ -1,30 +1,31 @@
 // A thread of a review: the same card in the list of threads and under the lines it is about.
 
 import { ChevronDownIcon, ChevronRightIcon, LockIcon, MessageSquareTextIcon, PencilIcon } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useEffect, useState } from "react";
 
-import type { CodePlace, ReviewComment, Thread } from "../../api/protocol.gen";
+import type { CodePlace, ReviewComment, Severity, Thread } from "../../api/protocol.gen";
 import { talkKey, updateTalkDraft } from "../../state/askDrafts";
 import { linesLabel } from "../../state/codePlace";
 import { kindLabel } from "../../state/prereview";
 import { type Standing, isNewer, isOutdated } from "../../state/questionPlaces";
-import { type CommentMark, type Destination, isOwn } from "../../state/reviewComments";
+import type { CommentMark, Destination } from "../../state/reviewComments";
 import { talkState } from "../../state/reviewTalks";
-import { type ReviewThread, answersTo, closingOf, messagesHere, messagesThere } from "../../state/reviewThreads";
+import { type ReviewThread, answersTo, closingOf, lastSaid, messagesHere, messagesThere } from "../../state/reviewThreads";
 import { store } from "../../state/store";
-import { Markdown, StatusDot } from "../../ui/kit";
-import { baseName, relativeTime } from "../../util/format";
+import { Markdown } from "../../ui/kit";
+import { baseName, relativeTime, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { NoteCard, NoteHead } from "../changes/review";
 import { CheckButton, CheckLabel, CheckSaid, CheckedAt, checkThread } from "./Checks";
-import { CloseButton, CommentButton, DraftMenu, TalkMenu } from "./cardActions";
+import { CloseButton, CommentButton, TalkMenu } from "./cardActions";
 import { CommentBadge, CommentDraft, OutsideLink } from "./CommentDraft";
-import { SeenMark, SeverityBadge } from "./findings";
+import { SeenMark } from "./findings";
 import { Layer, Said } from "./layers";
+import { ago } from "./parts";
 import { useReadOnly } from "./readOnly";
+import { ThreadMark, severityWords } from "./severity";
 import { Conversation, StateBadge, StopTalk, TalkField } from "./talk";
 import { useCard } from "./useCard";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,8 @@ export type CardProps = {
   mark: CommentMark;
   /** Begins a draft, or puts it aside. */
   comment: () => void;
+  /** The user says how serious it is; null: that it is not. */
+  rate: (severity: Severity | null) => void;
   /** Where a draft goes. */
   to: (comment: ReviewComment) => Destination;
   close: (closed: boolean) => void;
@@ -49,17 +52,13 @@ export type CardProps = {
   /** The card to take the keys when it is gone to. */
   focusing?: RefObject<string | null>;
   touched?: () => void;
-  /** Among the other threads rather than under its lines: it names its place, and its folded rows line up. */
-  listed?: boolean;
-  /** Some of the listed have a label, so the others leave the room for it. */
-  labelled?: boolean;
   /** What is unfolded in it, which outlives its row scrolling away. */
   memory: Map<string, unknown>;
 };
 
 export function ThreadCard(props: CardProps) {
-  const { review, thread, standing, service, opened, open, mark, comment, close, show, goneTo, focusing, touched, listed = false, labelled = false } = props;
-  const { id, finding, questions, drafts, status, since, news, title, author, check } = thread;
+  const { review, thread, standing, service, opened, open, mark, comment, rate, close, goneTo, focusing, touched } = props;
+  const { id, questions, drafts, status, since, title, author, check } = thread;
   const readOnly = useReadOnly();
   const closing = closingOf(thread);
   const here = goneTo === id || questions.some((question) => question.id === goneTo);
@@ -68,7 +67,7 @@ export function ThreadCard(props: CardProps) {
     updateTalkDraft(talkKey(review.id, id), { focus: true });
   };
   const checkIt = () => void checkThread(review.id, thread);
-  const { card, onKeyDown } = useCard({ id, here, focusing, closing, close, comment, commentMark: mark, ask, check: thread.checking ? undefined : checkIt });
+  const { card, onKeyDown } = useCard({ id, here, focusing, closing, close, comment, commentMark: mark, ask, rate, check: thread.checking ? undefined : checkIt });
   useSeen(review, thread, opened);
   const arrived = goneTo === id;
   useEffect(() => {
@@ -78,58 +77,69 @@ export function ThreadCard(props: CardProps) {
     return () => cancelAnimationFrame(frame);
   }, [arrived, card]);
   const closed = status === "closed";
-  const ownDraft = drafts.find(isOwn);
   // One called by its text has that in full below.
   const whole = opened && !thread.own;
   const name = author ? `${author}: ${title}` : title;
   const Chevron = opened ? ChevronDownIcon : ChevronRightIcon;
-  const closeButton = (opened || !listed || closed) && <CloseButton key="close" closing={closing} close={close} service={service} named={opened} />;
-  const commentButton = (opened || !listed) && !closed && <CommentButton key="comment" mark={mark} press={comment} named={opened} />;
-  const checkButton = <CheckButton key="check" review={review.id} thread={thread} press={checkIt} named={opened} />;
   return (
     <NoteCard ref={card} id={id} settled={!opened && closed && since.length === 0 && check?.verdict !== "relevant"} flashed={here} onPointerDown={touched} onKeyDown={readOnly ? undefined : onKeyDown}>
       <NoteHead sticks={opened}>
-        <div className={cn("flex min-w-0 flex-1 items-center gap-2 @max-[759px]/review:flex-wrap", listed && "min-h-8", opened && "flex-wrap")}>
-          <Button variant="ghost" size="icon-xs" className="flex-none" aria-expanded={opened} title={opened ? "Fold the thread" : "Show the thread"} aria-label={opened ? "Fold the thread" : "Show the thread"} onClick={() => open(!opened)}>
+        <div className="flex min-w-0 flex-1 items-start gap-x-0.5 @max-[639px]/review:flex-wrap @max-[639px]/review:items-center">
+          <Button variant="ghost" size="icon-xs" className="mt-2 flex-none @max-[639px]/review:mt-0" aria-expanded={opened} title={opened ? "Fold the thread" : "Show the thread"} aria-label={opened ? "Fold the thread" : "Show the thread"} onClick={() => open(!opened)}>
             <Chevron />
           </Button>
-          <WhereLabel thread={thread} service={service} className={listed && !opened ? "@min-[760px]/review:w-32" : undefined} />
-          {finding && <SeverityBadge severity={finding.severity} />}
-          <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground @max-[759px]/review:order-last @max-[759px]/review:basis-full", opened && "basis-80")}>
-            {news && <StatusDot tone="waiting" title="New since you looked" />}
+          <span className="mt-1.5 flex flex-none @max-[639px]/review:mt-0">
+            <ThreadMark thread={thread} rate={rate} />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col pl-1">
             <button
               type="button"
-              className={cn("min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left font-medium", whole ? "wrap-anywhere" : "truncate")}
+              className={cn(
+                "min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left text-sm/5 font-medium text-foreground",
+                whole ? "wrap-anywhere" : "truncate @max-[639px]/review:line-clamp-3 @max-[639px]/review:wrap-anywhere @max-[639px]/review:whitespace-normal",
+              )}
               title={whole ? undefined : name}
               onClick={() => open(!opened)}
             >
               {name}
             </button>
-          </span>
-          <span className={cn("flex min-w-0 flex-none items-center gap-2 @max-[759px]/review:ml-auto", opened && "ml-auto max-w-full flex-wrap justify-end")}>
-            <StateBadge state={talkState(questions)} short />
-            {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
-            <PlaceMarks {...props} />
-            {listed && <PlaceName thread={thread} standing={standing} show={show} />}
-            <span className={cn("flex flex-none items-center justify-end gap-2 empty:hidden", labelled && listed && !opened && !closed && "@min-[760px]/review:min-w-24 @min-[760px]/review:empty:flex")}>
+            <div className="flex min-w-0 gap-x-3 leading-5 @max-[639px]/review:flex-wrap">
+              <span className="flex min-w-0 items-center gap-x-3">
+                <WhereLabel thread={thread} service={service} />
+                <LastSaid thread={thread} />
+                <PlaceName {...props} />
+              </span>
+              <Marks thread={thread} standing={standing} />
+            </div>
+          </div>
+          <div className="flex h-10 flex-none items-center justify-end gap-x-2 pl-2 @max-[639px]/review:h-auto @max-[639px]/review:min-h-9 @max-[639px]/review:basis-full @max-[639px]/review:pl-15">
+            <span className="flex min-w-0 items-center gap-x-2 empty:hidden @max-[639px]/review:flex-1 @max-[639px]/review:flex-row-reverse @max-[639px]/review:flex-wrap @max-[639px]/review:justify-end @max-[639px]/review:gap-y-1">
+              <StateBadge state={talkState(questions)} short />
+              {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
               <CheckLabel thread={thread} />
             </span>
-            {since.map((what) => (
-              <Badge key={what} variant="outline" className="text-warning">
-                {what === "changed" ? "Code changed since" : "New reply"}
-              </Badge>
-            ))}
-            {closed && <span className="flex-none">{thread.discussion?.discussion.resolution?.resolved ? "Resolved" : "Skipped"}</span>}
-            {!closed && checkButton}
-            {closing?.how === "resolve" ? [closeButton, commentButton] : [commentButton, closeButton]}
-            {closed && checkButton}
-            {opened && ownDraft && <DraftMenu review={review.id} comment={ownDraft} />}
-          </span>
+            {!readOnly && (
+              <span className="flex flex-none items-center gap-x-0.5 @max-[639px]/review:ml-auto">
+                <Slot>
+                  <CheckButton review={review.id} thread={thread} press={checkIt} named={opened} />
+                </Slot>
+                <Slot>{!closed && <CommentButton mark={mark} press={comment} named={opened} />}</Slot>
+                <Slot>
+                  <CloseButton closing={closing} close={close} service={service} named={opened} />
+                </Slot>
+              </span>
+            )}
+          </div>
         </div>
       </NoteHead>
       {opened && <Opened {...props} />}
     </NoteCard>
   );
+}
+
+/** The place of one button, which stays where it is when there is none for this thread. */
+function Slot({ children }: { children: ReactNode }) {
+  return <span className="flex w-6 flex-none justify-center pointer-coarse:w-13 narrow:w-13">{children}</span>;
 }
 
 /** Tells the daemon that the user looks at the thread, once there is something to tell. */
@@ -147,17 +157,15 @@ function useSeen(review: Thread, { about, unmarked }: ReviewThread, opened: bool
   }, [looks, what, review.id]);
 }
 
-function WhereLabel({ thread, service, className }: { thread: ReviewThread; service: string; className?: string }) {
+/** Who can read it. */
+function WhereLabel({ thread, service }: { thread: ReviewThread; service: string }) {
   const { where, questions } = thread;
   const count = where === "host" ? messagesThere(thread) : where === "here" ? messagesHere(questions) : 0;
   const Icon = where === "host" ? MessageSquareTextIcon : where === "draft" ? PencilIcon : LockIcon;
   const words = where === "host" ? service : where === "draft" ? "Draft" : "Only here";
   const said = { host: `Everyone sees it in ${service}`, draft: "Not sent yet: only you see it", here: "Only you and the agent see it" }[where];
   return (
-    <span
-      className={cn("flex flex-none items-center gap-1.5 text-compact whitespace-nowrap", where === "host" && "text-foreground", where === "draft" && "text-primary", className)}
-      title={said}
-    >
+    <span className={cn("flex flex-none items-center gap-1.5 whitespace-nowrap", where === "host" && "text-foreground", where === "draft" && "text-primary")} title={said}>
       <Icon aria-hidden className="size-3.5 flex-none" />
       <span className="tabular-nums">
         {words}
@@ -167,29 +175,42 @@ function WhereLabel({ thread, service, className }: { thread: ReviewThread; serv
   );
 }
 
-function PlaceMarks({ thread, standing }: CardProps) {
+function LastSaid({ thread }: { thread: ReviewThread }) {
+  const last = lastSaid(thread);
+  const now = useNow(last && 60_000);
+  if (!last) return null;
   return (
-    <>
-      {isOutdated(standing) && !thread.since.includes("changed") && (
-        <Badge variant="outline" title="The change moved on: these lines are no longer in it">
-          Outdated
-        </Badge>
-      )}
-      {isNewer(standing) && (
-        <Badge variant="outline" title="Said of a commit newer than the one shown: update the review to see it at its lines">
-          On newer commits
-        </Badge>
-      )}
-      {thread.gone && (
-        <Badge variant="outline" title="The latest pre-review does not have it. It is kept for what was said about it">
-          Earlier
-        </Badge>
-      )}
-    </>
+    <span className="flex-none whitespace-nowrap" title={`${last.name ?? "You"} spoke last, ${new Date(last.at).toLocaleString()}`}>
+      {last.name ?? "you"}, {ago(last.at, now)}
+    </span>
   );
 }
 
-/** `file.ts:31`, by the numbers the lines have now. */
+/** What became of its lines and of the thread, in words. */
+function Marks({ thread, standing }: Pick<CardProps, "thread" | "standing">) {
+  const readOnly = useReadOnly();
+  const { since, gone, run } = thread;
+  const marks = [
+    gone && { text: "Earlier", title: "The latest pre-review does not have it. It is kept for what was said about it" },
+    isOutdated(standing) && !since.includes("changed") && { text: "Outdated", title: "The change moved on: these lines are no longer in it" },
+    isNewer(standing) && { text: "On newer commits", title: "Said of a commit newer than the one shown: update the review to see it at its lines" },
+    since.includes("changed") && { text: "Code changed since", title: "Its lines changed after it was closed", tone: "text-warning" },
+    since.includes("replied") && { text: "New reply", title: "Somebody answered after it was closed", tone: "text-warning" },
+    run?.step.kind === "failed" && !readOnly && { text: "check failed", title: `The check came to nothing: ${sentence(run.step.message)}`, tone: "text-destructive" },
+  ].filter((mark) => mark !== false);
+  if (marks.length === 0) return null;
+  return (
+    <span className="flex flex-none flex-wrap items-center gap-x-3 @max-[639px]/review:flex-initial">
+      {marks.map(({ text, title, tone }) => (
+        <span key={text} className={cn("whitespace-nowrap", tone)} title={title}>
+          {text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** `file.ts:31`, by the numbers the lines have now. The first to give way where there is no room. */
 function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardProps, "thread" | "standing" | "show">) {
   const at = place ?? discussion?.discussion.place;
   if (!at) return null;
@@ -197,9 +218,9 @@ function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardP
   const lines = standing.at === "lines" ? linesLabel(standing.lines) : place ? linesLabel(place.lines) : String(last?.new ?? last?.old ?? "");
   const name = `${baseName(at.path)}${lines && `:${lines}`}`;
   const full = `${at.path}${lines && `:${lines}`}`;
-  const style = "min-w-0 max-w-60 flex-none truncate font-mono text-code font-normal text-muted-foreground";
+  const style = "min-w-0 truncate font-mono text-code font-normal text-muted-foreground";
   return show ? (
-    <Button variant="link" className="h-auto min-w-0 flex-none p-0" title={`Show it in the code: ${full}`} onClick={show}>
+    <Button variant="link" className="h-auto min-w-0 shrink p-0 leading-5" title={`Show it in the code: ${full}`} onClick={show}>
       <span className={style}>{name}</span>
     </Button>
   ) : (
@@ -216,22 +237,9 @@ function Opened(props: CardProps) {
   const mayAsk = !readOnly && (questions.length > 0 || !gone || discussion !== undefined);
   const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
   return (
-    <div className="flex min-w-0 flex-col gap-2 pt-1.5 pb-0.5">
-      {finding && (
-        <div className="flex min-w-0 flex-col gap-1">
-          {finding.text && <Markdown text={finding.text} />}
-          <span className="flex min-w-0 flex-wrap items-center gap-x-3 text-meta text-muted-foreground">
-            {finding.kind && <span>{kindLabel(finding)}</span>}
-            <SeenMark finding={finding} />
-            {finding.outside && <span>not changed here</span>}
-            {!finding.place && finding.said && (
-              <span className="min-w-0 wrap-anywhere" title="qcc found no such lines, so the finding is not shown in the code">
-                <code>{finding.said}</code>, no such lines
-              </span>
-            )}
-          </span>
-        </div>
-      )}
+    <div className="flex min-w-0 flex-col gap-2 pt-1 pb-1 pl-15 pointer-coarse:pt-2 @max-[639px]/review:pl-1.5">
+      {finding?.text && <Markdown text={finding.text} />}
+      <Facts thread={thread} />
       {asked && !finding && <p className="text-compact text-muted-foreground">The pre-review no longer has this finding.</p>}
       {place && place.lines.length > 0 && standing.at !== "lines" && <Quote place={place} />}
       {where === "host" ? <Everyone {...props} /> : drafts.map((draft) => <CommentDraft key={draft.id} review={review} comment={draft} to={props.to(draft)} />)}
@@ -241,7 +249,7 @@ function Opened(props: CardProps) {
           title="Only here: you and the agent"
           actions={
             <>
-              {check && <CheckedAt check={check} stale={stale} />}
+              {check && <CheckedAt check={check} stale={stale} named={thread.status === "closed"} />}
               <StopTalk questions={questions} />
               <TalkMenu questions={questions} />
             </>
@@ -253,6 +261,33 @@ function Opened(props: CardProps) {
         </Layer>
       )}
     </div>
+  );
+}
+
+/** How serious it is and what the agent said of the finding besides. */
+function Facts({ thread }: { thread: ReviewThread }) {
+  const { finding } = thread;
+  const facts: ReactNode[] = [
+    ...severityWords(thread),
+    finding?.kind && kindLabel(finding),
+    finding && <SeenMark finding={finding} />,
+    finding?.outside && "not changed here",
+    finding && !finding.place && finding.said && (
+      <span title="qcc found no such lines, so the finding is not shown in the code">
+        <code>{finding.said}</code>, no such lines
+      </span>
+    ),
+  ].filter(Boolean);
+  if (facts.length === 0) return null;
+  return (
+    <p className="-mt-1 text-meta wrap-anywhere text-muted-foreground first:mt-0">
+      {facts.map((fact, index) => (
+        <Fragment key={index}>
+          {index > 0 && " · "}
+          {fact}
+        </Fragment>
+      ))}
+    </p>
   );
 }
 

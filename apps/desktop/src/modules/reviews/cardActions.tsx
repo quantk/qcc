@@ -1,6 +1,6 @@
 // What is decided about a card of a review, by icons in its head, and the rest under "⋯".
 
-import { EllipsisIcon, MessageSquareOffIcon, MessageSquareTextIcon, SparklesIcon, Trash2Icon } from "lucide-react";
+import { CheckCheckIcon, EllipsisIcon, MessageSquareOffIcon, MessageSquareTextIcon, SparklesIcon, Trash2Icon, Undo2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
@@ -30,25 +30,15 @@ export function CloseButton(props: { closing: Closing | null; close: (closed: bo
   const { closing, close, service, named = false } = props;
   if (useReadOnly() || !closing) return null;
   const { how, closed, blocked } = closing;
-  if (how === "skip" && !closed) {
-    return (
-      <IconAction label="Skip" keys={SKIP_KEY} blocked={blocked} tip="Skip" name={named ? "Skip" : undefined} press={() => close(true)}>
-        <MessageSquareOffIcon className="size-3.5" />
-      </IconAction>
-    );
-  }
-  const key = how === "skip" ? SKIP_KEY : RESOLVE_KEY;
-  const tip = how === "skip" ? "Open it again" : `${closed ? "Open it again" : "Resolve it"} in ${service}, for everybody`;
+  const everybody = how === "resolve";
+  const name = closed ? "Reopen" : everybody ? "Resolve" : "Skip";
+  const label = closed ? "Open it again" : everybody ? "Resolve it" : "Skip";
+  const tip = everybody ? `${label} in ${service}, for everybody` : label;
+  const Icon = closed ? Undo2Icon : everybody ? CheckCheckIcon : MessageSquareOffIcon;
   return (
-    <Tooltip>
-      <TooltipTrigger delay={300} render={<Button variant="outline" size="xs" className="touch-hit flex-none text-foreground" aria-keyshortcuts={key} onClick={() => close(!closed)} />}>
-        {closed ? "Reopen" : "Resolve"}
-      </TooltipTrigger>
-      <TooltipContent>
-        {tip}
-        <Kbd>{key}</Kbd>
-      </TooltipContent>
-    </Tooltip>
+    <IconAction label={tip} keys={everybody ? RESOLVE_KEY : SKIP_KEY} blocked={blocked} tip={tip} name={named ? name : undefined} press={() => close(!closed)}>
+      <Icon className="size-3.5" />
+    </IconAction>
   );
 }
 
@@ -58,7 +48,7 @@ export function IconAction(props: {
   blocked?: string;
   pressed?: boolean;
   tip: string;
-  /** Said beside the icon where no pointer can hover over it. */
+  /** Said under the icon where no pointer can hover over it. */
   name?: string;
   press: () => void;
   children: ReactNode;
@@ -79,13 +69,13 @@ export function IconAction(props: {
             aria-pressed={pressed}
             aria-description={blocked}
             aria-keyshortcuts={keys}
-            className="touch-hit flex-none px-1.5 text-muted-foreground not-pointer-coarse:w-6 not-pointer-coarse:px-0 hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-pressed:bg-primary/15 aria-pressed:text-primary aria-pressed:hover:bg-primary/20 aria-pressed:hover:text-primary"
+            className="touch-hit relative w-6 flex-none overflow-visible px-0 text-muted-foreground hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-pressed:bg-primary/15 aria-pressed:text-primary aria-pressed:hover:bg-primary/20 aria-pressed:hover:text-primary"
             onClick={press}
           />
         }
       >
         {children}
-        {name && <span className="not-pointer-coarse:hidden">{name}</span>}
+        {name && <span className="absolute top-5 left-1/2 -translate-x-1/2 text-count/4 font-normal whitespace-nowrap not-pointer-coarse:hidden">{name}</span>}
       </TooltipTrigger>
       <TooltipContent>
         {blocked ?? tip}

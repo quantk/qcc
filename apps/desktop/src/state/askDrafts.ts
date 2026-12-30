@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import type { CodePlace, ThreadId } from "../api/protocol.gen";
+import type { CodePlace, Severity, ThreadId } from "../api/protocol.gen";
 
 /** Whom the field speaks to. The author hears nothing before a comment is sent. */
 export type Addressee = "agent" | "author";
@@ -13,6 +13,8 @@ export type AskDraft = {
   /** Null: about the whole change. */
   place: CodePlace | null;
   text: string;
+  /** How serious the user says it is, whoever it is said to. */
+  severity?: Severity;
   /** Selecting text keeps it selected, to be copied, so the field waits to be typed in. */
   focus: boolean;
   sending?: boolean;
@@ -65,7 +67,7 @@ export function setAskDraft(review: ThreadId, draft: AskDraft | null): void {
 }
 
 /** Comments typed and closed unsaved, by the place they are about. */
-const unsaved = new Map<string, string>();
+const unsaved = new Map<string, Pick<AskDraft, "text" | "severity">>();
 
 const unsavedKey = (review: ThreadId, place: CodePlace | null): string => JSON.stringify([review, place?.path, place?.lines]);
 
@@ -76,9 +78,9 @@ const unsavedKey = (review: ThreadId, place: CodePlace | null): string => JSON.s
 export function moveAskDraft(review: ThreadId, place: CodePlace | null, focus: boolean): void {
   const before = drafts.get(review);
   if (before?.sending) return;
-  if (before?.text.trim()) return setAskDraft(review, { to: before.to, place, text: before.text, focus });
+  if (before?.text.trim()) return setAskDraft(review, { to: before.to, place, text: before.text, severity: before.severity, focus });
   const left = unsaved.get(unsavedKey(review, place));
-  setAskDraft(review, { to: left ? "author" : (before?.to ?? "agent"), place, text: left ?? "", focus });
+  setAskDraft(review, { to: left ? "author" : (before?.to ?? "agent"), place, text: "", severity: before?.severity, ...left, focus });
 }
 
 /** True when a comment was typed in it, which is there again once the field is opened in the same place. */
@@ -88,7 +90,7 @@ export function closeAskDraft(review: ThreadId): boolean {
   const key = unsavedKey(review, draft.place);
   const typed = draft.text.trim() !== "";
   const keeps = typed && draft.to === "author";
-  if (keeps) unsaved.set(key, draft.text);
+  if (keeps) unsaved.set(key, { text: draft.text, severity: draft.severity });
   else if (!typed) unsaved.delete(key);
   setAskDraft(review, null);
   return keeps;

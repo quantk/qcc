@@ -1,7 +1,6 @@
-// Which findings of a pre-review are shown, by how serious they are. Kept with the review.
+// By their severity, which threads of a review are shown. Kept with the review.
 
-import type { Finding, Severity, ThreadPrereview } from "../api/protocol.gen";
-import { findingsOf, severities } from "./prereview";
+import type { Severity, ThreadPrereview } from "../api/protocol.gen";
 
 export type FindingFilter = {
   /** None is shown; `off` waits to be gone back to. */
@@ -17,42 +16,30 @@ export function filterOf(prereview: ThreadPrereview | null | undefined): Finding
   return { hidden: prereview?.hidden ?? false, off: prereview?.hidden_severities ?? NOTHING_OFF };
 }
 
-export const passes = ({ hidden, off }: FindingFilter, { severity }: Pick<Finding, "severity">): boolean => !hidden && !off.includes(severity);
+export const passes = ({ hidden, off }: FindingFilter, severity: Severity): boolean => !hidden && !off.includes(severity);
 
-export type Level = { severity: Severity; count: number; shown: boolean };
+/** One there are threads of. The most serious first. */
+export type Level = { severity: Severity; count: number };
 
-/** The levels there are findings of, skipped ones too, which stay in the code. The most serious first. */
-export function levelsOf(prereview: ThreadPrereview | null | undefined): Level[] {
-  const findings = findingsOf(prereview);
-  const filter = filterOf(prereview);
-  return severities.flatMap((severity) => {
-    const count = findings.filter((finding) => finding.severity === severity).length;
-    return count > 0 ? [{ severity, count, shown: passes(filter, { severity }) }] : [];
-  });
-}
+type Levels = readonly Pick<Level, "severity">[];
 
-export const noneShown = (levels: readonly Level[]): boolean => levels.every(({ shown }) => !shown);
-
-type Reviewed = ThreadPrereview | null | undefined;
+export const noneShown = (filter: FindingFilter, levels: Levels): boolean => !levels.some(({ severity }) => passes(filter, severity));
 
 /** One level on or off. */
-export function withLevel(prereview: Reviewed, severity: Severity): FindingFilter {
-  const filter = filterOf(prereview);
-  const others = levelsOf(prereview).filter((level) => level.severity !== severity);
+export function withLevel(filter: FindingFilter, levels: Levels, severity: Severity): FindingFilter {
+  const others = levels.filter((level) => level.severity !== severity);
   // Out of all hidden, the one picked is what is wanted.
   if (filter.hidden) return { hidden: false, off: others.map((level) => level.severity) };
   if (filter.off.includes(severity)) return { hidden: false, off: filter.off.filter((off) => off !== severity) };
   // The last one off leaves nothing: that is hiding all, with the choice before it to go back to.
-  if (noneShown(others)) return { hidden: true, off: filter.off };
+  if (noneShown(filter, others)) return { hidden: true, off: filter.off };
   return { hidden: false, off: [...filter.off, severity] };
 }
 
 /** All hidden, or what was shown before that. */
-export function withAll(prereview: Reviewed): FindingFilter {
-  const filter = filterOf(prereview);
-  const levels = levelsOf(prereview);
-  if (!noneShown(levels)) return { hidden: true, off: filter.off };
+export function withAll(filter: FindingFilter, levels: Levels): FindingFilter {
+  if (!noneShown(filter, levels)) return { hidden: true, off: filter.off };
   const back = { hidden: false, off: filter.off };
-  // A new result may have none but of the levels that were off.
-  return levels.some((level) => passes(back, level)) ? back : EVERYTHING;
+  // There may be none now but of the levels that were off.
+  return noneShown(back, levels) ? EVERYTHING : back;
 }

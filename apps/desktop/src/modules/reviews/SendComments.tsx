@@ -4,8 +4,9 @@
 import { ChevronRightIcon, LoaderCircleIcon, MessageSquareTextIcon, PencilIcon, XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
-import type { BegunComment, ReviewComment, Thread, ThreadReview } from "../../api/protocol.gen";
+import type { BegunComment, ReviewComment, Severity, Thread, ThreadReview } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
+import { severityLabel } from "../../state/prereview";
 import type { Destination } from "../../state/reviewComments";
 import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "../../state/reviewSending";
 import { type ReviewThread, answersTo, isLeft, skippedFindings } from "../../state/reviewThreads";
@@ -228,10 +229,11 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Card({ place, note, actions, children }: { place: string; note?: string; actions?: ReactNode; children: ReactNode }) {
+function Card({ place, severity, note, actions, children }: { place: string; severity?: Severity; note?: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5 rounded-control border bg-background px-3 py-2">
       <div className="flex min-h-6 items-center gap-1.5 text-compact text-muted-foreground">
+        {severity && <SeverityIcon severity={severity} label={`${severityLabel[severity]}. Only you see it: it is not sent`} />}
         <span className="min-w-0 flex-1 truncate" title={place}>
           {place}
         </span>
@@ -254,6 +256,7 @@ function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destinati
   };
   return (
     <Card
+      severity={about?.severity}
       place={to.target ? placeOf(targetLabel(to.target, label, about && answersTo(about)), to.target.kind === "discussion" ? about : undefined) : "Looking for its lines…"}
       // One for the whole change from the start needs no reason, and the place says it.
       note={to.target && to.note !== `Goes to ${label} as a whole` ? to.note : undefined}
@@ -301,7 +304,7 @@ const placeOf = (target: string, answered: ReviewThread | undefined): string => 
 function Unwritten({ comment, about }: { comment: ReviewComment; about: ReviewThread | undefined }) {
   const { problem, text, writing } = comment;
   return (
-    <Card place={about?.title ?? "Your comment"}>
+    <Card place={about?.title ?? "Your comment"} severity={about?.severity}>
       {text && <Markdown text={text} />}
       <p className="flex items-center gap-2 text-compact text-muted-foreground">
         {problem ? (
@@ -322,10 +325,10 @@ function Unwritten({ comment, about }: { comment: ReviewComment; about: ReviewTh
 function Unsaid({ thread, threads, goTo }: Pick<Props, "thread" | "threads" | "goTo">) {
   const line = unsaidLine(thread, threads);
   if (!line) return null;
-  const row = ({ id, finding, author, title }: ReviewThread, skipped: boolean) => (
+  const row = ({ id, severity, author, title }: ReviewThread, skipped: boolean) => (
     <Button key={id} variant="ghost" size="sm" className="w-full justify-start font-normal" title="Show the thread" onClick={() => goTo(id)}>
-      {finding ? (
-        <SeverityIcon severity={finding.severity} className={skipped ? "text-muted-foreground" : undefined} />
+      {severity ? (
+        <SeverityIcon severity={severity} label={severityLabel[severity]} className={skipped ? "text-muted-foreground" : undefined} />
       ) : (
         <MessageSquareTextIcon aria-hidden className="text-muted-foreground" />
       )}

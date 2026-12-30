@@ -16,6 +16,7 @@ import { sentence } from "../../util/format";
 import { REVIEWS_TAB, openSettings } from "../settings/tabs";
 import { Choices } from "./parts";
 import { sendDraft } from "./sendDraft";
+import { SeverityPicker } from "./severity";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -83,12 +84,12 @@ async function ask(review: ThreadId, text: string, preset: boolean, asked: (ques
   const draft = askDraft(review);
   if (!draft || draft.sending || !text.trim()) return;
   setAskDraft(review, { ...draft, sending: true, error: undefined });
-  const answer = await store().ask({ thread_id: review, text: text.trim(), place: draft.place });
+  const answer = await store().ask({ thread_id: review, text: text.trim(), place: draft.place, severity: draft.severity });
   if ("thread" in answer) asked(answer.thread.id);
   const typed = askDraft(review)?.text ?? "";
   if ("error" in answer) setAskDraft(review, { ...draft, text: typed, error: answer.error });
   // What was typed when a ready question was picked instead is still to be asked.
-  else setAskDraft(review, preset && typed.trim() ? { ...draft, text: typed } : null);
+  else setAskDraft(review, preset && typed.trim() ? { ...draft, text: typed, severity: undefined } : null);
 }
 
 /** Esc and Cancel. A question goes, as it is quick to ask again; a comment is not lost without a word. */
@@ -166,8 +167,11 @@ export function AskField(props: FieldProps) {
           ]}
           pick={(to) => !sending && update({ to, focus: true, error: undefined })}
         />
-        <span className="ml-auto min-w-0 truncate text-compact text-muted-foreground" title={place ? `${place.path}:${linesLabel(place.lines)}` : undefined}>
-          {place ? about : "The whole change"}
+        <span className="ml-auto flex min-w-0 items-center gap-x-2">
+          <SeverityPicker value={draft.severity} disabled={sending} pick={(severity) => update({ severity })} focus={() => document.getElementById(FIELD)} />
+          <span className="min-w-0 truncate text-compact text-muted-foreground" title={place ? `${place.path}:${linesLabel(place.lines)}` : undefined}>
+            {place ? about : "The whole change"}
+          </span>
         </span>
       </div>
       <Textarea
@@ -284,9 +288,9 @@ function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: 
 async function beginComment(thread: Thread, how: Begin, { target }: Destination, begun: (comment: string) => void) {
   const draft = askDraft(thread.id);
   if (!draft || draft.sending) return;
-  const { place, text } = draft;
+  const { place, text, severity } = draft;
   setAskDraft(thread.id, { ...draft, sending: true, error: undefined });
-  const answer = await store().beginComment({ thread_id: thread.id, place, text: text.trim(), write: how === "write" });
+  const answer = await store().beginComment({ thread_id: thread.id, place, text: text.trim(), severity, write: how === "write" });
   if ("error" in answer) return setAskDraft(thread.id, { ...draft, sending: false, error: answer.error });
   forgetUnsaved(thread.id, place);
   setAskDraft(thread.id, null);

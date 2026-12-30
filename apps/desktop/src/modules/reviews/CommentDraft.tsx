@@ -15,6 +15,7 @@ import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
 import { openExternal } from "../../ui/kit/openExternal";
 import { sentence } from "../../util/format";
 import { ResumeBar } from "../resume/ResumeViews";
+import { DraftMenu } from "./cardActions";
 import { UpdateButton } from "./parts";
 import { useReadOnly } from "./readOnly";
 import { sendDraft, useSendState } from "./sendDraft";
@@ -153,6 +154,7 @@ function Draft({ review, comment, to, name }: DraftProps & { name: string }) {
             {own && text && !busy && (
               <SendNow size="xs" disabled={sending.sending || !to.target} {...STAY} onClick={() => void sending.send(editing ? key : undefined)} />
             )}
+            {own && <DraftMenu review={review.id} comment={comment} />}
           </>
         }
       >

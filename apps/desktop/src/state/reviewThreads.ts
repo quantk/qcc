@@ -6,9 +6,11 @@ import type {
   AskedFinding,
   CheckRun,
   CodePlace,
+  DiscussionNote,
   Finding,
   KeptDiscussion,
   KeptDiscussions,
+  OwnSeverity,
   ReviewComment,
   ReviewCommentAbout,
   Severity,
@@ -16,7 +18,7 @@ import type {
   ThreadCheck,
   ThreadId,
 } from "../api/protocol.gen";
-import { type FindingFilter, passes } from "./findingFilter";
+import { type FindingFilter, type Level, passes } from "./findingFilter";
 import { isLive, talkState } from "./reviewTalks";
 import { dismissedFindings, findingsOf, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severities } from "./prereview";
 import { checkOf, checkRunOf, isChecking } from "./reviewChecks";
@@ -32,6 +34,12 @@ export type ThreadStatus = "open" | "closed" | "note";
 
 /** What came of a closed thread since. */
 export type Since = "changed" | "replied";
+
+/**
+ * Who began it, by which it is known while it has no severity. `you`: in words for the author,
+ * under a name that is known once the code host was seen to call the user by it.
+ */
+export type Beginning = { by: "agent" } | { by: "question" } | { by: "you"; name?: string } | { by: "person"; name: string };
 
 export type ReviewThread = {
   /** Of its card; the same once a comment sent from it became a discussion. */
@@ -55,9 +63,16 @@ export type ReviewThread = {
   sent: readonly ReviewComment[];
   place: CodePlace | null;
   title: string;
+  begun: Beginning;
+  /** How serious it is: as the user says, or else as the agent does of a finding. */
+  severity?: Severity;
+  /** The user said so, or that it has none. */
+  rated: boolean;
+  /** What the agent says or said of the finding. */
+  agents?: Severity;
   /** It is a discussion that was not begun by a finding or a question of the user. */
   foreign: boolean;
-  /** Who began it, if that is not the user or their agent. */
+  /** Whose words the title is, if they are not the user's or their agent's. */
   author?: string;
   status: ThreadStatus;
   where: Where;
@@ -264,7 +279,11 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     discussion?.code ??
     null;
   const opening = notes[0];
-  const author = foreign && opening && !opening.mine ? opening.author : undefined;
+  const title = titleOf(group);
+  const begun = begunBy(group, opening, kept.me ?? undefined);
+  const rating = ownSeverity(kept, names);
+  const severity = rating ? (rating.severity ?? undefined) : finding?.severity;
+  const agents = finding?.severity ?? rating?.finding?.severity;
   return {
     id,
     names,
@@ -286,9 +305,13 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     drafts,
     sent,
     place,
-    title: titleOf(group),
+    title,
+    begun,
+    ...(severity ? { severity } : {}),
+    rated: rating !== undefined,
+    ...(agents ? { agents } : {}),
     foreign,
-    ...(author ? { author } : {}),
+    ...(begun.by === "person" ? { author: begun.name } : {}),
     status,
     where,
     since,
@@ -302,6 +325,18 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     // One deleted on the code host is known to nobody but its draft.
     unmarked: (said !== undefined || !foreign) && (news || unlooked || !seenHere),
   };
+}
+
+/** What is kept under any of the names; the latest, if it was said more than once. */
+function ownSeverity({ severities = {} }: KeptDiscussions, names: readonly string[]): OwnSeverity | undefined {
+  return names.flatMap((name) => severities[name] ?? []).toSorted((a, b) => b.at - a.at)[0];
+}
+
+function begunBy({ key, own }: Group, opening: DiscussionNote | undefined, me: string | undefined): Beginning {
+  if (key.startsWith(findingKey(""))) return { by: "agent" };
+  if (own) return { by: "you", name: me };
+  if (key.startsWith(questionKey(""))) return { by: "question" };
+  return opening && !opening.mine ? { by: "person", name: opening.author } : { by: "you", name: opening?.author ?? me };
 }
 
 /**
@@ -344,12 +379,37 @@ export function isLeft(thread: ReviewThread): boolean {
   return (finding !== undefined && !thread.gone) || news;
 }
 
-/** Which severities are shown is about findings nothing else is said of. */
+/** The severity it is counted and hidden by. What an agent said of a finding that is no more does not count. */
+export const levelOf = ({ severity, gone, rated }: ReviewThread): Severity | undefined => (gone && !rated ? undefined : severity);
+
+/**
+ * A severity the agent gave hides only findings nothing else is said of. One the user gave hides
+ * the thread whatever it is, unless something in it waits for them.
+ */
 export function isShown(thread: ReviewThread, filter: FindingFilter, peeked: string | null): boolean {
-  const { finding, status, where, questions } = thread;
-  if (!finding || thread.gone || thread.id === peeked || passes(filter, finding)) return true;
+  const { status, where, questions, drafts, news, unlooked, rated } = thread;
+  const level = levelOf(thread);
+  if (!level || thread.id === peeked || passes(filter, level)) return true;
   const state = talkState(questions);
+  if (rated) return drafts.length > 0 || news || unlooked || isLive(state) || state === "failed" || (where === "host" && isLeft(thread));
   return status === "closed" ? isLive(state) : where !== "here" || state !== null;
+}
+
+/** The severities there are, with how many threads have each, closed ones too, which stay in the code. */
+export function levelsOf(threads: readonly ReviewThread[]): Level[] {
+  const all = threads.map(levelOf);
+  return severities.flatMap((severity) => {
+    const count = all.filter((level) => level === severity).length;
+    return count > 0 ? [{ severity, count }] : [];
+  });
+}
+
+/** Who spoke last where everybody reads it, and when; null while nobody did. */
+export function lastSaid({ discussion, sent }: ReviewThread): { name: string | null; at: number } | null {
+  const last = discussion?.discussion.notes.at(-1);
+  const mine = Math.max(0, ...sent.flatMap(({ state }) => (state.kind === "sent" ? [state.at] : [])));
+  if (mine > (last?.at ?? 0)) return { name: null, at: mine };
+  return last ? { name: last.mine ? null : last.author, at: last.at } : null;
 }
 
 /** The last one who wrote there but for the user: whom an answer is to. */
@@ -421,10 +481,11 @@ export function fileMarks(threads: readonly { thread: ReviewThread; path: string
     if (path === null || (thread.status !== "open" && !thread.news)) continue;
     files.set(path, [...(files.get(path) ?? []), thread]);
   }
-  const rank = ({ news, finding }: ReviewThread) => (news ? 0 : 10) + (finding ? severities.indexOf(finding.severity) : 5);
+  const rank = ({ news, severity }: ReviewThread) => (news ? 0 : 10) + (severity ? severities.indexOf(severity) : 5);
   return new Map(
     [...files].map(([path, here]) => {
-      const undecided = here.flatMap((thread) => (thread.finding && isLeft(thread) ? [thread.finding.severity] : []));
+      // What the agent said counts until the user decides on it, what the user said as long as it is open.
+      const undecided = here.flatMap((thread) => (thread.severity && (thread.rated || isLeft(thread)) ? [thread.severity] : []));
       return [
         path,
         {

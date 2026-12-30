@@ -179,11 +179,11 @@ function Nodes({ nodes, depth, ...shared }: { nodes: readonly ReviewNode<Changed
   });
 }
 
-/** The open threads of a file: the most serious finding among them that is not decided on, or that there are some. */
+/** The open threads of a file: the most serious among them, or that there are some. */
 function ThreadsMark({ mark: { count, first, worst, state, news }, goTo }: { mark: FileMark; goTo: (thread: string) => void }) {
   const said = [
     plural(count, "thread"),
-    ...(worst ? [`a finding of ${severityLabel[worst].toLowerCase()} severity`] : []),
+    ...(worst ? [`one of ${severityLabel[worst].toLowerCase()} severity`] : []),
     ...(state === "waiting" ? ["the agent waits for your answer"] : state === "working" ? ["the agent is working"] : []),
     ...(news ? ["something new"] : []),
   ].join(", ");

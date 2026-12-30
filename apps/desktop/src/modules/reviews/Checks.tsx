@@ -27,8 +27,19 @@ import { cn } from "@/lib/utils";
 
 const TONE: Record<CheckVerdict, string | undefined> = { relevant: "text-warning", looksFixed: "text-success", notRelevant: undefined };
 
-/** What the agent made of the thread, or that it is at it. */
+/** What the agent made of the thread, or that it is at it. A closed one says how it was closed, unless it still matters. */
 export function CheckLabel({ thread }: { thread: ReviewThread }) {
+  const { check, checking, status } = thread;
+  if (status !== "closed") return <Verdict thread={thread} />;
+  return (
+    <>
+      {(checking || check?.verdict === "relevant") && <Verdict thread={thread} />}
+      <span className="flex-none text-compact whitespace-nowrap">{thread.discussion?.discussion.resolution?.resolved ? "Resolved" : "Skipped"}</span>
+    </>
+  );
+}
+
+function Verdict({ thread }: { thread: ReviewThread }) {
   const { check, checking, stale, run } = thread;
   const readOnly = useReadOnly();
   const agent = useApp((state) => run?.agents?.map((id) => state.threads[id]).find((one) => one !== undefined));
@@ -42,23 +53,15 @@ export function CheckLabel({ thread }: { thread: ReviewThread }) {
     );
   }
   const verdict = check?.verdict;
+  if (!verdict) return null;
   return (
-    <>
-      {run?.step.kind === "failed" && !readOnly && (
-        <span className="flex-none text-compact whitespace-nowrap text-destructive" title={`The check came to nothing: ${sentence(run.step.message)}`}>
-          check failed
-        </span>
-      )}
-      {verdict && (
-        <Badge
-          variant="outline"
-          className={cn("flex-none", TONE[verdict], stale && "opacity-50")}
-          title={stale ? `${verdictLabel[verdict]} ${BEFORE_LAST}: checked at ${shortCommit(check.head)}` : verdictLine[verdict]}
-        >
-          {verdictLabel[verdict]}
-        </Badge>
-      )}
-    </>
+    <Badge
+      variant="outline"
+      className={cn("flex-none", TONE[verdict], stale && "opacity-50")}
+      title={stale ? `${verdictLabel[verdict]} ${BEFORE_LAST}: checked at ${shortCommit(check.head)}` : verdictLine[verdict]}
+    >
+      {verdictLabel[verdict]}
+    </Badge>
   );
 }
 
@@ -76,10 +79,11 @@ export function CheckButton({ review, thread, press, named = false }: { review: 
   );
 }
 
-/** Beside the title of the layer the agent's word is in. */
-export function CheckedAt({ check, stale }: { check: ThreadCheck; stale: boolean }) {
+/** Beside the title of the layer the agent's word is in. `named`: the head of the card has another word for the thread. */
+export function CheckedAt({ check, stale, named }: { check: ThreadCheck; stale: boolean; named: boolean }) {
   return (
     <span className="min-w-0 truncate text-meta" title={new Date(check.at).toLocaleString()}>
+      {named && check.verdict && `${verdictLabel[check.verdict]}, `}
       checked at <code>{shortCommit(check.head)}</code>
       {stale && `, ${BEFORE_LAST}`}
     </span>

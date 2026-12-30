@@ -21,6 +21,8 @@ import {
   isIn,
   isLeft,
   isShown,
+  lastSaid,
+  levelsOf,
   messagesHere,
   messagesThere,
   opensByItself,
@@ -142,6 +144,23 @@ describe("a thread", () => {
     const sent = [comment("c", aboutQuestion("q1"), sentAs("n1", "d1"))];
     const mine = threads({ prereview: report, discussions: [theirs], questions: [question("q1")], comments: sent });
     expect(mine.find(({ discussion }) => discussion)?.id).toBe("q1");
+  });
+
+  it("goes by the name of a person only while its title is their words", () => {
+    const theirs = discussion("d1", [note("n1", "priya", 5)]);
+    const alone = only({ discussions: [theirs] });
+    expect([alone.title, alone.author, alone.begun]).toEqual(["priya says n1", "priya", { by: "person", name: "priya" }]);
+    const joined = only({ prereview: prereview([finding("1-1", { discussion: "d1" })]), discussions: [theirs] });
+    expect([joined.title, joined.author, joined.begun]).toEqual(["finding 1-1", undefined, { by: "agent" }]);
+  });
+
+  it("is known by who began it", () => {
+    const by = (given: Given) => only(given).begun;
+    const own = [comment("c", byUser("a.rs"))];
+    expect(by({ questions: [question("q")] })).toEqual({ by: "question" });
+    expect(by({ comments: own })).toEqual({ by: "you" });
+    expect(by({ comments: own, kept: { me: "sam" } })).toEqual({ by: "you", name: "sam" });
+    expect(by({ discussions: [discussion("d1", [note("n1", "me", 5), note("n2", "priya", 6)])] })).toEqual({ by: "you", name: "me" });
   });
 
   it("takes in what is asked and answered about a discussion, whoever has it", () => {
@@ -348,6 +367,73 @@ describe("what waits for the user's word", () => {
   });
 });
 
+describe("how serious a thread is", () => {
+  const said = (severities: Record<string, [severity: "high" | "medium" | "low" | null, at: number]>): KeptDiscussions => ({
+    severities: Object.fromEntries(Object.entries(severities).map(([name, [severity, at]]) => [name, { severity, at }])),
+  });
+  const of = (given: Given) => {
+    const { severity, rated } = only(given);
+    return [severity, rated];
+  };
+
+  it("is as the user says, or else as the agent does", () => {
+    const report = prereview([finding("1-1")]);
+    expect(of({ prereview: report })).toEqual(["medium", false]);
+    expect(of({ prereview: report, kept: said({ "finding:1-1": ["low", 1] }) })).toEqual(["low", true]);
+    expect(of({ prereview: report, kept: said({ "finding:1-1": [null, 1] }) })).toEqual([undefined, true]);
+    expect(of({ questions: [question("q")] })).toEqual([undefined, false]);
+    expect(of({ questions: [question("q")], kept: said({ "question:q": ["high", 1] }) })).toEqual(["high", true]);
+    expect(of({ comments: [comment("c", byUser())], kept: said({ "comment:c": ["low", 1] }) })).toEqual(["low", true]);
+  });
+
+  it("stays with it under whatever name it was said, the last word first", () => {
+    const talk = discussion("d1", [note("n1", "me", 5)]);
+    const sent = [comment("c", byUser(), sentAs("n1", "d1"))];
+    expect(of({ comments: sent, discussions: [talk], kept: said({ "comment:c": ["high", 1] }) })).toEqual(["high", true]);
+    expect(of({ discussions: [talk], kept: said({ "discussion:d1": ["high", 1] }) })).toEqual(["high", true]);
+    const joined = { prereview: prereview([finding("1-1", { discussion: "d1" })]), discussions: [talk] };
+    expect(of({ ...joined, kept: said({ "discussion:d1": ["low", 2] }) })).toEqual(["low", true]);
+    expect(of({ ...joined, kept: said({ "discussion:d1": ["low", 2], "finding:1-1": ["high", 3] }) })).toEqual(["high", true]);
+  });
+
+  it("is counted of all in the code, and of those that are not only by the word of the user", () => {
+    const given: Given = { prereview: prereview([finding("1-1")]), questions: [question("q"), question("old", onFinding("0-1"))], comments: [comment("c", aboutFinding("0-2"))] };
+    expect(levelsOf(threads(given))).toEqual([{ severity: "medium", count: 1 }]);
+    expect(levelsOf(threads({ ...given, kept: said({ "question:q": ["high", 1], "finding:0-2": ["medium", 1] }) }))).toEqual([
+      { severity: "high", count: 1 },
+      { severity: "medium", count: 2 },
+    ]);
+  });
+
+  it("hides what the user gave it, unless something in it waits for them", () => {
+    const off = { hidden: false, off: ["low" as const] };
+    const shown = (given: Given, name: string) => isShown(only({ ...given, kept: { ...said({ [name]: ["low", 1] }), ...given.kept } }), off, null);
+    const answered = question("q");
+    expect(shown({ questions: [answered] }, "question:q")).toBe(false);
+    expect(isShown(only({ questions: [answered], kept: said({ "question:q": ["low", 1] }) }), EVERYTHING, null)).toBe(true);
+    expect(isShown(only({ questions: [answered], kept: said({ "question:q": ["low", 1] }) }), off, "q")).toBe(true);
+    for (const how of [WORKING, WAITING, { ...ANSWERED, last_turn_status: "failed" as const }]) expect(shown({ questions: [question("q", {}, how)] }, "question:q")).toBe(true);
+    expect(shown({ comments: [comment("c", byUser())] }, "comment:c")).toBe(true);
+    const seen = (until: number) => ({ seen: { "discussion:d1": { until, at: 1 } } });
+    const talk = (...notes: DiscussionNote[]) => [discussion("d1", notes)];
+    const mine = talk(note("n1", "priya", 5), note("n2", "me", 6));
+    expect(shown({ discussions: mine, kept: seen(5) }, "discussion:d1")).toBe(false);
+    expect(shown({ discussions: talk(note("n1", "me", 5), note("n2", "priya", 6)), kept: seen(5) }, "discussion:d1")).toBe(true);
+    expect(shown({ prereview: prereview([finding("1-1")]), questions: [question("q", onFinding("1-1"))] }, "finding:1-1")).toBe(false);
+  });
+});
+
+describe("who spoke last", () => {
+  it("is of those everybody reads, with what is not listed yet", () => {
+    const talk = [discussion("d1", [note("n1", "me", 5), note("n2", "tomas", 9)])];
+    expect(lastSaid(only({ questions: [question("q")] }))).toBeNull();
+    expect(lastSaid(only({ comments: [comment("c", byUser())] }))).toBeNull();
+    expect(lastSaid(only({ discussions: talk }))).toEqual({ name: "tomas", at: 9 });
+    const answer = comment("c", aboutDiscussion("d1"), { state: { kind: "sent", at: 12, target: { kind: "change" }, posted: { id: "n3", url: "https://x", discussion: "d1" } } });
+    expect(lastSaid(only({ discussions: talk, comments: [answer] }))).toEqual({ name: null, at: 12 });
+  });
+});
+
 describe("the threads that are shown", () => {
   const off = { hidden: false, off: ["medium" as const] };
 
@@ -384,6 +470,18 @@ describe("the mark of a file", () => {
       ["a.rs", 2, "high", "1-2", false],
       ["b.rs", 2, undefined, "discussion:d1", true],
     ]);
+  });
+});
+
+describe("the mark of a file with what the user holds serious", () => {
+  it("counts it as long as it is open", () => {
+    const high = { severity: "high", at: 1 } as const;
+    const kept: KeptDiscussions = { severities: { "question:q": high, "discussion:d1": high } };
+    const worst = (given: Given) => fileMarks([{ thread: only({ ...given, kept }), path: "a.rs" }]).get("a.rs")?.worst;
+    expect(worst({ questions: [question("q")] })).toBe("high");
+    expect(worst({ questions: [question("q", { done: true })] })).toBeUndefined();
+    expect(worst({ discussions: [discussion("d1", [note("n1", "me", 5)])] })).toBe("high");
+    expect(worst({ discussions: [discussion("d1", [note("n1", "me", 5)], RESOLVED)] })).toBeUndefined();
   });
 });
 

@@ -17,7 +17,7 @@ import {
 } from "../../state/prereview";
 import { isUnderWay as isCheckUnderWay, readUpTo, wholeRun } from "../../state/reviewChecks";
 import { workLine } from "../../state/reviewQuestions";
-import { type PlaceFilter, NOTHING_KEPT, firstLine, isIn } from "../../state/reviewThreads";
+import { type PlaceFilter, NOTHING_KEPT, firstLine, isIn, levelOf } from "../../state/reviewThreads";
 import { failureText } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { type Timeline, emptyTimeline } from "../../state/timeline";
@@ -37,7 +37,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
-type ListProps = Pick<Threads, "list" | "isShown" | "card" | "view" | "setView" | "asking">;
+type ListProps = Pick<Threads, "list" | "isShown" | "levels" | "card" | "view" | "setView" | "asking">;
 
 export function ReviewPage(
   props: {
@@ -131,7 +131,7 @@ function Moved({ run, idle }: { run: Run; idle: boolean }) {
 }
 
 /** Which threads the list shows. */
-function Bar({ thread, list, view, setView }: { thread: Thread } & ListProps) {
+function Bar({ thread, list, levels, view, setView }: { thread: Thread } & ListProps) {
   const { service, discusses } = useService(thread);
   const readOnly = useReadOnly();
   const { tab, filter } = view;
@@ -168,7 +168,7 @@ function Bar({ thread, list, view, setView }: { thread: Thread } & ListProps) {
           pick={(filter) => setView({ ...view, filter })}
         />
       )}
-      {!readOnly && <FindingFilterControl thread={thread} short />}
+      {!readOnly && <FindingFilterControl thread={thread} levels={levels} short />}
       <CheckAll thread={thread} open={open.length} />
     </div>
   );
@@ -216,7 +216,7 @@ function List({ thread, list, isShown, card, view }: { thread: Thread } & ListPr
   const notes = tab === "open" ? picked.filter(({ thread }) => thread.status === "note") : [];
   return (
     <>
-      {shown.length < here.length && <HiddenFindings thread={thread} hidden={here.filter((one) => !shown.includes(one))} />}
+      {shown.length < here.length && <HiddenThreads thread={thread} hidden={here.filter((one) => !shown.includes(one))} />}
       {shown.length > 0 && <div className="flex flex-col gap-2">{shown.map(card)}</div>}
       {here.length === 0 && <EmptyLine>{nothing(thread, view, list.length > 0)}</EmptyLine>}
       {notes.length > 0 && (
@@ -254,7 +254,7 @@ function About(props: { thread: Thread; report: PrereviewReport; settled: boolea
     <Collapsible render={<Card as="section" className="flex flex-col text-sm" />}>
       <CollapsibleTrigger className="group/about flex min-w-0 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-card px-2.5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
         <ChevronRightIcon aria-hidden className="mx-[5px] size-3.5 flex-none transition-transform group-aria-expanded/about:rotate-90" />
-        <span className="flex-none text-compact text-muted-foreground @min-[760px]/review:w-32">What it does</span>
+        <span className="flex-none text-compact text-muted-foreground @min-[640px]/review:pl-7">What it does</span>
         <span className="min-w-0 flex-1 truncate group-aria-expanded/about:invisible @max-[559px]/review:order-last @max-[559px]/review:basis-full">{firstLine(summary)}</span>
         <span className="flex-none text-compact text-muted-foreground @max-[559px]/review:ml-auto">{checked}</span>
       </CollapsibleTrigger>
@@ -410,16 +410,16 @@ function Did({ thread, work, memory }: { thread: Thread; work: PrereviewWork; me
   );
 }
 
-function HiddenFindings({ thread, hidden }: { thread: Thread; hidden: readonly PlacedThread[] }) {
+function HiddenThreads({ thread, hidden }: { thread: Thread; hidden: readonly PlacedThread[] }) {
   const each = severities.flatMap((severity) => {
-    const count = hidden.filter(({ thread }) => thread.finding?.severity === severity).length;
+    const count = hidden.filter(({ thread }) => levelOf(thread) === severity).length;
     return count > 0 ? [`${count} ${severityLabel[severity].toLowerCase()}`] : [];
   });
   return (
     <div className="flex items-center gap-2 rounded-control border px-3 py-2 text-compact text-muted-foreground" role="status">
       <EyeOffIcon aria-hidden className="size-3.5 flex-none" />
       <span className="min-w-0 flex-1">
-        {plural(hidden.length, "finding")} hidden here and in the code: {each.join(", ")}
+        {plural(hidden.length, "thread")} hidden here and in the code: {each.join(", ")}
       </span>
       <Button variant="outline" size="xs" className="text-foreground" onClick={() => void store().setFindingFilter(thread.id, () => EVERYTHING)}>
         {hidden.length === 1 ? "Show it" : "Show them"}

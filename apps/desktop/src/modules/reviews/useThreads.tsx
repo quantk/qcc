@@ -3,19 +3,19 @@
 
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { ChangedFile, CodePlace, ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
+import type { ChangedFile, CodePlace, ReviewComment, Severity, Thread, ThreadId } from "../../api/protocol.gen";
 import { askDraft, isTyped, moveAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
 import { type ChangesState, EMPTY, type ThreadChangesReader, shownDiffs } from "../../state/changes";
 import { type LineRange, findPlace, placeOf, quotedAt } from "../../state/codePlace";
 import type { DiffFile } from "../../state/diff";
 import { shownFile } from "../../state/diffRows";
-import { filterOf } from "../../state/findingFilter";
+import { type Level, filterOf, passes } from "../../state/findingFilter";
 import { type Standing, discussionStanding, noteStanding } from "../../state/questionPlaces";
 import { fileNow, placeNow, questionsNow } from "../../state/renames";
 import { type Destination, commentMark, destinationOf } from "../../state/reviewComments";
 import { questionsOf } from "../../state/reviewQuestions";
 import { talkState, toClose } from "../../state/reviewTalks";
-import { type PlaceFilter, type ReviewThread, isLeft, isShown, opensByItself, ownThread, reviewThreads } from "../../state/reviewThreads";
+import { type PlaceFilter, type ReviewThread, isLeft, isShown, levelsOf, opensByItself, ownThread, reviewThreads } from "../../state/reviewThreads";
 import { placeInWhole, standingInView } from "../../state/sinceReview";
 import { store, useApp } from "../../state/store";
 import { type Gone, type ThreadStop, goneTo, nextLeft, threadStops } from "../../state/threadNav";
@@ -31,6 +31,8 @@ import { useCommentsBlocked, useDiscussions, useService } from "./useDiscussions
 const NO_FILES: readonly ChangedFile[] = [];
 
 const FLASH_MS = 1600;
+/** A second press as quick as this was meant for the thread that is closed by then. */
+const TWICE_MS = 500;
 /** Lines kept in view over a thread gone to, when it is about more of them. */
 const LINES_OVER = 8;
 
@@ -51,6 +53,8 @@ export type Threads = {
   /** In the order of the code; those about none of it come first. */
   list: readonly PlacedThread[];
   isShown: (thread: ReviewThread) => boolean;
+  /** The severities there are. */
+  levels: readonly Level[];
   /** Its card in the list. */
   card: (placed: PlacedThread) => ReactNode;
   view: ListView;
@@ -63,6 +67,7 @@ export type Threads = {
   /** Where a comment goes in the change as it is now. */
   destination: (comment: ReviewComment) => Destination;
   steps: {
+    levels: readonly Level[];
     /** The open threads shown in the diff, in its order. */
     stops: readonly ThreadStop[];
     isSettled: (id: string) => boolean;
@@ -302,11 +307,20 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   const closeQuestions = (questions: readonly Thread[], done: boolean) => {
     for (const { id } of toClose(questions, done)) void store().setQuestionDone(id, done);
   };
+  // Closing leads to the next thread, or brings it up under the pointer.
+  const closing = useRef({ asked: new Set<string>(), until: 0 });
   const close = async (one: PlacedThread, closed: boolean) => {
     const { id, discussion, finding, asked, questions } = one.thread;
+    const { current: guard } = closing;
+    if (guard.asked.has(id) || Date.now() < guard.until) return;
+    guard.until = Date.now() + TWICE_MS;
     touched(id);
     if (discussion?.discussion.resolution) {
-      if (!(await store().resolveDiscussion(thread.id, discussion.discussion.id, closed))) return;
+      guard.asked.add(id);
+      const done = await store().resolveDiscussion(thread.id, discussion.discussion.id, closed);
+      guard.asked.delete(id);
+      if (!done) return;
+      guard.until = Date.now() + TWICE_MS;
     } else {
       closeQuestions(questions, closed);
       const about = finding?.id ?? asked?.id;
@@ -314,6 +328,12 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     }
     open(id, !closed);
     if (closed && pane === "diff") goOn(one);
+  };
+  const rate = ({ id, about }: ReviewThread, severity: Severity | null) => {
+    touched(id);
+    // It is not to go from under the hand by that.
+    if (severity && !passes(filter, severity)) setPeeked(id);
+    void store().setSeverity(thread.id, about, severity);
   };
   /** On to the next thread that is left, from the card that was closed. */
   const goOn = ({ thread: { id } }: PlacedThread) => {
@@ -342,7 +362,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     });
   };
 
-  const labelled = useMemo(() => all.some(({ check, checking }) => check?.verdict != null || checking), [all]);
+  const levels = useMemo(() => levelsOf(all), [all]);
   const cardIn = (where: ReviewPane, one: PlacedThread): ReactNode => {
     const { thread: item, standing } = one;
     const { id } = item;
@@ -357,17 +377,21 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
         open={(on) => fold(id, on)}
         mark={markOf(item)}
         comment={() => comment(item)}
+        rate={(severity) => rate(item, severity)}
         to={destination}
         close={(closed) => void close(one, closed)}
         show={where === "review" && code && standing.at !== "lead" ? () => go(id, "diff") : undefined}
         goneTo={pane === where ? flashed : null}
         focusing={focusing}
         touched={() => touched(id)}
-        listed={where === "review"}
-        labelled={labelled}
         memory={memory}
       />
     );
+  };
+  const asked = (question: ThreadId) => {
+    // Its level may be hidden, and what comes of it is awaited.
+    setPeeked(question);
+    open(question, true);
   };
   /** The card takes the place of the field, and the keys with it. */
   const begun = (comment: string) => {
@@ -386,7 +410,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     return destinationOf({ label, state, place: draftPlace, outside: false, standing: draftStanding ?? { at: "lead", outdated: false }, fresh: true, comment });
   };
   const field = draft && (
-    <AskField key="ask" thread={thread} draft={draft} blocked={blocked} asked={(question) => open(question, true)} to={draftTo()} begun={begun} />
+    <AskField key="ask" thread={thread} draft={draft} blocked={blocked} asked={asked} to={draftTo()} begun={begun} />
   );
 
   const pick = useCallback(
@@ -539,6 +563,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   return {
     list,
     isShown: isHere,
+    levels,
     card: (one) => cardIn("review", one),
     view,
     setView,
@@ -547,7 +572,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     select,
     go,
     destination,
-    steps: { stops, isSettled, elsewhere, gone, isOpen, go: stepTo },
+    steps: { levels, stops, isSettled, elsewhere, gone, isOpen, go: stepTo },
   };
 }
 

@@ -4,9 +4,9 @@ import { ChevronDownIcon, ChevronUpIcon, EyeIcon, EyeOffIcon } from "lucide-reac
 import { type ReactNode, useCallback, useEffect, useRef } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
-import { type Level, levelsOf, noneShown, withAll, withLevel } from "../../state/findingFilter";
+import { type Level, filterOf, noneShown, passes, withAll, withLevel } from "../../state/findingFilter";
 import { type DiffView, type ThreadStop, type Gone, positionIn } from "../../state/threadNav";
-import { findingsOf, severityLabel } from "../../state/prereview";
+import { severityLabel } from "../../state/prereview";
 import { store } from "../../state/store";
 import { plural } from "../../util/format";
 import { type Direction, STEP_KEYS, StepButton, useStepKeys } from "../changes/stepKeys";
@@ -21,16 +21,22 @@ export const canStep = (): boolean => stepNow !== null;
 export const stepThread = (direction: Direction): void => stepNow?.(direction);
 
 /** Each level there is, on or off, and all of them at once. `short`: known by their icons. */
-export function FindingFilterControl({ thread, short = false }: { thread: Thread; short?: boolean }) {
-  const levels = levelsOf(thread.prereview);
+export function FindingFilterControl({ thread, levels, short = false }: { thread: Thread; levels: readonly Level[]; short?: boolean }) {
   if (levels.length === 0) return null;
-  const none = noneShown(levels);
-  const label = none ? "Show findings" : "Hide findings";
+  const filter = filterOf(thread.prereview);
+  const none = noneShown(filter, levels);
+  const label = none ? "Show them all" : "Hide them all";
   return (
-    <div role="group" aria-label="Findings shown" className="flex flex-none items-center gap-1">
-      <ToggleGroup multiple variant="outline" size="sm" spacing={0} value={levels.flatMap(({ severity, shown }) => (shown ? [severity] : []))}>
+    <div role="group" aria-label="Threads shown, by severity" className="flex flex-none items-center gap-1">
+      <ToggleGroup multiple variant="outline" size="sm" spacing={0} value={levels.flatMap(({ severity }) => (passes(filter, severity) ? [severity] : []))}>
         {levels.map((level) => (
-          <LevelToggle key={level.severity} thread={thread} level={level} short={short} />
+          <LevelToggle
+            key={level.severity}
+            level={level}
+            shown={passes(filter, level.severity)}
+            short={short}
+            toggle={() => void store().setFindingFilter(thread.id, (now) => withLevel(now, levels, level.severity))}
+          />
         ))}
       </ToggleGroup>
       {levels.length > 1 && (
@@ -38,8 +44,8 @@ export function FindingFilterControl({ thread, short = false }: { thread: Thread
           variant="ghost"
           size="icon-xs"
           aria-label={label}
-          title={none ? "Show the findings as before" : "Hide all findings but those something is said about"}
-          onClick={() => void store().setFindingFilter(thread.id, withAll)}
+          title={none ? "Show the threads as before" : "Hide all threads with a severity but those something goes on in"}
+          onClick={() => void store().setFindingFilter(thread.id, (now) => withAll(now, levels))}
         >
           {none ? <EyeOffIcon /> : <EyeIcon />}
         </Button>
@@ -48,17 +54,17 @@ export function FindingFilterControl({ thread, short = false }: { thread: Thread
   );
 }
 
-function LevelToggle({ thread, level, short }: { thread: Thread; level: Level; short: boolean }) {
-  const { severity, count, shown } = level;
+function LevelToggle({ level, shown, short, toggle }: { level: Level; shown: boolean; short: boolean; toggle: () => void }) {
+  const { severity, count } = level;
   const name = severityLabel[severity];
-  const what = `${plural(count, "finding")} of ${name.toLowerCase()} severity`;
+  const what = `${plural(count, "thread")} of ${name.toLowerCase()} severity`;
   return (
     <ToggleGroupItem
       value={severity}
       aria-label={`${name}: ${count}`}
       title={shown ? `Hide ${what}` : `Show ${what}`}
       className="text-muted-foreground tabular-nums hover:text-muted-foreground aria-pressed:text-foreground aria-pressed:hover:text-foreground"
-      onClick={() => void store().setFindingFilter(thread.id, (now) => withLevel(now, severity))}
+      onClick={toggle}
     >
       <SeverityIcon severity={severity} className={shown ? undefined : "text-muted-foreground"} />
       {!short && <span className="@max-[559px]/review:hidden">{name}</span>}
@@ -69,6 +75,7 @@ function LevelToggle({ thread, level, short }: { thread: Thread; level: Level; s
 
 export function ThreadsBar(props: {
   thread: Thread;
+  levels: readonly Level[];
   stops: readonly ThreadStop[];
   /** Nothing in it waits for the user's word. */
   isSettled: (id: string) => boolean;
@@ -82,7 +89,7 @@ export function ThreadsBar(props: {
   go: (stop: ThreadStop, focus: boolean) => void;
   openReview: () => void;
 }): ReactNode {
-  const { thread, stops, isSettled, elsewhere, partial, gone, isOpen, view, go, openReview } = props;
+  const { thread, levels, stops, isSettled, elsewhere, partial, gone, isOpen, view, go, openReview } = props;
   const bar = useRef<HTMLDivElement>(null);
   const position = useRef(() => positionIn(stops, view, gone, isOpen));
   position.current = () => positionIn(stops, view, gone, isOpen);
@@ -95,7 +102,7 @@ export function ThreadsBar(props: {
     },
     [stops, go],
   );
-  const shown = stops.length > 0 || elsewhere > 0 || findingsOf(thread.prereview).length > 0;
+  const shown = stops.length > 0 || elsewhere > 0 || levels.length > 0;
   useStepKeys(bar, shown, step);
   const steps = shown && stops.length > 0;
   useEffect(() => {
@@ -111,7 +118,7 @@ export function ThreadsBar(props: {
   const place = current >= 0 ? `${current + 1} of ${stops.length}` : plural(stops.length, "open thread");
   return (
     <div ref={bar} role="toolbar" aria-label="Threads" className="flex flex-none items-center gap-2 border-b bg-muted px-3 py-1.5 text-compact">
-      <FindingFilterControl thread={thread} />
+      <FindingFilterControl thread={thread} levels={levels} />
       <span className="flex min-w-0 flex-1 items-center justify-end gap-x-2">
         {elsewhere > 0 && (
           <Button

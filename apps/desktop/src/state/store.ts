@@ -41,7 +41,11 @@ import type {
   ReviewApproveResult,
   ReviewAskParams,
   ReviewBeginCommentParams,
+  ReviewComment,
   ReviewCommentAbout,
+  ReviewDraftCommentParams,
+  ReviewRewriteCommentParams,
+  ReviewThreadPart,
   ReviewSendCommentParams,
   ReviewSubmitParams,
   ReviewStartParams,
@@ -90,8 +94,7 @@ import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadR
 import { type PickedAgent, REVIEW_AGENT } from "./reviewAgent";
 import { REVIEWS_VIEW, type ReviewSize, withQuestions } from "./startedReviews";
 import { type FindingFilter, filterOf } from "./findingFilter";
-import { isOwn } from "./reviewComments";
-import { questionsOf } from "./reviewQuestions";
+import { type LinesAt, aboutOf } from "./reviewComments";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
@@ -1336,11 +1339,12 @@ export class AppStore {
     }
   }
 
-  /** Has it written, or takes back the text there was. */
-  async draftComment(threadId: ThreadId, about: ReviewCommentAbout): Promise<Thread | null> {
-    const result = await this.attempt(() => this.api.call("review.draft_comment", { thread_id: threadId, about }));
-    if (result) this.mergeThreads([result.thread]);
-    return result?.thread ?? null;
+  /**
+   * Keeps what the user typed to the author, brings back the draft there was, or has the agent
+   * write one. Why not, if it is refused.
+   */
+  draftComment(params: ReviewDraftCommentParams): Promise<string | null> {
+    return this.orRefusal(() => this.api.call("review.draft_comment", params));
   }
 
   /** A draft of the user, or one the agent writes out; `comment`: its id. A refusal comes back to the field. */
@@ -1354,22 +1358,40 @@ export class AppStore {
     }
   }
 
-  /** One that has no other card to be brought back from can be brought back from the notice. */
+  /** Its text is kept, and can be brought back from the notice. */
   async putCommentAside(threadId: ThreadId, comment: string): Promise<void> {
     await this.changeComment("review.put_comment_aside", threadId, comment);
     const { threads } = this.state;
     const aside = threads[threadId]?.review_comments?.find(({ id }) => id === comment);
-    if (!aside?.text || aside.wanted || !isOwn(aside)) return;
-    if (questionsOf(threads, threadId).some(({ question }) => question?.about_comment === comment)) return;
-    this.notify("The draft is discarded", () => void this.draftComment(threadId, { comment }));
+    if (!aside?.text || aside.wanted) return;
+    this.notify("The draft is discarded", () => void this.bringBack(threadId, aside));
+  }
+
+  private async bringBack(threadId: ThreadId, comment: ReviewComment): Promise<void> {
+    const refused = await this.draftComment({ thread_id: threadId, about: aboutOf(comment) });
+    if (refused) this.showError(refused);
   }
 
   async stopComment(threadId: ThreadId, comment: string): Promise<void> {
     await this.changeComment("review.stop_comment", threadId, comment);
   }
 
-  async restoreComment(threadId: ThreadId, comment: string): Promise<void> {
-    await this.changeComment("review.restore_comment", threadId, comment);
+  /** Back to the text before this one, or to what the user had typed. */
+  async restoreComment(threadId: ThreadId, comment: string, yours = false): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.restore_comment", { thread_id: threadId, comment, yours }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
+  /** Whether a link to its lines goes along with it. */
+  async linkComment(threadId: ThreadId, comment: string, linked: boolean): Promise<void> {
+    const result = await this.attempt(() => this.api.call("review.link_comment", { thread_id: threadId, comment, linked }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
+  /** Null when the code host has no page for them. */
+  async linesUrl(threadId: ThreadId, { path, commit, first, last }: LinesAt): Promise<string | null> {
+    const { url } = await this.api.call("review.lines_url", { thread_id: threadId, path, commit, first, last });
+    return url ?? null;
   }
 
   /** Asks the server whether a comment that nobody saw arrive is there. */
@@ -1378,7 +1400,7 @@ export class AppStore {
   }
 
   private async changeComment(
-    method: "review.put_comment_aside" | "review.stop_comment" | "review.restore_comment" | "review.check_comment",
+    method: "review.put_comment_aside" | "review.stop_comment" | "review.check_comment",
     threadId: ThreadId,
     comment: string,
   ): Promise<void> {
@@ -1386,12 +1408,9 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
-  /**
-   * `how`: as the user put it; without it, what was asked for last is tried again, or the text is
-   * written out if nothing was. Why not, if it is refused.
-   */
-  rewriteComment(threadId: ThreadId, comment: string, how?: string): Promise<string | null> {
-    return this.orRefusal(() => this.api.call("review.rewrite_comment", { thread_id: threadId, comment, how }));
+  /** Why not, if it is refused. */
+  rewriteComment(params: ReviewRewriteCommentParams): Promise<string | null> {
+    return this.orRefusal(() => this.api.call("review.rewrite_comment", params));
   }
 
   editComment(threadId: ThreadId, comment: string, text: string): Promise<string | null> {
@@ -1453,9 +1472,9 @@ export class AppStore {
     if (kept) this.keepDiscussions(threadId, kept);
   }
 
-  /** The user looks at that thread of the review. */
-  async seeReviewThread(threadId: ThreadId, about: ReviewCommentAbout): Promise<void> {
-    const kept = await this.attempt(() => this.api.call("review.see", { thread_id: threadId, about }));
+  /** The user looks at that part of a thread of the review. */
+  async seeReviewThread(threadId: ThreadId, about: ReviewCommentAbout, part: ReviewThreadPart): Promise<void> {
+    const kept = await this.attempt(() => this.api.call("review.see", { thread_id: threadId, about, part }));
     if (kept) this.keepDiscussions(threadId, kept);
   }
 

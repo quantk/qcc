@@ -3,7 +3,7 @@
 import { InfoIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
-import type { CheckRun, CheckVerdict, CodePlace, QuotedLine, Thread, ThreadCheck, ThreadId } from "../../api/protocol.gen";
+import type { CheckRun, CheckVerdict, Thread, ThreadCheck, ThreadId } from "../../api/protocol.gen";
 import { CHECK_KEY } from "../../state/cardKeys";
 import { BEFORE_LAST, checkAllPlan, isUnderWay, progressLine, verdictLabel, verdictLine, wholeRun } from "../../state/reviewChecks";
 import { exchangesOf, questionState } from "../../state/reviewQuestions";
@@ -16,7 +16,7 @@ import { useNow } from "../../util/useNow";
 import { ResumeBar } from "../resume/ResumeViews";
 import { IconAction } from "./cardActions";
 import { Trouble } from "./CommentDraft";
-import { Said } from "./layers";
+import { LinesLink } from "./code";
 import { ago, shortCommit } from "./parts";
 import { useReadOnly } from "./readOnly";
 import { StateBadge } from "./talk";
@@ -79,10 +79,10 @@ export function CheckButton({ review, thread, press, named = false }: { review: 
   );
 }
 
-/** Beside the title of the layer the agent's word is in. `named`: the head of the card has another word for the thread. */
-export function CheckedAt({ check, stale, named }: { check: ThreadCheck; stale: boolean; named: boolean }) {
+/** At which commit, and for a closed thread what came of it: the head of its card has another word for it. */
+function CheckedAt({ check, stale, named }: { check: ThreadCheck; stale: boolean; named: boolean }) {
   return (
-    <span className="min-w-0 truncate text-meta" title={new Date(check.at).toLocaleString()}>
+    <span className="ml-auto min-w-0 flex-none pt-0.5 text-meta text-muted-foreground" title={new Date(check.at).toLocaleString()}>
       {named && check.verdict && `${verdictLabel[check.verdict]}, `}
       checked at <code>{shortCommit(check.head)}</code>
       {stale && `, ${BEFORE_LAST}`}
@@ -90,19 +90,25 @@ export function CheckedAt({ check, stale, named }: { check: ThreadCheck; stale: 
   );
 }
 
-/** Why the agent thinks so, and what became of the latest check of the thread. */
-export function CheckSaid({ review, thread }: { review: Thread; thread: ReviewThread }) {
-  const { check, run, stale, about } = thread;
+/**
+ * Why the agent thinks so, and what became of the latest check of the thread. `same`: the lines it
+ * went by are in sight already, so it only names them, and `go` leads there.
+ */
+export function CheckSaid({ review, thread, same, go }: { review: Thread; thread: ReviewThread; same: boolean; go?: () => void }) {
+  const { check, run, stale, about, status } = thread;
   const readOnly = useReadOnly();
   const { step } = run ?? {};
+  const place = check?.place?.lines.length ? check.place : undefined;
   return (
     <>
       {check && (
-        <div className={cn(stale && "opacity-70")}>
-          <Said name="Agent">
+        <div className={cn("flex min-w-0 flex-wrap items-start gap-x-2 gap-y-0.5", stale && "opacity-70")}>
+          <RotateCwIcon aria-hidden className="mt-1 size-3.5 flex-none text-muted-foreground" />
+          <div className="min-w-0 flex-1 basis-60">
             {check.text ? <Markdown text={check.text} /> : <p className="text-muted-foreground">{check.verdict ? `${verdictLine[check.verdict]}.` : "It could not tell."}</p>}
-            {check.place && check.place.lines.length > 0 && <CodeLines place={check.place} />}
-          </Said>
+            {place && same && <LinesLink place={place} go={go} />}
+          </div>
+          <CheckedAt check={check} stale={stale} named={status === "closed"} />
         </div>
       )}
       {!readOnly && run && isUnderWay(run) && <Agents run={run} />}
@@ -137,31 +143,6 @@ function PutAway({ press }: { press: () => void }) {
     </Button>
   );
 }
-
-/** The lines the agent went by, as a diff has them. */
-function CodeLines({ place }: { place: CodePlace }) {
-  const digits = Math.max(...place.lines.map((line) => String(line.new ?? line.old).length));
-  return (
-    <div className="max-h-40 overflow-auto rounded-sm border bg-background py-0.5 font-mono text-code" title={place.path}>
-      <div className="w-max min-w-full">
-        {place.lines.map((line, index) => (
-          <div key={index} className={cn("flex gap-2 px-2 whitespace-pre", isAdded(line) && "bg-[var(--green-bg)]", isRemoved(line) && "bg-[var(--red-bg)]")}>
-            <span className="flex-none text-right text-muted-foreground tabular-nums select-none" style={{ minWidth: `${digits}ch` }}>
-              {line.new ?? line.old}
-            </span>
-            <span aria-hidden className="flex-none select-none">
-              {isAdded(line) ? "+" : isRemoved(line) ? "−" : " "}
-            </span>
-            <span>{line.text}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-const isAdded = ({ old }: QuotedLine): boolean => old == null;
-const isRemoved = (line: QuotedLine): boolean => line.new == null;
 
 /** What the agents of a check need of the user. */
 function Agents({ run }: { run: CheckRun }) {

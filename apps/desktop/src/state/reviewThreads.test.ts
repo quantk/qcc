@@ -166,7 +166,7 @@ describe("a thread", () => {
   it("takes in what is asked and answered about a discussion, whoever has it", () => {
     const theirs = discussion("d1", [note("n1", "priya", 5)]);
     const questions = [question("q1", { discussion: "d1" })];
-    const comments = [comment("c1", aboutDiscussion("d1"), { text: "" }), comment("c2", aboutDiscussion("d1"), sentAs("n9", "d1"))];
+    const comments = [comment("c1", aboutDiscussion("d1")), comment("c2", aboutDiscussion("d1"), sentAs("n9", "d1"))];
     const alone = only({ discussions: [theirs], questions, comments });
     expect([alone.author, alone.title]).toEqual(["priya", "priya says n1"]);
     expect([alone.id, alone.questions.length, alone.drafts.map(({ id }) => id), alone.sent.map(({ id }) => id)]).toEqual(["discussion:d1", 1, ["c1"], ["c2"]]);
@@ -179,6 +179,12 @@ describe("a thread", () => {
     const answered = discussion("d1", [note("n1", "priya", 5), note("n2", "me", 9)]);
     const thread = only({ discussions: [answered], comments: [comment("c", aboutDiscussion("d1"), sentAs("n2", "d1"))] });
     expect([messagesThere(thread), thread.sent]).toEqual([2, []]);
+  });
+
+  it("is as if there were no draft while nothing is typed in it, as an earlier qcc kept one", () => {
+    const blank = comment("c1", aboutDiscussion("d1"), { text: undefined });
+    expect(only({ discussions: [discussion("d1", [note("n1", "priya", 5)])], comments: [blank] }).drafts).toEqual([]);
+    expect(only({ prereview: prereview([finding("1-1")]), comments: [comment("c2", aboutFinding("1-1"), { text: "" })] })).toMatchObject({ drafts: [], where: "here" });
   });
 
   it("outlives its discussion only with what the user has not sent", () => {
@@ -304,9 +310,9 @@ describe("a closed thread", () => {
     const given: Given = { questions: [question("q", { done: true })], head: "new" };
     const closed = { "question:q": { at: 20, head: "abc", stood: true, changed: true } };
     const changed = only({ ...given, kept: { closed } });
-    expect([changed.since, changed.unlooked, changed.unmarked]).toEqual([["changed"], true, true]);
+    expect([changed.since, changed.unlooked, changed.unmarked]).toEqual([["changed"], true, { host: true, agent: true }]);
     const looked = only({ ...given, kept: { closed, seen: { "question:q": { at: 30, head: "new" } } } });
-    expect([looked.since, looked.unlooked, looked.unmarked]).toEqual([["changed"], false, false]);
+    expect([looked.since, looked.unlooked, looked.unmarked]).toEqual([["changed"], false, { host: false, agent: false }]);
     expect(only({ ...given, kept: { closed, seen: { "question:q": { at: 21, head: "abc" } } } }).unlooked).toBe(true);
   });
 
@@ -332,6 +338,24 @@ describe("news", () => {
     const answered = (at: number, how: Partial<Thread> = ANSWERED) =>
       only({ questions: [question("q", {}, { ...how, last_turn_at: 10 })], kept: { seen: { "question:q": { at } } } }).news;
     expect([answered(0), answered(9), answered(11), answered(9, WORKING)]).toEqual([false, true, false, false]);
+  });
+
+  it("goes out only with the part it is in", () => {
+    const given: Given = { discussions: [discussion("d1", [note("n1", "priya", 5), note("n2", "tomas", 20)])], questions: [question("q", { discussion: "d1" })] };
+    const after = (seen: { until?: number; agent_at?: number }) => {
+      const { news, newsIn, unmarked } = only({ ...given, kept: { seen: { "discussion:d1": { at: 30, head: "abc", ...seen } } } });
+      return { news, newsIn, unmarked };
+    };
+    const both = { host: true, agent: true };
+    expect(after({ until: 5, agent_at: 5 })).toEqual({ news: true, newsIn: both, unmarked: both });
+    const host = { host: true, agent: false };
+    expect(after({ until: 5, agent_at: 30 })).toEqual({ news: true, newsIn: host, unmarked: host });
+    const agent = { host: false, agent: true };
+    expect(after({ until: 20, agent_at: 5 })).toEqual({ news: true, newsIn: agent, unmarked: agent });
+    const none = { host: false, agent: false };
+    expect(after({ until: 20, agent_at: 30 })).toEqual({ news: false, newsIn: none, unmarked: none });
+    // An earlier qcc kept no time for the agent apart.
+    expect(after({ until: 20 }).news).toBe(false);
   });
 
   it("is a finding only a later pre-review has", () => {

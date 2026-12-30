@@ -2,6 +2,7 @@
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { cva, type VariantProps } from "class-variance-authority"
+import { toggleVariants } from "@/components/ui/toggle"
 import { cn } from "@/lib/utils";
 
 function Tabs({
@@ -78,4 +79,29 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   )
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants }
+/** Tabs that look as a small outlined `ToggleGroup` without spacing does. */
+function TabsSegments({ className, ...props }: TabsPrimitive.List.Props) {
+  return (
+    <TabsPrimitive.List
+      data-slot="tabs-segments"
+      className={cn("inline-flex w-fit max-w-full items-center rounded-control", className)}
+      {...props}
+    />
+  )
+}
+
+function TabsSegment({ className, ...props }: TabsPrimitive.Tab.Props) {
+  return (
+    <TabsPrimitive.Tab
+      data-slot="tabs-segment"
+      className={cn(
+        toggleVariants({ variant: "outline", size: "sm" }),
+        "relative touch-hit gap-1.5 rounded-none border-l-0 text-muted-foreground first:rounded-l-control first:border-l last:rounded-r-control focus-visible:z-10 data-active:bg-input data-active:text-foreground",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, TabsSegments, TabsSegment, tabsListVariants }

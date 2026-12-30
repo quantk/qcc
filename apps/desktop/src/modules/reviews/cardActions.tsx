@@ -1,25 +1,25 @@
 // What is decided about a card of a review, by icons in its head, and the rest under "⋯".
 
-import { CheckCheckIcon, EllipsisIcon, MessageSquareOffIcon, MessageSquareTextIcon, SparklesIcon, Trash2Icon, Undo2Icon } from "lucide-react";
+import { CheckCheckIcon, EllipsisIcon, MessageSquareOffIcon, MessageSquareTextIcon, Trash2Icon, Undo2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { ReviewComment, Thread, ThreadId } from "../../api/protocol.gen";
+import type { Thread } from "../../api/protocol.gen";
 import { COMMENT_KEY, RESOLVE_KEY, SKIP_KEY } from "../../state/cardKeys";
-import { type CommentMark, writingState } from "../../state/reviewComments";
+import type { CommentMark } from "../../state/reviewComments";
 import type { Closing } from "../../state/reviewThreads";
-import { store, useApp } from "../../state/store";
+import { store } from "../../state/store";
 import { useReadOnly } from "./readOnly";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-/** Begins a draft for the code host. Pressed again, the draft waits aside. */
+/** Leads to the field where one writes to the author. `chosen`: there is a draft in it. */
 export function CommentButton({ mark, press, named = false }: { mark: CommentMark; press: () => void; named?: boolean }) {
   const { label, chosen } = mark;
   if (useReadOnly()) return null;
   return (
-    <IconAction label={label} keys={COMMENT_KEY} blocked={mark.blocked} pressed={chosen} tip={chosen ? `${label}, press to undo` : label} name={named ? "Comment" : undefined} press={press}>
+    <IconAction label={label} keys={COMMENT_KEY} blocked={mark.blocked} pressed={chosen} tip={chosen ? `${label}: a draft waits to be sent` : label} name={named ? "Comment" : undefined} press={press}>
       <MessageSquareTextIcon className="size-3.5" />
     </IconAction>
   );
@@ -82,28 +82,6 @@ export function IconAction(props: {
         {!blocked && <Kbd>{keys}</Kbd>}
       </TooltipContent>
     </Tooltip>
-  );
-}
-
-/** What else can be done with a comment the user wrote. */
-export function DraftMenu({ review, comment }: { review: ThreadId; comment: ReviewComment }) {
-  const writing = useApp((state) => writingState(comment, comment.writer ? state.threads[comment.writer] : undefined));
-  if (useReadOnly() || comment.state.kind !== "draft") return null;
-  const write = async () => {
-    const refused = await store().rewriteComment(review, comment.id);
-    if (refused) store().showError(refused);
-  };
-  return (
-    <More>
-      {comment.text && !comment.writer && writing === null && (
-        <DropdownMenuItem onClick={() => void write()}>
-          <SparklesIcon /> Let the agent write it out
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuItem variant="destructive" onClick={() => void store().putCommentAside(review, comment.id)}>
-        <Trash2Icon /> Discard the draft
-      </DropdownMenuItem>
-    </More>
   );
 }
 

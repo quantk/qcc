@@ -22,12 +22,15 @@ import { type FindingFilter, type Level, passes } from "./findingFilter";
 import { isLive, talkState } from "./reviewTalks";
 import { dismissedFindings, findingsOf, isDismissed, isUnderWay, plainTitle, prereviewPhase, prereviewStatus, severities } from "./prereview";
 import { checkOf, checkRunOf, isChecking } from "./reviewChecks";
-import { isDecided, isOwn, needsUser } from "./reviewComments";
+import { isBlank, isDecided, isOwn, needsUser } from "./reviewComments";
 import type { QuestionState } from "./reviewQuestions";
 import { threadTitle } from "./selectors";
 
 /** Who can read it: everybody on the code host, or the user alone, who may have begun a comment. */
 export type Where = "host" | "draft" | "here";
+
+/** What is said in a thread: on the code host, and between the user and the agent. One of them is in sight. */
+export type ThreadTab = "host" | "agent";
 
 /** `note`: a plain comment on the code host, which nobody can resolve. */
 export type ThreadStatus = "open" | "closed" | "note";
@@ -88,12 +91,14 @@ export type ReviewThread = {
   turned: boolean;
   /** A check of this thread alone that is under way, or came to nothing. */
   run?: CheckRun;
-  /** Something in it the user has not seen. */
+  /** Something in it the user has not seen, in one of its parts or in the card itself. */
   news: boolean;
+  /** Which of its parts has it: what others wrote, and what the agent answered. */
+  newsIn: Readonly<Record<ThreadTab, boolean>>;
   /** Closed, and what came of it since was not looked at, or that it is relevant after all. */
   unlooked: boolean;
-  /** It is to be told to the daemon that the user looks at it. */
-  unmarked: boolean;
+  /** It is to be told to the daemon that the user looks at it, with that part in sight. */
+  unmarked: Readonly<Record<ThreadTab, boolean>>;
 };
 
 const NO_THREADS: readonly Thread[] = [];
@@ -135,7 +140,8 @@ export function reviewThreads(props: {
   peeked?: string | null;
 }): ReviewThread[] {
   const { review, questions, kept, peeked = null } = props;
-  const { prereview, review_comments: comments = [] } = review;
+  const { prereview, review_comments: all = [] } = review;
+  const comments = all.filter((comment) => !isBlank(comment));
   const discussions = new Map(kept.discussions?.map((one) => [one.discussion.id, one]));
   const groups = new Map<string, Group>();
   const group = (key: string): Group => {
@@ -256,6 +262,7 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
 
   const looks = [said && discussionKey(said.id), own].flatMap((name) => (name && kept.seen?.[name] ? [kept.seen[name]] : []));
   const looked = Math.max(0, ...looks.map(({ at = 0 }) => at));
+  const heard = Math.max(0, ...looks.map(({ at = 0, agent_at }) => agent_at ?? at));
   const until = (said && kept.seen?.[discussionKey(said.id)]?.until) ?? 0;
   const answered = Math.max(0, ...questions.map((question) => (question.last_turn_status ? (question.last_turn_at ?? 0) : 0)));
   const theirs = notes.findLast((note) => !note.mine)?.at ?? 0;
@@ -263,18 +270,25 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
   const names = [...new Set([key, ...questions.map(({ id }) => questionKey(id)), ...(said ? [discussionKey(said.id)] : [])])];
   const check = checkOf(kept, names);
   const run = checkRunOf(kept, names);
-  const newAnswer = looked > 0 && answered > looked && !isLive(talkState(questions));
+  const newAnswer = looked > 0 && answered > heard && !isLive(talkState(questions));
   const how = closed ? kept.closed?.[canClose ? discussionKey(said!.id) : (own ?? "")] : undefined;
   // Closing it is an answer to all that was known by then.
   const turned = (check?.turned_at ?? 0) > Math.max(looked, how?.at ?? 0);
-  const news = theirs > until || newAnswer || (turned && !closed) || (!gone && finding !== undefined && looked === 0 && !closed && isLater(finding));
+  const newsIn = { host: theirs > until, agent: newAnswer };
+  const isNew = (turned && !closed) || (!gone && finding !== undefined && looked === 0 && !closed && isLater(finding));
+  const news = newsIn.host || newsIn.agent || isNew;
 
   const replied = how !== undefined && theirs > Math.max(how.at, mine);
   const since: Since[] = [...(how?.changed ? (["changed"] as const) : []), ...(replied ? (["replied"] as const) : [])];
-  const unlooked = (replied && theirs > until) || (closed && turned && check?.verdict === "relevant");
+  const again = closed && turned && check?.verdict === "relevant";
+  const unlooked = (replied && theirs > until) || again;
   const head = review.review?.head;
   const lastSeen = looks.toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
   const seenHere = looked > 0 && lastSeen?.head === head;
+
+  // One deleted on the code host is known to nobody but its draft.
+  const isMarkable = said !== undefined || !foreign;
+  const unseen = isNew || again || !seenHere;
 
   const [first] = group.comments;
   const place =
@@ -327,9 +341,9 @@ function threadOf(group: Group, review: Reviewed, kept: KeptDiscussions): Review
     turned,
     ...(run ? { run } : {}),
     news,
+    newsIn,
     unlooked: unlooked || (how?.changed === true && !seenHere),
-    // One deleted on the code host is known to nobody but its draft.
-    unmarked: (said !== undefined || !foreign) && (news || unlooked || !seenHere),
+    unmarked: { host: isMarkable && (unseen || newsIn.host), agent: isMarkable && (unseen || newsIn.agent) },
   };
 }
 
@@ -411,7 +425,7 @@ export function levelsOf(threads: readonly ReviewThread[]): Level[] {
 }
 
 /** Who spoke last where everybody reads it, and when; null while nobody did. */
-export function lastSaid({ discussion, sent }: ReviewThread): { name: string | null; at: number } | null {
+export function lastSaid({ discussion, sent }: Pick<ReviewThread, "discussion" | "sent">): { name: string | null; at: number } | null {
   const last = discussion?.discussion.notes.at(-1);
   const mine = Math.max(0, ...sent.flatMap(({ state }) => (state.kind === "sent" ? [state.at] : [])));
   if (mine > (last?.at ?? 0)) return { name: null, at: mine };
@@ -424,7 +438,7 @@ export function answersTo({ discussion }: ReviewThread): string | undefined {
 }
 
 /** How many messages the code host has. */
-export const messagesThere = ({ discussion, sent }: ReviewThread): number => (discussion?.discussion.notes.length ?? 0) + sent.length;
+export const messagesThere = ({ discussion, sent }: Pick<ReviewThread, "discussion" | "sent">): number => (discussion?.discussion.notes.length ?? 0) + sent.length;
 
 /** How many the user and the agent wrote to each other. */
 export function messagesHere(questions: readonly Thread[]): number {

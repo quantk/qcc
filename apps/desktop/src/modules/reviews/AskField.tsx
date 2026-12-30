@@ -4,7 +4,7 @@
 import { LockIcon, MessageSquareTextIcon, SendIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
-import type { Thread, ThreadId } from "../../api/protocol.gen";
+import type { CommentLink, Thread, ThreadId } from "../../api/protocol.gen";
 import { type AskDraft, askDraft, closeAskDraft, forgetUnsaved, moveAskDraft, setAskDraft } from "../../state/askDrafts";
 import { linesLabel, placeName, placeProblem } from "../../state/codePlace";
 import type { Destination } from "../../state/reviewComments";
@@ -14,6 +14,8 @@ import { findProvider, modeLabel } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { sentence } from "../../util/format";
 import { REVIEWS_TAB, openSettings } from "../settings/tabs";
+import { Sparkles } from "./AuthorField";
+import { Whereto, useLink } from "./link";
 import { Choices } from "./parts";
 import { sendDraft } from "./sendDraft";
 import { SeverityPicker } from "./severity";
@@ -151,8 +153,9 @@ export function AskField(props: FieldProps) {
   }, [place]);
 
   const mode = useAskMode(thread);
+  const { link } = useLink(thread.id, props.to, text);
   const tooMuch = place && placeProblem(place);
-  const { submit, footer } = toAuthor ? commenting(props, tooMuch, mode.problem) : asking(props, tooMuch ?? mode.problem, mode);
+  const { submit, corner, footer } = toAuthor ? commenting(props, tooMuch, mode.problem, link) : asking(props, tooMuch ?? mode.problem, mode);
   const about = place ? placeName(place) : "the whole change";
   return (
     <div ref={box} className="flex scroll-my-12 flex-col gap-2 rounded-md border bg-card px-3 py-2 text-sm">
@@ -174,37 +177,40 @@ export function AskField(props: FieldProps) {
           </span>
         </span>
       </div>
-      <Textarea
-        ref={field}
-        id={FIELD}
-        value={text}
-        readOnly={toAuthor && sending}
-        aria-label={toAuthor ? `A comment to the author about ${about}, in Markdown` : `A question about ${about}`}
-        placeholder={toAuthor ? "Write to the author…" : place ? "Ask about these lines…" : "Ask about the whole change…"}
-        className={cn("min-h-14 bg-background", toAuthor && "dark:bg-background")}
-        onChange={(event) => update({ text: event.target.value })}
-        // The diff around takes keys for scrolling and search.
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape") {
-            event.preventDefault();
-            closeAskField(thread.id);
-          } else if (isSwitchKey(event)) {
-            event.preventDefault();
-            switchAskField(thread.id, blocked);
-          } else if (event.key === "Enter" && (toAuthor ? event.ctrlKey || event.metaKey : !event.shiftKey)) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
+      <div className="relative flex min-w-0">
+        <Textarea
+          ref={field}
+          id={FIELD}
+          value={text}
+          readOnly={toAuthor && sending}
+          aria-label={toAuthor ? `A comment to the author about ${about}, in Markdown` : `A question about ${about}`}
+          placeholder={toAuthor ? "Write to the author…" : place ? "Ask about these lines…" : "Ask about the whole change…"}
+          className={cn("min-h-14 bg-background", toAuthor && "pr-9 dark:bg-background")}
+          onChange={(event) => update({ text: event.target.value })}
+          // The diff around takes keys for scrolling and search.
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closeAskField(thread.id);
+            } else if (isSwitchKey(event)) {
+              event.preventDefault();
+              switchAskField(thread.id, blocked);
+            } else if (event.key === "Enter" && (toAuthor ? event.ctrlKey || event.metaKey : !event.shiftKey)) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+        />
+        {corner}
+      </div>
       {footer}
     </div>
   );
 }
 
-type Mode = { submit: () => void; footer: ReactNode };
+type Mode = { submit: () => void; corner?: ReactNode; footer: ReactNode };
 
 const Cancel = ({ review, disabled }: { review: ThreadId; disabled?: boolean }) => (
   <Button variant="outline" size="sm" disabled={disabled} onClick={() => closeAskField(review)}>
@@ -236,7 +242,7 @@ function asking({ thread, draft, asked }: FieldProps, problem: string | null | u
 
 type Begin = "save" | "send" | "write";
 
-function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: string | null, noAgent: string | null): Mode {
+function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: string | null, noAgent: string | null, link: CommentLink | undefined): Mode {
   const { text, sending = false, error } = draft;
   const typed = text.trim() !== "";
   // The review may have ended since the field was opened.
@@ -249,6 +255,7 @@ function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: 
   const said = problem ?? error;
   return {
     submit: save,
+    corner: <Sparkles typed={typed} busy={sending} blocked={problem ?? noAgent} press={() => begin("write")} />,
     footer: (
       <>
         {said ? (
@@ -256,28 +263,16 @@ function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: 
             {sentence(said)}
           </p>
         ) : (
-          to.note && <p className="text-compact wrap-anywhere text-muted-foreground">{to.note}</p>
+          <Whereto to={to} link={link} />
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="mr-auto"
-            disabled={!idle || Boolean(noAgent)}
-            title={noAgent ?? (typed ? "The agent writes it out from your words" : "The agent writes it from the code")}
-            onClick={() => begin("write")}
-          >
-            Let the agent write
+          <Cancel review={thread.id} disabled={sending} />
+          <Button variant="outline" size="sm" disabled={!idle || !typed || !to.target} onClick={() => begin("send")}>
+            <SendIcon /> Send now
           </Button>
-          <div className="flex items-center gap-2">
-            <Cancel review={thread.id} disabled={sending} />
-            <Button variant="outline" size="sm" disabled={!idle || !typed || !to.target} onClick={() => begin("send")}>
-              <SendIcon /> Send now
-            </Button>
-            <Button size="sm" disabled={!idle || !typed} title="Only you see it until you send it (Ctrl+Enter)" onClick={save}>
-              Save draft
-            </Button>
-          </div>
+          <Button size="sm" disabled={!idle || !typed} title="Only you see it until you send it (Ctrl+Enter)" onClick={save}>
+            Save draft
+          </Button>
         </div>
       </>
     ),
@@ -285,7 +280,7 @@ function commenting({ thread, draft, blocked, to, begun }: FieldProps, tooMuch: 
 }
 
 /** Whatever becomes of it, the comment is a draft of the review first, so nothing typed is lost. */
-async function beginComment(thread: Thread, how: Begin, { target }: Destination, begun: (comment: string) => void) {
+async function beginComment(thread: Thread, how: Begin, to: Destination, begun: (comment: string) => void) {
   const draft = askDraft(thread.id);
   if (!draft || draft.sending) return;
   const { place, text, severity } = draft;
@@ -295,5 +290,5 @@ async function beginComment(thread: Thread, how: Begin, { target }: Destination,
   forgetUnsaved(thread.id, place);
   setAskDraft(thread.id, null);
   begun(answer.comment);
-  if (how === "send" && target) await sendDraft(thread, answer.comment, target);
+  if (how === "send") await sendDraft(thread, answer.comment, to);
 }

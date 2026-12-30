@@ -3,7 +3,7 @@
 
 import type { CommentTarget, ReviewComment, Thread } from "../api/protocol.gen";
 import { plural } from "../util/format";
-import { isDecided, writingState } from "./reviewComments";
+import { isBlank, isDecided, writingState } from "./reviewComments";
 import { type ReviewThread, isLeft, skippedFindings } from "./reviewThreads";
 import type { AppState } from "./store";
 
@@ -17,7 +17,7 @@ export type Outgoing = {
 const NONE: Outgoing = { ready: [], unwritten: [] };
 
 export function outgoing({ review_comments: comments }: Pick<Thread, "review_comments">, threads: AppState["threads"]): Outgoing {
-  const drafts = comments?.filter((comment) => isDecided(comment) && comment.state.kind === "draft") ?? [];
+  const drafts = comments?.filter((comment) => isDecided(comment) && comment.state.kind === "draft" && !isBlank(comment)) ?? [];
   if (drafts.length === 0) return NONE;
   const isReady = (comment: ReviewComment) => {
     const writing = writingState(comment, comment.writer ? threads[comment.writer] : undefined);

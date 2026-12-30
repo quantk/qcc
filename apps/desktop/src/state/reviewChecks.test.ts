@@ -38,15 +38,15 @@ describe("what an agent said of a thread", () => {
 
   it("is news once it says otherwise, until the user looks", () => {
     const checks = { "finding:1-1": check({ verdict: "looksFixed", turned_at: 50 }) };
-    expect(only({ checks }, found)).toMatchObject({ news: true, turned: true, unmarked: true });
-    expect(only({ checks, seen: { "finding:1-1": { at: 60, head: "bbb" } } }, found)).toMatchObject({ news: false, turned: false, unmarked: false });
+    expect(only({ checks }, found)).toMatchObject({ news: true, turned: true, unmarked: { host: true, agent: true } });
+    expect(only({ checks, seen: { "finding:1-1": { at: 60, head: "bbb" } } }, found)).toMatchObject({ news: false, turned: false, unmarked: { host: false, agent: false } });
     expect(only({ checks: { "finding:1-1": check() } }, found).news).toBe(false);
   });
 
   it("opens nothing the user closed, and says so only of what is relevant after all", () => {
     const closed = { "finding:1-1": closedAt(40) };
     const again = only({ closed, checks: { "finding:1-1": check({ turned_at: 50 }) } }, skipped);
-    expect(again).toMatchObject({ status: "closed", news: false, unlooked: true, unmarked: true });
+    expect(again).toMatchObject({ status: "closed", news: false, unlooked: true, unmarked: { host: true, agent: true } });
     const fine = only({ closed, checks: { "finding:1-1": check({ verdict: "looksFixed", turned_at: 50 }) } }, skipped);
     expect(fine).toMatchObject({ status: "closed", unlooked: false });
     // Closed after the agent said it: the user knew.

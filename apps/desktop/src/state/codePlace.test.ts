@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findPlace, linesLabel, placeName, placeOf, placeProblem, quotedAt } from "./codePlace";
+import { findPlace, isSameCode, linesLabel, placeName, placeOf, placeProblem, quotedAt } from "./codePlace";
 import { type DiffFile, parseDiff } from "./diff";
 
 const file = (body: string): DiffFile =>
@@ -131,5 +131,34 @@ describe("a place in a file that moved", () => {
     expect(findPlace(BEFORE, fresh)).toBeNull();
     // A line of the new version is not one that was deleted.
     expect(findPlace(moved, place([{ old: 11, text: "    new();" }]))).toBeNull();
+  });
+});
+
+describe("isSameCode", () => {
+  const at = (texts: string[], first = 1, path = "src/a.rs") => ({ path, lines: texts.map((text, index) => ({ new: first + index, text })) });
+  const six = ["fn a() {", "  one();", "  two();", "  three();", "  four();", "}"];
+
+  it("is one place inside the other, wherever the lines went", () => {
+    expect(isSameCode(at(six), at(six.slice(1, 3), 40))).toBe(true);
+    expect(isSameCode(at(["  two();"]), at(six))).toBe(true);
+    expect(isSameCode(at(six), at(six))).toBe(true);
+    const moved = { ...at(six, 1, "src/b.rs"), old_path: "src/a.rs" };
+    expect(isSameCode(at(six), moved)).toBe(true);
+  });
+
+  it("is two places with most of their lines in common", () => {
+    expect(isSameCode(at(six), at([...six.slice(1), "", "fn b() {"]))).toBe(true);
+    expect(isSameCode(at(six), at([...six.slice(3), "", "fn b() {", "  five();"]))).toBe(false);
+  });
+
+  it("is not code that changed, nor that of another file", () => {
+    expect(isSameCode(at(six), at(["fn a() {", "  one();", "  other();", "  three();", "  four();", "}"]))).toBe(false);
+    expect(isSameCode(at(six), at(six, 1, "src/c.rs"))).toBe(false);
+    const removed = { path: "src/a.rs", lines: six.map((text, index) => ({ old: index + 1, text })) };
+    expect(isSameCode(at(six), removed)).toBe(false);
+  });
+
+  it("is not a brace that both have", () => {
+    expect(isSameCode(at(six), at(["}"], 90))).toBe(false);
   });
 });

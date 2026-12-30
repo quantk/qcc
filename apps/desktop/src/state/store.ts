@@ -223,6 +223,9 @@ export type AgentSkillList = ProviderList<AgentSkill>;
 export type AppState = {
   daemon: DaemonState;
   threads: Readonly<Record<ThreadId, Thread>>;
+  /** The first listing is in and the other archived threads are still on their way: a
+   *  thread that is not in `threads` may only not have arrived yet. */
+  archivePending: boolean;
   /** Example plugins only when `showExamples` is on. */
   plugins: readonly PluginInfo[];
   allPlugins: readonly PluginInfo[];
@@ -331,6 +334,7 @@ export class AppStore {
   private state: AppState = {
     daemon: { status: "connecting" },
     threads: {},
+    archivePending: false,
     plugins: [],
     allPlugins: [],
     showExamples: this.startingView.showExamples,
@@ -386,6 +390,10 @@ export class AppStore {
   private nextSubscription = 1;
   private watch: number | null = null;
   private followed = new Map<ThreadId, Followed>();
+  /** Threads held in the cut down projection of `thread.list_archived`. */
+  private cutDown = new Set<ThreadId>();
+  /** Of the archived listing held here; null until one arrives. */
+  private archiveRevision: string | null = null;
   private archiveRuns = new Map<number, ThreadId>();
   private closedListeners = new Set<TabsClosedListener>();
   /** By path: attachments never change. */
@@ -468,10 +476,11 @@ export class AppStore {
         this.api.call("agent.list", {}),
       ]);
       if (this.watch !== watch) return;
+      if (this.archiveRevision === null) this.set({ archivePending: true });
       this.mergeThreads(list.threads);
       // A thread restored as selected was opened before its parents were known.
       if (this.state.selected !== null) this.unfoldTo(this.state.selected);
-      // The listing is complete: tabs of threads missing from it or archived go.
+      // Every thread that is not archived is listed: tabs of the others go.
       const listed = new Map(list.threads.map((thread) => [thread.id, thread]));
       this.setThreadTabs(tabs.prune(this.state.threadTabs, (id) => {
         const thread = listed.get(id);
@@ -490,6 +499,11 @@ export class AppStore {
       });
       this.setPlugins(plugins.plugins);
       void this.syncDesktop(watch);
+      // A thread opened before the connection, by the link of a notification, may be one
+      // the listing leaves out.
+      for (const threadId of this.followed.keys()) this.completeThread(threadId);
+      // The next frame draws what was just set; the archive is asked for after it.
+      this.schedule(() => setTimeout(() => void this.loadArchive(watch), 0));
       // The daemon's remembered limits may be stale: refresh without holding up the rest.
       if (wantsRefresh(limitProviders(this.state.allPlugins), this.state.limits, Date.now())) {
         void this.refreshLimits();
@@ -499,6 +513,34 @@ export class AppStore {
       this.fail(error);
     }
   }
+
+  /** The archived threads `thread.watch` leaves out. */
+  private async loadArchive(watch: number) {
+    if (this.watch !== watch) return;
+    try {
+      const { revision, threads } = await this.api.call("thread.list_archived", { have: this.archiveRevision });
+      if (this.watch !== watch) return;
+      this.archiveRevision = revision;
+      if (threads) this.mergeThreads(threads, true);
+      for (const threadId of this.followed.keys()) this.completeThread(threadId);
+      if (!this.state.archivePending) return;
+      this.set({ archivePending: false });
+      // Opened before its parents were known.
+      const { selected } = this.state;
+      if (selected !== null && this.state.threads[selected]?.archived) this.unfoldTo(selected);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** What is on screen is shown from its whole projection. */
+  private completeThread(threadId: ThreadId) {
+    if (this.state.daemon.status !== "connected") return;
+    if (!this.state.threads[threadId] || this.cutDown.has(threadId)) void this.readThread(threadId);
+  }
+
+  /** Whether `threads` lacks none the daemon has, so that what is kept of a missing one can be forgotten. */
+  knowsEveryThread = () => this.state.daemon.status === "connected" && !this.state.archivePending;
 
   private notified(notification: Notification) {
     if (notification.method === "thread.updated") {
@@ -560,15 +602,26 @@ export class AppStore {
     this.set({ outputs: withThread(this.state.outputs, threadId, outputs) });
   }
 
-  /** A projection never goes back in time: updates may overtake the listing. */
-  private mergeThreads(threads: readonly Thread[]) {
+  /**
+   * A projection never goes back in time: updates may overtake a listing. `cutDown`: the
+   * threads are of the archived listing, which never takes the place of a whole
+   * projection as recent.
+   */
+  private mergeThreads(threads: readonly Thread[], cutDown = false) {
     const next = { ...this.state.threads };
     for (const thread of threads) {
       const known = next[thread.id];
-      if (!known || known.last_seq <= thread.last_seq) next[thread.id] = thread;
+      if (known) {
+        const keepsWhole = cutDown && !this.cutDown.has(thread.id);
+        if (known.last_seq > thread.last_seq || (keepsWhole && known.last_seq === thread.last_seq)) continue;
+      }
+      next[thread.id] = thread;
+      if (cutDown) this.cutDown.add(thread.id);
+      else this.cutDown.delete(thread.id);
     }
     this.set({ threads: next });
-    const archived = threads.filter((thread) => thread.archived && thread.id in this.state.threadTabs);
+    // The first listing let the tabs of the archived threads go: those opened since stay.
+    const archived = cutDown ? [] : threads.filter((thread) => thread.archived && thread.id in this.state.threadTabs);
     if (archived.length > 0) {
       const gone = new Set(archived.map((thread) => thread.id));
       this.setThreadTabs(tabs.prune(this.state.threadTabs, (id) => !gone.has(id)));
@@ -630,6 +683,7 @@ export class AppStore {
     else {
       this.followed.set(threadId, { holders: 1, live: null });
       if (this.state.daemon.status === "connected") void this.followLive(threadId);
+      this.completeThread(threadId);
     }
     let held = true;
     return () => {
@@ -1171,7 +1225,7 @@ export class AppStore {
   toggleCollapsed = (threadId: ThreadId) => {
     const collapsed = new Set(this.state.collapsed);
     if (!collapsed.delete(threadId)) collapsed.add(threadId);
-    for (const id of collapsed) if (!this.state.threads[id]) collapsed.delete(id);
+    if (this.knowsEveryThread()) for (const id of collapsed) if (!this.state.threads[id]) collapsed.delete(id);
     saveJson(COLLAPSED, [...collapsed]);
     this.set({ collapsed });
   };
@@ -1186,7 +1240,7 @@ export class AppStore {
   foldGroups = (keys: readonly string[], fold: boolean) => {
     let folded = withFolded(this.state.foldedGroups, keys, fold);
     // Until the daemon has said which groups exist, every one is kept.
-    if (this.state.daemon.status === "connected") folded = pruneFolded(folded, groupKeys(this.state.threads, this.state.projects));
+    if (this.knowsEveryThread()) folded = pruneFolded(folded, groupKeys(this.state.threads, this.state.projects));
     saveJson(FOLDED_GROUPS, [...folded]);
     this.set({ foldedGroups: folded });
   };
@@ -1206,7 +1260,7 @@ export class AppStore {
 
   toggleArchivedInGroup = (key: string) => {
     // Until the daemon has said which groups exist, every one is kept.
-    const existing = this.state.daemon.status === "connected" ? groupKeys(this.state.threads, this.state.projects) : null;
+    const existing = this.knowsEveryThread() ? groupKeys(this.state.threads, this.state.projects) : null;
     const groups = toggleGroupArchived(this.state.archivedShown.groups, key, existing);
     saveJson(ARCHIVED_GROUPS, [...groups]);
     this.set({ archivedShown: { ...this.state.archivedShown, groups } });
@@ -1274,8 +1328,6 @@ export class AppStore {
     if (threadId === this.state.selected) return;
     this.set({ selected: threadId, loading: false });
     if (threadId !== null) this.unfoldTo(threadId);
-    // A thread lists leave out (a plugin's service thread) is read on its own.
-    if (threadId !== null && !this.state.threads[threadId]) void this.readThread(threadId);
     this.selectedHold?.();
     this.selectedHold = threadId === null ? null : this.hold(threadId);
     this.seeSelected();

@@ -51,6 +51,7 @@ export const AGENTS = "agents";
 /** Same as the sidebar rows' dots. */
 export function ChildrenView({ parent }: { parent: Thread }) {
   const threads = useApp((state) => state.threads);
+  const pending = useApp((state) => state.archivePending);
   const [filter, change] = useChildFilter(parent.id);
   const all = useMemo(() => Object.values(threads), [threads]);
   const list = useMemo(() => childList(all, parent.id, filter), [all, parent.id, filter]);
@@ -60,6 +61,11 @@ export function ChildrenView({ parent }: { parent: Thread }) {
     <TooltipProvider delay={300}>
       <div className="children">
         <Toolbar filter={filter} list={list} change={change} />
+        {pending && (
+          <p className="text-xs text-muted-foreground" role="status">
+            Loading archived threads…
+          </p>
+        )}
         {list.rows.length > 0 ? (
           <>
             {(narrowed || list.archived > 0) && (
@@ -78,7 +84,7 @@ export function ChildrenView({ parent }: { parent: Thread }) {
             )}
           </>
         ) : (
-          <EmptyList filter={filter} list={list} change={change} />
+          !pending && <EmptyList filter={filter} list={list} change={change} />
         )}
       </div>
     </TooltipProvider>

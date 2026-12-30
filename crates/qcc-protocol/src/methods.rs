@@ -584,10 +584,14 @@ pub struct ThreadListResult {
 }
 
 method!(
-    /// List every thread, archived ones included, and keep following them: whenever
-    /// a thread appears or its projection changes, a [`THREAD_UPDATED`] notification
-    /// carries the new projection, until [`ThreadUnsubscribe`] or the connection
-    /// closes. Streamed text does not count as a change.
+    /// Follow every thread, archived ones included: whenever a thread appears or its
+    /// projection changes, a [`THREAD_UPDATED`] notification carries the new, whole
+    /// projection, until [`ThreadUnsubscribe`] or the connection closes. Streamed text
+    /// does not count as a change.
+    ///
+    /// The answer lists only the threads a window cannot draw itself without: every
+    /// thread that is not archived, and the archived ancestors of those.
+    /// [`ThreadListArchived`] gives the other archived ones.
     ThreadWatch, "thread.watch", ThreadWatchParams => ThreadListResult
 );
 
@@ -595,6 +599,31 @@ method!(
 pub struct ThreadWatchParams {
     /// A client-chosen id, echoed in every notification.
     pub subscription: u64,
+}
+
+method!(
+    /// Every archived thread, for a window to fetch once it has drawn what
+    /// [`ThreadWatch`] listed. What a window shows only of an open thread is left out:
+    /// `context`, `mcp_servers`, and an `activity` that is not the agent's own message.
+    /// [`ThreadGet`] gives the whole projection. Watch first, so that no change falls
+    /// between the two answers.
+    ThreadListArchived, "thread.list_archived", ThreadListArchivedParams => ThreadListArchivedResult
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadListArchivedParams {
+    /// The `revision` of the answer the client already holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub have: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadListArchivedResult {
+    /// Names what the list holds: it changes whenever the list does.
+    pub revision: String,
+    /// Oldest first. Absent when `have` is the revision: the client has the list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<Vec<Thread>>,
 }
 
 /// Notification: a watched thread appeared or changed.

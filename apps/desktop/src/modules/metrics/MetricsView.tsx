@@ -51,6 +51,8 @@ export function MetricsView() {
   const [range, setRange] = useState<Range>(30);
   const [dimension, setDimension] = useState<Dimension>("project");
   const threads = useApp((state) => state.threads);
+  // Spending is filed by thread, so without the archived ones it would read as deleted.
+  const pending = useApp((state) => state.archivePending);
   const projects = useApp((state) => state.projects);
   const plugins = useApp((state) => state.allPlugins);
   const connected = useApp((state) => state.daemon.status === "connected");
@@ -127,8 +129,8 @@ export function MetricsView() {
       />
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5 narrow:gap-5 narrow:px-gutter narrow:py-4">
         {error && <div className="notice error">{error}</div>}
-        {!history ? (
-          <EmptyLine>{loading ? "Reading the journal…" : ""}</EmptyLine>
+        {!history || pending ? (
+          <EmptyLine>{loading || pending ? "Reading the journal…" : ""}</EmptyLine>
         ) : history.buckets.length === 0 ? (
           <EmptyState icon={ChartColumnIcon} title="No agent has reported spending yet." />
         ) : (

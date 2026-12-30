@@ -247,6 +247,8 @@ const isAbout = (comment: ReviewComment, { about }: ReviewThread): boolean => JS
 /** The conversation with the agent, and what the next word in it is about. */
 function Agent({ review, thread, blocked, goneTo, memory }: Props) {
   const readOnly = useReadOnly();
+  // The questions of an archived review are archived threads.
+  const pending = useApp((state) => state.archivePending && readOnly);
   const { finding, questions, place, discussion, own, status } = thread;
   const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
   const mayAsk = !readOnly && status !== "closed";
@@ -254,7 +256,7 @@ function Agent({ review, thread, blocked, goneTo, memory }: Props) {
   return (
     <>
       <Conversation review={review} questions={questions} goneTo={goneTo} memory={memory} pass={mayPass && <PassOn review={review} thread={thread} />} />
-      {questions.length === 0 && !mayAsk && <Quiet>Nothing was asked here.</Quiet>}
+      {questions.length === 0 && !mayAsk && <Quiet>{pending ? "Loading archived threads…" : "Nothing was asked here."}</Quiet>}
       {mayAsk && <TalkField review={review} fieldKey={talkKey(review.id, thread.id)} about={about} place={place} latest={questions.at(-1)} />}
     </>
   );

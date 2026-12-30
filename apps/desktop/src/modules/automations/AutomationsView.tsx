@@ -198,6 +198,8 @@ function RunList({ id, lastAt }: { id: string; lastAt: number | undefined }) {
 
 function RunRow({ run }: { run: AutomationRun }) {
   const thread = useApp((state) => (run.thread_id ? state.threads[run.thread_id] : undefined));
+  // It may be an archived one not loaded yet, which opens all the same.
+  const pending = useApp((state) => state.archivePending);
   return (
     <li className="flex items-center gap-3 px-4 py-1.5 text-xs">
       <span className="w-28 shrink-0 tabular-nums text-muted-foreground" title={run.scheduled_for ? `Scheduled for ${clockTime(run.scheduled_for)}` : undefined}>
@@ -216,8 +218,8 @@ function RunRow({ run }: { run: AutomationRun }) {
           variant="link"
           size="xs"
           className="max-w-56 shrink-0 justify-end px-0"
-          title={thread ? `Open ${threadTitle(thread)}` : "The thread is no longer known"}
-          disabled={!thread}
+          title={thread ? `Open ${threadTitle(thread)}` : pending ? "Open the thread" : "The thread is no longer known"}
+          disabled={!thread && !pending}
           onClick={() => run.thread_id && store().select(run.thread_id)}
         >
           {thread && <ThreadDot thread={thread} />}

@@ -119,7 +119,8 @@ the agent and how long ago it was active.
   group heading puts the project or folder first. Pins are kept in this window.
 - **Archived** threads are hidden. The switch at the bottom of the sidebar shows them in every group
   until the app restarts; the archive button in a group heading shows them in that group and is
-  remembered.
+  remembered. On connecting they arrive a moment after the others, so that they hold nothing up;
+  over a slow link the list and the search say they are still loading.
 
 At the foot of the sidebar, `● 2 waiting ● 3 running` counts the agents waiting for you and those
 working, in every project. A click lists them, waiting first, with their project and what each is

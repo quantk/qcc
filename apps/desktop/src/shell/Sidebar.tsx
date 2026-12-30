@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { startsBranch, type ThreadGroup } from "../state/selectors";
+import { showsArchived, startsBranch, type ThreadGroup } from "../state/selectors";
 import { groupSummary } from "../state/groups";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
@@ -70,6 +70,7 @@ export function Sidebar() {
     if (!narrow && list.current) list.current.scrollTop = listScroll[mode];
   }, [narrow, mode]);
   const archivedShown = useApp((state) => state.archivedShown);
+  const pending = useApp((state) => state.archivePending);
   const pins = useListPrefs((prefs) => prefs.pins);
   const query = useListPrefs((prefs) => prefs.query);
   const now = useNow(30_000);
@@ -77,6 +78,8 @@ export function Sidebar() {
 
   const archivedCount = useMemo(() => threadsIn(mode, threads).filter((thread) => thread.archived).length, [mode, threads]);
   const allArchived = reviews ? (archivedShown.allReviews ?? false) : archivedShown.all;
+  // Until they are all in, their number is not known.
+  const archivedNumber = pending ? "…" : archivedCount;
   const showAllArchived = (shown: boolean) => store().showAllArchived(shown, reviews);
   const groups = useMemo(
     () => sidebarGroups({ threads, projects, archivedShown }, mode, pins.groups),
@@ -181,7 +184,7 @@ export function Sidebar() {
           onScroll={(event) => (listScroll[mode] = event.currentTarget.scrollTop)}
         >
           {searching ? (
-            <SearchResults found={found} query={query} pins={pins.threads} now={now} />
+            <SearchResults found={found} query={query} pins={pins.threads} now={now} pending={pending} />
           ) : (
             <>
               <div className={cn("flex items-center gap-0.5 pr-1", reviews ? "pl-1" : "pl-3")}>
@@ -219,9 +222,11 @@ export function Sidebar() {
               </div>
               {groups.length === 0 && (
                 <p className="hint">
-                  {reviews
-                    ? "No review is started. Start one on the Reviews screen: it stands here until you archive it."
-                    : "No threads yet."}
+                  {pending
+                    ? LOADING_ARCHIVE
+                    : reviews
+                      ? "No review is started. Start one on the Reviews screen: it stands here until you archive it."
+                      : "No threads yet."}
                 </p>
               )}
               {groups.map((group) => {
@@ -245,7 +250,9 @@ export function Sidebar() {
                     onFold={(fold, all) => store().foldGroups(all ? groups.map((each) => each.key) : [group.key], fold)}
                     peek={folded && peek.map((row) => renderRow(row, group))}
                   >
-                    {group.kind === "project" && group.threads.length === 0 && <p className="hint">No threads yet.</p>}
+                    {group.kind === "project" && group.threads.length === 0 && (
+                      <p className="hint">{pending && showsArchived(archivedShown, group.key) ? LOADING_ARCHIVE : "No threads yet."}</p>
+                    )}
                     {rows.map((row, index) =>
                       folded && row.thread.id === selected ? null : renderRow(row, group, startsBranch(rows, index)),
                     )}
@@ -254,7 +261,7 @@ export function Sidebar() {
               })}
             </>
           )}
-          {narrow && archivedCount > 0 && !searching && (
+          {narrow && (archivedCount > 0 || pending) && !searching && (
             <button
               type="button"
               className="mt-2 flex min-h-touch w-full items-center gap-item rounded-control border-0 bg-transparent px-3 text-left text-meta text-muted-foreground hover:bg-card"
@@ -263,7 +270,7 @@ export function Sidebar() {
             >
               <ArchiveIcon aria-hidden className="size-4 text-faint" />
               <span className="flex-1">
-                {allArchived ? "Hide archived" : "Archived"} · {archivedCount}
+                {allArchived ? "Hide archived" : "Archived"} · {archivedNumber}
               </span>
             </button>
           )}
@@ -273,28 +280,28 @@ export function Sidebar() {
           <item.render key={item.id} />
         ))}
         {/* On a phone these screens are the bottom tabs (`PhoneTabs`), and the archive a row of the list. */}
-        {!narrow && (bottom.length > 0 || archivedCount > 0) && (
+        {!narrow && (bottom.length > 0 || archivedCount > 0 || pending) && (
           <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
             <nav className="flex flex-1 flex-wrap items-center gap-1" aria-label="Setup">
               {bottom.map((view) => (
                 <ViewButton key={view.id} view={view} current={view.id === current} side="top" />
               ))}
             </nav>
-            {archivedCount > 0 && (
+            {(archivedCount > 0 || pending) && (
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <Toggle
                       size="sm"
                       className="gap-1 px-2 text-muted-foreground tabular-nums aria-pressed:bg-card aria-pressed:text-foreground"
-                      aria-label={`Show archived ${reviews ? "reviews" : "threads"} (${archivedCount})`}
+                      aria-label={`Show archived ${reviews ? "reviews" : "threads"} (${archivedNumber})`}
                       pressed={allArchived}
                       onPressedChange={showAllArchived}
                     />
                   }
                 >
                   <ArchiveIcon />
-                  {archivedCount}
+                  {archivedNumber}
                 </TooltipTrigger>
                 <TooltipContent side="top">{allArchived ? "Hide" : "Show"} archived {reviews ? "reviews" : "threads"}</TooltipContent>
               </Tooltip>
@@ -316,6 +323,8 @@ export function Sidebar() {
     </TooltipProvider>
   );
 }
+
+const LOADING_ARCHIVE = "Loading archived threads…";
 
 /** Searches every thread and review, the archived ones too, by title, folder and worktree. */
 function SearchField({ query, shortcut, reviews }: { query: string; shortcut: string | undefined; reviews: boolean }) {
@@ -364,15 +373,22 @@ function SearchResults({
   query,
   pins,
   now,
+  pending,
 }: {
   found: readonly Found[];
   query: string;
   pins: ReadonlySet<string>;
   now: number;
+  pending: boolean;
 }) {
   return (
     <section aria-label="Found threads">
-      {found.length === 0 && (
+      {pending && (
+        <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
+          {LOADING_ARCHIVE}
+        </p>
+      )}
+      {found.length === 0 && !pending && (
         <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
           No thread matches “{query.trim()}”.
         </p>

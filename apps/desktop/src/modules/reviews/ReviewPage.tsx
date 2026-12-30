@@ -211,6 +211,8 @@ function List({ thread, list, isShown, card, view }: { thread: Thread } & ListPr
   const { tab, filter } = view;
   const picked = list.filter(({ thread }) => isIn(filter, thread));
   const here = picked.filter(({ thread }) => thread.status === tab);
+  // The questions of an archived review are archived threads.
+  const pending = useApp((state) => state.archivePending && readOnly);
   // Of an archived review everything is read here alone.
   const shown = readOnly ? here : here.filter(({ thread }) => isShown(thread));
   const notes = tab === "open" ? picked.filter(({ thread }) => thread.status === "note") : [];
@@ -218,7 +220,7 @@ function List({ thread, list, isShown, card, view }: { thread: Thread } & ListPr
     <>
       {shown.length < here.length && <HiddenThreads thread={thread} hidden={here.filter((one) => !shown.includes(one))} />}
       {shown.length > 0 && <div className="flex flex-col gap-2">{shown.map(card)}</div>}
-      {here.length === 0 && <EmptyLine>{nothing(thread, view, list.length > 0)}</EmptyLine>}
+      {here.length === 0 && <EmptyLine>{pending ? "Loading archived threads…" : nothing(thread, view, list.length > 0)}</EmptyLine>}
       {notes.length > 0 && (
         <section className="flex flex-col gap-2 pt-2">
           <SectionHeading count={notes.length} hint={`Plain comments in ${service}: nobody can resolve them`}>

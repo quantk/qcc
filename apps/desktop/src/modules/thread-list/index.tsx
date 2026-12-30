@@ -10,11 +10,6 @@ import type { UiModule } from "../../ui/registry";
 import { ActivityFoot, ActivityRail, ActivityStrip } from "./Activity";
 import { registerThreadKeys } from "./keys";
 
-/** Until the daemon has said what exists, every pin is kept. */
-function connected(): boolean {
-  return store().getState().daemon.status === "connected";
-}
-
 export const threadListModule: UiModule = {
   id: "core.thread-list",
   activate(ui) {
@@ -24,7 +19,7 @@ export const threadListModule: UiModule = {
       title: (thread) => (listPrefs.get().pins.threads.has(thread.id) ? "Unpin" : "Pin to the top"),
       order: 15,
       group: "edit",
-      run: (thread) => listPrefs.pinThread(thread.id, connected() ? new Set(Object.keys(store().getState().threads)) : null),
+      run: (thread) => listPrefs.pinThread(thread.id, store().knowsEveryThread() ? new Set(Object.keys(store().getState().threads)) : null),
     });
     ui.groupAction({
       id: "pin-group",
@@ -36,7 +31,7 @@ export const threadListModule: UiModule = {
       pressed: (group) => listPrefs.get().pins.groups.has(group.key),
       run: (group) => {
         const { threads, projects } = store().getState();
-        listPrefs.pinGroup(group.key, connected() ? groupKeys(threads, projects) : null);
+        listPrefs.pinGroup(group.key, store().knowsEveryThread() ? groupKeys(threads, projects) : null);
       },
     });
     ui.command({

@@ -76,6 +76,7 @@ fn generate() -> String {
         .method::<ThreadReportStopped>()
         .method::<ThreadList>()
         .method::<ThreadWatch>()
+        .method::<ThreadListArchived>()
         .method::<ThreadGet>()
         .method::<ThreadArchive>()
         .method::<ThreadChanges>()

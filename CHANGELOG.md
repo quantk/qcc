@@ -4,6 +4,78 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.16.0] - 2026-12-30
+
+Protocol version 63, plugin API 0.34: the daemon, CLI and app of 0.15 cannot talk to those of this
+release; update them together. Plugins built for API 0.22 must be rebuilt for 0.34.
+
+### Added
+
+- Reviews, in the desktop app: a screen with the GitLab merge requests that wait for you, those you
+  opened and all open ones, with filters and a preview. Open one, and the whole change is there to read in
+  a worktree of its own, forks included; a repository you have no project for is cloned. Nothing in the
+  change is run. See [Reviews](docs/reviews.md). In a review:
+  - an agent can read the change first and say what to look at, with your own prompt if you like. See
+    [Pre-review](docs/reviews.md#pre-review);
+  - pick lines or a name and ask about them; the answer comes under the same lines. See
+    [Asking about the change](docs/reviews.md#asking-about-the-change);
+  - findings, your questions and the discussions on GitLab are one list of threads, which you can rate,
+    skip, answer and resolve. See [Threads](docs/reviews.md#threads);
+  - write comments to the author, by yourself or with the agent's help, send them one at a time or all
+    together, and approve. Agents get no command to send or approve: you do it. See
+    [Comments to the author](docs/reviews.md#comments-to-the-author);
+  - when the author has pushed, update the review, read only what is new since your review, and have an
+    agent check which threads are taken care of. See
+    [Checking the threads](docs/reviews.md#checking-the-threads).
+- `qcc settings reviews` for the agent, prompt, permission mode and clones of reviews, and `qcc review` to
+  list and clean up what they take on the disk.
+- Voice input that stays on your computer: download GigaAM v4 (Russian and English) or Parakeet v3 (25
+  European languages) in Settings → Voice, and the words appear at the cursor while you talk. On Intel and
+  AMD it takes a processor with AVX2. Codex, which sends recordings to OpenAI, is still there. See
+  [Voice input](docs/timeline.md#voice-input).
+- Notifications on a phone: a browser paired for remote access is told when an agent finishes, fails or
+  waits for you, also with the page closed, and a tap opens the thread. It needs HTTPS. See
+  [Notifications on a phone](docs/remote-access.md#notifications-on-a-phone).
+- Video, sound and 3D models (`stl`, `glb`) in replies and in the file viewer. See
+  [Video, sound and 3D models](docs/timeline.md#video-sound-and-3d-models).
+- Interactive mockups: an agent can give you a page with sliders or variants to try, and you add the values
+  you settled on to your message. Its scripts run in a frame without access to the network, the app or your
+  files. See [Interactive mockups](docs/timeline.md#interactive-mockups).
+- For plugins: listing changes to review (permission `reviews`), environments that fetch and clone
+  repositories, live speech recognizers, and `live-output` for providers. See [Plugins](docs/plugins.md).
+
+### Changed
+
+- All an agent does between two replies is one folded line, from the first step on. While it works, the
+  line shows the current step and says when a command or the agent has been silent for minutes. To see every
+  step as it happens, turn on **Unfold steps while the agent works** in Settings → General. See
+  [Steps](docs/timeline.md#steps).
+- A renamed file is one file in Changes, old → new, with only the lines that changed. See
+  [Renamed files](docs/side-panel.md#renamed-files).
+- Faster on large data: threads open without the long outputs of finished steps, which load when you unfold
+  them; archived threads no longer hold up connecting; Metrics no longer reads the whole journal; and many
+  new files in a worktree are compared at once. The first start of this release counts the metrics of your
+  journal once, which can take a moment.
+- The window uses less of the processor while agents work.
+- A device paired for remote access sees the names of the environment variables of agents and MCP servers,
+  not their values.
+- The documentation of the app and of agents is split into pages by topic.
+
+### Fixed
+
+- `qcc thread wait` no longer answers with the message before when background work has just ended and the
+  agent is about to go on.
+- Changes made from the command line, such as `qcc mcp` or `qcc settings`, show in open windows at once.
+- A settings file the daemon cannot read is kept as `settings.json.broken` instead of being overwritten.
+- Handing a conversation over to another agent fails with a reason when the conversation cannot be read.
+- A GitLab or GitHub token the server refused is not sent again until something changes or you ask.
+- The GitLab panel no longer shows the pipeline of an older commit as that of the merge request.
+- A list of skills or commands that failed to load is asked for again.
+- A project's skill opens from the Skills screen where the agent found it.
+- On a phone, opening a thread no longer brings up the keyboard.
+- Previews of replies in lists show plain words instead of Markdown marks, and a link to a thread has the
+  same status dot as the sidebar.
+
 ## [0.15.0] - 2026-12-27
 
 Protocol version 43, plugin API 0.22: the daemon, CLI and app of 0.14 cannot talk to those of this

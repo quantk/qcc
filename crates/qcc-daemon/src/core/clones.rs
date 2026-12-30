@@ -513,7 +513,7 @@ impl Core {
                 || self.in_transition(&member.id)
                 || self.archiving.contains(&member.id)
                 || member.pending_resume.is_some();
-            if busy || queued || !member.waits.is_empty() {
+            if busy || queued || !member.waits.is_empty() || self.wake_due(&member.id) {
                 return Some("its agent is at work".into());
             }
         }

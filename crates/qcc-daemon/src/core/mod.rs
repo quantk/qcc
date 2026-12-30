@@ -855,6 +855,7 @@ impl Core {
             self.fatal = Some(anyhow::Error::new(error).context("cannot write the journal"));
             return;
         }
+        self.time_wakes(&events);
         if !self.watchers.is_empty() {
             let mut changed: Vec<&ThreadId> = Vec::new();
             for event in &events {

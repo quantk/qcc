@@ -48,6 +48,9 @@ pub struct ThreadEngine {
     failed: bool,
     /// Input was handed to the provider and its turn has not opened yet.
     awaiting_turn: bool,
+    /// The last thing the agent waited on in the background ended, and it has not taken
+    /// that up yet: the sequence number of the `thread/waits` event that said so.
+    ended_wait: Option<u64>,
     redaction: Redaction,
     /// The slash commands the live session offers, once it said.
     session_commands: Option<Vec<AgentCommand>>,
@@ -75,6 +78,7 @@ impl ThreadEngine {
             session_live: false,
             failed: false,
             awaiting_turn: false,
+            ended_wait: None,
             redaction: Redaction::default(),
             session_commands: None,
             outputs: LiveOutputs::default(),
@@ -108,6 +112,7 @@ impl ThreadEngine {
             session_live: false,
             failed,
             awaiting_turn: false,
+            ended_wait: None,
             redaction: Redaction::default(),
             session_commands: None,
             outputs: LiveOutputs::default(),
@@ -189,6 +194,25 @@ impl ThreadEngine {
     /// its turn has not opened yet. New input has to be steered or queued.
     pub fn busy(&self) -> bool {
         self.turn_open() || self.awaiting_turn
+    }
+
+    /// Something the agent waited on in the background ended, no turn runs, and the one
+    /// the agent takes it up in is still to open. An agent says first that the wait is
+    /// over and starts the turn a moment later; between the two only this tells the
+    /// thread from one that is done.
+    ///
+    /// The turn may never come (the user stopped the task, say), and nothing says so:
+    /// the caller gives up on it with [`ThreadEngine::wake_missed`], which takes the
+    /// number returned here.
+    pub fn wake_due(&self) -> Option<u64> {
+        let idle = self.session_live && !self.busy() && !self.thread.last_turn_cut_short();
+        self.ended_wait.filter(|_| idle)
+    }
+
+    /// The turn [`ThreadEngine::wake_due`] told of did not open in time. Nothing changes
+    /// when it did, or when another wait has ended since.
+    pub fn wake_missed(&mut self, wake: u64) {
+        self.ended_wait.take_if(|ended| *ended == wake);
     }
 
     pub fn turn_open(&self) -> bool {
@@ -680,10 +704,28 @@ impl ThreadEngine {
             let payload = self.redaction.payload(payload);
             let applied = self.timeline.apply(&payload);
             debug_assert!(applied.is_ok(), "assembler broke the timeline grammar: {applied:?}");
-            if matches!(payload, EventPayload::TurnStarted { .. }) {
-                self.awaiting_turn = false;
+            match &payload {
+                EventPayload::TurnStarted { .. } => {
+                    self.awaiting_turn = false;
+                    self.ended_wait = None;
+                }
+                // Within a turn the agent hears of an ended wait along with the result of a
+                // tool. Its words alone may be the answer it was at already.
+                EventPayload::ItemStarted { item, .. }
+                | EventPayload::ItemCompleted { item, .. }
+                    if item.parent.is_none() && !item.shape.is_text() && !item.in_background() =>
+                {
+                    self.ended_wait = None;
+                }
+                EventPayload::SessionStarted { .. } => self.ended_wait = None,
+                _ => {}
             }
+            let awaited = self.thread.awaits_background();
+            let waits_changed = matches!(payload, EventPayload::WaitsChanged { .. });
             self.push(payload, now, &mut events);
+            if waits_changed && awaited && !self.thread.awaits_background() {
+                self.ended_wait = Some(self.thread.last_seq);
+            }
         }
         for payload in self.settled_stops() {
             self.push(payload, now, &mut events);

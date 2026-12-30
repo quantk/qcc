@@ -6621,6 +6621,54 @@ fn a_wait_lasts_while_the_child_waits_on_background_work() {
     daemon.stop();
 }
 
+/// The agent says that what it waited on is over and starts the turn that takes it up a
+/// moment later. The wait lasts over that moment too, whether the background work ended
+/// after the turn that left it or within it.
+#[test]
+fn a_wait_lasts_until_the_turn_that_ended_background_work_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    for after in ["300", "0"] {
+        let child = daemon.spawn(&format!("/wake-after {after} 200 the build is green"));
+        let waited = daemon.qcc(&["thread", "wait", &child, "--json"]);
+        assert!(waited.ok, "{}", waited.stderr);
+        let waited = waited.json();
+        assert_eq!(waited["threads"][0]["last_message"], "the build is green", "{waited}");
+        let events = daemon.events(&child);
+        let over = events
+            .iter()
+            .position(|e| e["type"] == "thread/waits" && e["waits"].as_array().unwrap().is_empty());
+        let woke = events.iter().rposition(|e| e["type"] == "turn/started");
+        assert!(over < woke, "the turn came with the end of the wait: {events:#?}");
+    }
+    daemon.stop();
+}
+
+/// Background work can end without a turn that takes it up. Whoever waits on the thread
+/// is answered all the same, and whoever asks only for the turn does not wait for it.
+#[test]
+fn a_wait_ends_when_no_turn_takes_up_the_background_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    for prompt in ["/wake-after 300 0", "/wake-after 0 0", "/run-bg 10 3 make"] {
+        let child = daemon.spawn(prompt);
+        let waited = daemon.qcc(&["thread", "wait", &child, "--timeout", "60", "--json"]);
+        assert!(waited.ok, "{prompt}: {}{}", waited.stdout, waited.stderr);
+        let waited = waited.json();
+        assert_eq!(waited["threads"][0]["state"], "idle", "{waited}");
+        let thread = daemon.thread(&child);
+        assert!(thread.get("waits").is_none(), "answered while it still waits: {thread}");
+    }
+
+    // The session is let go meanwhile: nothing is left to come back.
+    let stopped = daemon.spawn("/wake-after 0 600000 never");
+    daemon.wait_for(&stopped, "turn/completed");
+    assert!(daemon.qcc(&["thread", "wait", &stopped, "--turn"]).ok);
+    assert!(daemon.qcc(&["thread", "stop", &stopped, "--release"]).ok);
+    assert!(daemon.qcc(&["thread", "wait", &stopped, "--timeout", "60"]).ok);
+    daemon.stop();
+}
+
 /// Children started by an agent tell it when they finish: one message for those that
 /// finish together, marked as qcc's, sent once; again after the parent gives one more
 /// work, and not when the user does.
@@ -8300,6 +8348,19 @@ mod reviews {
         assert!(daemon.qcc(&["thread", "send", &notes, "/history"]).ok);
         assert_eq!(answered(&daemon, &notes).matches("/notes").count(), 2);
         assert_eq!(git(Path::new(thread["cwd"].as_str().unwrap()), &["status", "--porcelain"]), "");
+        daemon.stop();
+    }
+
+    /// The session of a question is let go once it is answered, which it is not while the
+    /// agent is about to take up what it left in the background.
+    #[test]
+    fn a_question_is_answered_after_the_background_work_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        let question = ask(&daemon, &review, "/wake-after 300 200 the tests pass", place());
+        daemon.wait_for(&question, "session/ended");
+        let events = daemon.events(&question);
+        assert!(crate::messages(&events).last().unwrap().contains("the tests pass"), "{events:#?}");
         daemon.stop();
     }
 

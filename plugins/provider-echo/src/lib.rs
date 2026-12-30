@@ -36,6 +36,10 @@
 //! |                      | pending; `/todo` alone clears it                             |
 //! | `/wake <secs> <text>`| ends the turn with a wakeup set: it waits on a timer, and    |
 //! |                      | when that fires starts a turn of its own that says `<text>`  |
+//! | `/wake-after <ms> <gap ms> <text>` | waits `<ms>` in the background, says that    |
+//! |                      | the wait is over and starts the turn that says `<text>` only |
+//! |                      | `<gap ms>` later, as Claude Code does; without `<text>` no   |
+//! |                      | turn comes. With 0 `<ms>` the wait ends within its own turn  |
 //! | `/fail <message>`    | the turn fails                                               |
 //! | `/skills`            | says what the session was told (skills, project folders,     |
 //! |                      | what plugins added)                                          |
@@ -152,6 +156,8 @@ struct Session {
     history: Vec<String>,
     prompt: Option<String>,
     wakeup: Option<Wakeup>,
+    /// The wakeup is over, and the turn it starts opens with this timer.
+    waking: Option<Waking>,
     /// A sub-agent in the background (`/subagent-bg`).
     background: Option<Background>,
     runs: Vec<Run>,
@@ -161,6 +167,13 @@ struct Session {
 struct Wakeup {
     timer: u64,
     ms: u64,
+    says: String,
+    /// `/wake-after`: how long after the wait its turn opens.
+    gap_ms: Option<u64>,
+}
+
+struct Waking {
+    timer: u64,
     says: String,
 }
 
@@ -466,6 +479,16 @@ impl Session {
         Delta::Waits(wakeup.chain(agent).chain(runs).collect())
     }
 
+    /// The wakeup of `/wake-after` is over: its turn comes later, if at all.
+    fn wait_over(&mut self) -> Result<Vec<Delta>, String> {
+        if let Some(Wakeup { says, gap_ms: Some(gap), .. }) = self.wakeup.take()
+            && !says.is_empty()
+        {
+            self.waking = Some(Waking { timer: timers::start(gap)?, says });
+        }
+        Ok(vec![self.waits()])
+    }
+
     /// The next line of a made-up command, or its end.
     fn run_tick(&mut self, timer: u64) -> Option<Vec<Delta>> {
         let index = self.runs.iter().position(|run| run.timer == timer)?;
@@ -708,9 +731,31 @@ impl Echo {
                     timers::cancel(wakeup.timer);
                 }
                 let ms = seconds * 1000;
-                session.wakeup = Some(Wakeup { timer: timers::start(ms)?, ms, says: said });
+                let timer = timers::start(ms)?;
+                session.wakeup = Some(Wakeup { timer, ms, says: said, gap_ms: None });
                 out.push(session.waits());
                 out.push(text(format!("Waking up in {seconds}s.")));
+                out.push(text_close());
+                out.push(completed());
+            }
+            "/wake-after" => {
+                let mut words = rest.splitn(3, char::is_whitespace);
+                let mut number = || words.next().and_then(|word| word.parse::<u64>().ok());
+                let (Some(ms), Some(gap_ms)) = (number(), number()) else {
+                    return Err("/wake-after takes two numbers of ms first".into());
+                };
+                let says = words.next().unwrap_or_default().trim().to_owned();
+                if let Some(wakeup) = session.wakeup.take() {
+                    timers::cancel(wakeup.timer);
+                }
+                let timer = timers::start(ms)?;
+                session.wakeup = Some(Wakeup { timer, ms, says, gap_ms: Some(gap_ms) });
+                out.push(session.waits());
+                if ms == 0 {
+                    timers::cancel(timer);
+                    out.extend(session.wait_over()?);
+                }
+                out.push(text("Waiting for the build."));
                 out.push(text_close());
                 out.push(completed());
             }
@@ -1221,6 +1266,9 @@ impl Provider for Echo {
         if let Some(session) = self.sessions.remove(&thread) {
             std::thread::sleep(session.linger);
             // What it waited on goes with it.
+            if let Some(waking) = session.waking {
+                timers::cancel(waking.timer);
+            }
             if let Some(wakeup) = session.wakeup {
                 timers::cancel(wakeup.timer);
             }
@@ -1684,8 +1732,27 @@ impl Plugin for Echo {
             .iter_mut()
             .find(|(_, session)| session.wakeup.as_ref().is_some_and(|set| set.timer == timer))
         {
-            let said = session.wakeup.take().map(|wakeup| wakeup.says).unwrap_or_default();
-            let out = [Delta::TurnOpen, session.waits(), text(said), text_close(), completed()];
+            let out = if session.wakeup.as_ref().is_some_and(|wakeup| wakeup.gap_ms.is_some()) {
+                session.wait_over().unwrap_or_else(|error| {
+                    log::error(format!("the wakeup is lost: {error}"));
+                    vec![session.waits()]
+                })
+            } else {
+                let said = session.wakeup.take().map(|wakeup| wakeup.says).unwrap_or_default();
+                vec![session.waits(), Delta::TurnOpen, text(said), text_close(), completed()]
+            };
+            if let Err(error) = deltas::emit(thread, &out) {
+                log::error(format!("emit failed: {error}"));
+            }
+            return;
+        }
+        if let Some((thread, session)) = self
+            .sessions
+            .iter_mut()
+            .find(|(_, session)| session.waking.as_ref().is_some_and(|set| set.timer == timer))
+        {
+            let said = session.waking.take().map(|waking| waking.says).unwrap_or_default();
+            let out = [Delta::TurnOpen, text(said), text_close(), completed()];
             if let Err(error) = deltas::emit(thread, &out) {
                 log::error(format!("emit failed: {error}"));
             }

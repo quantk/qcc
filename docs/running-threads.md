@@ -103,7 +103,7 @@ own. Until then the thread looks idle, so qcc shows what it waits on:
 | Claude Code | `Bash` with `run_in_background`, `Monitor`, `Agent` with `run_in_background`, `ScheduleWakeup`, `CronCreate` |
 | Codex | its sleep tool, while it sleeps within a turn; commands it left running, though it does not come back for them |
 | opencode, Antigravity, Cursor, DeepSeek Harness | nothing: ACP has no background work |
-| echo | `/wake <seconds> <text>` sets a wakeup that starts a turn saying `<text>` |
+| echo | `/wake <seconds> <text>` sets a wakeup that starts a turn saying `<text>`; `/wake-after <ms> <gap ms> <text>` starts that turn a while after the wait is over, or never without `<text>` |
 
 Each wait has a kind (command, monitor, sub-agent, timer, scheduled prompt), a label and, when the
 agent says, when it fires (a monitor gives up after five minutes unless the agent asks for longer; a

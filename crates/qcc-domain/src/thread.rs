@@ -123,26 +123,17 @@ impl ThreadState {
     }
 
     /// Settled, and nothing brings the agent back by itself: it waits on nothing in
-    /// the background (a wait that is `passive` does not count), or its last turn was cut short, which leaves what it waited
-    /// on without a turn to report to.
+    /// the background (a wait that is `passive` does not count), or its last turn was
+    /// cut short, which leaves what it waited on without a turn to report to.
+    ///
+    /// The projection does not show that a wait has just ended and the agent is about to
+    /// take it up: the daemon, which knows, holds the thread not done until then.
     pub fn is_done(self, thread: &Thread) -> bool {
         match self {
             Self::Failed | Self::Archived => true,
-            Self::Idle => {
-                thread.waits.iter().all(|wait| wait.passive)
-                    || matches!(
-                        thread.last_turn_status,
-                        Some(TurnStatus::Failed | TurnStatus::Interrupted)
-                    )
-            }
+            Self::Idle => !thread.awaits_background() || thread.last_turn_cut_short(),
             Self::Working | Self::Waiting => false,
         }
-    }
-
-    /// Whoever waits on the thread to end has something to look at: it is done,
-    /// or it cannot go on until the user answers.
-    pub fn is_finished(self, thread: &Thread) -> bool {
-        self == Self::Waiting || self.is_done(thread)
     }
 }
 
@@ -703,6 +694,15 @@ impl Thread {
             EventPayload::ThreadArchived => self.archived = true,
             _ => {}
         }
+    }
+
+    /// The agent waits on something in the background that it comes back for.
+    pub fn awaits_background(&self) -> bool {
+        self.waits.iter().any(|wait| !wait.passive)
+    }
+
+    pub fn last_turn_cut_short(&self) -> bool {
+        matches!(self.last_turn_status, Some(TurnStatus::Failed | TurnStatus::Interrupted))
     }
 
     /// The provider named the session the thread has now. A session forked from

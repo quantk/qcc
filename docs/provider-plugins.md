@@ -106,10 +106,11 @@ with the agent's own id, a `WaitKind`, a label and, when known, the time it fire
 milliseconds since the epoch). An agent that says only how long from now gives `after_ms`
 instead; qcc counts it from when it first hears of the wait, and keeps that time when the list is
 reported again. `every` says how often a recurring one fires. Report an empty list when the last
-wait ends. The waits go with the session: qcc forgets them when it ends or a new one starts, so a
-bridge need not clear them on exit. `plugins/provider-claude-code/src/waits.rs` follows Claude
-Code's background tasks, wakeups and scheduled prompts; `plugins/provider-echo` sets one with
-`/wake`.
+wait ends, before opening the turn that takes it up (`Delta::TurnOpen`). The turn may come a moment
+later: qcc counts the thread as done only if it has not opened within three seconds. The waits go
+with the session: qcc forgets them when it ends or a new one starts, so a bridge need not clear them
+on exit. `plugins/provider-claude-code/src/waits.rs` follows Claude Code's background tasks, wakeups
+and scheduled prompts; `plugins/provider-echo` sets one with `/wake` and `/wake-after`.
 
 `passive` marks a wait the agent does not come back for when it ends, such as a server it left
 running: it is shown and can be stopped, but the thread is done without it. `can_stop` says that the

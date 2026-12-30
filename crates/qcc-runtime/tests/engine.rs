@@ -287,6 +287,107 @@ fn waits_are_kept_whole_and_go_with_the_session() {
     assert_projection(&journal, &engine.thread().clone());
 }
 
+fn turn_over(status: TurnStatus) -> Delta {
+    Delta::TurnBoundary { status, error: None, claim_if_idle: false, point: None }
+}
+
+fn tool(open: bool, background: bool) -> Vec<Delta> {
+    let key = ItemKey::Provider(format!("tool-{background}"));
+    let shape =
+        ItemShape::Command { command: "make".into(), cwd: None, output: None, exit_code: None };
+    if !open {
+        let status = ItemStatus::Completed;
+        return vec![Delta::ItemClose { key, shape, status, parent: None }];
+    }
+    let task = ItemTask { id: "9".into(), background, can_stop: true };
+    vec![Delta::ItemOpen { key: key.clone(), shape, parent: None }, Delta::ItemTask { key, task }]
+}
+
+/// A thread whose agent has a session.
+fn with_session(supervisor: &mut Supervisor) -> &mut ThreadEngine {
+    supervisor.create(new_thread("t1"), 1).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    engine.session_started(None, false, 2);
+    engine
+}
+
+fn build(passive: bool) -> Delta {
+    let build = WaitReport { passive, ..wait("b", WaitKind::Command, None, None) };
+    Delta::Waits { waits: vec![build] }
+}
+
+const NO_WAITS: Delta = Delta::Waits { waits: Vec::new() };
+
+#[test]
+fn a_turn_is_due_once_what_the_agent_waited_on_ended() {
+    let mut supervisor = supervisor();
+    let engine = with_session(&mut supervisor);
+    engine.apply_deltas([Delta::TurnOpen, build(false), turn_over(TurnStatus::Completed)], 3);
+    assert_eq!(engine.wake_due(), None, "it still waits");
+    engine.apply_deltas([NO_WAITS], 4);
+    let wake = engine.wake_due().expect("the agent comes back for the build");
+    // Its item closes after the wait is over, as Claude Code has it.
+    engine.apply_deltas(tool(true, true), 5);
+    engine.apply_deltas(tool(false, true), 5);
+    assert_eq!(engine.wake_due(), Some(wake));
+    engine.apply_deltas([Delta::TurnOpen], 6);
+    assert_eq!(engine.wake_due(), None);
+    engine.apply_deltas([text("green"), turn_over(TurnStatus::Completed)], 7);
+    assert_eq!(engine.wake_due(), None, "it was taken up");
+
+    // The turn does not come: whoever counts the time gives up on it, and only on it.
+    engine.apply_deltas([build(false), NO_WAITS], 8);
+    let next = engine.wake_due().unwrap();
+    engine.wake_missed(wake);
+    assert_eq!(engine.wake_due(), Some(next));
+    engine.wake_missed(next);
+    assert_eq!(engine.wake_due(), None);
+
+    // The agent does not come back for what it left running.
+    engine.apply_deltas([build(true), NO_WAITS], 9);
+    assert_eq!(engine.wake_due(), None);
+}
+
+#[test]
+fn a_wait_that_ends_within_a_turn_is_taken_up_there_or_in_the_next_one() {
+    let mut supervisor = supervisor();
+    let engine = with_session(&mut supervisor);
+    let mut turn = |after: Vec<Delta>| {
+        engine.apply_deltas([Delta::TurnOpen, build(false)], 3);
+        engine.apply_deltas([NO_WAITS], 4);
+        assert_eq!(engine.wake_due(), None, "a turn runs");
+        engine.apply_deltas(after, 5);
+        engine.apply_deltas([text("Waiting."), turn_over(TurnStatus::Completed)], 6);
+        engine.wake_due().is_some()
+    };
+    assert!(turn(Vec::new()), "nothing but words since: the agent may not have heard");
+    let make = [tool(true, false), tool(false, false)].concat();
+    assert!(!turn(make), "it heard along with the result of its tool");
+}
+
+#[test]
+fn no_turn_is_due_from_a_session_that_ended_or_after_a_turn_cut_short() {
+    let mut supervisor = supervisor();
+    let engine = with_session(&mut supervisor);
+    engine.apply_deltas([build(false), NO_WAITS], 3);
+    assert!(engine.wake_due().is_some());
+    engine.session_released(None, 4);
+    assert_eq!(engine.wake_due(), None);
+    engine.session_started(None, true, 5);
+    assert_eq!(engine.wake_due(), None, "another session knows nothing of it");
+
+    engine.apply_deltas([build(false), NO_WAITS], 6);
+    engine.session_failed("agent crashed".into(), 7);
+    assert_eq!(engine.wake_due(), None);
+
+    engine.session_started(None, true, 8);
+    engine.apply_deltas(
+        [Delta::TurnOpen, build(false), turn_over(TurnStatus::Interrupted), NO_WAITS],
+        9,
+    );
+    assert_eq!(engine.wake_due(), None);
+}
+
 #[test]
 fn mcp_servers_kept_off_are_a_sorted_list() {
     let mut supervisor = supervisor();

@@ -66,8 +66,8 @@ impl Core {
     }
 
     /// A `thread.wait` answer told whoever waited where the thread stands.
-    pub(super) fn child_reported(&mut self, child: &ThreadId, state: ThreadState, thread: &Thread) {
-        if !self.child_reports.followed.contains_key(child) || !state.is_finished(thread) {
+    pub(super) fn child_reported(&mut self, child: &ThreadId, state: ThreadState) {
+        if !self.child_reports.followed.contains_key(child) || !self.is_finished(child) {
             return;
         }
         if state == ThreadState::Waiting {
@@ -88,17 +88,12 @@ impl Core {
         let followed: Vec<(ThreadId, Phase)> =
             self.child_reports.followed.iter().map(|(id, phase)| (id.clone(), *phase)).collect();
         for (child, phase) in followed {
-            let (Some(state), Some(thread)) =
-                (self.thread_state(&child), self.supervisor.thread(&child))
-            else {
+            let thread = self.supervisor.thread(&child);
+            let Some(parent) = thread.and_then(|thread| thread.parent.clone()) else {
                 self.child_reports.followed.remove(&child);
                 continue;
             };
-            let Some(parent) = thread.parent.clone() else {
-                self.child_reports.followed.remove(&child);
-                continue;
-            };
-            let phase = phase.next(state.is_finished(thread), now);
+            let phase = phase.next(self.is_finished(&child), now);
             self.child_reports.followed.insert(child.clone(), phase);
             if let Phase::Due(since) = phase {
                 due.entry(parent).or_default().push((child, since));

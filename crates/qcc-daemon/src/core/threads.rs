@@ -756,7 +756,8 @@ impl Core {
             // to the answer.
             let answers = thread.question.is_some()
                 || thread.prereview.as_ref().is_some_and(ThreadPrereview::is_running);
-            if engine.busy() || (answers && !thread.waits.is_empty()) {
+            let goes_on = !thread.waits.is_empty() || engine.wake_due().is_some();
+            if engine.busy() || (answers && goes_on) {
                 continue;
             }
             let live = engine.session_live();

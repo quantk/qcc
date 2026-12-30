@@ -58,10 +58,10 @@ the background tasks over the message box, unfolds the line it is in.
 ### While the agent works
 
 As long as a turn goes on, the end of the timeline says so. The line of the steps under way has a
-spinner, `Working`, how many steps there are and how long they have taken. Under it are the step the
-agent is at and the last line that step printed, or the sentence the thinking is at. When several
-steps run at once, it is the one started last; between steps, the one that ended last. Before the
-first step there is only `Working`.
+spinner, `Working`, how many steps there are and how long they have taken. Under it is the step the
+agent is at, on one line; for thinking, with the sentence it is at. When several steps run at once,
+it is the one started last; between steps, the one that ended last. Before the first step there is
+only `Working`. Click the line for what the steps print.
 
 | The line says | When |
 | --- | --- |

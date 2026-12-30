@@ -1,5 +1,5 @@
-// Pure: what the line of the work under way says: the step the agent is at, the last thing it
-// wrote, and that nothing has come for too long.
+// Pure: what the line of the work under way says: the step the agent is at, and that nothing has
+// come for too long.
 
 import type { Item } from "../api/protocol.gen";
 import { relativePath } from "../util/format";
@@ -32,8 +32,8 @@ export function taskDescription(input: unknown): string | null {
   return typeof said === "string" && said.trim() !== "" ? said : null;
 }
 
-/** `code` is a path, a command or a query, drawn as such. */
-export type StepAction = { text: string; code?: string };
+/** `code` is a path, a command or a query, drawn as such; `said` the sentence the thinking is at. */
+export type StepAction = { text: string; code?: string; said?: string };
 
 export function stepAction(item: Item, cwd: string): StepAction {
   const now = item.status === "pending";
@@ -56,8 +56,10 @@ export function stepAction(item: Item, cwd: string): StepAction {
       if (about) return { text: `${item.name} ${about}` };
       return { text: item.name, code: shortInput(item.input) || undefined };
     }
-    default:
-      return { text: now ? "Thinking" : "Thought" };
+    default: {
+      const said = item.type === "reasoning" ? lastThought(item.text) : null;
+      return { text: now ? "Thinking" : "Thought", ...(said && { said }) };
+    }
   }
 }
 
@@ -67,13 +69,6 @@ export function lastThought(text: string): string | null {
   if (line === null) return null;
   const words = line.replace(/\*\*|__|`/g, "").replace(/^(?:#+|[-*>]|\d+\.)\s+/, "");
   return words.split(/(?<=[.!?…])\s+/).findLast((sentence) => sentence.trim() !== "")?.trim() ?? null;
-}
-
-/** The last line of what a step has to show, if anything. `printed`: what it printed so far. */
-export function stepWords(item: Item, printed: string | undefined): string | null {
-  if (item.type === "reasoning") return lastThought(item.text);
-  if (printed !== undefined) return lastLine(printed);
-  return item.type === "command" ? lastLine(item.output ?? "") : null;
 }
 
 /** `3m`, `1h 5m`, once `since` is `limit` ago; null before. */

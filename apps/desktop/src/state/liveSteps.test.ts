@@ -8,7 +8,6 @@ import {
   lastThought,
   silenceLabel,
   stepAction,
-  stepWords,
   untilSilence,
   watchedSilence,
 } from "./liveSteps";
@@ -43,11 +42,8 @@ describe("what is said of a step", () => {
     expect(said({ type: "tool", name: "Monitor", input: { description: "the build" }, task: { id: "t" } })).toEqual({ text: "Monitor the build" });
   });
 
-  it("goes with the last line it printed, or the sentence of its thinking", () => {
-    expect(stepWords(command("a").item, "one\ntwo\n")).toBe("two");
-    expect(stepWords(command("a", "completed", { output: "done\n" }).item, undefined)).toBe("done");
-    expect(stepWords(command("a").item, undefined)).toBeNull();
-    expect(stepWords(step("a", { type: "fileRead", path: "/a" }).item, undefined)).toBeNull();
+  it("goes with the sentence the thinking is at", () => {
+    expect(said({ type: "reasoning", text: "First. Then the wait." })).toEqual({ text: "Thinking", said: "Then the wait." });
     expect(lastThought("First.\n\nThe list empties. So **is_done** is `true`")).toBe("So is_done is true");
     expect(lastThought("## Checking the wait")).toBe("Checking the wait");
     expect(lastThought("  \n")).toBeNull();

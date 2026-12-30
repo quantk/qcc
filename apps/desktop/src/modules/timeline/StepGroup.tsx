@@ -2,7 +2,7 @@ import { CircleAlertIcon, ListCollapseIcon } from "lucide-react";
 import { type ReactNode, createContext, useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
-import { currentStep, silenceLabel, stepAction, stepWords, watchedSilence } from "../../state/liveSteps";
+import { currentStep, silenceLabel, stepAction, watchedSilence } from "../../state/liveSteps";
 import { findProvider } from "../../state/selectors";
 import { useApp } from "../../state/store";
 import type { ItemEntry } from "../../state/timeline";
@@ -117,7 +117,7 @@ function DoneSteps({ group, children }: { group: StepGroup; children: ReactNode 
 function LiveSteps({ group, thread, children }: { group: StepGroup; thread: Thread; children: ReactNode }) {
   const expand = useApp((state) => state.desktop.expand_steps ?? false);
   const step = currentStep(group.entries);
-  const printed = useApp((state) => (step ? state.outputs[thread.id]?.[step.item.id] : undefined));
+  const printedAt = useApp((state) => (step ? state.outputs[thread.id]?.[step.item.id]?.at : undefined));
   const heardAt = useApp((state) => state.timelines[thread.id]?.heardAt);
   const tellsOutput = useApp((state) => findProvider(state.allPlugins, thread.provider)?.capabilities.live_output ?? false);
   const waiting = group.phase === "waiting";
@@ -126,7 +126,7 @@ function LiveSteps({ group, thread, children }: { group: StepGroup; thread: Thre
   const watched =
     waiting || preparing
       ? null
-      : watchedSilence({ step, elsewhere: group.elsewhere, printedAt: printed?.at, tellsOutput, heardAt });
+      : watchedSilence({ step, elsewhere: group.elsewhere, printedAt, tellsOutput, heardAt });
   const now = useSilenceClock(watched);
   const silent = watched && silenceLabel(watched.since, watched.limit, now);
   const lost = silent !== null && watched?.of === "agent";
@@ -171,36 +171,30 @@ function LiveSteps({ group, thread, children }: { group: StepGroup; thread: Thre
       status="completed"
       open={expand}
       // The card under it says what is asked.
-      glimpse={!waiting && <CurrentStep step={step} thread={thread} printed={printed?.text} />}
+      glimpse={!waiting && <CurrentStep step={step} thread={thread} />}
     >
       {children}
     </ItemTrace>
   );
 }
 
-/** Always as high as its two lines, so that what is below does not jump as output comes and goes. */
-function CurrentStep({ step, thread, printed }: { step: ItemEntry | undefined; thread: Thread; printed: string | undefined }) {
-  const words = useMemo(() => step && stepWords(step.item, printed), [step, printed]);
+/** Takes its line before there is a step too, so that what is below does not jump at the first one. */
+function CurrentStep({ step, thread }: { step: ItemEntry | undefined; thread: Thread }) {
   const action = step && stepAction(step.item, thread.cwd);
   return (
     <div
       data-slot="current-step"
       className={cn(
-        "ml-[calc(--spacing(2)-1px)] flex min-w-0 flex-col gap-0.5 border-l pl-4 text-(length:--timeline-step-text) text-muted-foreground",
+        "ml-[calc(--spacing(2)-1px)] h-[1lh] min-w-0 border-l pl-4 text-(length:--timeline-step-text) text-muted-foreground",
         !step && "border-transparent",
       )}
     >
-      <div
-        className={cn(
-          "min-h-[1lh] truncate",
-          step && inProgress(step) && "sweep",
-          step && stepFailed(step) && "text-destructive",
-        )}
-        title={action?.code}
-      >
-        {action?.text} {action?.code && <TraceCode>{action.code}</TraceCode>}
-      </div>
-      <div className="min-h-[1lh] truncate text-faint">{words && <TraceCode>{words}</TraceCode>}</div>
+      {action && (
+        <div className={cn("truncate", inProgress(step) && "sweep", stepFailed(step) && "text-destructive")} title={action.code}>
+          {action.text} {action.code && <TraceCode>{action.code}</TraceCode>}
+          {action.said && `· ${action.said}`}
+        </div>
+      )}
     </div>
   );
 }

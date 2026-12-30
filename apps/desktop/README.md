@@ -481,11 +481,11 @@ goes in `ItemTrace`'s `actions`, beside what folds the line, never in it. A stop
 What the agent does between two replies is one row, a **group of steps**
 (`modules/timeline/StepGroup.tsx`). `state/traceGroups.ts` decides what goes in, what stays apart and
 what the row counts; it keeps the groups that did not change, as it runs on every delta.
-`state/liveSteps.ts` decides what the group under way says: the current step, the last line of it,
-and when silence is worth a word (`COMMAND_SILENCE_MS`, `AGENT_SILENCE_MS`). A turn under way always
-ends with such a group, an empty one (`NEXT_STEPS`) when no step has begun. Its second line has
-a fixed height, so that nothing moves as output comes and goes. The setting `expand_steps` changes
-only what is unfolded by default, never what is in a group.
+`state/liveSteps.ts` decides what the group under way says: the current step, and when silence is
+worth a word (`COMMAND_SILENCE_MS`, `AGENT_SILENCE_MS`). A turn under way always ends with such a
+group, an empty one (`NEXT_STEPS`) when no step has begun. The line of the step has its room even
+then, so that nothing moves as steps begin; what the step prints is shown only unfolded. The setting
+`expand_steps` changes only what is unfolded by default, never what is in a group.
 
 Threads an agent starts through `qcc thread spawn` are drawn in the timeline as a **Subthreads**
 card (`modules/subthreads/SubthreadsTrace.tsx`) instead of the commands. Which threads a step

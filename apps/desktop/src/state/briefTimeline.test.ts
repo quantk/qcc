@@ -7,7 +7,7 @@ import { blockText } from "./blockText";
 import { mentionedPages } from "./browser";
 import { browserStep } from "./browserSteps";
 import { TELLING_LINES, briefTimeline, rustPattern } from "./briefTimeline";
-import { stepWords } from "./liveSteps";
+import { lastLine } from "./liveOutput";
 import { activityOf, settledEdits } from "./stats";
 import { AppStore } from "./store";
 import { backgroundWait, groupSpawns, isSpawnItem, spawnedIds, startedBy } from "./subthreads";
@@ -212,11 +212,11 @@ describe("the brief timeline", () => {
   it("tells the same of each step", () => {
     const outcomes = new Set<string | null>();
     for (const [item, seen] of pairs) {
-      expect(stepWords(seen, undefined)).toBe(stepWords(item, undefined));
       expect(browserStep(seen)).toEqual(browserStep(item));
       expect(backgroundWait(seen, WAITS)).toEqual(backgroundWait(item, WAITS));
       expect(isSpawnItem(seen)).toBe(isSpawnItem(item));
       if (item.type !== "command" || seen.type !== "command") continue;
+      expect(lastLine(seen.output ?? "")).toBe(lastLine(item.output ?? ""));
       expect(spawnedIds(seen)).toEqual(spawnedIds(item));
       expect(testOutcome(seen)).toBe(testOutcome(item));
       outcomes.add(testOutcome(item));

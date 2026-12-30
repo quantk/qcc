@@ -3,7 +3,7 @@
 // lists; its links open beside the review.
 
 import { ClockIcon, MessageCircleQuestionIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import type { CodePlace, ReviewAskParams, Thread } from "../../api/protocol.gen";
 import { talkDraft, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
@@ -16,7 +16,7 @@ import { InteractionPrompt, Markdown, StopButton } from "../../ui/kit";
 import { ResumeBar } from "../resume/ResumeViews";
 import { StepsContext } from "../timeline/ItemView";
 import { AskTerms, Presets, useAskMode } from "./AskField";
-import { Said } from "./layers";
+import { Said } from "./said";
 import { useReadOnly } from "./readOnly";
 import { AgentSteps } from "./Steps";
 import { Badge } from "@/components/ui/badge";
@@ -91,14 +91,16 @@ export function Conversation(props: {
   /** The question to bring into view. */
   goneTo: string | null;
   memory: Map<string, unknown>;
+  /** What can be done with the last answer. */
+  pass?: ReactNode;
 }) {
-  const { review, questions, goneTo, memory } = props;
+  const { review, questions, goneTo, memory, pass } = props;
   const loaded = useApp((app) => questions.filter(({ id }) => app.timelines[id]).length);
   const root = useGoneTo(goneTo, loaded);
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-2 empty:hidden">
       {questions.map((question) => (
-        <Exchanges key={question.id} question={question} before={review.review?.head} memory={memory} />
+        <Exchanges key={question.id} question={question} before={review.review?.head} memory={memory} pass={question === questions.at(-1) && pass} />
       ))}
     </div>
   );
@@ -109,8 +111,9 @@ function Exchanges(props: {
   /** The commit under review, to tell of an answer about one before it. */
   before: string | undefined;
   memory: Map<string, unknown>;
+  pass?: ReactNode;
 }) {
-  const { question, before, memory } = props;
+  const { question, before, memory, pass } = props;
   useEffect(() => store().hold(question.id), [question.id]);
   const timeline = useApp((app) => app.timelines[question.id]) ?? emptyTimeline;
   const readOnly = useReadOnly();
@@ -137,6 +140,7 @@ function Exchanges(props: {
           state={exchange === current ? state : null}
           target={exchange === wanted}
           memory={memory}
+          pass={exchange === current && pass}
         />
       ))}
       {!readOnly && state === "limited" && <ResumeBar thread={question} />}
@@ -154,8 +158,9 @@ function ExchangeView(props: {
   /** Going to the question comes here. */
   target: boolean;
   memory: Map<string, unknown>;
+  pass?: ReactNode;
 }) {
-  const { exchange, question, at, state, target, memory } = props;
+  const { exchange, question, at, state, target, memory, pass } = props;
   const { asked, answer, error, queueId, requests, steps } = exchange;
   const working = state === "working";
   const readOnly = useReadOnly();
@@ -189,6 +194,7 @@ function ExchangeView(props: {
         <Said name="Agent">
           <AgentSteps steps={steps} thread={question} working={working} memory={memory} />
           {answer && <Markdown text={answer} streaming={working} />}
+          {answer && !working && pass}
           {requests.map((request) => (
             <InteractionPrompt key={request.id} threadId={question.id} id={request.id} request={request.request} />
           ))}
@@ -269,7 +275,7 @@ export function TalkField(props: {
           value={text}
           aria-label="Ask the agent"
           placeholder="Ask the agent…"
-          className="min-h-8 bg-background py-1"
+          className="max-h-96 min-h-8 bg-background py-1"
           onFocus={() => !latest && update({ entered: true })}
           onChange={(event) => update({ text: event.target.value })}
           // The diff around takes keys for scrolling and search.
@@ -291,11 +297,14 @@ export function TalkField(props: {
           </Button>
         )}
       </div>
-      {!latest && (entered || error) && (
-        <>
-          <Presets place={place !== null} disabled={blocked} ask={(preset) => void send(preset)} />
-          <AskTerms mode={mode} error={problem ?? error} />
-        </>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+        {!latest && (entered || error) ? <AskTerms mode={mode} error={problem ?? error} /> : <span className="min-w-0 flex-1 basis-32 text-compact text-muted-foreground">Only you see this</span>}
+        {!latest && <Presets place={place !== null} disabled={blocked} ask={(preset) => void send(preset)} />}
+      </div>
+      {latest && error && (
+        <p className="text-compact wrap-anywhere text-destructive" role="alert">
+          {error}
+        </p>
       )}
     </div>
   );

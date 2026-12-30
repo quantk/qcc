@@ -256,6 +256,10 @@ impl Reviews for Gitlab {
     fn resolve(&mut self, resolve: ResolveDiscussion) -> Result<Reply<ReviewDiscussion>, String> {
         self.begin(&resolve.id.clone(), |_, _| Ok(Next::ask(discussions::Resolve::new(resolve))))
     }
+
+    fn lines_url(&mut self, lines: ReviewLines) -> Result<Reply<Option<String>>, String> {
+        Ok(Reply::Now(comments::lines_url(&self.merge_requests.instances()?, &lines)))
+    }
 }
 
 impl Commands for Gitlab {

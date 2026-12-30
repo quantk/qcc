@@ -1,30 +1,33 @@
 // A thread of a review: the same card in the list of threads and under the lines it is about.
 
 import { ChevronDownIcon, ChevronRightIcon, LockIcon, MessageSquareTextIcon, PencilIcon } from "lucide-react";
-import { Fragment, type ReactNode, type RefObject, memo, useEffect, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, memo, useEffect, useRef, useState } from "react";
 
-import type { CodePlace, ReviewComment, Severity, Thread } from "../../api/protocol.gen";
-import { talkKey, updateTalkDraft } from "../../state/askDrafts";
-import { linesLabel } from "../../state/codePlace";
+import type { CodePlace, ReviewComment, Severity, Thread, ThreadCheck } from "../../api/protocol.gen";
+import { talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
+import { isSameCode, linesLabel, placeName } from "../../state/codePlace";
 import { kindLabel } from "../../state/prereview";
 import { type Standing, isNewer, isOutdated } from "../../state/questionPlaces";
 import type { CommentMark, Destination } from "../../state/reviewComments";
 import { talkState } from "../../state/reviewTalks";
-import { type ReviewThread, answersTo, closingOf, lastSaid, messagesHere, messagesThere } from "../../state/reviewThreads";
+import { type ReviewThread, type ThreadTab, closingOf, lastSaid, messagesHere, messagesThere } from "../../state/reviewThreads";
 import { store } from "../../state/store";
+import { showTab, useThreadTab } from "../../state/threadTabs";
 import { Markdown } from "../../ui/kit";
-import { baseName, relativeTime, sentence } from "../../util/format";
+import { baseName, sentence } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { NoteCard, NoteHead } from "../changes/review";
-import { CheckButton, CheckLabel, CheckSaid, CheckedAt, checkThread } from "./Checks";
-import { CloseButton, CommentButton, TalkMenu } from "./cardActions";
-import { CommentBadge, CommentDraft, OutsideLink } from "./CommentDraft";
+import { CheckButton, CheckLabel, CheckSaid, checkThread } from "./Checks";
+import { CloseButton, CommentButton } from "./cardActions";
+import { authorKey } from "./AuthorField";
+import { CommentBadge } from "./CommentDraft";
+import { ThreadTabs } from "./ThreadTabs";
+import { CodeLines } from "./code";
 import { SeenMark } from "./findings";
-import { Layer, Said } from "./layers";
-import { ago } from "./parts";
+import { ago, shortCommit } from "./parts";
 import { useReadOnly } from "./readOnly";
 import { ThreadMark, severityWords } from "./severity";
-import { Conversation, StateBadge, StopTalk, TalkField } from "./talk";
+import { StateBadge } from "./talk";
 import { useCard } from "./useCard";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -38,13 +41,19 @@ export type CardProps = {
   opened: boolean;
   open: (opened: boolean) => void;
   mark: CommentMark;
-  /** Begins a draft, or puts it aside. */
+  /** Why nothing can be said to the author now. */
+  blocked: string | undefined;
+  /** Opens the field to the author. */
   comment: () => void;
+  /** Takes back the wish to send a draft. */
+  discard: (comment: string) => void;
   /** The user says how serious it is; null: that it is not. */
   rate: (severity: Severity | null) => void;
-  /** Where a draft goes. */
-  to: (comment: ReviewComment) => Destination;
+  /** Where a draft goes, or what is not a draft yet. */
+  to: (comment: ReviewComment | undefined) => Destination;
   close: (closed: boolean) => void;
+  /** In the list of threads, and not under its lines in the diff. */
+  inList: boolean;
   /** To its lines in the diff. */
   show?: () => void;
   /** What was gone to a moment ago. */
@@ -61,7 +70,7 @@ const isAt = ({ goneTo, thread }: CardProps) => goneTo !== null && (goneTo === t
 /** There may be hundreds, and what is done with one leaves the others as they are. */
 export const ThreadCard = memo(DrawnCard, (before, now) => {
   const same = (key: keyof CardProps) => before[key] === now[key];
-  const isAsBefore = (["review", "thread", "standing", "service", "opened", "memory"] as const).every(same);
+  const isAsBefore = (["review", "thread", "standing", "service", "blocked", "opened", "memory"] as const).every(same);
   const isMarked = before.mark.label === now.mark.label && before.mark.chosen === now.mark.chosen && before.mark.blocked === now.mark.blocked;
   // Where a draft goes is said in an open card alone. The other functions do the same as before.
   return isAsBefore && isMarked && isAt(before) === isAt(now) && !before.show === !now.show && (!now.opened || (same("to") && same("goneTo")));
@@ -69,17 +78,20 @@ export const ThreadCard = memo(DrawnCard, (before, now) => {
 
 function DrawnCard(props: CardProps) {
   const { review, thread, standing, service, opened, open, mark, comment, rate, close, goneTo, focusing, touched } = props;
+  const typed = useTalkDraft(authorKey(review.id, thread.id)).text.trim() !== "";
+  const tab = useThreadTab(review.id, thread, opened, typed);
   const { id, questions, drafts, status, since, title, author, check } = thread;
   const readOnly = useReadOnly();
   const closing = closingOf(thread);
   const here = goneTo === id || questions.some((question) => question.id === goneTo);
   const ask = () => {
     open(true);
-    updateTalkDraft(talkKey(review.id, id), { focus: true });
+    showTab(review.id, id, "agent");
+    if (status !== "closed") updateTalkDraft(talkKey(review.id, id), { focus: true });
   };
   const checkIt = () => void checkThread(review.id, thread);
   const { card, onKeyDown } = useCard({ id, here, focusing, closing, close, comment, commentMark: mark, ask, rate, check: thread.checking ? undefined : checkIt });
-  useSeen(review, thread, opened);
+  useSeen(review, thread, opened, tab);
   const arrived = goneTo === id;
   useEffect(() => {
     if (!arrived) return;
@@ -126,7 +138,7 @@ function DrawnCard(props: CardProps) {
           <div className="flex h-10 flex-none items-center justify-end gap-x-2 pl-2 @max-[639px]/review:h-auto @max-[639px]/review:min-h-9 @max-[639px]/review:basis-full @max-[639px]/review:pl-18">
             <span className="flex min-w-0 items-center gap-x-2 empty:hidden @max-[639px]/review:flex-1 @max-[639px]/review:flex-row-reverse @max-[639px]/review:flex-wrap @max-[639px]/review:justify-end @max-[639px]/review:gap-y-1">
               <StateBadge state={talkState(questions)} short />
-              {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
+              {(!opened || tab === "agent") && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
               <CheckLabel thread={thread} />
             </span>
             {!readOnly && (
@@ -143,7 +155,7 @@ function DrawnCard(props: CardProps) {
           </div>
         </div>
       </NoteHead>
-      {opened && <Opened {...props} />}
+      {opened && <Opened {...props} tab={tab} />}
     </NoteCard>
   );
 }
@@ -153,19 +165,19 @@ function Slot({ children }: { children: ReactNode }) {
   return <span className="flex w-6 flex-none justify-center pointer-coarse:w-13 narrow:w-13">{children}</span>;
 }
 
-/** Tells the daemon that the user looks at the thread, once there is something to tell. */
-function useSeen(review: Thread, { about, unmarked }: ReviewThread, opened: boolean) {
+/** Tells the daemon that the user looks at the thread, and at which part of it, once there is something to tell. */
+function useSeen(review: Thread, { about, unmarked }: ReviewThread, opened: boolean, tab: ThreadTab) {
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
     const look = () => setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
   }, []);
-  const looks = opened && visible && unmarked;
+  const looks = opened && visible && unmarked[tab];
   const what = JSON.stringify(about);
   useEffect(() => {
-    if (looks) void store().seeReviewThread(review.id, JSON.parse(what));
-  }, [looks, what, review.id]);
+    if (looks) void store().seeReviewThread(review.id, JSON.parse(what), tab);
+  }, [looks, what, review.id, tab]);
 }
 
 /** Who can read it. */
@@ -222,7 +234,7 @@ function Marks({ thread, standing }: Pick<CardProps, "thread" | "standing">) {
 }
 
 /** `file.ts:31`, by the numbers the lines have now. The first to give way where there is no room. */
-function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardProps, "thread" | "standing" | "show">) {
+function PlaceName({ thread: { place, discussion }, standing, show, inList }: Pick<CardProps, "thread" | "standing" | "show" | "inList">) {
   const at = place ?? discussion?.discussion.place;
   if (!at) return null;
   const last = discussion?.discussion.place?.lines?.[1];
@@ -230,7 +242,7 @@ function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardP
   const name = `${baseName(at.path)}${lines && `:${lines}`}`;
   const full = `${at.path}${lines && `:${lines}`}`;
   const style = "min-w-0 truncate font-mono text-code font-normal text-muted-foreground";
-  return show ? (
+  return show && inList ? (
     <Button variant="link" className="h-auto min-w-0 shrink p-0 leading-5" title={`Show it in the code: ${full}`} onClick={show}>
       <span className={style}>{name}</span>
     </Button>
@@ -241,37 +253,41 @@ function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardP
   );
 }
 
-function Opened(props: CardProps) {
-  const { review, thread, standing, goneTo, memory } = props;
-  const { finding, questions, place, where, drafts, discussion, asked, own, check, run, stale } = thread;
-  const mayAsk = !useReadOnly();
-  const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
+function Opened(props: CardProps & { tab: ThreadTab }) {
+  const { review, thread, standing, inList, show, service, blocked, to, discard, goneTo, memory, tab } = props;
+  const { finding, place, asked, check } = thread;
+  const quote = useRef<HTMLDivElement>(null);
+  // Under its lines in the diff they are in sight already.
+  const now = place && (standing.at === "lines" ? { ...place, lines: standing.lines } : place);
+  const quoted = now && now.lines.length > 0 && (inList || standing.at !== "lines") ? now : null;
+  const checked = check?.place?.lines.length ? check.place : null;
+  const same = checked !== null && now !== null && isSameCode(now, checked);
+  const other = checked !== null && !same ? checked : null;
+  const [was, is] = captions(standing, now, other, check);
+  const toQuote = () => quote.current?.scrollIntoView({ block: "center" });
   return (
     <div className="flex min-w-0 flex-col gap-2 pt-1 pb-1 pl-15 pointer-coarse:pt-2 @min-[640px]/review:narrow:pl-18 @max-[639px]/review:pl-1.5">
       {finding?.text && <Markdown text={finding.text} />}
       <Facts thread={thread} />
       {asked && !finding && <p className="text-compact text-muted-foreground">The pre-review no longer has this finding.</p>}
-      {place && place.lines.length > 0 && standing.at !== "lines" && <Quote place={place} />}
-      {where === "host" ? <Everyone {...props} /> : drafts.map((draft) => <CommentDraft key={draft.id} review={review} comment={draft} to={props.to(draft)} />)}
-      {(questions.length > 0 || mayAsk || check || run) && (
-        <Layer
-          icon={<LockIcon aria-hidden />}
-          title="Only here: you and the agent"
-          actions={
-            <>
-              {check && <CheckedAt check={check} stale={stale} named={thread.status === "closed"} />}
-              <StopTalk questions={questions} />
-              <TalkMenu questions={questions} />
-            </>
-          }
-        >
-          <Conversation review={review} questions={questions} goneTo={goneTo} memory={memory} />
-          <CheckSaid review={review} thread={thread} />
-          {mayAsk && <TalkField review={review} fieldKey={talkKey(review.id, thread.id)} about={about} place={place} latest={questions.at(-1)} />}
-        </Layer>
+      {quoted && (
+        <div ref={quote} className="min-w-0 scroll-mt-20">
+          <CodeLines place={quoted} caption={other ? was : undefined} />
+        </div>
       )}
+      <CheckSaid review={review} thread={thread} same={same} go={show ?? (quoted ? toQuote : undefined)} />
+      {other && <CodeLines place={other} caption={is} />}
+      <ThreadTabs review={review} thread={thread} service={service} tab={tab} blocked={blocked} to={to} discard={discard} goneTo={goneTo} memory={memory} />
     </div>
   );
+}
+
+/** What each of two pieces of code is: the one the thread is about, and the one the agent went by when it checked. */
+function captions(standing: Standing, about: CodePlace | null, other: CodePlace | null, check: ThreadCheck | undefined): [string, string] {
+  if (!other || !check) return ["", ""];
+  const at = `${placeName(other)} at ${shortCommit(check.head)}`;
+  const isElsewhere = standing.at === "lines" || about === null || (other.path !== about.path && other.old_path !== about.path);
+  return isElsewhere ? ["What the thread is about", `What the agent went by: ${at}`] : [`Before: ${placeName(about)}`, `Now: ${at}`];
 }
 
 /** How serious it is and what the agent said of the finding besides. */
@@ -298,41 +314,5 @@ function Facts({ thread }: { thread: ReviewThread }) {
         </Fragment>
       ))}
     </p>
-  );
-}
-
-/** What is on the code host, and what is about to be. */
-function Everyone({ review, thread, service, to }: CardProps) {
-  const now = useNow(30_000);
-  const { discussion, sent, drafts } = thread;
-  const notes = discussion?.discussion.notes ?? [];
-  const posted = sent[0]?.state.kind === "sent" ? sent[0].state.posted.url : undefined;
-  const url = notes[0]?.url || posted || review.review?.url;
-  const time = (at: number) => <time title={new Date(at).toLocaleString()}>{relativeTime(at, now)}</time>;
-  return (
-    <Layer everybody icon={<MessageSquareTextIcon aria-hidden />} title={`${service}: everyone sees it`} actions={url && <OutsideLink url={url} label="Open" />}>
-      {notes.map((note) => (
-        <Said key={note.id} name={note.mine ? "You" : note.author} aside={time(note.at)}>
-          <Markdown text={note.text} />
-        </Said>
-      ))}
-      {sent.map(({ id, text, state }) => (
-        <Said key={id} name="You" aside={state.kind === "sent" && time(state.at)}>
-          <Markdown text={text ?? ""} />
-        </Said>
-      ))}
-      {drafts.map((draft) => (
-        <CommentDraft key={draft.id} review={review} comment={draft} to={to(draft)} answers={answersTo(thread)} />
-      ))}
-    </Layer>
-  );
-}
-
-/** The code as it was, where it can no longer be seen above what is said of it. */
-function Quote({ place }: { place: CodePlace }) {
-  return (
-    <pre className="max-h-40 overflow-auto rounded-sm bg-muted px-2 py-1 text-code whitespace-pre">
-      {place.lines.map((line) => `${line.new == null ? "−" : line.old == null ? "+" : " "} ${line.text}`).join("\n")}
-    </pre>
   );
 }

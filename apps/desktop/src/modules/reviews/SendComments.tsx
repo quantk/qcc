@@ -7,7 +7,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import type { BegunComment, ReviewComment, Severity, Thread, ThreadReview } from "../../api/protocol.gen";
 import { talkDraft, talkKey, updateTalkDraft, useTalkDraft } from "../../state/askDrafts";
 import { severityLabel } from "../../state/prereview";
-import type { Destination } from "../../state/reviewComments";
+import { type Destination, aboutOf } from "../../state/reviewComments";
 import { isPast, outgoing, sendLabel, sendingNews, targetLabel, unsaidLine } from "../../state/reviewSending";
 import { type ReviewThread, answersTo, isLeft, skippedFindings } from "../../state/reviewThreads";
 import { store, useApp } from "../../state/store";
@@ -16,6 +16,7 @@ import { plural, sentence } from "../../util/format";
 import { AUTO_MERGE, Warning } from "./ApproveButton";
 import { Editor, Trouble, saveText } from "./CommentDraft";
 import { SeverityIcon } from "./findings";
+import { Whereto, linkOf, useLink } from "./link";
 import { UpdateButton, shortCommit } from "./parts";
 import type { Approval } from "./useApproval";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,8 @@ function useBegun(thread: Thread, sending: boolean): Begun & { read: () => void 
   };
 }
 
+const typedIn = (review: Thread, comment: ReviewComment) => ({ review: review.id, comment, about: aboutOf(comment) });
+
 /** The text is edited here and in the card alike, but one field at a time has the focus. */
 const editKey = (review: Thread, comment: ReviewComment): string => `${talkKey(review.id, comment.id)}/window`;
 
@@ -103,15 +106,17 @@ function Window({ asked, thread, review, approval, to, threads, goTo, close }: P
       // What is still in a field is what the user sees.
       for (const comment of ready) {
         const key = editKey(thread, comment);
-        if (talkDraft(key).entered) await saveText(key, thread, comment);
+        if (talkDraft(key).entered) await saveText(key, typedIn(thread, comment));
         if (talkDraft(key).entered) return;
       }
       const saved = store().getState().threads[thread.id]?.review_comments;
-      const comments = ready.flatMap((comment) => {
-        const { target } = to(comment);
+      const going = ready.map(async (comment) => {
+        const where = to(comment);
         const text = saved?.find(({ id }) => id === comment.id)?.text ?? comment.text ?? "";
-        return target ? [{ comment: comment.id, text, target }] : [];
+        const link = await linkOf(thread.id, where, text);
+        return where.target ? [{ comment: comment.id, text, target: where.target, link }] : [];
       });
+      const comments = (await Promise.all(going)).flat();
       setRefused(await store().submitReview({ thread_id: thread.id, head: review.head, comments, begun: [...begun.comments], approve: approves }));
     } finally {
       setAsking(false);
@@ -250,16 +255,17 @@ function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destinati
   const key = editKey(thread, comment);
   const editing = useTalkDraft(key).entered === true;
   const { text = "", problem } = comment;
+  const typed = useTalkDraft(key).text;
+  const { link, offered } = useLink(thread.id, to, editing ? typed : text);
+  const setLinked = (linked: boolean) => store().linkComment(thread.id, comment.id, linked);
   const edit = () => {
-    if (editing) void saveText(key, thread, comment);
+    if (editing) void saveText(key, typedIn(thread, comment));
     else updateTalkDraft(key, { text, from: text, entered: true, focus: true });
   };
   return (
     <Card
       severity={about?.severity}
       place={to.target ? placeOf(targetLabel(to.target, label, about && answersTo(about)), to.target.kind === "discussion" ? about : undefined) : "Looking for its lines…"}
-      // One for the whole change from the start needs no reason, and the place says it.
-      note={to.target && to.note !== `Goes to ${label} as a whole` ? to.note : undefined}
       actions={
         fixed ? undefined : (
           <>
@@ -291,6 +297,7 @@ function Outgoing(props: { thread: Thread; comment: ReviewComment; to: Destinati
       }
     >
       {editing ? <Editor draftKey={key} review={thread} comment={comment} /> : <Markdown text={text} />}
+      {to.target && (link || to.whole) && <Whereto to={to} link={link} remove={fixed ? undefined : () => void setLinked(false)} bringBack={offered && !fixed ? () => void setLinked(true) : undefined} />}
       {!fixed && problem && problem.kind !== "unwritten" && problem.kind !== "behind" && problem.kind !== "over" && (
         <Trouble>Not sent: {problem.message}</Trouble>
       )}

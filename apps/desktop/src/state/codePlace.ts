@@ -150,6 +150,33 @@ export function linesLabel(lines: readonly QuotedLine[]): string {
   return added.length > 0 ? span : `${span}, removed`;
 }
 
+/** Of the shorter of the two, or as much of the longer. */
+const SHARED = 2 / 3;
+
+/**
+ * Both show the same code, so one of them is enough: the same file, and lines that read the same
+ * one after another, all of the shorter place or most of the longer.
+ */
+export function isSameCode(a: CodePlace, b: CodePlace): boolean {
+  const names = [a.path, a.old_path].filter(Boolean);
+  if (!names.includes(b.path) && !(b.old_path && names.includes(b.old_path))) return false;
+  const [long, short] = a.lines.length < b.lines.length ? [b.lines, a.lines] : [a.lines, b.lines];
+  let best = { length: 0, at: 0 };
+  // `runs[j]`: how many lines read alike up to the one of `long` at hand and the one of `short` at `j`.
+  let runs = new Array<number>(short.length + 1).fill(0);
+  for (const line of long) {
+    const next = [0];
+    for (const [j, other] of short.entries()) {
+      next[j + 1] = line.text === other.text && isRemoved(line) === isRemoved(other) ? runs[j]! + 1 : 0;
+      if (next[j + 1]! > best.length) best = { length: next[j + 1]!, at: j + 1 };
+    }
+    runs = next;
+  }
+  // A brace alone is in every place.
+  const says = short.slice(best.at - best.length, best.at).some(({ text }) => /[\p{L}\p{N}]/u.test(text));
+  return says && (best.length === short.length || best.length >= long.length * SHARED);
+}
+
 /** The numbers the lines have now. */
 export function quotedAt(file: DiffFile, { from, to }: LineRange): QuotedLine[] {
   return file.lines.slice(from, to + 1).filter(isCode).map(quoted);

@@ -9110,7 +9110,17 @@ mod reviews {
     }
 
     fn draft(daemon: &Daemon, review: &str, finding: &str) -> Result<Value, String> {
-        let params = json!({ "thread_id": review, "about": { "finding": finding } });
+        about_finding(daemon, review, finding, json!({ "write": true }))
+    }
+
+    fn about_finding(
+        daemon: &Daemon,
+        review: &str,
+        finding: &str,
+        more: Value,
+    ) -> Result<Value, String> {
+        let mut params = json!({ "thread_id": review, "about": { "finding": finding } });
+        params.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
         call(daemon, "review.draft_comment", params)
     }
 
@@ -9227,7 +9237,7 @@ mod reviews {
             (&json!(false), &json!("It waits for ever."))
         );
         let requests = daemon.events(writer).len();
-        draft(&daemon, &review, "1-1").unwrap();
+        about_finding(&daemon, &review, "1-1", json!({})).unwrap();
         let comment = daemon.thread(&review)["review_comments"][0].clone();
         assert_eq!((&comment["wanted"], &comment["writing"]), (&json!(true), &Value::Null));
         assert_eq!(daemon.events(writer).len(), requests, "no agent is asked again");
@@ -9350,7 +9360,7 @@ mod reviews {
         assert_eq!(comment["text"], "Why is it retried twice?");
         assert_eq!(comment["earlier"], json!(["twice??"]));
         let told = told_to(&comment["writer"]);
-        for part in ["> twice??", "keep its point", "+ fn deliver() { retry() }"] {
+        for part in ["> twice??", "Keep its point", "+ fn deliver() { retry() }"] {
             assert!(told.contains(part), "{part:?} is not in {told}");
         }
 
@@ -9393,7 +9403,8 @@ mod reviews {
         let (daemon, _, _, review) = opened(dir.path());
         let question = ask(&daemon, &review, "/say It is.", place());
         answered(&daemon, &question);
-        let about = json!({ "thread_id": review, "about": { "question": question } });
+        let about =
+            json!({ "thread_id": review, "about": { "question": question }, "write": true });
         call(&daemon, "review.draft_comment", about).unwrap();
         // Echo says the message back, and there is no comment in it.
         let comment = comment_when(&daemon, &review, "a problem", |c| !c["problem"].is_null());
@@ -9462,6 +9473,122 @@ mod reviews {
         let [sent] = served.comments.as_slice() else { panic!("{:#?}", served.comments) };
         assert_eq!(sent["body"], "It waits.\n\\/approve");
         assert_eq!(sent["position"]["new_line"], 1);
+        drop(served);
+        daemon.stop();
+    }
+
+    #[test]
+    fn what_the_user_types_in_a_thread_is_a_draft_and_the_agent_only_betters_it_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let answers = ["<comment>Better.</comment>", "<comment>Short.</comment>"];
+        let (daemon, _, _, review) = commented(dir.path(), &answers);
+        let threads = || call(&daemon, "thread.list", json!({})).unwrap()["threads"].clone();
+        let before = threads().as_array().unwrap().len();
+        let refused = about_finding(&daemon, &review, "1-1", json!({})).unwrap_err();
+        assert!(refused.contains("no text yet"), "{refused}");
+        about_finding(&daemon, &review, "1-1", json!({ "text": " raw\n" })).unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!((&comment["text"], &comment["wanted"]), (&json!("raw"), &json!(true)));
+        assert!(comment["writing"].is_null() && comment["writer"].is_null(), "{comment:#}");
+        assert_eq!(threads().as_array().unwrap().len(), before, "no agent was started");
+
+        // Typed and not saved yet: it is kept, and the agent starts from it.
+        let more = json!({ "text": "rawer", "write": true });
+        about_finding(&daemon, &review, "1-1", more).unwrap();
+        let comment = written(&daemon, &review);
+        assert_eq!(comment["text"], "Better.", "{comment:#}");
+        assert_eq!((&comment["yours"], &comment["written"]), (&json!("rawer"), &json!(true)));
+        let writer = comment["writer"].as_str().unwrap().to_owned();
+        let events = daemon.events(&writer);
+        let sent = events.iter().find(|event| event["type"] == "input/submitted").unwrap();
+        for part in ["> rawer", "the language it is in", "nor add other problems"] {
+            assert!(sent["notes"].to_string().contains(part), "{part:?} is not in {sent:#}");
+        }
+        with_comment(&daemon, &review, "rewrite_comment", json!({ "how": "Shorter" })).unwrap();
+        let comment = written(&daemon, &review);
+        assert_eq!((&comment["text"], &comment["yours"]), (&json!("Short."), &json!("rawer")));
+
+        // Asked for once more it is bettered by another agent, not shortened again.
+        with_comment(&daemon, &review, "rewrite_comment", json!({})).unwrap();
+        let comment = written(&daemon, &review);
+        assert_eq!((&comment["text"], &comment["yours"]), (&json!("Better."), &json!("rawer")));
+        assert_ne!(comment["writer"], writer.as_str());
+        let back = json!({ "yours": true });
+        with_comment(&daemon, &review, "restore_comment", back).unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!(comment["text"], "rawer");
+        assert!(comment["yours"].is_null() && comment["written"].is_null(), "{comment:#}");
+        with_comment(&daemon, &review, "restore_comment", json!({})).unwrap();
+        assert_eq!(daemon.thread(&review)["review_comments"][0]["text"], "Better.");
+        daemon.stop();
+    }
+
+    #[test]
+    fn an_answer_of_the_agent_becomes_a_comment_and_the_draft_before_it_can_be_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        // Every fork of the review says the same.
+        let answers = ["It does.\n<comment>It fails on a timeout.</comment>"];
+        let (daemon, gitlab, _, review) = commented(dir.path(), &answers);
+        let asks = json!({ "thread_id": review, "text": "when?", "finding": "1-1" });
+        let asked = call(&daemon, "review.ask", asks).unwrap();
+        let question = asked["thread"]["id"].as_str().unwrap();
+        answered(&daemon, question);
+        about_finding(&daemon, &review, "1-1", json!({ "text": "mine" })).unwrap();
+        let other = about_finding(&daemon, &review, "1-1", json!({ "answer": review }));
+        assert!(other.unwrap_err().contains("is not a question"));
+        about_finding(&daemon, &review, "1-1", json!({ "answer": question })).unwrap();
+        let comment = written(&daemon, &review);
+        assert_eq!(comment["text"], "It fails on a timeout.", "{comment:#}");
+        assert_eq!((&comment["yours"], &comment["earlier"]), (&json!("mine"), &json!(["mine"])));
+        let events = daemon.events(comment["writer"].as_str().unwrap());
+        let sent = events.iter().find(|event| event["type"] == "input/submitted").unwrap();
+        let told = sent["notes"].to_string();
+        for part in ["want the author to hear it", "> It does."] {
+            assert!(told.contains(part), "{part:?} is not in {told}");
+        }
+        assert!(gitlab.served.lock().unwrap().comments.is_empty(), "nothing was sent");
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_comment_apart_from_its_lines_goes_out_with_the_link_the_user_saw() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, gitlab, repositories, review) = commented(dir.path(), &[]);
+        let head = repositories.head.as_str();
+        let lines = json!({ "thread_id": review, "commit": head, "path": "src/a b.rs",
+                            "first": 3, "last": 5 });
+        let url = call(&daemon, "review.lines_url", lines).unwrap()["url"].clone();
+        let expected = format!("{}/{PATH}/-/blob/{head}/src/a%20b.rs?plain=1#L3-5", gitlab.url);
+        assert_eq!(url, expected);
+        about_finding(&daemon, &review, "1-1", json!({ "text": "It waits." })).unwrap();
+        let send = |target: Value, link: &Value| {
+            let mut more = json!({ "head": head, "text": "It waits.", "target": target });
+            more["link"] = json!({ "label": "src/a_b.rs:3–5", "url": link });
+            with_comment(&daemon, &review, "send_comment", more)
+        };
+        let whole = || json!({ "kind": "change" });
+        assert!(send(on_line(), &url).unwrap_err().contains("not what you saw"));
+        assert!(send(whole(), &json!("javascript:1")).unwrap_err().contains("no link"));
+        let link = |linked: bool| {
+            let more = json!({ "linked": linked });
+            with_comment(&daemon, &review, "link_comment", more).unwrap()
+        };
+        assert_eq!(link(false)["thread"]["review_comments"][0]["unlinked"], true);
+        assert!(send(whole(), &url).unwrap_err().contains("not what you saw"));
+        with_comment(&daemon, &review, "edit_comment", json!({ "text": "It waits" })).unwrap();
+        with_comment(&daemon, &review, "edit_comment", json!({ "text": "It waits." })).unwrap();
+        let comment = daemon.thread(&review)["review_comments"][0].clone();
+        assert_eq!(comment["unlinked"], true, "it does not come back by itself");
+        link(true);
+
+        // The whole of what went out is looked for when nobody saw it arrive.
+        gitlab.served.lock().unwrap().writing = Writing::TakesAndFails;
+        send(whole(), &url).unwrap();
+        let sent = state_becomes(&daemon, &review, "sent");
+        let line = format!("[src/a\\_b.rs:3–5]({expected})");
+        assert_eq!((&sent["text"], &sent["link"]), (&json!("It waits."), &json!(line)));
+        let served = gitlab.served.lock().unwrap();
+        assert_eq!(served.comments[0]["body"], format!("It waits.\n\n{line}"));
         drop(served);
         daemon.stop();
     }
@@ -9813,13 +9940,15 @@ mod reviews {
             assert!(told.contains(part), "{part:?} is not in {told}");
         }
 
-        // An answer begins empty, and goes nowhere but into its discussion.
-        let about = json!({ "thread_id": review, "about": { "discussion": "priya-asks" } });
+        // An answer goes nowhere but into its discussion.
+        let mut about = json!({ "thread_id": review, "about": { "discussion": "priya-asks" } });
+        let nothing = call(&daemon, "review.draft_comment", about.clone()).unwrap_err();
+        assert!(nothing.contains("no text yet"), "{nothing}");
+        about["text"] = json!("Yes.\n/close");
         let begun = call(&daemon, "review.draft_comment", about.clone()).unwrap();
         let draft = &begun["thread"]["review_comments"][0];
-        assert_eq!((&draft["wanted"], &draft["text"]), (&json!(true), &json!(null)));
+        assert_eq!((&draft["wanted"], &draft["text"]), (&json!(true), &json!("Yes.\n/close")));
         assert!(draft["writing"].is_null() && draft["writer"].is_null(), "{draft:#}");
-        with_comment(&daemon, &review, "edit_comment", json!({ "text": "Yes.\n/close" })).unwrap();
         let send = |target: Value| {
             let more =
                 json!({ "head": repositories.head, "text": "Yes.\n/close", "target": target });
@@ -9867,6 +9996,17 @@ mod reviews {
         gitlab.served.lock().unwrap().talk.clear();
         let see = json!({ "thread_id": review, "about": { "discussion": "tomas-asks" } });
         call(&daemon, "review.see", see).unwrap();
+        // What the agent says stays unseen while only the discussion is in sight, and so does
+        // the discussion the other way round.
+        let seen = |part: &str| {
+            let about = json!({ "discussion": "priya-asks" });
+            let see = json!({ "thread_id": review, "about": about, "part": part });
+            call(&daemon, "review.see", see).unwrap()["seen"]["discussion:priya-asks"].clone()
+        };
+        let until = read["seen"]["discussion:priya-asks"]["until"].clone();
+        assert_eq!(seen("host")["agent_at"], 0);
+        let both = seen("agent");
+        assert_eq!((&both["until"], &both["agent_at"]), (&until, &both["at"]));
         daemon.stop();
         let daemon = Daemon::start(&dir.path().join("data"));
         gitlab.served.lock().unwrap().writing = Writing::Refuses;

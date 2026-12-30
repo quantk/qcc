@@ -201,8 +201,8 @@ pub(crate) fn comment(
             quoted(path)
         ),
         Home::Change { path: Some(path) } => format!(
-            "The comment cannot stand under those lines and goes to the change as a whole: name \
-             the file in it, as `{path}`.\n"
+            "The comment cannot stand under those lines and goes to the change as a whole: \
+             name the file in it, as `{path}`. Put in no link to it: the app does that.\n"
         ),
         Home::Change { path: None } => "The comment goes to the change as a whole, under no line: \
              say in it what it is about.\n"
@@ -219,7 +219,8 @@ fn comment_form(note: &mut String) {
          - One to three sentences, unless the instructions below say otherwise: first what goes \
          wrong and when, then what you suggest. A question where you are not sure.\n\
          - In the language the instructions below ask for; if they name none, in that of the title \
-         and the description of the change, whatever language the finding is in.\n\
+         and the description of the change, whatever language the finding is in. Words of the user \
+         for the comment stay in the language they are in.\n\
          - No greeting, no thanks, no heading, no word of a finding, a pre-review or an agent: it is \
          the user who speaks. No @mentions.\n\
          - Do not say how serious it is, whoever rated it, unless the user's own words for the \
@@ -243,14 +244,32 @@ pub(crate) fn rewrite(text: &str) -> String {
     )
 }
 
-/// Asks for a comment that says what the user typed.
+/// Asks for a comment that says what the user typed, or what is left of an earlier one after
+/// they changed it.
 pub(crate) fn write_out(text: &str) -> String {
     format!(
-        "\nThe user typed what they want to say:\n{}That is their thought: put it into words for \
-         the author, and keep its point. Look into the code to say it exactly. Do not put another \
-         thought in its place, nor add other problems you find. If the code shows that it is \
-         wrong, say so in a sentence without {OPEN} and leave the decision to them.\n",
+        "\nThis is what the user has for the comment:\n{}It is their thought, typed in haste, or \
+         written well once and changed by them since. Put it into good words for the author and \
+         let it stay theirs:\n\
+         - Keep its point, its meaning and the language it is in.\n\
+         - Correct mistakes and make it clear. Leave alone what reads well already.\n\
+         - Look into the code to name files, functions and values exactly. State nothing that is \
+         neither in their words nor in the code.\n\
+         - Do not put another thought in its place, nor add other problems you find or a fix they \
+         do not ask for.\n\
+         If the code shows that it is wrong, say so in a sentence without {OPEN}, in the language \
+         of the text, and leave the decision to them.\n",
         marked(text)
+    )
+}
+
+/// Asks for a comment that says what an agent told the user.
+pub(crate) fn pass_on(answer: &str) -> String {
+    format!(
+        "\nAn agent told the user this, and they want the author to hear it:\n{}Say what of it \
+         matters to the author, in the words of the user, who did the looking. Leave out what only \
+         answers the user, and add no other problem.\n",
+        marked(answer)
     )
 }
 

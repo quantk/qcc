@@ -19,6 +19,7 @@ use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, REVIEW_DISCUSSIONS_CHANGED, ReviewDiscussionsChangedNotification,
     ReviewDiscussionsParams, ReviewResolveParams, ReviewSeeParams, ReviewSetSeverityParams,
+    ReviewThreadPart,
 };
 
 use super::review_comments::invalid;
@@ -372,7 +373,7 @@ impl Core {
         let others = thread.review_comments.iter().filter(|other| other.id != comment.id);
         let request = ReviewRequest::FindComment {
             id: review.id.clone(),
-            text: comment.text.clone(),
+            text: comment.sent_text(),
             since: *at,
             known: others.filter_map(|other| Some(other.posted()?.id.clone())).collect(),
         };
@@ -499,8 +500,14 @@ impl Core {
                 matches!(&p.about, qcc_protocol::methods::ReviewCommentAbout::Discussion(id)
                     if *id == kept.discussion.id)
             });
-            let until = discussion.map_or(0, |kept| kept.discussion.latest_at());
-            kept.seen.insert(key, SeenThread { until, head, at: now_ms() });
+            let latest = discussion.map_or(0, |kept| kept.discussion.latest_at());
+            let before = kept.seen.get(&key).cloned().unwrap_or_default();
+            let at = now_ms();
+            let sees = |part| p.part.is_none_or(|seen| seen == part);
+            let until = if sees(ReviewThreadPart::Host) { latest } else { before.until };
+            let heard = before.agent_at.unwrap_or(before.at);
+            let agent_at = Some(if sees(ReviewThreadPart::Agent) { at } else { heard });
+            kept.seen.insert(key, SeenThread { until, head, at, agent_at });
         });
         Ok(self.discussions_of(id))
     }

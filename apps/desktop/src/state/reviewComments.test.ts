@@ -4,7 +4,7 @@ import type { ChangedFile, CodePlace, KeptDiscussion, ReviewComment, Thread } fr
 import { type ChangesState, EMPTY } from "./changes";
 import type { Standing } from "./questionPlaces";
 import { reviewNow } from "./renames";
-import { commentMark, commentsBlocked, destinationOf, isDecided, isOnMind, needsUser, writingState } from "./reviewComments";
+import { commentMark, commentsBlocked, destinationOf, hasLinkTo, isBlank, isDecided, isOnMind, linkLabel, linkNote, needsUser, sentText, wentTo, writeBlocked, writingState } from "./reviewComments";
 
 const place: CodePlace = { path: "src/a.rs", lines: [{ old: 3, new: 4, text: "x" }, { new: 5, text: "y" }] };
 
@@ -53,11 +53,27 @@ describe("where a comment goes", () => {
     expect(gone).toEqual({
       target: { kind: "change" },
       note: "Goes to !3 as a whole: the file is no longer in the change, and the text does not name src/gone.rs",
+      whole: { what: "!3 as a whole", why: "the file is no longer in the change" },
     });
     const named = comment({ text: "In a.rs it breaks." });
-    expect(to(lead, { outside: true, comment: named }).note).toBe("Goes to !3 as a whole: the change leaves this file alone");
+    expect(to(lead, { outside: true, comment: named }).note).toBe("Goes to !3 as a whole: !3 does not change this file");
     const refused = comment({ problem: { kind: "misplaced", message: "" } });
     expect(to({ at: "lines", range: { from: 0, to: 0 }, lines: place.lines }, { comment: refused }).target).toEqual({ kind: "change" });
+  });
+
+  it("knows the lines it is apart from, to be linked to, by the numbers of their commit", () => {
+    const lead: Standing = { at: "lead", outdated: false };
+    const out = to(lead, { outside: true, commit: "abc" });
+    expect(out.lines).toEqual({ path: "src/a.rs", commit: "abc", first: 4, last: 5 });
+    expect(linkNote(out)).toBe("goes at the end: !3 does not change this file, so the comment is on !3 as a whole");
+    expect(to(lead, { outside: true, commit: "abc", comment: comment({ unlinked: true }) }).unlinked).toBe(true);
+    expect(to({ at: "head", why: "outdated" }, { commit: "abc" }).lines).toEqual(out.lines);
+    // Nothing to lead to: under its lines, about none, about lines that are gone, of an unknown commit.
+    expect(to({ at: "lines", range: { from: 0, to: 0 }, lines: place.lines }, { commit: "abc" }).lines).toBeUndefined();
+    const removed = { ...place, lines: [{ old: 3, text: "x" }] };
+    const own = comment({ subject: { kind: "own", head: "abc", place: removed } });
+    expect(to(lead, { outside: true, commit: "abc", place: removed, comment: own }).lines).toBeUndefined();
+    expect(to(lead, { outside: true }).lines).toBeUndefined();
   });
 
   it("is the discussion an answer is for, wherever that stands", () => {
@@ -119,37 +135,74 @@ describe("a comment", () => {
   });
 });
 
-describe("the mark of a comment", () => {
-  const NOTHING = { drafts: [], sent: [] };
-  const mark = (thread: Partial<Parameters<typeof commentMark>[0]>, known?: ReviewComment, talk: Parameters<typeof commentMark>[3] = null) =>
-    commentMark({ ...NOTHING, ...thread }, "GitLab", known, talk);
+describe("the link to the lines", () => {
+  const lines = { path: "src/http/server.ts", commit: "abc", first: 28, last: 38 };
+  const url = "https://git.example/a/b/-/blob/abc/src/http/server.ts?plain=1#L28-38";
 
-  it("waits for the answer it is written by, unless there is a text", () => {
-    expect(mark({})).toEqual({ label: "Comment to the author", chosen: false });
-    expect(mark({}, undefined, "answered").blocked).toBeUndefined();
-    for (const talk of ["working", "waiting", "limited"] as const) {
-      expect(mark({}, undefined, talk).blocked).toMatch(/^The agent/);
-      expect(mark({}, comment({ wanted: false }), talk).blocked).toBeUndefined();
-      expect(mark({ drafts: [comment({ text: "" })] }, undefined, talk)).toMatchObject({ chosen: true });
-    }
+  it("is named by the lines", () => {
+    expect([linkLabel(lines), linkLabel({ ...lines, last: 28 })]).toEqual(["src/http/server.ts:28–38", "src/http/server.ts:28"]);
   });
 
-  it("cannot be taken back once it left", () => {
+  it("is not added to a text that has one to that place", () => {
+    const has = (text: string) => hasLinkTo(text, lines, url);
+    expect(has(`See [there](${url}).`)).toBe(true);
+    expect(has("See https://git.example/a/b/-/blob/main/src/http/server.ts#L30")).toBe(true);
+    expect(has("See https://git.example/a/b/-/blob/main/src/http/server.ts#L30-L31, please")).toBe(true);
+    expect(has("See https://git.example/a/b/-/blob/main/src/http/server.ts#L3")).toBe(false);
+    expect(has("See https://git.example/a/b/-/blob/main/src/http/server.ts")).toBe(false);
+    expect(has("See https://git.example/a/b/-/blob/main/src/http/client.ts#L30")).toBe(false);
+    expect(has("See https://elsewhere.example/src/http/server.ts#L30")).toBe(false);
+    expect(has("In src/http/server.ts:28")).toBe(false);
+  });
+
+  it("stands at the end of what was sent, which says where it went", () => {
+    expect(sentText(comment({ link: "[a](b)" }))).toBe("Said.\n\n[a](b)");
+    expect(sentText(comment())).toBe("Said.");
+    expect(wentTo(comment(), "!3")).toBeNull();
+    expect(wentTo(comment(SENT), "!3")).toBe("On !3 as a whole: it could not stand under its lines");
+    const outside = comment({ ...SENT, subject: { kind: "finding", finding: { place, outside: true } as never } });
+    expect(wentTo(outside, "!3")).toBe("On !3 as a whole: !3 does not change a.rs");
+    const own = comment({ ...SENT, subject: { kind: "own", head: "abc" } });
+    expect(wentTo(own, "!3")).toBe("On !3 as a whole");
+    const onFile = comment({ state: { ...SENT.state, target: { kind: "file", path: "src/a.rs" } } });
+    expect(wentTo(onFile, "!3")).toMatch(/^On a.rs as a whole/);
+  });
+});
+
+describe("the mark of a comment", () => {
+  const NOTHING = { drafts: [], sent: [] };
+  const mark = (thread: Partial<Parameters<typeof commentMark>[0]>, never?: string) => commentMark({ ...NOTHING, ...thread }, "GitLab", never);
+
+  it("leads to the field whatever the agent does", () => {
+    expect(mark({})).toEqual({ label: "Comment to the author", chosen: false });
+    expect(mark({ drafts: [comment({ text: "" })] })).toMatchObject({ chosen: true });
+  });
+
+  it("begins no other one while one is on its way or there", () => {
     expect(mark({ drafts: [comment(UNSURE)] })).toMatchObject({ chosen: true, blocked: expect.any(String) });
     expect(mark({ sent: [comment(SENT)] })).toMatchObject({ chosen: false, blocked: expect.any(String) });
   });
 
-  it("cannot be begun where nobody takes it, but what was begun can be put aside", () => {
+  it("cannot be begun where nobody takes it, but what was begun can be got at", () => {
     const never = "!3 is merged";
-    const blocked = (thread: Partial<Parameters<typeof commentMark>[0]>) => commentMark({ ...NOTHING, ...thread }, "GitLab", undefined, null, never).blocked;
-    expect(blocked({})).toBe(never);
-    expect(blocked({ drafts: [comment()] })).toBeUndefined();
+    expect(mark({}, never).blocked).toBe(never);
+    expect(mark({ drafts: [comment()] }, never).blocked).toBeUndefined();
   });
 
   it("begins one answer after another where there is a discussion, if the code host takes them", () => {
     const discussion = (may_reply: boolean) => ({ discussion: { id: "d", notes: [], may_reply, may_resolve: true } }) as KeptDiscussion;
-    expect(mark({ discussion: discussion(true), sent: [comment(SENT)] }, undefined, "working")).toEqual({ label: "Reply in GitLab", chosen: false });
+    expect(mark({ discussion: discussion(true), sent: [comment(SENT)] })).toEqual({ label: "Reply in GitLab", chosen: false });
     expect(mark({ discussion: discussion(false) }).blocked).toMatch(/^GitLab/);
+  });
+
+  it("the agent writes one from nothing only once it has said what it goes by", () => {
+    expect([null, "answered", "failed"].map((talk) => writeBlocked(talk as never))).toEqual([undefined, undefined, undefined]);
+    for (const talk of ["working", "waiting", "limited"] as const) expect(writeBlocked(talk)).toMatch(/^The agent/);
+  });
+
+  it("is of no use without a text or an agent at it", () => {
+    expect([comment({ text: "" }), comment({ text: undefined })].every(isBlank)).toBe(true);
+    expect([comment(), comment({ text: "", writing: { since: 1 } }), comment({ text: "", ...UNSURE })].some(isBlank)).toBe(false);
   });
 });
 

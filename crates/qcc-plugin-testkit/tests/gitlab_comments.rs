@@ -106,6 +106,28 @@ fn a_comment_goes_to_its_line_with_nothing_that_gitlab_would_run() {
 }
 
 #[test]
+fn lines_have_an_address_in_the_project_the_change_is_made_to() {
+    let bench = bench(|_, _| panic!("the server is not needed for that"));
+    let url = |id: &str, commit: &str, path: &str, first, last| {
+        let (id, commit, path) = (id.into(), commit.into(), path.into());
+        let request = ReviewRequest::LinesUrl { id, commit, path, first, last };
+        match bench.call(PluginRequest::Review(request)) {
+            Ok(Outcome::ReviewLinesUrl(url)) => url,
+            other => panic!("no address: {other:?}"),
+        }
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let blob = format!("{HOST}/shop/api/-/blob/{commit}");
+    assert_eq!(
+        url(ID, commit, "docs/a (b)#.md", 28, 38).unwrap(),
+        format!("{blob}/docs/a%20%28b%29%23.md?plain=1#L28-38")
+    );
+    assert_eq!(url(ID, commit, "a.rs", 4, 4).unwrap(), format!("{blob}/a.rs?plain=1#L4"));
+    assert_eq!(url(ID, "main", "a.rs", 4, 4), None, "a branch goes on");
+    assert_eq!(url("https://elsewhere.example/a!1", commit, "a.rs", 4, 4), None);
+}
+
+#[test]
 fn an_answer_goes_to_its_discussion_whatever_commit_the_change_is_at() {
     let written = Arc::new(Mutex::new(Vec::new()));
     let kept = written.clone();

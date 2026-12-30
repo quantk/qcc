@@ -112,11 +112,12 @@ use types::{
     ModelInfo, NativeMemoryRead, NativeMemoryReport, NewReviewComment, OpenRecording, OptionKind,
     Outcome, PostedComment, ProviderInfo, ProviderModels, ProviderRequest, Recognizer,
     RecordingAudio, ResolveDiscussion, ReviewApproval, ReviewApprove, ReviewDetail,
-    ReviewDiscussion, ReviewDiscussions, ReviewList, ReviewQuery, ReviewRequest, ReviewSourceInfo,
-    ReviewState, ReviewSubmission, SessionContext, SessionOpening, SessionStart, SessionStarted,
-    SettingField, SettledThread, SkillInfo, SkillRef, SubmissionOutcome, TaskStop, ThreadChange,
-    ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest, TranscriptionRequest,
-    TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
+    ReviewDiscussion, ReviewDiscussions, ReviewLines, ReviewList, ReviewQuery, ReviewRequest,
+    ReviewSourceInfo, ReviewState, ReviewSubmission, SessionContext, SessionOpening, SessionStart,
+    SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef, SubmissionOutcome, TaskStop,
+    ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
+    TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
+    UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -554,6 +555,12 @@ pub trait Reviews {
     /// [`Outcome::ReviewDiscussion`].
     fn resolve(&mut self, _resolve: ResolveDiscussion) -> Result<Reply<ReviewDiscussion>, String> {
         Err("discussions cannot be resolved from here".into())
+    }
+
+    /// Where everybody who can read the change reads these lines of it, if the service has
+    /// a page for them. Deferred: [`Outcome::ReviewLinesUrl`].
+    fn lines_url(&mut self, _lines: ReviewLines) -> Result<Reply<Option<String>>, String> {
+        Ok(Reply::Now(None))
     }
 }
 
@@ -1144,6 +1151,9 @@ pub mod __private {
                     }
                     ReviewRequest::Resolve(resolve) => {
                         reviews.resolve(resolve).map(|r| reply(r, Outcome::ReviewDiscussion))
+                    }
+                    ReviewRequest::LinesUrl(lines) => {
+                        reviews.lines_url(lines).map(|r| reply(r, Outcome::ReviewLinesUrl))
                     }
                 }
             }

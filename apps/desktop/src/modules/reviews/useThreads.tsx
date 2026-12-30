@@ -14,8 +14,9 @@ import { type Standing, discussionStanding, noteStanding } from "../../state/que
 import { fileNow, placeNow, questionsNow } from "../../state/renames";
 import { type Destination, commentMark, destinationOf } from "../../state/reviewComments";
 import { questionsOf } from "../../state/reviewQuestions";
-import { talkState, toClose } from "../../state/reviewTalks";
+import { toClose } from "../../state/reviewTalks";
 import { type PlaceFilter, type ReviewThread, isLeft, isShown, levelsOf, opensByItself, ownThread, reviewThreads } from "../../state/reviewThreads";
+import { showTab } from "../../state/threadTabs";
 import { placeInWhole, standingInView } from "../../state/sinceReview";
 import { store, useApp } from "../../state/store";
 import { type Gone, type ThreadStop, goneTo, nextLeft, threadStops } from "../../state/threadNav";
@@ -25,7 +26,7 @@ import type { DiffHandle } from "../changes/ChangesDiff";
 import type { DiffNotes } from "../changes/review";
 import type { LineSelect } from "../changes/useLineSelect";
 import { AskField, closeAskField, focusAskField, isSwitchKey, switchAskField } from "./AskField";
-import { draftSelector, draftTextKey } from "./CommentDraft";
+import { authorKey } from "./AuthorField";
 import { ThreadCard } from "./ThreadCard";
 import { useCommentsBlocked, useDiscussions, useService } from "./useDiscussions";
 
@@ -124,7 +125,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     timer.current = setTimeout(() => setFlashed(null), FLASH_MS);
   }, []);
 
-  const { prereview, review_comments: comments } = thread;
+  const { prereview } = thread;
   // One gone to is shown even while its level is hidden.
   const [peeked, setPeeked] = useState<string | null>(null);
   const filter = filterOf(prereview);
@@ -290,31 +291,22 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   };
 
   const comment = (one: ReviewThread) => {
-    const { id, drafts, about, questions, finding } = one;
+    const { id } = one;
     if (markOf(one).blocked) return;
     touched(id);
-    const [draft] = drafts;
-    if (draft) {
-      // One on a finding that is no more would take its card with it.
-      if (one.gone) setPeeked(id);
-      open(id, isOpen(id));
-      return void store().putCommentAside(thread.id, draft.id);
-    }
     open(id, true);
-    if (finding && !one.discussion && one.status === "closed") closeQuestions(questions, false);
-    void store()
-      .draftComment(thread.id, about)
-      .then((now) => {
-        const drafted = now?.review_comments?.findLast((comment) => comment.wanted && comment.state.kind === "draft" && isAbout(comment, about));
-        if (!drafted) return;
-        if (drafted.subject.kind === "discussion" && !drafted.text) updateTalkDraft(draftTextKey(thread.id, drafted.id), { text: "", from: "", entered: true, focus: true });
-        bringIntoView(pane, draftSelector(drafted.id));
-      });
+    showTab(thread.id, id, "host");
+    updateTalkDraft(authorKey(thread.id, id), { focus: true });
   };
-  const markOf = (one: ReviewThread) => {
-    const known = comments?.find((comment) => comment.state.kind === "draft" && isAbout(comment, one.about));
-    return commentMark(one, service, known, talkState(one.questions), blocked);
+  const discard = (one: ReviewThread, draft: string) => {
+    const { id } = one;
+    touched(id);
+    // One on a finding that is no more would take its card with it.
+    if (one.gone) setPeeked(id);
+    open(id, isOpen(id));
+    void store().putCommentAside(thread.id, draft);
   };
+  const markOf = (one: ReviewThread) => commentMark(one, service, one.status === "closed" ? "Open the thread again to write there" : blocked);
 
   const closeQuestions = (questions: readonly Thread[], done: boolean) => {
     for (const { id } of toClose(questions, done)) void store().setQuestionDone(id, done);
@@ -355,8 +347,9 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     else bringIntoView(pane, cardSelector(id));
   };
 
-  const destination = (comment: ReviewComment): Destination => {
-    const one = placed.find(({ thread }) => thread.drafts.some(({ id }) => id === comment.id));
+  /** `of`: the thread it would be a draft of, once it is one. */
+  const destination = (comment: ReviewComment, of?: ReviewThread): Destination => {
+    const one = placed.find(({ thread }) => (of ? thread.id === of.id : thread.drafts.some(({ id }) => id === comment.id)));
     const { subject } = comment;
     const label = thread.review?.label ?? "the change";
     const kept = subject.kind === "finding" ? subject.finding.place : subject.place;
@@ -370,9 +363,13 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
       outside: finding?.outside === true,
       standing: one?.standing ?? noteStanding(state, place),
       fresh: head !== undefined && head === shownHead,
+      // One a check has added is of the commit that was checked, which is as a rule the one shown.
+      commit: head ?? shownHead,
       comment,
     });
   };
+  /** Of what is typed in the thread, or is about to be. */
+  const destinationIn = (one: ReviewThread, comment?: ReviewComment): Destination => destination(comment ?? unbegun(one), one);
 
   const levels = useMemo(() => levelsOf(all), [all]);
   const cardIn = (where: ReviewPane, one: PlacedThread): ReactNode => {
@@ -388,11 +385,14 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
         opened={isOpen(id)}
         open={(on) => acts.current.fold(id, on)}
         mark={markOf(item)}
+        blocked={blocked}
         comment={() => acts.current.comment(item)}
+        discard={(draft) => acts.current.discard(item, draft)}
         rate={(severity) => acts.current.rate(item, severity)}
-        to={destination}
+        to={(comment) => acts.current.destinationIn(item, comment)}
         close={(closed) => void acts.current.close(one, closed)}
-        show={where === "review" && code && standing.at !== "lead" ? () => acts.current.go(id, "diff") : undefined}
+        inList={where === "review"}
+        show={code && standing.at !== "lead" ? () => acts.current.go(id, "diff") : undefined}
         goneTo={pane === where ? flashed : null}
         focusing={focusing}
         touched={() => acts.current.touched(id)}
@@ -419,7 +419,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     const subject = { kind: "own", place: draftPlace, head: shownHead ?? "" } as const;
     const comment: ReviewComment = { id: "", subject, wanted: true, text: draft?.text, state: { kind: "draft" } };
     const label = thread.review?.label ?? "the change";
-    return destinationOf({ label, state, place: draftPlace, outside: false, standing: draftStanding ?? { at: "lead", outdated: false }, fresh: true, comment });
+    return destinationOf({ label, state, place: draftPlace, outside: false, standing: draftStanding ?? { at: "lead", outdated: false }, fresh: true, commit: shownHead, comment });
   };
   const field = draft && (
     <AskField key="ask" thread={thread} draft={draft} blocked={blocked} asked={asked} to={draftTo()} begun={begun} />
@@ -538,6 +538,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     if (!one) return;
     const card = one.thread.id;
     if (unfolded) open(card, true);
+    if (id !== card || one.thread.about.question === id) showTab(thread.id, card, "agent");
     if (!isHere(one.thread)) setPeeked(card);
     focusing.current = card;
     const stop = order.find((stop) => stop.id === card);
@@ -561,9 +562,9 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   };
 
   // A card is not drawn anew for them, so it calls those there are by then.
-  const acts = useRef({ fold, comment, rate, close, touched, go });
+  const acts = useRef({ destinationIn, discard, fold, comment, rate, close, touched, go });
   useLayoutEffect(() => {
-    acts.current = { fold, comment, rate, close, touched, go };
+    acts.current = { destinationIn, discard, fold, comment, rate, close, touched, go };
   });
 
   const stepTo = (stop: ThreadStop, focus: boolean) => {
@@ -571,7 +572,7 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     const before = passing.current;
     const opened = isOpen(id);
     const talk = before === null ? undefined : byId.get(before)?.questions;
-    if (before !== null && before !== id && !talk?.length && !isTyped(talkKey(thread.id, before))) open(before, false);
+    if (before !== null && before !== id && !talk?.length && !isTyped(talkKey(thread.id, before)) && !isTyped(authorKey(thread.id, before))) open(before, false);
     // What waits for the author is passed as it is, to be taken up again or gone by.
     const unfolds = !opened && !isSettled(id);
     if (before !== id) passing.current = unfolds ? id : null;
@@ -619,18 +620,17 @@ function bringIntoView(pane: ReviewPane, selector: string): void {
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`${root} ${selector}`)?.scrollIntoView({ block: "nearest" })));
 }
 
-const isAbout = ({ id, subject }: ReviewComment, about: ReviewThread["about"]): boolean => {
-  switch (subject.kind) {
-    case "own":
-      return about.comment === id;
-    case "finding":
-      return about.finding === subject.finding.id;
-    case "question":
-      return about.question === subject.thread;
-    case "discussion":
-      return about.discussion === subject.discussion;
-  }
-};
+/** As the first comment in the thread would be, to tell where it goes. */
+function unbegun({ about, finding, own, place, questions }: ReviewThread): ReviewComment {
+  const subject: ReviewComment["subject"] = about.discussion
+    ? { kind: "discussion", discussion: about.discussion }
+    : own
+      ? own.subject
+      : finding
+        ? { kind: "finding", finding }
+        : { kind: "question", thread: about.question ?? questions[0]?.id ?? "", place };
+  return { id: "", subject, wanted: true, state: { kind: "draft" } };
+}
 
 /** The thread is of that id, or has the question of that id in it. */
 const holds = (thread: ReviewThread, id: string): boolean => thread.id === id || thread.questions.some((question) => question.id === id);

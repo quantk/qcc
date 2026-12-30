@@ -854,6 +854,7 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
             Outcome::ReviewDetail(Box::new(review::detail(detail)))
         }
         wit::Outcome::ReviewFound(id) => Outcome::ReviewFound(id),
+        wit::Outcome::ReviewLinesUrl(url) => Outcome::ReviewLinesUrl(url),
         wit::Outcome::ReviewStates(states) => Outcome::ReviewStates(
             states.into_iter().map(|(id, state)| (id, review::state(state))).collect(),
         ),

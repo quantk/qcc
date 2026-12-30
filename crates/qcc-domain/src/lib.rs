@@ -86,7 +86,7 @@ pub use review_check::{
     CheckRun, CheckStep, CheckTask, CheckVerdict, ReviewChecked, SearchedCode, ThreadCheck,
 };
 pub use review_comment::{
-    CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
+    CommentLink, CommentOutcome, CommentProblem, CommentProblemKind, CommentState, CommentSubject,
     CommentTarget, CommentWriting, DiffLine, PostedComment, ReviewComment,
 };
 pub use review_discussion::{

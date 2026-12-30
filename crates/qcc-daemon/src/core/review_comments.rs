@@ -10,16 +10,17 @@
 use std::time::Duration;
 
 use qcc_domain::{
-    AskedFinding, CodePlace, CommentOutcome, CommentProblem, CommentProblemKind, CommentState,
-    CommentSubject, CommentTarget, CommentWriting, EnvironmentChanges, EventPayload, Finding,
-    ItemShape, PostedComment, ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId,
+    AskedFinding, CodePlace, CommentLink, CommentOutcome, CommentProblem, CommentProblemKind,
+    CommentState, CommentSubject, CommentTarget, CommentWriting, EnvironmentChanges, EventPayload,
+    Finding, ItemShape, PostedComment, ReviewComment, ReviewState, Thread, ThreadEvent, ThreadId,
     ThreadPrereview, ThreadQuestion, ThreadReview, ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginHandle, PluginRequest, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, ReviewBeginCommentParams, ReviewBeginCommentResult, ReviewCommentAbout,
-    ReviewCommentRef, ReviewDraftCommentParams, ReviewEditCommentParams,
+    ReviewCommentRef, ReviewDraftCommentParams, ReviewEditCommentParams, ReviewLinesUrlParams,
+    ReviewLinesUrlResult, ReviewLinkCommentParams, ReviewRestoreCommentParams,
     ReviewRewriteCommentParams, ReviewSendCommentParams, SendMode, ThreadResult,
 };
 
@@ -49,6 +50,13 @@ fn not_as_seen() -> RpcError {
     invalid("the comment or the change is not what you saw any more; look at it and send again")
 }
 
+fn writer_busy() -> RpcError {
+    RpcError::new(
+        codes::THREAD_BUSY,
+        "the agent is at the comment already; stop it, or wait until it is done",
+    )
+}
+
 /// `text` as it is kept, if it can be a comment.
 fn kept_text(text: &str) -> Result<&str, RpcError> {
     let text = text.trim();
@@ -68,6 +76,10 @@ fn begun(id: String, subject: CommentSubject) -> ReviewComment {
         wanted: false,
         text: String::new(),
         earlier: Vec::new(),
+        written: false,
+        yours: None,
+        unlinked: false,
+        link: None,
         writer: None,
         writing: None,
         state: CommentState::Draft,
@@ -78,6 +90,10 @@ fn begun(id: String, subject: CommentSubject) -> ReviewComment {
 /// None is ever deleted, so their number names the next one.
 fn next_id(review: &Thread) -> String {
     format!("c{}", review.review_comments.len() + 1)
+}
+
+fn asked_for(how: Option<String>, answer: Option<ThreadId>) -> CommentWriting {
+    CommentWriting { since: now_ms(), how, answer }
 }
 
 fn unwritten(message: impl Into<String>) -> Option<CommentProblem> {
@@ -168,10 +184,16 @@ impl Core {
         &mut self,
         p: ReviewDraftCommentParams,
     ) -> Result<ThreadResult, RpcError> {
-        let id = &p.thread_id;
+        let ReviewDraftCommentParams { thread_id: id, about, text, write, answer } = p;
+        let id = &id;
         self.check_open(id)?;
+        let text = match text.trim() {
+            "" => None,
+            _ => Some(kept_text(&text)?.to_owned()),
+        };
+        let write = write || answer.is_some();
         let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
-        let mut comment = match p.about {
+        let mut comment = match about {
             ReviewCommentAbout::Comment(name) => self.own_comment(id, &name)?.clone(),
             about => {
                 let subject = self.comment_subject(id, about)?;
@@ -188,18 +210,31 @@ impl Core {
             }
         };
         if !comment.is_draft() {
-            return self.thread_result(id);
+            if text.is_none() && !write {
+                return self.thread_result(id);
+            }
+            return Err(invalid("what you said last is sent, or still on its way"));
         }
-        // An answer is the user's to begin.
-        let has_text = !comment.text.is_empty() || comment.answers_in().is_some();
-        if !has_text && comment.writing.is_none() {
+        if text.is_none() && !write && comment.text.is_empty() && comment.writing.is_none() {
+            return Err(invalid("there is no text yet, and the agent is not to write one"));
+        }
+        if write {
             self.review_in_use(id)?;
+            self.check_answer(id, answer.as_ref())?;
+            if self.at_comment(&comment) {
+                return Err(writer_busy());
+            }
         }
-        let was_wanted = std::mem::replace(&mut comment.wanted, true);
+        let before = comment.clone();
+        comment.wanted = true;
+        if let Some(text) = text {
+            self.type_comment(&mut comment, text);
+        }
         let (name, subject) = (comment.id.clone(), comment.subject.clone());
-        if !has_text && comment.writing.is_none() {
-            self.begin_writing(id, comment, None);
-        } else if !was_wanted {
+        if write {
+            self.discard_writer(&mut comment);
+            self.begin_writing(id, comment, asked_for(None, answer));
+        } else if comment != before {
             self.record_comment(id, comment);
         }
         self.take_up(id, &name, &subject);
@@ -232,7 +267,7 @@ impl Core {
         let comment =
             ReviewComment { wanted: true, text: text.to_owned(), ..begun(name.clone(), subject) };
         if write {
-            self.begin_writing(&id, comment, None);
+            self.begin_writing(&id, comment, asked_for(None, None));
         } else {
             self.record_comment(&id, comment);
         }
@@ -391,8 +426,8 @@ impl Core {
         let mut comment = self.draft(&p)?;
         if comment.writing.is_some() {
             self.call_off_writing(&mut comment);
-            // Without a text there was only the wish to have one written, but for an answer.
-            comment.wanted &= !comment.text.is_empty() || comment.answers_in().is_some();
+            // Without a text there was only the wish to have one written.
+            comment.wanted &= !comment.text.is_empty();
             self.record_comment(&p.thread_id, comment);
         }
         self.thread_result(&p.thread_id)
@@ -405,26 +440,72 @@ impl Core {
         let ReviewEditCommentParams { thread_id, comment, text } = p;
         let mut comment =
             self.draft(&ReviewCommentRef { thread_id: thread_id.clone(), comment })?;
-        let text = kept_text(&text)?;
-        self.call_off_writing(&mut comment);
-        comment.rewrite(text.to_owned());
-        comment.problem =
-            comment.problem.take().filter(|problem| problem.kind != CommentProblemKind::Unsent);
+        let text = kept_text(&text)?.to_owned();
+        self.type_comment(&mut comment, text);
         self.record_comment(&thread_id, comment);
         self.thread_result(&thread_id)
     }
 
+    /// The words of the user win over what the agent is writing.
+    fn type_comment(&mut self, comment: &mut ReviewComment, text: String) {
+        self.call_off_writing(comment);
+        comment.type_text(text);
+        comment.problem.take_if(|problem| problem.kind == CommentProblemKind::Unsent);
+    }
+
+    pub(super) fn review_link_comment(
+        &mut self,
+        p: ReviewLinkCommentParams,
+    ) -> Result<ThreadResult, RpcError> {
+        let ReviewLinkCommentParams { thread_id, comment, linked } = p;
+        let mut comment =
+            self.draft(&ReviewCommentRef { thread_id: thread_id.clone(), comment })?;
+        if comment.unlinked == linked {
+            comment.unlinked = !linked;
+            self.record_comment(&thread_id, comment);
+        }
+        self.thread_result(&thread_id)
+    }
+
+    pub(super) fn review_lines_url(&self, p: ReviewLinesUrlParams, responder: Responder) {
+        let asked = self.a_review(&p.thread_id).and_then(|thread| {
+            let review = thread.review.as_ref();
+            let review = review.ok_or_else(|| thread_not_found(&p.thread_id))?;
+            Ok((review.id.clone(), self.review_source(&review.plugin)?))
+        });
+        let (id, plugin) = match asked {
+            Ok(asked) => asked,
+            Err(error) => return responder.reply::<Empty>(Err(error)),
+        };
+        let ReviewLinesUrlParams { commit, path, first, last, .. } = p;
+        tokio::spawn(async move {
+            let request = ReviewRequest::LinesUrl { id, commit, path, first, last };
+            responder.reply(match ask(&plugin, request, ONE_TIMEOUT).await {
+                Ok(Outcome::ReviewLinesUrl(url)) => Ok(ReviewLinesUrlResult { url }),
+                Ok(other) => Err(RpcError::new(codes::PLUGIN_ERROR, wrong_answer(&plugin, &other))),
+                Err(error) => Err(RpcError::new(codes::PLUGIN_ERROR, error)),
+            });
+        });
+    }
+
     pub(super) fn review_restore_comment(
         &mut self,
-        p: ReviewCommentRef,
+        p: ReviewRestoreCommentParams,
     ) -> Result<ThreadResult, RpcError> {
+        let ReviewRestoreCommentParams { thread_id, comment, yours } = p;
+        let p = ReviewCommentRef { thread_id, comment };
         let mut comment = self.draft(&p)?;
         if self.at_comment(&comment) {
             return Err(RpcError::new(codes::THREAD_BUSY, "the agent is changing the comment"));
         }
-        if !comment.earlier.is_empty() {
-            self.call_off_writing(&mut comment);
+        let before = comment.text.clone();
+        if yours {
+            comment.restore_yours();
+        } else {
             comment.restore();
+        }
+        if comment.text != before {
+            self.call_off_writing(&mut comment);
             self.record_comment(&p.thread_id, comment);
         }
         self.thread_result(&p.thread_id)
@@ -434,46 +515,43 @@ impl Core {
         &mut self,
         p: ReviewRewriteCommentParams,
     ) -> Result<ThreadResult, RpcError> {
-        let ReviewRewriteCommentParams { thread_id, comment, how } = p;
+        let ReviewRewriteCommentParams { thread_id, comment, how, answer } = p;
         let mut comment =
             self.draft(&ReviewCommentRef { thread_id: thread_id.clone(), comment })?;
         if self.at_comment(&comment) {
-            return Err(RpcError::new(
-                codes::THREAD_BUSY,
-                "the agent is at the comment already; stop it, or wait until it is done",
-            ));
+            return Err(writer_busy());
         }
         self.review_in_use(&thread_id)?;
-        let asked = comment.writing.take().and_then(|writing| writing.how);
-        let how = how.map(|how| how.trim().to_owned()).filter(|how| !how.is_empty()).or(asked);
+        self.check_answer(&thread_id, answer.as_ref())?;
+        let how = how.map(|how| how.trim().to_owned()).filter(|how| !how.is_empty());
         comment.wanted = true;
         let writer = comment.writer.clone().filter(|writer| self.check_open(writer).is_ok());
         match (writer, how) {
             (Some(writer), Some(how)) => {
-                let since = now_ms();
+                let asked = asked_for(Some(how.clone()), None);
                 let input = UserInput {
-                    text: how.clone(),
+                    text: how,
                     notes: vec![review_note::rewrite(&comment.text)],
                     ..UserInput::default()
                 };
                 self.send_input(writer, input, SendMode::Queue)?;
-                comment.writing = Some(CommentWriting { since, how: Some(how) });
+                comment.writing = Some(asked);
                 comment.problem = None;
                 self.record_comment(&thread_id, comment);
             }
             (_, how) => {
                 self.discard_writer(&mut comment);
-                self.begin_writing(&thread_id, comment, how);
+                self.begin_writing(&thread_id, comment, asked_for(how, answer));
             }
         }
         self.thread_result(&thread_id)
     }
 
     /// Have a new agent write the comment, once it is known what the change has.
-    fn begin_writing(&mut self, id: &ThreadId, mut comment: ReviewComment, how: Option<String>) {
-        let since = now_ms();
+    fn begin_writing(&mut self, id: &ThreadId, mut comment: ReviewComment, asked: CommentWriting) {
+        let since = asked.since;
         let name = comment.id.clone();
-        comment.writing = Some(CommentWriting { since, how });
+        comment.writing = Some(asked);
         comment.problem = None;
         self.record_comment(id, comment);
         let changes = self.change_under_review(id, Vec::new());
@@ -495,6 +573,25 @@ impl Core {
                 core.record_comment(&id, comment);
             })));
         });
+    }
+
+    /// The question whose answer the comment is to be made of, if it is one of the review.
+    fn check_answer(&self, id: &ThreadId, answer: Option<&ThreadId>) -> Result<(), RpcError> {
+        let Some(answer) = answer else { return Ok(()) };
+        let asked = self.questions_of(id).find(|thread| thread.id == *answer);
+        let is_asked = |thread: &Thread| thread.question.as_ref().is_some_and(|q| q.is_asked());
+        if !asked.is_some_and(is_asked) {
+            return Err(invalid(format!("thread {answer} is not a question of the review {id}")));
+        }
+        Ok(())
+    }
+
+    /// The last word of the agent on a question.
+    fn answer_of(&self, question: &ThreadId) -> Result<String, RpcError> {
+        let thread = self.supervisor.thread(question);
+        let said = thread.map(|thread| self.talk_of(&[thread])).unwrap_or_default();
+        let answer = said.into_iter().rfind(|said| !said.by_user).map(|said| said.text);
+        answer.ok_or_else(|| invalid("the agent has not answered that"))
     }
 
     fn start_writer(
@@ -526,11 +623,15 @@ impl Core {
             prompt: self.settings.reviews.prompt(),
         };
         let mut note = review_note::comment(review, changes, &draft);
-        let how = comment.writing.as_ref().and_then(|writing| writing.how.as_deref());
-        match how {
-            Some(how) => note.push_str(&review_note::rewrite_of(&comment.text, how)),
-            None if comment.text.is_empty() => {}
-            None => note.push_str(&review_note::write_out(&comment.text)),
+        let asked = comment.writing.as_ref();
+        let how = asked.and_then(|writing| writing.how.as_deref());
+        match (how, asked.and_then(|writing| writing.answer.as_ref())) {
+            (Some(how), _) => note.push_str(&review_note::rewrite_of(&comment.text, how)),
+            (None, Some(answer)) => {
+                note.push_str(&review_note::pass_on(&self.answer_of(answer)?));
+            }
+            (None, None) if comment.text.is_empty() => {}
+            (None, None) => note.push_str(&review_note::write_out(&comment.text)),
         }
         let question = ThreadQuestion {
             place: place.cloned(),
@@ -637,7 +738,7 @@ impl Core {
             match comment_draft::read(&said) {
                 Some(text) => {
                     comment.writing = None;
-                    comment.rewrite(text);
+                    comment.write_text(text);
                 }
                 None => {
                     let last = said.into_iter().next().map(|said| clip(said, SAID_MAX_CHARS));
@@ -655,15 +756,16 @@ impl Core {
         &mut self,
         p: ReviewSendCommentParams,
     ) -> Result<ThreadResult, RpcError> {
-        let ReviewSendCommentParams { thread_id: id, comment, head, text, target } = p;
+        let ReviewSendCommentParams { thread_id: id, comment, head, text, target, link } = p;
         let name = ReviewCommentRef { thread_id: id.clone(), comment };
         if !self.comment_of(&name)?.is_draft() {
             return self.thread_result(&id);
         }
-        let comment = self.comment_to_send(&name, &text, &target)?;
+        let comment = self.comment_to_send(&name, &text, &target, link.as_ref())?;
         let review = self.review_seen_at(&id, &head)?;
         let plugin = self.review_source(&review.plugin)?;
         let at = now_ms();
+        let text = comment.sent_text();
         let request =
             ReviewRequest::Comment { id: review.id.clone(), head, text, target: target.clone() };
         let name = comment.id.clone();
@@ -693,14 +795,15 @@ impl Core {
         if review.head != head { Err(not_as_seen()) } else { Ok(review.clone()) }
     }
 
-    /// The draft, if it can go out as the user saw it.
+    /// The draft, if it can go out as the user saw it, with the link they saw.
     pub(super) fn comment_to_send(
         &self,
         name: &ReviewCommentRef,
         text: &str,
         target: &CommentTarget,
+        link: Option<&CommentLink>,
     ) -> Result<ReviewComment, RpcError> {
-        let comment = self.draft(name)?;
+        let mut comment = self.draft(name)?;
         if let Some(problem) = target.problem() {
             return Err(invalid(problem));
         }
@@ -715,7 +818,16 @@ impl Core {
         if !comment.wanted || comment.text.is_empty() || self.at_comment(&comment) {
             return Err(invalid("there is no text to send yet"));
         }
-        if comment.text == text { Ok(comment) } else { Err(not_as_seen()) }
+        // Under its lines or in a discussion it says by itself what it is about.
+        let is_apart = matches!(target, CommentTarget::Change | CommentTarget::File { .. });
+        if comment.text != text || (link.is_some() && (comment.unlinked || !is_apart)) {
+            return Err(not_as_seen());
+        }
+        if let Some(problem) = link.and_then(CommentLink::problem) {
+            return Err(invalid(problem));
+        }
+        comment.link = link.map(CommentLink::to_markdown);
+        Ok(comment)
     }
 
     /// Keep that it is on its way, before it is.
@@ -830,7 +942,7 @@ impl Core {
             let review = thread.review.as_ref()?;
             let request = ReviewRequest::FindComment {
                 id: review.id.clone(),
-                text: comment.text.clone(),
+                text: comment.sent_text(),
                 since: *at,
                 known: known.collect(),
             };

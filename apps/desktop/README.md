@@ -752,7 +752,9 @@ kept by the daemon and read by `modules/reviews/useDiscussions.ts`); every count
 A comment the user began alone (its subject is `own`) is a thread of its own, and a question about it joins that
 thread. `state/askDrafts.ts` keeps what is typed in the field under picked lines, whoever it is for.
 `modules/reviews/ThreadCard.tsx` is the card of a thread, in the diff and on the page **Review**
-(`modules/reviews/ReviewPage.tsx`), which lies over the diff; the diff stays mounted under it. The
+(`modules/reviews/ReviewPage.tsx`), which lies over the diff; the diff stays mounted under it. Its two tabs are
+`modules/reviews/ThreadTabs.tsx`; which one a card opens with is said by `tabFor` in `state/threadTabs.ts`. The name of the
+first is that of the source the review came from, never a name in the code. The
 `CodePlace` of a thread is found in the diff as it is now by its text (`state/codePlace.ts`,
 `state/questionPlaces.ts`). In a panel too narrow
 for both, the list folds into a button that opens it over the diff; the section goes by its own width,

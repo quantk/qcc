@@ -137,6 +137,8 @@ fn generate() -> String {
         .method::<ReviewStopComment>()
         .method::<ReviewEditComment>()
         .method::<ReviewRestoreComment>()
+        .method::<ReviewLinkComment>()
+        .method::<ReviewLinesUrl>()
         .method::<ReviewSendComment>()
         .method::<ReviewCheckComment>()
         .method::<ReviewBegun>()

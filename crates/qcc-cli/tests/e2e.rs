@@ -2285,6 +2285,7 @@ fn a_running_command_is_followed_live() {
             let followed = client.call_raw("thread.events", params).await.unwrap();
             if let Some(output) = followed["outputs"].get(0) {
                 printed = output["text"].as_str().unwrap().to_owned();
+                assert!(output["at"].as_u64().is_some_and(|at| at > 0), "{output}");
             } else {
                 client.call_raw("thread.unsubscribe", json!({ "subscription": 5 })).await.unwrap();
                 while notifications.try_recv().is_ok() {}
@@ -5287,8 +5288,9 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
         assert!(daemon.qcc(&["desktop", "set", "zoom", "125%"]).ok);
         assert!(daemon.qcc(&["desktop", "set", "delivery", "steer"]).ok);
         assert!(daemon.qcc(&["desktop", "set", "show-ignored-files", "true"]).ok);
+        assert!(daemon.qcc(&["desktop", "set", "expand-steps", "on"]).ok);
         let mut last = Value::Null;
-        for _ in 0..7 {
+        for _ in 0..8 {
             let notification = tokio::time::timeout(Duration::from_secs(10), notifications.recv())
                 .await
                 .unwrap()
@@ -5299,6 +5301,7 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
         assert_eq!(last["zoom"], 125);
         assert_eq!(last["delivery"], "steer");
         assert_eq!(last["show_ignored_files"], true);
+        assert_eq!(last["expand_steps"], true);
         assert_eq!(last["layout"]["threads"]["slot"], Value::Null);
 
         let shown = daemon.qcc(&["desktop", "show"]);

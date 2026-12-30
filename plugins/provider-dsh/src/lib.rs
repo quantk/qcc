@@ -65,6 +65,7 @@ const AGENTS: &[Agent] = &[Agent {
     install: "npm install -g @deepseek-ai/dsh",
     url: Some("https://www.npmjs.com/package/@deepseek-ai/dsh"),
     folders: Some(&Folders { files: Some(folders::list), command: None }),
+    live_output: false,
     dialect: DIALECT,
 }];
 

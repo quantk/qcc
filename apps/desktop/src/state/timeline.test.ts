@@ -192,3 +192,26 @@ describe("queued messages", () => {
     expect(delivered?.kind === "user" && delivered.attachments).toEqual([shot]);
   });
 });
+
+describe("whether the agent is heard of", () => {
+  const events = (...list: object[]) => list.map((event, index) => ({ seq: index + 1, ts: (index + 1) * 1000, ...event }) as ThreadEvent);
+  const state = (...list: object[]) => {
+    const { awaited, heardAt } = applyEvents(emptyTimeline, events(...list));
+    return { awaited, heardAt };
+  };
+  const input = { type: "input/submitted", text: "go" };
+
+  it("waits for a turn from the message until the turn begins, or cannot", () => {
+    expect(state(input, { type: "environment/preparing" })).toEqual({ awaited: 1000, heardAt: 1000 });
+    expect(state(input, { type: "turn/started" }).awaited).toBeUndefined();
+    expect(state(input, { type: "provider/error", message: "no" }).awaited).toBeUndefined();
+    expect(state(input, { type: "session/ended" }).awaited).toBeUndefined();
+    // Steered into a turn, it starts none.
+    expect(state({ type: "turn/started" }, { ...input, steered: true }).awaited).toBeUndefined();
+  });
+
+  it("hears the agent in what it does, not in what the user sets", () => {
+    expect(state({ type: "turn/started" }, { type: "input/queued", queue_id: "q", text: "" }, { type: "thread/permission-mode" }).heardAt).toBe(1000);
+    expect(state({ type: "turn/started" }, { type: "item/text/delta", item_id: "a", text: "" }).heardAt).toBe(2000);
+  });
+});

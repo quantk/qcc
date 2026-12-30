@@ -63,10 +63,18 @@ export type Entry =
 export type ItemEntry = Extract<Entry, { kind: "item" }>;
 export type RewindEntry = Extract<Entry, { kind: "rewind" }>;
 
+export function sameEntries(a: readonly ItemEntry[], b: readonly ItemEntry[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry === b[index]);
+}
+
 export type Timeline = {
   lastSeq: number;
   entries: readonly Entry[];
   turnOpen: boolean;
+  /** When the message was sent that no turn has begun for yet. */
+  awaited?: number;
+  /** When anything last came from the agent, or was sent to it. */
+  heardAt?: number;
   usage?: UsageSnapshot;
   stats: ThreadStats;
   /** Where each ended turn's session stood, for forking the thread from it. */
@@ -107,6 +115,27 @@ function replaceLast(
     return next;
   }
   return null;
+}
+
+/** Events that tell of the agent; the rest are the user's and qcc's own. */
+const HEARD = /^(?:input\/submitted|(?:turn|item|session|usage|context|interaction|provider)\/)/;
+
+/** Whether a message still waits for its turn after `event`. */
+function awaitedAfter(awaited: number | undefined, turnOpen: boolean, event: ThreadEvent): number | undefined {
+  switch (event.type) {
+    case "input/submitted":
+      return turnOpen ? undefined : event.ts;
+    case "turn/started":
+    case "turn/completed":
+    case "session/ended":
+    case "provider/error":
+    case "environment/failed":
+    case "thread/reset":
+    case "thread/archived":
+      return undefined;
+    default:
+      return awaited;
+  }
 }
 
 const isItem = (id: string) => (entry: Entry) => entry.kind === "item" && entry.item.id === id;
@@ -360,6 +389,8 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     lastSeq: event.seq,
     entries,
     turnOpen,
+    awaited: awaitedAfter(timeline.awaited, timeline.turnOpen, event),
+    heardAt: HEARD.test(event.type) ? ts : timeline.heardAt,
     usage,
     stats: applyStats(timeline.stats, event),
     turns: applyTurns(timeline.turns, event),

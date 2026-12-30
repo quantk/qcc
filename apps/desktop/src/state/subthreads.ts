@@ -11,8 +11,8 @@ import { activityText, failureText, saidText } from "./selectors";
 import { stoppedTitle, taskLabel, untoldStops } from "./stops";
 import { commandLabel } from "./shell";
 import { splitThreadIds } from "./threadRefs";
-import type { Entry, ItemEntry } from "./timeline";
-import { type TimelineRow, sameEntries } from "./traceGroups";
+import { type Entry, type ItemEntry, sameEntries } from "./timeline";
+import type { TimelineRow } from "./traceGroups";
 
 export type CommandItem = Extract<Item, { type: "command" }>;
 

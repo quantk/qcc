@@ -548,7 +548,8 @@ export class AppStore {
   }
 
   private printed(threadId: ThreadId, updates: readonly ThreadOutputNotification[]) {
-    const outputs = updates.reduce(applyOutput, this.state.outputs[threadId] ?? {});
+    const now = Date.now();
+    const outputs = updates.reduce((known, update) => applyOutput(known, update, now), this.state.outputs[threadId] ?? {});
     this.set({ outputs: withThread(this.state.outputs, threadId, outputs) });
   }
 

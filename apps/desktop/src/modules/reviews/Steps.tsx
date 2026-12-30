@@ -28,6 +28,6 @@ export function AgentSteps(props: {
 }
 
 function StepRow({ row, thread }: { row: TimelineRow; thread: Thread }) {
-  if (row.kind === "steps") return <StepGroupTrace group={row} step={(entry) => <ItemView key={entry.key} entry={entry} thread={thread} />} />;
+  if (row.kind === "steps") return <StepGroupTrace group={row} thread={thread} step={(entry) => <ItemView key={entry.key} entry={entry} thread={thread} />} />;
   return row.kind === "item" ? <ItemView entry={row} thread={thread} /> : null;
 }

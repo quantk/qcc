@@ -3,14 +3,23 @@ import { describe, expect, it } from "vitest";
 import type { ThreadEvent } from "../api/protocol.gen";
 import { applyOutput, dropFinished, lastLine, outputsFrom, settledLines, shownOutput, withThread, withoutEscapes } from "./liveOutput";
 
-const printed = (text: string, skipped = 0) => ({ text, skipped });
+const printed = (text: string, skipped = 0, at?: number) => ({ text, skipped, at });
 
 describe("the outputs of running commands", () => {
   it("start from the tail the daemon kept and grow by what arrives", () => {
-    let outputs = outputsFrom([{ item_id: "itm_1", text: "a\n", skipped_lines: 3 }]);
+    let outputs = outputsFrom([{ item_id: "itm_1", text: "a\n", skipped_lines: 3, at: 1000 }]);
     outputs = applyOutput(outputs, { item_id: "itm_1", text: "b\n" });
     outputs = applyOutput(outputs, { item_id: "itm_2", text: "x" });
     expect(outputs).toEqual({ itm_1: printed("a\nb\n", 3), itm_2: printed("x") });
+  });
+
+  it("know when each last printed", () => {
+    let outputs = outputsFrom([
+      { item_id: "itm_1", text: "a\n", at: 1000 },
+      { item_id: "itm_2", text: "x", at: 1000 },
+    ]);
+    outputs = applyOutput(outputs, { item_id: "itm_1", text: "b\n" }, 2000);
+    expect(outputs).toEqual({ itm_1: printed("a\nb\n", 0, 2000), itm_2: printed("x", 0, 1000) });
   });
 
   it("are replaced whole when the daemon let their start go", () => {

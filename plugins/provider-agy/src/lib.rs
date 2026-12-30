@@ -89,6 +89,7 @@ const AGENTS: &[Agent] = &[Agent {
     install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     url: Some("https://antigravity.google/docs/cli-getting-started"),
     folders: Some(&Folders { files: Some(folders::list), command: None }),
+    live_output: false,
     dialect: Dialect::PLAIN,
 }];
 

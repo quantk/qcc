@@ -26,6 +26,7 @@ pub enum OutputUpdate {
 struct Output {
     text: String,
     skipped_lines: u64,
+    printed_at: u64,
     /// The end of `text` not sent yet, in bytes. `None`: it does not follow what was
     /// sent any more.
     unsent: Option<usize>,
@@ -37,7 +38,7 @@ pub(crate) struct LiveOutputs {
 }
 
 impl LiveOutputs {
-    pub(crate) fn push(&mut self, item: &ItemId, text: String) {
+    pub(crate) fn push(&mut self, item: &ItemId, text: String, now: u64) {
         if text.is_empty() {
             return;
         }
@@ -46,6 +47,7 @@ impl LiveOutputs {
             .entry(item.clone())
             .or_insert_with(|| Output { unsent: Some(0), ..Default::default() });
         output.text.push_str(&text);
+        output.printed_at = now;
         output.unsent = output.unsent.map(|unsent| unsent + text.len());
         if output.text.len() > KEEP_BYTES + SLACK_BYTES {
             output.trim();
@@ -89,6 +91,7 @@ impl Output {
             item_id: item.clone(),
             text: self.text.clone(),
             skipped_lines: self.skipped_lines,
+            at: self.printed_at,
         }
     }
 
@@ -118,13 +121,14 @@ mod tests {
     fn chunks_between_two_looks_come_as_one() {
         let id = ItemId::new("i");
         let mut outputs = LiveOutputs::default();
-        outputs.push(&id, "one\n".into());
-        outputs.push(&id, "two\n".into());
+        outputs.push(&id, "one\n".into(), 1);
+        outputs.push(&id, "two\n".into(), 1);
         assert!(outputs.has_updates());
         assert_eq!(outputs.take_updates(), [append(&id, "one\ntwo\n")]);
         assert!(!outputs.has_updates());
-        outputs.push(&id, "three\n".into());
-        assert_eq!(outputs.snapshot()[0].text, "one\ntwo\nthree\n");
+        outputs.push(&id, "three\n".into(), 2);
+        let kept = &outputs.snapshot()[0];
+        assert_eq!((kept.text.as_str(), kept.at), ("one\ntwo\nthree\n", 2));
         assert_eq!(outputs.take_updates(), [append(&id, "three\n")]);
         outputs.remove(&id);
         assert!(outputs.snapshot().is_empty() && !outputs.has_updates());
@@ -136,7 +140,7 @@ mod tests {
         let mut outputs = LiveOutputs::default();
         let lines = 40_000;
         for n in 0..lines {
-            outputs.push(&id, format!("line {n}\n"));
+            outputs.push(&id, format!("line {n}\n"), 1);
         }
         let [OutputUpdate::Replace(live)] = &outputs.take_updates()[..] else {
             panic!("what was not sent is longer than what is kept");
@@ -145,7 +149,7 @@ mod tests {
         assert!(live.text.ends_with(&format!("line {}\n", lines - 1)));
         assert!(live.text.starts_with(&format!("line {}\n", live.skipped_lines)));
         // Followers have the end now: what comes next follows it.
-        outputs.push(&id, "more\n".into());
+        outputs.push(&id, "more\n".into(), 1);
         assert_eq!(outputs.take_updates(), [append(&id, "more\n")]);
     }
 
@@ -153,7 +157,7 @@ mod tests {
     fn a_line_without_an_end_is_cut_at_a_character() {
         let id = ItemId::new("i");
         let mut outputs = LiveOutputs::default();
-        outputs.push(&id, "ы".repeat(KEEP_BYTES));
+        outputs.push(&id, "ы".repeat(KEEP_BYTES), 1);
         let live = outputs.snapshot().remove(0);
         assert_eq!((live.text.len(), live.skipped_lines), (KEEP_BYTES, 0));
     }

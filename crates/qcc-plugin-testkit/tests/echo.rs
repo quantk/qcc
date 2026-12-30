@@ -61,6 +61,7 @@ fn declares_its_provider_and_its_ui() {
             native_memory: NativeMemory::Switchable,
             read_native_memory: false,
             list_folders: false,
+            live_output: true,
         }
     );
     assert_eq!(harness.handle().id(), "provider-echo");

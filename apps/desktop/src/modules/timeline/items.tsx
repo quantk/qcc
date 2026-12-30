@@ -5,6 +5,7 @@ import type { ItemStatus, Thread } from "../../api/protocol.gen";
 import { parseDiff } from "../../state/diff";
 import type { Timing } from "../../state/durations";
 import { type FileRef, placeLabel, readPlace, toolFileRef } from "../../state/filePaths";
+import { shortInput, taskDescription } from "../../state/liveSteps";
 import { useApp } from "../../state/store";
 import { relativePath } from "../../util/format";
 import {
@@ -32,7 +33,7 @@ import { TraceCode } from "@/components/ui/trace";
 import { ItemView } from "./ItemView";
 import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
-import { InStepGroup } from "./StepGroup";
+import { InStepGroup, UnfoldSteps } from "./StepGroup";
 import { SubAgentTrace } from "./SubAgent";
 import { stopStep } from "./stopStep";
 import { isSpawnItem, isWaitItem } from "../../state/subthreads";
@@ -48,17 +49,6 @@ export const CORE_ITEM_TYPES = [
   "search",
   "tool",
 ] as const;
-
-function summarize(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  return text.length > 120 ? `${text.slice(0, 120)}…` : text;
-}
-
-function taskDescription(input: unknown): string | null {
-  const said = input && typeof input === "object" && "description" in input ? input.description : null;
-  return typeof said === "string" && said.trim() !== "" ? said : null;
-}
 
 /** The path opens the file at the lines read. */
 function FileReadTrace(props: {
@@ -108,6 +98,7 @@ function FileReadTrace(props: {
 /** Registered per type, so any one can be replaced. */
 export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemRendererProps) {
   const live = useApp((state) => state.outputs[thread.id]?.[item.id]);
+  const unfold = useContext(UnfoldSteps);
   switch (item.type) {
     case "agentMessage":
       return (
@@ -159,7 +150,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
         </div>
       );
     case "reasoning":
-      return <ReasoningTrace text={item.text} status={item.status} timing={timing} />;
+      return <ReasoningTrace text={item.text} status={item.status} timing={timing} follow={unfold} />;
     case "plan":
       return (
         <ItemTrace icon={<ListTodoIcon />} title="Plan" status={item.status} open>
@@ -181,6 +172,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
           stop={stop}
           timing={timing}
           actions={button}
+          open={unfold && !!steps?.length}
         >
           {steps?.length
             ? steps.map((entry) => (
@@ -223,7 +215,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
               </span>
             )
           }
-          open={lines > 0 && lines <= 30}
+          open={unfold && lines > 0 && lines <= 30}
           actions={<OpenFileButton path={item.path} />}
         >
           {files.length > 0 ? <DiffView files={files} thread={thread} bare /> : null}
@@ -261,7 +253,7 @@ export function CoreItem({ item, thread, timing, turn, steps, stoppedAt }: ItemR
           icon={<WrenchIcon />}
           title={
             <>
-              {item.name} {about ?? <TraceCode>{summarize(item.input)}</TraceCode>}
+              {item.name} {about ?? <TraceCode>{shortInput(item.input)}</TraceCode>}
             </>
           }
           hint={item.name}

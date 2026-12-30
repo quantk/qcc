@@ -12,13 +12,14 @@ tabs, with the timeline as the first of them.
 
 ## The timeline
 
-The timeline shows the agent's messages, commands, edits with their diffs, tool calls and
-permission requests as they happen.
+The timeline shows the agent's messages and, between them, [what it did](#steps): commands, edits,
+reads, tool calls and thoughts, folded into one line. Its questions and permission requests stand
+apart.
 
 ### Commands
 
-A command is one folded line, while it runs and after. While it runs, the last line it printed is
-under it ([which agents say what a command prints](running-threads.md#output-while-a-command-runs)).
+A command among the [steps](#steps) is one folded line, while it runs and after. While it runs, the
+last line it printed is under it ([which agents say what a command prints](running-threads.md#output-while-a-command-runs)).
 
 Unfolded, it shows the output in a low box that scrolls inside and stays at its end:
 
@@ -32,31 +33,58 @@ A command the agent left running when it went on stays in the timeline as runnin
 background", until it ends. A running command, monitor or sub-agent has a square that
 stops it, where [the agent can do that](running-threads.md#stopping-one-task).
 
-### Steps and durations
+### Steps
 
-A tool's output unfolds to its first 12 lines, with "Show all N lines" under them. What you open
-or close stays where it is on the screen: the timeline stops following the end until you scroll.
+All the agent does between two of its replies folds into one line that counts it: "9 steps
+2 edits · 4 commands · 3 reads · 7m 02s", with the time from the start of the first step to the end
+of the last. Click it for the steps, and a step for its diff, output or thought.
 
-Three or more finished actions in a row (commands, reads, searches, tool calls, thoughts) fold into
-one line that counts them: "6 steps · 2 commands · 2 reads · 2 thoughts 52s", with the time from
-the start of the first to the end of the last. While the agent is still at them the line is open;
-once it writes a reply it folds, and a click unfolds it again. Thinking with nothing written is
-left out.
+The line also says what should not be missed: `1 failed`, `1 declined`, `1 stopped by you`, and
+`1 in the background` for a command left running. A single finished step is shown as it is, on its
+own folded line. Thinking with nothing written is left out. Pictures the agent read are in a strip
+under the line.
 
-What should not be missed stays a line of its own, where it happened:
+These are never folded in:
 
-- an action still running, one that failed or was declined;
-- an edit, a sub-agent, anything that names a thread;
-- an action with a note on it.
+- questions and permission requests, and an error that ended the turn;
+- sub-agents, [subthreads](#subthreads) and anything that names a thread;
+- a step with a note on it;
+- what a plugin draws, and screenshots of a page.
 
-Actions say how long they took after their title, faintly: "Ran cargo test · 47s", "Thought for
+What you unfold stays unfolded, also once the agent is done with it, and stays where it is on the
+screen: the timeline stops following the end until you scroll. A jump to a step, from a note or from
+the background tasks over the message box, unfolds the line it is in.
+
+### While the agent works
+
+As long as a turn goes on, the end of the timeline says so. The line of the steps under way has a
+spinner, `Working`, how many steps there are and how long they have taken. Under it are the step the
+agent is at and the last line that step printed, or the sentence the thinking is at. When several
+steps run at once, it is the one started last; between steps, the one that ended last. Before the
+first step there is only `Working`.
+
+| The line says | When |
+| --- | --- |
+| `no output for 3m` | the command under way has printed nothing for 3 minutes. Only for agents that [say what a command prints](running-threads.md#output-while-a-command-runs) |
+| `Nothing from the agent for 2m` | nothing runs, and the agent has sent nothing for 2 minutes. It may be stuck, or be writing something long |
+| `Waiting for your answer` | the turn waits for you; the question is under the line |
+
+To see each step as it happens, turn on **Unfold steps while the agent works** in
+[Settings → General](settings.md#general). The steps then stand unfolded, with short diffs and
+thoughts open, until the agent replies.
+
+### Outputs and durations
+
+A tool's output unfolds to its first 12 lines, with "Show all N lines" under them.
+
+Steps say how long they took after their title, faintly: "Ran cargo test · 47s", "Thought for
 12s".
 
 - One that took under 2 seconds says nothing. So do imported or forked history and items an agent
   reports only once they are done.
-- An action still running counts up once it has gone on for 5 seconds.
+- A step still running counts up once it has gone on for 5 seconds.
 - Under the last reply of a finished turn, beside its copy button, is how long the whole turn took.
-- Hover a duration to see when the action started and ended.
+- Hover a duration to see when the step started and ended.
 
 ### Turn summary
 

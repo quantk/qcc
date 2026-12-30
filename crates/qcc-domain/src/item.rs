@@ -199,6 +199,8 @@ pub struct LiveOutput {
     /// How many lines before `text` were let go.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub skipped_lines: u64,
+    /// When the last of `text` was printed, in milliseconds since the epoch.
+    pub at: u64,
 }
 
 fn is_zero(count: &u64) -> bool {

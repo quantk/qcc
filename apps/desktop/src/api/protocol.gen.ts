@@ -1035,6 +1035,8 @@ export type DesktopSettings = {
 	show_example_plugins?: boolean | null,
 	/**  The Files panel lists files git ignores. */
 	show_ignored_files?: boolean | null,
+	/**  The timeline shows the agent's steps unfolded while it works on them. */
+	expand_steps?: boolean | null,
 	/**  What Enter does with a message while the agent works. */
 	delivery?: SendMode | null,
 	/**  The Agents list shows archived agents. */
@@ -1709,6 +1711,8 @@ export type LiveOutput = {
 	text: string,
 	/**  How many lines before `text` were let go. */
 	skipped_lines?: number,
+	/**  When the last of `text` was printed, in milliseconds since the epoch. */
+	at: number,
 };
 
 export type McpAuthState = 
@@ -2294,6 +2298,11 @@ export type ProviderCapabilities = {
 	read_native_memory?: boolean,
 	/**  The provider tells which folders the user worked in with its agent. */
 	list_folders?: boolean,
+	/**
+	 *  The provider tells what a command prints while it runs. Without it, a command
+	 *  that seems silent may only not be told of.
+	 */
+	live_output?: boolean,
 };
 
 export type ProviderCommandsParams = {

@@ -7,6 +7,8 @@ import type { TimelineRow } from "./traceGroups";
 
 const LINE = 24;
 const TRACE = 32;
+/** Under the line of the work under way: what the agent is at and the last of its output. */
+const LIVE = 48;
 const ATTACHMENTS = 88;
 /** The boxes of pictures: under a read, in a reply, the strip of folded steps. */
 const READ_PICTURE = 164;
@@ -46,7 +48,7 @@ function guessHeight(entry: TimelineRow | SpawnGroup): number {
       return 78;
     case "steps": {
       const pictures = entry.entries.some(({ item }) => item.type === "fileRead" && isImagePath(item.path));
-      return (entry.live ? TRACE * (entry.entries.length + 1) : TRACE) + (pictures ? STRIP : 0);
+      return TRACE + (entry.phase === "working" ? LIVE : 0) + (pictures ? STRIP : 0);
     }
     case "user":
       // qcc's report on finished children is a card: a head, a row per thread, the folded text.
@@ -70,11 +72,6 @@ function guessHeight(entry: TimelineRow | SpawnGroup): number {
           );
         case "plan":
           return TRACE + textHeight(item.text);
-        case "fileChange": {
-          // A short diff is shown open.
-          const lines = item.diff ? item.diff.split("\n").length : 0;
-          return lines > 0 && lines <= 34 ? TRACE + lines * 20 : TRACE;
-        }
         case "fileRead":
           return TRACE + (isImagePath(item.path) ? READ_PICTURE : 0);
         default:

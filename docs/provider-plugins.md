@@ -58,6 +58,13 @@ names the thread unless it was named in qcc; `session-model` is the model and ef
 actually runs (the agent's defaults when the thread chose none, or what it switched to), each report
 replacing the one before.
 
+## What a running command prints
+
+Report what a command prints as it prints it with the delta `item-output-delta`, and declare the provider
+capability `live-output`. The app then takes a command that has printed nothing for minutes for a
+silent one and [says so](timeline.md#while-the-agent-works). An agent that tells the output only when
+the command ends must not declare it: its silence means nothing.
+
 ## The user's folders
 
 With the provider capability `list-folders` and the permission `agent-folders`, `Provider::folders`

@@ -456,6 +456,7 @@ pub fn plugin(plugin: &PluginInfo) -> String {
             ("mcp_live", capabilities.mcp_live),
             ("compact", capabilities.compact),
             ("context_usage", capabilities.context_usage),
+            ("live_output", capabilities.live_output),
             ("images", capabilities.images),
         ] {
             if on {

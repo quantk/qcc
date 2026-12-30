@@ -116,6 +116,8 @@ pub(crate) enum Key {
     ShowExamplePlugins,
     /// List files git ignores in the Files panel.
     ShowIgnoredFiles,
+    /// Show the agent's steps unfolded while it works on them.
+    ExpandSteps,
     /// What Enter does while the agent works: queue or steer.
     Delivery,
     /// The Agents list shows archived agents.
@@ -126,7 +128,7 @@ pub(crate) enum Key {
     AgentsSort,
 }
 
-const KEYS: [Key; 12] = [
+const KEYS: [Key; 13] = [
     Key::Zoom,
     Key::TimelineText,
     Key::SidebarWidth,
@@ -135,6 +137,7 @@ const KEYS: [Key; 12] = [
     Key::Editor,
     Key::ShowExamplePlugins,
     Key::ShowIgnoredFiles,
+    Key::ExpandSteps,
     Key::Delivery,
     Key::AgentsArchived,
     Key::AgentsDepth,
@@ -166,6 +169,7 @@ impl Key {
             Key::Editor => settings.editor.clone(),
             Key::ShowExamplePlugins => settings.show_example_plugins.map(|on| on.to_string()),
             Key::ShowIgnoredFiles => settings.show_ignored_files.map(|on| on.to_string()),
+            Key::ExpandSteps => settings.expand_steps.map(|on| on.to_string()),
             Key::Delivery => settings.delivery.map(|mode| send_mode_name(mode).to_owned()),
             Key::AgentsArchived => settings.agents_archived.map(|on| on.to_string()),
             Key::AgentsDepth => settings.agents_depth.map(|depth| depth_name(depth).to_owned()),
@@ -183,6 +187,7 @@ impl Key {
             Key::VimMode
             | Key::ShowExamplePlugins
             | Key::ShowIgnoredFiles
+            | Key::ExpandSteps
             | Key::AgentsArchived => "false",
             Key::Delivery => "queue",
             Key::AgentsDepth => "all",
@@ -212,6 +217,7 @@ impl Key {
             }
             Key::ShowExamplePlugins => settings.show_example_plugins = Some(switch(value)?),
             Key::ShowIgnoredFiles => settings.show_ignored_files = Some(switch(value)?),
+            Key::ExpandSteps => settings.expand_steps = Some(switch(value)?),
             Key::AgentsArchived => settings.agents_archived = Some(switch(value)?),
             Key::Delivery => {
                 settings.delivery = Some(match value {
@@ -249,6 +255,7 @@ impl Key {
             Key::Editor => settings.editor = None,
             Key::ShowExamplePlugins => settings.show_example_plugins = None,
             Key::ShowIgnoredFiles => settings.show_ignored_files = None,
+            Key::ExpandSteps => settings.expand_steps = None,
             Key::Delivery => settings.delivery = None,
             Key::AgentsArchived => settings.agents_archived = None,
             Key::AgentsDepth => settings.agents_depth = None,

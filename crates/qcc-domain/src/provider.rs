@@ -107,6 +107,10 @@ pub struct ProviderCapabilities {
     /// The provider tells which folders the user worked in with its agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub list_folders: bool,
+    /// The provider tells what a command prints while it runs. Without it, a command
+    /// that seems silent may only not be told of.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live_output: bool,
 }
 
 /// What a provider can do about the memory its agent keeps by itself between

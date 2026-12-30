@@ -61,8 +61,11 @@ an author, a repository, `failed`. With the keyboard: `↑` `↓` to move, `Ente
 ### When it is read
 
 The list is read when the app starts, every five minutes while the window is in sight, and when you
-come back to it; the button in the corner looks again at once. A server that fails, or has no token,
-says so above the list and does not hide the others; what it said last stays.
+come back to it; the button in the corner looks again at once. So does a change of the settings of a
+plugin that lists reviews, or of a [secret](secrets.md) it may read. A server that fails, or has no token,
+says so above the list and does not hide the others; what it said last stays. One that
+[refused the token](gitlab.md#when-it-asks-gitlab) is not asked again until there is another one, the
+plugin's settings change or you press the button.
 
 ## Starting a review
 

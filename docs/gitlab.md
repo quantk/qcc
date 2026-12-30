@@ -97,6 +97,12 @@ pipeline; its approvals; its discussions), for at most three open ones. A server
 not say), for every thread. Requests time out after 20 seconds. Changing the `instances` setting
 drops what is known and looks again.
 
+A token GitLab refused as wrong, expired or revoked (401) is not sent again by itself, neither from a
+panel, a watch nor the [list of reviews](#the-list-of-reviews): they go on saying that it was refused. GitLab is
+asked again when there is another token, when the plugin's settings change, and when you press **Refresh**.
+What you do yourself, such as opening a review or sending a comment, always asks; if that works, the
+refusal is forgotten. So it is when the daemon restarts.
+
 ## Watching a merge request
 
 The plugin can watch the open merge request of a thread's branch and tell the thread's agent when there is

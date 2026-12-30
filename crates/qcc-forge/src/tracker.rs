@@ -10,7 +10,8 @@
 //! The answer is kept per thread and asked again when the panel is drawn and a
 //! minute has passed, every minute while the panel was looked at in the last few
 //! minutes, and after an agent's turn. A server that asks to slow down is left
-//! alone for as long as it asks.
+//! alone for as long as it asks, and one that refused the token until there is
+//! another one, the settings change or the user asks.
 //!
 //! A thread whose pull request is watched (see [`crate::watch`]) is looked at
 //! every two minutes whether or not its panel is on screen, and soon after each
@@ -31,6 +32,7 @@ use qcc_plugin_sdk::ui::Node;
 
 use crate::instances::{self, Instance};
 use crate::panel::{self, Context, Notice, Panel, WatchLine};
+use crate::refusals::Refusals;
 use crate::watch::{Snapshot, Status, Verdict, Watch};
 use crate::{Forge, remote};
 
@@ -156,6 +158,8 @@ pub struct Tracker<S: Source> {
     requests: HashMap<u64, HttpRun<S::Step>>,
     /// Instances that asked to slow down, by URL, and until when to leave them alone.
     cooldown: HashMap<String, Instant>,
+    /// Shared with the plugin's other features, which may learn of a token first.
+    pub refusals: Refusals,
     timer: Option<u64>,
     /// By thread, as they are in `kv`.
     watches: HashMap<String, Watch>,
@@ -240,6 +244,8 @@ struct Fetch<T> {
     pending: usize,
     /// Begun while the thread was watched.
     watch: bool,
+    /// The user asked for it: the server is asked even if it refused the token.
+    by_user: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -287,6 +293,7 @@ impl<S: Source> Tracker<S> {
             processes: HashMap::new(),
             requests: HashMap::new(),
             cooldown: HashMap::new(),
+            refusals: Refusals::default(),
             timer: None,
             watches: HashMap::new(),
             loaded: false,
@@ -322,7 +329,7 @@ impl<S: Source> Tracker<S> {
         }
     }
 
-    fn start(&mut self, thread: &str) {
+    fn start(&mut self, thread: &str, by_user: bool) {
         let now = Instant::now();
         let watch = self.watching(thread);
         let watched = self.watched(thread);
@@ -336,6 +343,7 @@ impl<S: Source> Tracker<S> {
             items: Vec::new(),
             pending: 0,
             watch,
+            by_user,
         });
         let generation = watched.generation;
         let cwd = match threads::get(thread) {
@@ -414,12 +422,21 @@ impl<S: Source> Tracker<S> {
         let (Some(branch), Some(remote)) = (fetch.branch.clone(), fetch.remote.clone()) else {
             return;
         };
-        let watch = fetch.watch;
+        let (watch, by_user) = (fetch.watch, fetch.by_user);
         let target = match self.target(thread, branch, remote, watch) {
             Ok(target) => target,
             Err(outcome) => return self.finish(thread, *outcome),
         };
         let context = target.context();
+        if by_user {
+            self.refusals.forget(&target.instance.url, &target.token);
+        } else if let Some(said) = self.refusals.of(&target.instance.url, &target.token) {
+            let notice = Notice::problem(format!("{}: {said}", self.forge().name)).in_settings();
+            self.finish(thread, Ended::Failed { context: Some(context), notice });
+            // The server was not asked, so a press of Refresh need not wait.
+            self.watched(thread).started = None;
+            return;
+        }
         let ask = match self.source.first(&target) {
             Ok(ask) => ask,
             Err(notice) => {
@@ -564,6 +581,7 @@ impl<S: Source> Tracker<S> {
             return;
         };
         let (context, instance) = (target.context(), target.instance.url.clone());
+        let token = target.token.clone();
         let reply = match answer {
             Ok(reply) => reply,
             Err(error) => {
@@ -576,7 +594,7 @@ impl<S: Source> Tracker<S> {
             }
         };
         if let Some(wait) = self.source.slow_down(&reply) {
-            self.cooldown.insert(instance, Instant::now() + wait);
+            self.cooldown.insert(instance.clone(), Instant::now() + wait);
         }
         let ok = (200..300).contains(&reply.status);
         if !ok {
@@ -584,13 +602,19 @@ impl<S: Source> Tracker<S> {
                 // Without a detail the item is still worth showing.
                 return self.maybe_done(&thread);
             }
-            let mut notice =
-                Notice::problem(format!("{name}: {}", self.source.error_message(&reply)));
+            let said = self.source.error_message(&reply);
+            let mut notice = Notice::problem(format!("{name}: {said}"));
+            if reply.status == 401 {
+                self.refusals.remember(&instance, &token, said);
+            }
             // A wrong or expired token, or one that may not read the project.
             if matches!(reply.status, 401 | 403) {
                 notice = notice.in_settings();
             }
             return self.finish(&thread, Ended::Failed { context: Some(context), notice });
+        }
+        if run.first {
+            self.refusals.forget(&instance, &token);
         }
         let Self { source, threads, .. } = self;
         let Some(fetch) = threads.get_mut(&thread).and_then(|w| w.fetch.as_mut()) else {
@@ -599,7 +623,6 @@ impl<S: Source> Tracker<S> {
         let Some(target) = fetch.target.as_ref() else {
             return;
         };
-        let token = target.token.clone();
         let more = match source.answer(target, run.step, &reply, &mut fetch.items) {
             Ok(more) => more,
             Err(notice) if run.first => {
@@ -793,7 +816,7 @@ impl<S: Source> Tracker<S> {
         let watched = self.watched(thread);
         watched.looked = None;
         if watched.may_start(now) {
-            self.start(thread);
+            self.start(thread, true);
         }
         self.keep_ticking();
         Ok(message)
@@ -858,7 +881,7 @@ impl<S: Source> Tracker<S> {
             }
         }
         for thread in due {
-            self.start(&thread);
+            self.start(&thread, false);
         }
         // Threads nobody looked at for long are forgotten; their panel starts over.
         let watches = &self.watches;
@@ -895,6 +918,7 @@ impl<S: Source> Tracker<S> {
     /// The plugin's settings changed.
     pub fn on_settings(&mut self, values: &[(String, String)]) {
         self.load();
+        self.refusals.clear();
         let setting =
             values.iter().find(|(id, _)| id == SETTING).map_or("", |(_, value)| value.as_str());
         let parsed = instances::parse(self.forge(), setting);
@@ -919,7 +943,7 @@ impl<S: Source> Tracker<S> {
             self.watched(thread).looked = None;
         }
         if self.threads.get(thread).is_some_and(|w| w.on_screen(now) && w.may_start(now)) {
-            self.start(thread);
+            self.start(thread, false);
         } else if let Some(watched) = self.threads.get_mut(thread) {
             // Not now, but the next time the panel is drawn or the timer ticks.
             watched.fetched = None;
@@ -996,7 +1020,7 @@ impl<S: Source> Tracker<S> {
         let watched = self.watched(thread);
         watched.seen = Some(now);
         if watched.due(now) && watched.may_start(now) {
-            self.start(thread);
+            self.start(thread, false);
         }
         self.keep_ticking();
         self.draw(thread, now)
@@ -1025,8 +1049,10 @@ impl<S: Source> Tracker<S> {
         if action == panel::REFRESH {
             let watched = self.watched(thread);
             watched.seen = Some(now);
-            if watched.may_start(now) {
-                self.start(thread);
+            if let Some(fetch) = &mut watched.fetch {
+                fetch.by_user = true;
+            } else if watched.may_start(now) {
+                self.start(thread, true);
             }
             self.keep_ticking();
         }

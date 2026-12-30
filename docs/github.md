@@ -106,6 +106,11 @@ alone, for every thread: for as long as its `Retry-After` says (secondary rate l
 say. Requests time out after 20 seconds. Changing the `instances` setting drops what is known and
 looks again.
 
+A token GitHub refused as wrong, expired or revoked (401) is not sent again by itself, neither from a
+panel nor for a watch: the panel goes on saying that it was refused. GitHub is asked again when there is
+another token, when the plugin's settings change, when you press **Refresh**, and after a restart of the
+daemon.
+
 ## Watching a pull request
 
 The plugin can watch the open pull request of a thread's branch and tell the thread's agent when there is

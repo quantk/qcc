@@ -6,6 +6,7 @@
 //! - [`tracker`]: a panel beside a thread that shows what a forge says about the
 //!   thread's branch, kept fresh while it is on screen. A feature of a plugin is a
 //!   [`tracker::Source`]: the requests it sends and how it reads the answers;
+//! - [`refusals`]: the tokens servers refused, which are not sent again by themselves;
 //! - [`panel`]: the frame of such a panel and the pieces its items are drawn from;
 //! - [`watch`]: the watch on a thread's pull request, which wakes the agent when
 //!   checks fail, a review or comment comes, or a conflict appears. The tracker
@@ -16,6 +17,7 @@
 
 pub mod instances;
 pub mod panel;
+pub mod refusals;
 pub use qcc_domain::remote;
 pub mod tracker;
 pub mod watch;

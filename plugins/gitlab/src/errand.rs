@@ -6,13 +6,14 @@
 
 use std::collections::HashMap;
 
-use qcc_forge::Instance;
+use qcc_forge::{Instance, Tracker};
 use qcc_plugin_sdk::http::{self, Request};
 use qcc_plugin_sdk::prelude::*;
 use serde_json::Value;
 
 use crate::client;
 use crate::inbox;
+use crate::merge_requests::MergeRequests;
 use crate::review::api;
 
 const REQUEST_TIMEOUT_MS: u64 = 25_000;
@@ -170,10 +171,17 @@ impl Errands {
     }
 
     /// Gives an answer that is not its own back.
-    pub fn on_http_response(&mut self, response: HttpResponse) -> Option<HttpResponse> {
+    pub fn on_http_response(
+        &mut self,
+        panel: &mut Tracker<MergeRequests>,
+        response: HttpResponse,
+    ) -> Option<HttpResponse> {
         let Some(Call { token, place, errand }) = self.calls.remove(&response.request) else {
             return Some(response);
         };
+        if response.answer.as_ref().is_ok_and(|reply| (200..300).contains(&reply.status)) {
+            panel.refusals.forget(&place.instance.url, &place.secret);
+        }
         let mut next = errand.on_answer(&place, response.answer);
         // A request that cannot be sent is one without an answer: the errand has to say
         // what that means for it.

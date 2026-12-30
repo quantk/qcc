@@ -5,7 +5,8 @@
 //! its instance. One question of the app is a [`Job`]: many requests, sent a few at a
 //! time, and answered when the last of them is in or the time is up. What a server did
 //! not say is left out or taken from the last answer, never made up, and a server that
-//! fails says so beside the others' merge requests.
+//! fails says so beside the others' merge requests. One that refused the token is not
+//! asked for a list again until something changed or the user asks.
 //!
 //! - [`api`]: the requests and their answers;
 //! - [`standing`]: whose move a merge request is.
@@ -136,7 +137,11 @@ struct Job {
 }
 
 enum Asked {
-    List(Scope),
+    List {
+        scope: Scope,
+        /// The user wants the servers asked, also those that refused the token.
+        fresh: bool,
+    },
     One(Box<One>),
     States(Vec<(String, ReviewState)>),
 }
@@ -186,6 +191,10 @@ fn empty() -> ReviewList {
 
 fn problem(kind: ReviewProblemKind, message: impl Into<String>) -> ReviewProblem {
     ReviewProblem { kind, message: message.into() }
+}
+
+fn refusal(instance: &Instance, said: &str) -> ReviewProblem {
+    problem(ReviewProblemKind::Setup, format!("{}: {said}", instance.host))
 }
 
 /// The user has to do something about these; anything else may pass by itself.
@@ -513,7 +522,8 @@ impl Inbox {
             return Ok(Reply::Now(empty()));
         }
         let first = vec![Step::User; servers.len()].into_iter().enumerate().collect();
-        Ok(Reply::Later(self.begin(panel, servers, Asked::List(scope), first)))
+        let asked = Asked::List { scope, fresh: query.fresh };
+        Ok(Reply::Later(self.begin(panel, servers, asked, first)))
     }
 
     pub fn get(
@@ -609,7 +619,20 @@ impl Inbox {
         let mut unasked = vec![false; job.servers.len()];
         for (at, server) in job.servers.iter_mut().enumerate() {
             server.lacking = self.lacking.get(&server.instance.url).cloned().unwrap_or_default();
-            match token_of(&server.instance) {
+            let token = token_of(&server.instance).and_then(|token| {
+                let url = &server.instance.url;
+                match job.asked {
+                    Asked::List { fresh: true, .. } => panel.refusals.forget(url, &token),
+                    Asked::List { fresh: false, .. } => {
+                        if let Some(said) = panel.refusals.of(url, &token) {
+                            return Err(refusal(&server.instance, said));
+                        }
+                    }
+                    Asked::One(_) | Asked::States(_) => {}
+                }
+                Ok(token)
+            });
+            match token {
                 Ok(token) => server.token = token,
                 Err(problem) => {
                     server.fail(&Step::User, problem.clone());
@@ -691,7 +714,8 @@ impl Inbox {
             return Some(response);
         };
         if let Some(job) = self.jobs.get(&call.job) {
-            let instance = job.servers[call.server].instance.clone();
+            let server = &job.servers[call.server];
+            let (instance, token) = (server.instance.clone(), server.token.clone());
             match response.answer {
                 Err(error) => {
                     let message = format!("{} did not answer: {error}", instance.host);
@@ -702,6 +726,17 @@ impl Inbox {
                         let wait = tracker::retry_after(&reply.headers);
                         let wait = wait.unwrap_or(tracker::DEFAULT_RETRY_AFTER);
                         panel.leave_alone(&instance.url, wait);
+                    }
+                    // This request is about nothing but the token.
+                    if call.step == Step::User {
+                        match reply.status {
+                            200..300 => panel.refusals.forget(&instance.url, &token),
+                            401 => {
+                                let said = client::error_message(reply.status, &reply.body);
+                                panel.refusals.remember(&instance.url, &token, said);
+                            }
+                            _ => {}
+                        }
                     }
                     self.answered(&call, &reply, &instance);
                 }
@@ -906,7 +941,7 @@ impl Inbox {
             timers::cancel(timer);
         }
         let answer = match job.asked {
-            Asked::List(scope) => Ok(Outcome::ReviewList(self.listed(scope, job.servers))),
+            Asked::List { scope, .. } => Ok(Outcome::ReviewList(self.listed(scope, job.servers))),
             Asked::States(states) => Ok(Outcome::ReviewStates(states)),
             Asked::One(one) => match job.servers.into_iter().next() {
                 Some(server) => detail(&server, *one).map(Outcome::ReviewDetail),

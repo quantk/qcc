@@ -87,6 +87,14 @@ struct Fixture {
     _checkout: tempfile::TempDir,
 }
 
+fn set_instances(bench: &Bench) {
+    let settings = vec![(
+        "instances".to_owned(),
+        "https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN".to_owned(),
+    )];
+    bench.post(PluginRequest::Settings(settings));
+}
+
 impl Fixture {
     fn new(
         remote: &str,
@@ -111,11 +119,7 @@ impl Fixture {
             })
             .network(network)
             .build();
-        let settings = vec![(
-            "instances".to_owned(),
-            "https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN".to_owned(),
-        )];
-        bench.post(PluginRequest::Settings(settings));
+        set_instances(&bench);
         Self { bench, _checkout: checkout }
     }
 
@@ -131,6 +135,31 @@ impl Fixture {
     fn render_settled(&self) -> Value {
         self.bench.take_calls();
         self.render();
+        self.wait_refreshed();
+        self.render()
+    }
+
+    /// Press Refresh and wait for the answer.
+    fn refresh(&self) -> Value {
+        self.bench.take_calls();
+        let request = UiRequest::Action {
+            view: VIEW.into(),
+            thread: Some(ThreadId::new(THREAD)),
+            action: "refresh".into(),
+            value: None,
+        };
+        self.bench.call(PluginRequest::Ui(request)).unwrap();
+        self.wait_refreshed();
+        self.render()
+    }
+
+    /// End a turn of the agent and wait until the plugin has looked again.
+    fn look_after_a_turn(&self) -> Value {
+        self.bench.take_calls();
+        self.bench.post(PluginRequest::TurnEnded {
+            summary: Box::new(summary(Path::new("/unused"))),
+            status: TurnStatus::Completed,
+        });
         self.wait_refreshed();
         self.render()
     }
@@ -277,6 +306,42 @@ fn the_host_refuses_secrets_and_servers_the_permissions_do_not_name() {
     let tree = fixture.render_settled();
     assert!(shows(&tree, "permission denied: http https://gitlab.example.com:443"), "{tree}");
     assert!(fixture.bench.requests().is_empty());
+}
+
+#[test]
+fn a_refused_token_is_sent_again_only_when_the_user_asks_or_the_settings_change() {
+    let fixture = Fixture::new(
+        "git@gitlab.example.com:group/sub/project.git",
+        Some(TOKEN),
+        Grant::AllRequested,
+        |_: &HttpRequest| {
+            Ok(HttpReply {
+                status: 401,
+                headers: Vec::new(),
+                body: br#"{"message":"No"}"#.to_vec(),
+            })
+        },
+    );
+    let refused = "GitLab: the token was refused: it may be wrong, expired or revoked (401: No)";
+    assert!(shows(&fixture.render_settled(), refused));
+    assert_eq!(fixture.bench.take_requests().len(), 1);
+
+    // The least time between two looks.
+    std::thread::sleep(Duration::from_millis(5_100));
+    for _ in 0..3 {
+        let tree = fixture.look_after_a_turn();
+        assert!(shows(&tree, refused), "{tree}");
+    }
+    assert!(fixture.bench.take_requests().is_empty(), "looks nobody asked for");
+
+    assert!(shows(&fixture.refresh(), refused));
+    assert_eq!(fixture.bench.take_requests().len(), 1, "the user asked");
+
+    set_instances(&fixture.bench);
+    std::thread::sleep(Duration::from_millis(5_100));
+    fixture.look_after_a_turn();
+    assert_eq!(fixture.bench.take_requests().len(), 1, "the settings were saved");
+    assert!(!fixture.bench.calls().iter().any(|call| format!("{call:?}").contains(TOKEN)));
 }
 
 #[test]

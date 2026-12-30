@@ -1,6 +1,7 @@
 //! The gitlab plugin's list of reviews on the real wasm host, the test playing the
 //! GitLab servers and the store of secrets.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -388,6 +389,170 @@ fn a_refused_token_is_the_users_to_fix() {
     let problem = list.servers[1].problem.as_ref().unwrap();
     assert_eq!(problem.kind, ReviewProblemKind::Setup);
     assert!(problem.message.contains("token was refused"), "{}", problem.message);
+}
+
+const HOME: &str = "https://gitlab.example.org";
+
+/// What stands behind a bench whose tokens and servers change as the test goes.
+#[derive(Clone, Default)]
+struct World {
+    /// By the name of the secret.
+    tokens: Arc<Mutex<HashMap<String, &'static str>>>,
+    /// The answer to a request without a good token.
+    refusal: Arc<Mutex<Option<Result<HttpReply, String>>>>,
+}
+
+impl World {
+    fn store(&self, name: &str, token: &'static str) {
+        self.tokens.lock().unwrap().insert(name.to_owned(), token);
+    }
+
+    fn refuse_with(&self, answer: Result<HttpReply, String>) {
+        *self.refusal.lock().unwrap() = Some(answer);
+    }
+
+    /// Both servers have the merge requests of the fixtures for the token `good`.
+    fn bench(&self) -> Bench {
+        let (tokens, refusal) = (self.tokens.clone(), self.refusal.clone());
+        Bench::bundled("gitlab")
+            .daemon(move |call| match call {
+                ThreadsCall::Secret { name, .. } => {
+                    let token = tokens.lock().unwrap().get(name).copied();
+                    Ok(ThreadsAnswer::Secret(token.map(SecretValue::new)))
+                }
+                other => Err(format!("unexpected {other:?}")),
+            })
+            .network(move |request| {
+                let good = ["good", "Bearer good"];
+                if request.headers.iter().any(|(_, value)| good.contains(&value.as_str())) {
+                    let mut request = request.clone();
+                    request.url = request.url.replace(HOME, WORK);
+                    return work(&request);
+                }
+                let refusal = refusal.lock().unwrap().clone();
+                refusal.unwrap_or_else(|| reply(401, r#"{"message":"401 Unauthorized"}"#))
+            })
+            .build()
+    }
+}
+
+fn set_instances(bench: &Bench, value: &str) {
+    bench.post(PluginRequest::Settings(vec![("instances".into(), value.into())]));
+}
+
+/// The list as the app reads it every five minutes, and how many requests it took.
+fn quietly(bench: &Bench) -> (ReviewList, usize) {
+    bench.take_requests();
+    let list = list(bench, ReviewScope::InvolvingMe, false);
+    (list, bench.take_requests().len())
+}
+
+#[test]
+fn without_a_token_nothing_is_asked() {
+    let world = World::default();
+    let bench = world.bench();
+    for instances in [None, Some(format!("{WORK} GITLAB_WORK_TOKEN"))] {
+        if let Some(instances) = instances {
+            set_instances(&bench, &instances);
+        }
+        for fresh in [false, true, false] {
+            let list = list(&bench, ReviewScope::InvolvingMe, fresh);
+            assert_eq!(list.servers.len(), 1);
+            let problem = list.servers[0].problem.as_ref().unwrap();
+            assert!(problem.message.starts_with("No token for gitlab."), "{}", problem.message);
+        }
+    }
+    assert!(bench.requests().is_empty());
+}
+
+#[test]
+fn a_refused_token_is_sent_again_only_after_something_changed() {
+    let world = World::default();
+    world.store("GITLAB_WORK_TOKEN", "expired");
+    let bench = world.bench();
+    let setting = format!("{WORK} GITLAB_WORK_TOKEN");
+    set_instances(&bench, &setting);
+
+    let (first, asked) = quietly(&bench);
+    assert_eq!(asked, 1);
+    for _ in 0..5 {
+        assert_eq!(quietly(&bench), (first.clone(), 0), "the same words, and no request");
+    }
+    let keys = vec!["gitlab.example.com/shop/shop-api".to_owned()];
+    let projects = list(&bench, ReviewScope::InRepositories(keys), false);
+    assert_eq!(projects.servers, first.servers);
+    assert!(bench.take_requests().is_empty(), "another list, the same token");
+
+    assert_eq!(involving_me(&bench), first);
+    assert_eq!(bench.take_requests().len(), 1, "the user asked");
+    assert_eq!(quietly(&bench).1, 0);
+
+    world.store("GITLAB_WORK_TOKEN", "expired too");
+    assert_eq!(quietly(&bench).1, 1, "another token");
+    assert_eq!(quietly(&bench).1, 0);
+
+    set_instances(&bench, &setting);
+    assert_eq!(quietly(&bench).1, 1, "the settings were saved");
+    assert_eq!(quietly(&bench).1, 0);
+
+    world.store("GITLAB_WORK_TOKEN", "good");
+    let (list, _) = quietly(&bench);
+    assert_eq!(list.servers[0].problem, None);
+    assert!(!list.reviews.is_empty());
+}
+
+#[test]
+fn a_refused_token_does_not_silence_the_other_servers() {
+    let world = World::default();
+    world.store("GITLAB_WORK_TOKEN", "expired");
+    world.store("GITLAB_HOME_TOKEN", "good");
+    let bench = world.bench();
+    set_instances(&bench, &format!("{WORK} GITLAB_WORK_TOKEN, {HOME} GITLAB_HOME_TOKEN"));
+
+    quietly(&bench);
+    let list = list(&bench, ReviewScope::InvolvingMe, false);
+    let asked = bench.take_requests();
+    assert!(!asked.is_empty() && asked.iter().all(|request| request.url.starts_with(HOME)));
+    assert_eq!(list.servers[0].problem.as_ref().unwrap().kind, ReviewProblemKind::Setup);
+    assert_eq!(list.servers[1].problem, None);
+    assert!(list.reviews.iter().any(|review| review.server == HOME));
+}
+
+#[test]
+fn only_a_refused_token_is_remembered() {
+    let world = World::default();
+    world.store("GITLAB_WORK_TOKEN", "unlucky");
+    let bench = world.bench();
+    set_instances(&bench, &format!("{WORK} GITLAB_WORK_TOKEN"));
+    for answer in [reply(502, "bad gateway"), Err("connection reset".into()), reply(403, "{}")] {
+        world.refuse_with(answer);
+        for _ in 0..3 {
+            let (list, asked) = quietly(&bench);
+            assert!(list.servers[0].problem.is_some());
+            assert_eq!(asked, 1);
+        }
+    }
+}
+
+#[test]
+fn what_the_user_opens_is_asked_for_and_success_ends_the_refusal() {
+    let world = World::default();
+    world.store("GITLAB_WORK_TOKEN", "expired");
+    let bench = world.bench();
+    set_instances(&bench, &format!("{WORK} GITLAB_WORK_TOKEN"));
+    let id = format!("{WORK}/shop/shop-api!128");
+
+    assert_eq!(quietly(&bench).1, 1);
+    assert!(get(&bench, &id).is_err());
+    assert!(!bench.take_requests().is_empty(), "opening a review asks the server");
+    assert_eq!(quietly(&bench).1, 0);
+
+    // The server takes the same token again.
+    world.refuse_with(ok(&json!({ "username": "me" })));
+    let approval = PluginRequest::Review(ReviewRequest::Approval { id });
+    let _ = bench.call(approval);
+    assert!(!bench.take_requests().is_empty(), "so does looking at the approval");
+    assert_ne!(quietly(&bench).1, 0);
 }
 
 #[test]

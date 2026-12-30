@@ -83,15 +83,21 @@ impl Gitlab {
 }
 
 /// The daemon behind the review's [`review::Host`].
-struct Daemon;
+struct Daemon<'a> {
+    panel: &'a mut Tracker<MergeRequests>,
+}
 
-impl review::Host for Daemon {
+impl review::Host for Daemon<'_> {
     fn token(&self, name: &str, thread: &str) -> Result<Option<String>, String> {
         secrets::get(name, Some(thread))
     }
 
     fn send(&mut self, request: qcc_plugin_sdk::http::Request) -> Result<u64, String> {
         qcc_plugin_sdk::http::send(&request)
+    }
+
+    fn token_works(&mut self, instance: &str, token: &str) {
+        self.panel.refusals.forget(instance, token);
     }
 
     fn read(&self, key: &str) -> Option<Vec<u8>> {
@@ -156,9 +162,13 @@ impl Plugin for Gitlab {
         let Some(response) = self.inbox.on_http_response(&mut self.merge_requests, response) else {
             return;
         };
-        let Some(response) = self.errands.on_http_response(response) else { return };
+        let Some(response) = self.errands.on_http_response(&mut self.merge_requests, response)
+        else {
+            return;
+        };
         if let Some(response) = self.merge_requests.on_http_response(response) {
-            let _ = self.review.on_http_response(&mut Daemon, response);
+            let mut daemon = Daemon { panel: &mut self.merge_requests };
+            let _ = self.review.on_http_response(&mut daemon, response);
         }
     }
 
@@ -312,7 +322,9 @@ impl Ui for Gitlab {
         let context = self.merge_requests.context(&thread);
         let env = Env { instances: &instances, context: context.as_ref() };
         if action.action.starts_with(review::ACTION) {
-            self.review.action(&mut Daemon, &thread, &env, &action.action, action.value.as_deref());
+            let mut daemon = Daemon { panel: &mut self.merge_requests };
+            let value = action.value.as_deref();
+            self.review.action(&mut daemon, &thread, &env, &action.action, value);
             return Ok(match self.review.render(&thread, &env) {
                 Some(review) => review.to_json(),
                 None => self.list(&thread, None),

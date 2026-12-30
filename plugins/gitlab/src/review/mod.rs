@@ -52,6 +52,8 @@ pub trait Host {
     /// The token in the secret `name`, as `qcc secret exec` in that thread would see it.
     fn token(&self, name: &str, thread: &str) -> Result<Option<String>, String>;
     fn send(&mut self, request: Request) -> Result<u64, String>;
+    /// The server at `instance` answered as it does to a good token.
+    fn token_works(&mut self, instance: &str, token: &str);
     fn read(&self, key: &str) -> Option<Vec<u8>>;
     fn write(&self, key: &str, value: Option<&[u8]>);
     fn tell_agent(&self, thread: &str, text: &str) -> Result<(), String>;
@@ -91,6 +93,8 @@ struct Run {
     thread: String,
     generation: u64,
     step: Step,
+    /// Never shown or logged.
+    token: String,
 }
 
 /// A merge request open in the panel.
@@ -466,7 +470,7 @@ impl Review {
         }
     }
 
-    fn token_for(&self, host: &dyn Host, thread: &str) -> Result<(String, String), String> {
+    fn token_for(&self, host: &dyn Host, thread: &str) -> Result<String, String> {
         let session = self.sessions.get(thread).ok_or("no review is open")?;
         let secret = self
             .secrets
@@ -474,7 +478,7 @@ impl Review {
             .cloned()
             .ok_or_else(|| format!("{} is not named in the plugin's settings", session.base))?;
         match host.token(&secret, thread) {
-            Ok(Some(token)) => Ok((token, secret)),
+            Ok(Some(token)) => Ok(token),
             Ok(None) => Err(format!(
                 "No token: store one as the secret {secret} (qcc secret set {secret} --global)."
             )),
@@ -482,40 +486,40 @@ impl Review {
         }
     }
 
-    fn request(
-        &self,
-        host: &dyn Host,
+    /// Send a request of the review of `thread`; its answer comes back with `step`.
+    fn ask(
+        &mut self,
+        host: &mut dyn Host,
         thread: &str,
+        step: Step,
         method: &str,
         url: String,
         body: Option<&serde_json::Value>,
-    ) -> Result<Request, String> {
-        let (token, _) = self.token_for(host, thread)?;
+    ) -> Result<(), String> {
+        let token = self.token_for(host, thread)?;
         let mut headers = client::auth(&token);
         headers.push(("Accept".into(), "application/json".into()));
         if body.is_some() {
             headers.push(("Content-Type".into(), "application/json".into()));
         }
-        Ok(Request {
+        let id = host.send(Request {
             method: method.into(),
             url,
             headers,
             body: body.map(|body| body.to_string().into_bytes()),
             timeout_ms: Some(REQUEST_TIMEOUT_MS),
-        })
+        })?;
+        let generation = self.sessions.get(thread).map_or(0, |s| s.generation);
+        self.requests.insert(id, Run { thread: thread.to_owned(), generation, step, token });
+        Ok(())
     }
 
     /// One request of a look; its answer is counted in `pending`.
     fn get(&mut self, host: &mut dyn Host, thread: &str, step: Step, url: String) {
-        let sent =
-            self.request(host, thread, "GET", url, None).and_then(|request| host.send(request));
+        let sent = self.ask(host, thread, step, "GET", url, None);
         let Some(session) = self.sessions.get_mut(thread) else { return };
         match sent {
-            Ok(id) => {
-                session.pending += 1;
-                let generation = session.generation;
-                self.requests.insert(id, Run { thread: thread.to_owned(), generation, step });
-            }
+            Ok(()) => session.pending += 1,
             Err(error) => {
                 if matches!(step, Step::Mr | Step::Files(_) | Step::Discussions(_)) {
                     session.error = Some(error);
@@ -533,8 +537,11 @@ impl Review {
     ) -> Option<HttpResponse> {
         let Some(run) = self.requests.remove(&response.request) else { return Some(response) };
         let thread = run.thread.clone();
-        let current = self.sessions.get(&thread).is_some_and(|s| s.generation == run.generation);
-        if current {
+        let session = self.sessions.get(&thread).filter(|s| s.generation == run.generation);
+        if let Some(session) = session {
+            if response.answer.as_ref().is_ok_and(|reply| (200..300).contains(&reply.status)) {
+                host.token_works(&session.base, &run.token);
+            }
             self.answered(host, run, response.answer);
         }
         host.redraw(&thread);
@@ -841,16 +848,9 @@ impl Review {
         }
         session.publishing = Some(Publishing { total: ids.len(), queue: ids, checked: false });
         let (base, project, iid) = (session.base.clone(), session.project.clone(), session.iid);
-        let sent = self
-            .request(host, thread, "GET", api::detail_url(&base, &project, iid), None)
-            .and_then(|request| host.send(request));
-        match sent {
-            Ok(id) => {
-                let generation = self.sessions.get(thread).map_or(0, |s| s.generation);
-                self.requests
-                    .insert(id, Run { thread: thread.to_owned(), generation, step: Step::Recheck });
-            }
-            Err(error) => self.failed(host, thread, Step::Recheck, error),
+        let url = api::detail_url(&base, &project, iid);
+        if let Err(error) = self.ask(host, thread, Step::Recheck, "GET", url, None) {
+            self.failed(host, thread, Step::Recheck, error);
         }
     }
 
@@ -922,18 +922,10 @@ impl Review {
             (Kind::Line(_), _) => Err("its line is not placed on the current version".to_owned()),
         };
         let sent = built.and_then(|(url, body)| {
-            self.request(host, thread, "POST", url, Some(&body))
-                .and_then(|request| host.send(request))
+            self.ask(host, thread, Step::Post(next), "POST", url, Some(&body))
         });
-        match sent {
-            Ok(id) => {
-                let generation = self.sessions.get(thread).map_or(0, |s| s.generation);
-                self.requests.insert(
-                    id,
-                    Run { thread: thread.to_owned(), generation, step: Step::Post(next) },
-                );
-            }
-            Err(error) => self.failed(host, thread, Step::Post(next), error),
+        if let Err(error) = sent {
+            self.failed(host, thread, Step::Post(next), error);
         }
     }
 

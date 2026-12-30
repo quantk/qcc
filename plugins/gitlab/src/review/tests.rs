@@ -63,6 +63,7 @@ impl Host for Fake {
         self.sent.push((self.next, request));
         Ok(self.next)
     }
+    fn token_works(&mut self, _: &str, _: &str) {}
     fn read(&self, key: &str) -> Option<Vec<u8>> {
         self.kv.borrow().get(key).cloned()
     }

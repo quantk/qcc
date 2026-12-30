@@ -38,6 +38,7 @@ value.
 | --- | --- |
 | Interface scale | The whole window, like a browser's zoom (`Ctrl+Plus` / `Ctrl+Minus`, reset here or from the palette) |
 | Timeline text size (85% to 150%) | Only the conversation and the text in the message box, on top of the interface scale |
+| Unfold steps while the agent works | Off, what the agent does is [folded into one line](timeline.md#while-the-agent-works) from the start. On, each step shows as it happens and folds once the agent replies (`qcc desktop set expand-steps true`) |
 | Show example plugins | Shows plugins such as `echo` |
 | Default agent | What a [new thread](desktop.md#new-thread) starts with, here and in the CLI |
 | Resume after a usage limit | A thread a limit cut off [goes on by itself](context-and-limits.md#resuming-after-a-limit) |
@@ -125,7 +126,8 @@ place.
 
 The daemon keeps what you choose for the app in `<data>/desktop.json`, not in the window: the block
 layout, the widths of the sidebar and side panel, the interface scale and timeline text size, the
-editor, whether to show example plugins and ignored files, what `Enter` does while an agent works,
+editor, whether to show example plugins and ignored files, whether steps stand unfolded while the
+agent works, what `Enter` does while an agent works,
 and how the Agents list is viewed. So [`qcc desktop`](cli.md#qcc-desktop), and agents through it
 (the bundled `qcc-desktop` skill), can see and change them, and open windows follow at once.
 

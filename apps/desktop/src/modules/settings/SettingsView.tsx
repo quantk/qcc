@@ -269,6 +269,7 @@ export function SettingsView() {
                 name="timeline text size"
                 setting={timelineText}
               />
+              <ExpandStepsSetting />
               <ExamplesSetting />
             </Group>
             <Group title="Behaviour">
@@ -395,6 +396,22 @@ function LookForAgents() {
     <Button variant="outline" size="sm" className="self-start" disabled={looking} onClick={() => void look()}>
       <RefreshCwIcon /> Check again
     </Button>
+  );
+}
+
+function ExpandStepsSetting() {
+  const expand = useApp((state) => state.desktop.expand_steps ?? false);
+  return (
+    <Setting
+      title="Unfold steps while the agent works"
+      hint="Shows each command, edit and thought as it happens; once the agent replies they fold into one line. Off, they are folded from the start, and the line says what goes on."
+    >
+      <Switch
+        aria-label="Unfold steps while the agent works"
+        checked={expand}
+        onCheckedChange={(checked) => store().setDesktop({ expand_steps: checked || null })}
+      />
+    </Setting>
   );
 }
 

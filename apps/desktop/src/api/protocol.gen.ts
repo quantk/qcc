@@ -1026,6 +1026,8 @@ export type DesktopSettings = {
 	show_example_plugins?: boolean | null,
 	/**  The Files panel lists files git ignores. */
 	show_ignored_files?: boolean | null,
+	/**  The timeline shows the agent's steps unfolded while it works on them. */
+	expand_steps?: boolean | null,
 	/**  What Enter does with a message while the agent works. */
 	delivery?: SendMode | null,
 	/**  The Agents list shows archived agents. */

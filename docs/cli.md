@@ -1101,7 +1101,7 @@ Change a setting. Open windows follow at once.
 qcc desktop set [OPTIONS] <KEY> <VALUE>
 ```
 
-- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `vim-mode`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
+- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `vim-mode`, `editor`, `show-example-plugins`, `show-ignored-files`, `expand-steps`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
 - `<VALUE>` — Percent for zoom and timeline-text (`125`, `125%`); pixels for widths; true or false for switches; queue or steer for delivery; direct or all for agents-depth; started, recent or status for agents-sort.
 
 ### qcc desktop unset
@@ -1112,7 +1112,7 @@ Go back to the app's default for a setting.
 qcc desktop unset [OPTIONS] <KEY>
 ```
 
-- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `vim-mode`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
+- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `vim-mode`, `editor`, `show-example-plugins`, `show-ignored-files`, `expand-steps`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
 
 ### qcc desktop reset
 

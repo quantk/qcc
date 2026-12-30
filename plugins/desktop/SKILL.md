@@ -68,6 +68,8 @@ qcc desktop layout reset                         # the default layout again
   - `editor` — the command that opens a file, with `{file}`, `{line}` and
     `{column}` filled in (`code -g {file}:{line}:{column}`);
   - `show-example-plugins`, `show-ignored-files`, `agents-archived` — true or false;
+  - `expand-steps` — true to show the agent's steps in the timeline unfolded while it
+    works on them; by default they are folded into one line that says what goes on;
   - `delivery` — what Enter does with a message while the agent works: `queue`
     or `steer`;
   - `agents-depth` (`direct` or `all`) and `agents-sort` (`started`, `recent`

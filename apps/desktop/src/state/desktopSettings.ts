@@ -21,6 +21,7 @@ export const KEYS: readonly DesktopKey[] = [
   "editor",
   "show_example_plugins",
   "show_ignored_files",
+  "expand_steps",
   "delivery",
   "agents_archived",
   "agents_depth",

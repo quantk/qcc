@@ -56,6 +56,9 @@ pub struct DesktopSettings {
     /// The Files panel lists files git ignores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_ignored_files: Option<bool>,
+    /// The timeline shows the agent's steps unfolded while it works on them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expand_steps: Option<bool>,
     /// What Enter does with a message while the agent works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<SendMode>,

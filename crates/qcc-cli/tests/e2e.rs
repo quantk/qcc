@@ -5288,8 +5288,9 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
         assert!(daemon.qcc(&["desktop", "set", "zoom", "125%"]).ok);
         assert!(daemon.qcc(&["desktop", "set", "delivery", "steer"]).ok);
         assert!(daemon.qcc(&["desktop", "set", "show-ignored-files", "true"]).ok);
+        assert!(daemon.qcc(&["desktop", "set", "expand-steps", "on"]).ok);
         let mut last = Value::Null;
-        for _ in 0..7 {
+        for _ in 0..8 {
             let notification = tokio::time::timeout(Duration::from_secs(10), notifications.recv())
                 .await
                 .unwrap()
@@ -5300,6 +5301,7 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
         assert_eq!(last["zoom"], 125);
         assert_eq!(last["delivery"], "steer");
         assert_eq!(last["show_ignored_files"], true);
+        assert_eq!(last["expand_steps"], true);
         assert_eq!(last["layout"]["threads"]["slot"], Value::Null);
 
         let shown = daemon.qcc(&["desktop", "show"]);

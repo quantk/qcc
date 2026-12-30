@@ -1080,7 +1080,13 @@ impl Core {
                     .reply::<Empty>(Err(RpcError::new(codes::INVALID_PARAMS, message)));
             }
         };
-        let events = match self.store.events(&p.thread_id, p.after) {
+        if p.until.is_some() && p.subscription.is_some() {
+            // What came between the two would be missing.
+            let message = "until: a subscription goes on from the end of the thread";
+            return responder.reply::<Empty>(Err(RpcError::new(codes::INVALID_PARAMS, message)));
+        }
+        let until = p.until.unwrap_or(u64::MAX);
+        let events = match self.store.events_until(&p.thread_id, p.after, until) {
             Ok(events) => match keep {
                 Some(keep) => brief(events, &keep),
                 None => events,
@@ -1090,6 +1096,9 @@ impl Core {
                     .reply::<Empty>(Err(RpcError::new(codes::INTERNAL_ERROR, error.to_string())));
             }
         };
+        if p.until.is_some() {
+            return responder.reply(Ok(ThreadEventsResult { events, outputs: Vec::new() }));
+        }
         // Those who follow already get what they miss first: what is printed from here
         // on goes to all alike.
         self.flush_output(&p.thread_id);

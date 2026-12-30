@@ -26,6 +26,7 @@
   "^(?:address|title|element|Tab|Picture|qcc): ",
   "bash\\+7"
  ],
+ "fork": 50,
  "events": [
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
@@ -507,6 +508,68 @@
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 36,
    "ts": 36000,
+   "type": "item/started",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_16",
+    "type": "command",
+    "command": "pnpm serve",
+    "status": "pending"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 37,
+   "ts": 37000,
+   "type": "item/started",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_17",
+    "type": "tool",
+    "name": "Task",
+    "input": {
+     "prompt": "Look"
+    },
+    "subagent": {
+     "description": "Look on"
+    },
+    "status": "pending"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 38,
+   "ts": 38000,
+   "type": "item/started",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_18",
+    "parent": "itm_17",
+    "type": "agentMessage",
+    "text": "",
+    "status": "pending"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 39,
+   "ts": 39000,
+   "type": "item/text/delta",
+   "item_id": "itm_18",
+   "text": "Found "
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 40,
+   "ts": 40000,
+   "type": "item/text/delta",
+   "item_id": "itm_18",
+   "text": "it"
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 41,
+   "ts": 41000,
    "type": "context/usage",
    "context": {
     "used": 2,
@@ -516,81 +579,48 @@
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
-   "seq": 37,
-   "ts": 37000,
-   "type": "mcp/servers",
-   "servers": []
-  },
-  {
-   "thread_id": "thr_0123456789abcdef0123456789abcdef",
-   "seq": 38,
-   "ts": 38000,
-   "type": "mcp/servers",
-   "servers": []
-  },
-  {
-   "thread_id": "thr_0123456789abcdef0123456789abcdef",
-   "seq": 39,
-   "ts": 39000,
-   "type": "item/started",
-   "turn_id": "u1",
-   "item": {
-    "id": "itm_16",
-    "type": "agentMessage",
-    "text": "",
-    "status": "pending"
-   }
-  },
-  {
-   "thread_id": "thr_0123456789abcdef0123456789abcdef",
-   "seq": 40,
-   "ts": 40000,
-   "type": "item/text/delta",
-   "item_id": "itm_16",
-   "text": "All "
-  },
-  {
-   "thread_id": "thr_0123456789abcdef0123456789abcdef",
-   "seq": 41,
-   "ts": 41000,
-   "type": "item/text/delta",
-   "item_id": "itm_16",
-   "text": "done"
-  },
-  {
-   "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 42,
    "ts": 42000,
-   "type": "item/completed",
-   "turn_id": "u1",
-   "item": {
-    "status": "completed",
-    "id": "itm_16",
-    "type": "agentMessage",
-    "text": "All done"
-   }
+   "type": "mcp/servers",
+   "servers": []
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 43,
    "ts": 43000,
-   "type": "turn/completed",
-   "turn_id": "u1",
-   "status": "completed"
+   "type": "mcp/servers",
+   "servers": []
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 44,
    "ts": 44000,
-   "type": "input/submitted",
-   "text": "Go on"
+   "type": "thread/waits",
+   "waits": [
+    {
+     "id": "a",
+     "kind": "command",
+     "label": "a"
+    },
+    {
+     "id": "b",
+     "kind": "command",
+     "label": "b"
+    }
+   ]
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 45,
    "ts": 45000,
-   "type": "turn/started",
-   "turn_id": "u2"
+   "type": "thread/waits",
+   "waits": [
+    {
+     "id": "b",
+     "kind": "command",
+     "label": "b"
+    }
+   ]
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
@@ -599,20 +629,7 @@
    "type": "item/started",
    "turn_id": "u1",
    "item": {
-    "id": "itm_17",
-    "type": "command",
-    "command": "sleep 9",
-    "status": "pending"
-   }
-  },
-  {
-   "thread_id": "thr_0123456789abcdef0123456789abcdef",
-   "seq": 47,
-   "ts": 47000,
-   "type": "item/started",
-   "turn_id": "u1",
-   "item": {
-    "id": "itm_18",
+    "id": "itm_19",
     "type": "agentMessage",
     "text": "",
     "status": "pending"
@@ -620,18 +637,169 @@
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 47,
+   "ts": 47000,
+   "type": "item/text/delta",
+   "item_id": "itm_19",
+   "text": "All "
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 48,
    "ts": 48000,
    "type": "item/text/delta",
-   "item_id": "itm_18",
-   "text": "Still "
+   "item_id": "itm_19",
+   "text": "done"
   },
   {
    "thread_id": "thr_0123456789abcdef0123456789abcdef",
    "seq": 49,
    "ts": 49000,
+   "type": "item/completed",
+   "turn_id": "u1",
+   "item": {
+    "status": "completed",
+    "id": "itm_19",
+    "type": "agentMessage",
+    "text": "All done"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 50,
+   "ts": 50000,
+   "type": "turn/completed",
+   "turn_id": "u1",
+   "status": "completed"
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 51,
+   "ts": 51000,
+   "type": "input/submitted",
+   "text": "Go on"
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 52,
+   "ts": 52000,
+   "type": "turn/started",
+   "turn_id": "u2"
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 53,
+   "ts": 53000,
+   "type": "item/completed",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_18",
+    "status": "completed",
+    "type": "agentMessage",
+    "text": "Found it",
+    "parent": "itm_17"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 54,
+   "ts": 54000,
+   "type": "item/completed",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_17",
+    "status": "completed",
+    "type": "tool",
+    "name": "Task",
+    "input": {
+     "prompt": "Look"
+    },
+    "subagent": {
+     "description": "Look on"
+    },
+    "output": "# Found"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 55,
+   "ts": 55000,
+   "type": "item/completed",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_16",
+    "status": "completed",
+    "type": "command",
+    "command": "pnpm serve",
+    "output": "   Compiling part-1 v0.1.0\n   Compiling part-2 v0.1.0\n   Compiling part-3 v0.1.0\n   Compiling part-4 v0.1.0\n   Compiling part-5 v0.1.0\n   Compiling part-6 v0.1.0\n   Compiling part-7 v0.1.0\n   Compiling part-8 v0.1.0\n   Compiling part-9 v0.1.0\n   Compiling part-10 v0.1.0\n   Compiling part-11 v0.1.0\n   Compiling part-12 v0.1.0\n   Compiling part-13 v0.1.0\n   Compiling part-14 v0.1.0\n   Compiling part-15 v0.1.0\n   Compiling part-16 v0.1.0\n   Compiling part-17 v0.1.0\n   Compiling part-18 v0.1.0\n   Compiling part-19 v0.1.0\n   Compiling part-20 v0.1.0\n   Compiling part-21 v0.1.0\n   Compiling part-22 v0.1.0\n   Compiling part-23 v0.1.0\n   Compiling part-24 v0.1.0\n   Compiling part-25 v0.1.0\n   Compiling part-26 v0.1.0\n   Compiling part-27 v0.1.0\n   Compiling part-28 v0.1.0\n   Compiling part-29 v0.1.0\n   Compiling part-30 v0.1.0\n   Compiling part-31 v0.1.0\n   Compiling part-32 v0.1.0\n   Compiling part-33 v0.1.0\n   Compiling part-34 v0.1.0\n   Compiling part-35 v0.1.0\n   Compiling part-36 v0.1.0\n   Compiling part-37 v0.1.0\n   Compiling part-38 v0.1.0\n   Compiling part-39 v0.1.0\n   Compiling part-40 v0.1.0\n   Compiling part-41 v0.1.0\n   Compiling part-42 v0.1.0\n   Compiling part-43 v0.1.0\n   Compiling part-44 v0.1.0\n   Compiling part-45 v0.1.0\n   Compiling part-46 v0.1.0\n   Compiling part-47 v0.1.0\n   Compiling part-48 v0.1.0\n   Compiling part-49 v0.1.0\n   Compiling part-50 v0.1.0\n   Compiling part-51 v0.1.0\n   Compiling part-52 v0.1.0\n   Compiling part-53 v0.1.0\n   Compiling part-54 v0.1.0\n   Compiling part-55 v0.1.0\n   Compiling part-56 v0.1.0\n   Compiling part-57 v0.1.0\n   Compiling part-58 v0.1.0\n   Compiling part-59 v0.1.0\n   Compiling part-60 v0.1.0\n   Compiling part-61 v0.1.0\n   Compiling part-62 v0.1.0\n   Compiling part-63 v0.1.0\n   Compiling part-64 v0.1.0\n   Compiling part-65 v0.1.0\n   Compiling part-66 v0.1.0\n   Compiling part-67 v0.1.0\n   Compiling part-68 v0.1.0\n   Compiling part-69 v0.1.0\n   Compiling part-70 v0.1.0\n   Compiling part-71 v0.1.0\n   Compiling part-72 v0.1.0\n   Compiling part-73 v0.1.0\n   Compiling part-74 v0.1.0\n   Compiling part-75 v0.1.0\n   Compiling part-76 v0.1.0\n   Compiling part-77 v0.1.0\n   Compiling part-78 v0.1.0\n   Compiling part-79 v0.1.0\n   Compiling part-80 v0.1.0\n   Compiling part-81 v0.1.0\n   Compiling part-82 v0.1.0\n   Compiling part-83 v0.1.0\n   Compiling part-84 v0.1.0\n   Compiling part-85 v0.1.0\n   Compiling part-86 v0.1.0\n   Compiling part-87 v0.1.0\n   Compiling part-88 v0.1.0\n   Compiling part-89 v0.1.0\n   Compiling part-90 v0.1.0\n   Compiling part-91 v0.1.0\n   Compiling part-92 v0.1.0\n   Compiling part-93 v0.1.0\n   Compiling part-94 v0.1.0\n   Compiling part-95 v0.1.0\n   Compiling part-96 v0.1.0\n   Compiling part-97 v0.1.0\n   Compiling part-98 v0.1.0\n   Compiling part-99 v0.1.0\n   Compiling part-100 v0.1.0\n   Compiling part-101 v0.1.0\n   Compiling part-102 v0.1.0\n   Compiling part-103 v0.1.0\n   Compiling part-104 v0.1.0\n   Compiling part-105 v0.1.0\n   Compiling part-106 v0.1.0\n   Compiling part-107 v0.1.0\n   Compiling part-108 v0.1.0\n   Compiling part-109 v0.1.0\n   Compiling part-110 v0.1.0\n   Compiling part-111 v0.1.0\n   Compiling part-112 v0.1.0\n   Compiling part-113 v0.1.0\n   Compiling part-114 v0.1.0\n   Compiling part-115 v0.1.0\n   Compiling part-116 v0.1.0\n   Compiling part-117 v0.1.0\n   Compiling part-118 v0.1.0\n   Compiling part-119 v0.1.0\n   Compiling part-120 v0.1.0\n   Compiling part-121 v0.1.0\n   Compiling part-122 v0.1.0\n   Compiling part-123 v0.1.0\n   Compiling part-124 v0.1.0\n   Compiling part-125 v0.1.0\n   Compiling part-126 v0.1.0\n   Compiling part-127 v0.1.0\n   Compiling part-128 v0.1.0\n   Compiling part-129 v0.1.0\n   Compiling part-130 v0.1.0\n   Compiling part-131 v0.1.0\n   Compiling part-132 v0.1.0\n   Compiling part-133 v0.1.0\n   Compiling part-134 v0.1.0\n   Compiling part-135 v0.1.0\n   Compiling part-136 v0.1.0\n   Compiling part-137 v0.1.0\n   Compiling part-138 v0.1.0\n   Compiling part-139 v0.1.0\n   Compiling part-140 v0.1.0\n   Compiling part-141 v0.1.0\n   Compiling part-142 v0.1.0\n   Compiling part-143 v0.1.0\n   Compiling part-144 v0.1.0\n   Compiling part-145 v0.1.0\n   Compiling part-146 v0.1.0\n   Compiling part-147 v0.1.0\n   Compiling part-148 v0.1.0\n   Compiling part-149 v0.1.0\n   Compiling part-150 v0.1.0\n   Compiling part-151 v0.1.0\n   Compiling part-152 v0.1.0\n   Compiling part-153 v0.1.0\n   Compiling part-154 v0.1.0\n   Compiling part-155 v0.1.0\n   Compiling part-156 v0.1.0\n   Compiling part-157 v0.1.0\n   Compiling part-158 v0.1.0\n   Compiling part-159 v0.1.0\n   Compiling part-160 v0.1.0\n   Compiling part-161 v0.1.0\n   Compiling part-162 v0.1.0\n   Compiling part-163 v0.1.0\n   Compiling part-164 v0.1.0\n   Compiling part-165 v0.1.0\n   Compiling part-166 v0.1.0\n   Compiling part-167 v0.1.0\n   Compiling part-168 v0.1.0\n   Compiling part-169 v0.1.0\n   Compiling part-170 v0.1.0\n   Compiling part-171 v0.1.0\n   Compiling part-172 v0.1.0\n   Compiling part-173 v0.1.0\n   Compiling part-174 v0.1.0\n   Compiling part-175 v0.1.0\n   Compiling part-176 v0.1.0\n   Compiling part-177 v0.1.0\n   Compiling part-178 v0.1.0\n   Compiling part-179 v0.1.0\n   Compiling part-180 v0.1.0\n   Compiling part-181 v0.1.0\n   Compiling part-182 v0.1.0\n   Compiling part-183 v0.1.0\n   Compiling part-184 v0.1.0\n   Compiling part-185 v0.1.0\n   Compiling part-186 v0.1.0\n   Compiling part-187 v0.1.0\n   Compiling part-188 v0.1.0\n   Compiling part-189 v0.1.0\n   Compiling part-190 v0.1.0\n   Compiling part-191 v0.1.0\n   Compiling part-192 v0.1.0\n   Compiling part-193 v0.1.0\n   Compiling part-194 v0.1.0\n   Compiling part-195 v0.1.0\n   Compiling part-196 v0.1.0\n   Compiling part-197 v0.1.0\n   Compiling part-198 v0.1.0\n   Compiling part-199 v0.1.0\n   Compiling part-200 v0.1.0\n",
+    "exit_code": 0
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 56,
+   "ts": 56000,
+   "type": "context/usage",
+   "context": {
+    "used": 3,
+    "window": 1000,
+    "categories": []
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 57,
+   "ts": 57000,
+   "type": "mcp/servers",
+   "servers": []
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 58,
+   "ts": 58000,
+   "type": "thread/waits",
+   "waits": []
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 59,
+   "ts": 59000,
+   "type": "item/started",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_20",
+    "type": "command",
+    "command": "sleep 9",
+    "status": "pending"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 60,
+   "ts": 60000,
+   "type": "item/started",
+   "turn_id": "u1",
+   "item": {
+    "id": "itm_21",
+    "type": "agentMessage",
+    "text": "",
+    "status": "pending"
+   }
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 61,
+   "ts": 61000,
    "type": "item/text/delta",
-   "item_id": "itm_18",
+   "item_id": "itm_21",
+   "text": "Still "
+  },
+  {
+   "thread_id": "thr_0123456789abcdef0123456789abcdef",
+   "seq": 62,
+   "ts": 62000,
+   "type": "item/text/delta",
+   "item_id": "itm_21",
    "text": "writing"
   }
  ]

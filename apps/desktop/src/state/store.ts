@@ -1604,10 +1604,9 @@ export class AppStore {
     return this.attempt(async () => {
       const [{ thread }, { events }] = await Promise.all([
         this.api.call("thread.get", { thread_id: origin.thread }),
-        this.api.call("thread.events", { thread_id: origin.thread, after: 0, brief: briefTimeline() }),
+        this.api.call("thread.events", { thread_id: origin.thread, after: 0, until: origin.seq, brief: briefTimeline() }),
       ]);
-      const until = events.filter((event) => event.seq <= origin.seq);
-      return { source: thread, timeline: applyEvents(emptyTimeline, until) };
+      return { source: thread, timeline: applyEvents(emptyTimeline, events) };
     });
   }
 

@@ -2416,6 +2416,56 @@ fn a_brief_backlog_is_cut_and_what_follows_it_is_whole() {
     daemon.stop();
 }
 
+/// A fork shows its origin as it was at the fork: a command that still ran then has ended since,
+/// which the brief timeline up to the fork must not know.
+#[test]
+fn the_brief_origin_of_a_fork_has_the_command_that_outlived_the_turn() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/run-bg 2 300 serve the docs");
+    let command = |events: &[Value], kind: &str| {
+        let of = |e: &&Value| e["type"] == kind && e["item"]["type"] == "command";
+        events.iter().find(of).cloned()
+    };
+    let ended = |events: &[Value]| command(events, "item/completed").is_some();
+    daemon.eventually(&id, "ran the command", ended);
+    let forked = daemon.qcc(&["thread", "fork", &id, "1", "--json"]);
+    assert!(forked.ok, "{}", forked.stderr);
+    let until = forked.json()["thread"]["forked_from"]["seq"].as_u64().unwrap();
+
+    let journal = daemon.events(&id);
+    let then = &journal[..usize::try_from(until).unwrap()];
+    assert!(!ended(then), "it outlived the turn");
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (client, _notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        let ask = |extra: Value| {
+            let mut params = json!({ "thread_id": id, "until": until });
+            params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            client.call_raw("thread.events", params)
+        };
+        assert_eq!(ask(json!({})).await.unwrap(), json!({ "events": then }));
+
+        let brief = ask(json!({ "brief": {} })).await.unwrap();
+        let brief = brief["events"].as_array().unwrap();
+        let started = command(brief, "item/started").unwrap();
+        assert_eq!(started["item"]["command"], "serve the docs");
+        assert_eq!(command(then, "item/started"), Some(started));
+        let waits =
+            |events: &[Value]| events.iter().rfind(|e| e["type"] == "thread/waits").cloned();
+        assert_eq!(waits(then).unwrap()["waits"].as_array().unwrap().len(), 1);
+        assert_eq!(waits(brief), waits(then));
+        assert_eq!(brief.last(), then.last());
+
+        let refused = ask(json!({ "subscription": 5 })).await.unwrap_err();
+        assert!(refused.to_string().contains("until: "), "{refused}");
+    });
+    daemon.stop();
+}
+
 /// What the desktop app does: one raw connection that watches every thread and
 /// receives notifications untouched.
 #[test]

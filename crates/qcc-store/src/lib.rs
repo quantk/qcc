@@ -363,15 +363,22 @@ impl Store {
 
     /// Events of a thread with `seq > after`, in order.
     pub fn events(&self, id: &ThreadId, after: u64) -> Result<Vec<ThreadEvent>> {
+        self.events_until(id, after, u64::MAX)
+    }
+
+    /// Events of a thread with `after < seq <= until`, in order.
+    pub fn events_until(&self, id: &ThreadId, after: u64, until: u64) -> Result<Vec<ThreadEvent>> {
         let conn = self.lock();
         let mut statement = conn.prepare(
-            "SELECT seq, ts, payload FROM events WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq",
+            "SELECT seq, ts, payload FROM events \
+             WHERE thread_id = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq",
         )?;
-        let rows = statement.query_map(
-            // Past `i64::MAX` nothing can follow; wrapping would return everything.
-            params![id.as_str(), i64::try_from(after).unwrap_or(i64::MAX)],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)),
-        )?;
+        // Past `i64::MAX` nothing can follow; wrapping would return everything.
+        let bound = |seq: u64| i64::try_from(seq).unwrap_or(i64::MAX);
+        let rows = statement
+            .query_map(params![id.as_str(), bound(after), bound(until)], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?))
+            })?;
         let mut events = Vec::new();
         for row in rows {
             let (seq, ts, payload) = row?;
@@ -1083,6 +1090,8 @@ mod tests {
         assert_eq!(store.events(&"a".into(), 0).unwrap(), a);
         assert_eq!(store.events(&"a".into(), 4).unwrap(), a[4..]);
         assert_eq!(store.events(&"a".into(), 999).unwrap(), vec![]);
+        assert_eq!(store.events_until(&"a".into(), 1, 3).unwrap(), a[1..3]);
+        assert_eq!(store.events_until(&"a".into(), 3, 1).unwrap(), vec![]);
         assert_eq!(store.event(&"a".into(), 3).unwrap().as_ref(), Some(&a[2]));
         for (id, seq) in [("a", 0), ("a", 999), ("a", u64::MAX), ("zzz", 1)] {
             assert_eq!(store.event(&id.into(), seq).unwrap(), None);

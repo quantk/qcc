@@ -1,13 +1,15 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { AgentWait, Item, ItemId, ThreadEvent } from "../api/protocol.gen";
+import type { Api } from "../api/api";
+import type { AgentWait, Item, ItemId, Thread, ThreadEvent } from "../api/protocol.gen";
 import { blockText } from "./blockText";
 import { mentionedPages } from "./browser";
 import { browserStep } from "./browserSteps";
 import { TELLING_LINES, briefTimeline, rustPattern } from "./briefTimeline";
 import { stepWords } from "./liveSteps";
 import { activityOf, settledEdits } from "./stats";
+import { AppStore } from "./store";
 import { backgroundWait, groupSpawns, isSpawnItem, spawnedIds, startedBy } from "./subthreads";
 import { testOutcome } from "./testRuns";
 import { type ItemEntry, type Timeline, applyEvents, emptyTimeline, forkedEntries } from "./timeline";
@@ -22,6 +24,8 @@ import { wholeOutput } from "./wholeOutputs";
  */
 const JOURNAL = new URL("./fixtures/brief-journal.json", import.meta.url);
 const BRIEF = new URL("./fixtures/brief-timeline.json", import.meta.url);
+/** Of the journal up to `fork`, the end of its first turn. */
+const BRIEF_FORK = new URL("./fixtures/brief-fork.json", import.meta.url);
 
 const THREAD = "thr_0123456789abcdef0123456789abcdef";
 const OTHER = "thr_fedcba9876543210fedcba9876543210";
@@ -76,26 +80,52 @@ function journal(): ThreadEvent[] {
     { type: "tool", name: "Task", input: {}, output: `# Report\n${noise(400)}`, subagent: { description: "Look around" } },
   );
   step({ type: "command", command: "rg x", output: amid(`${THREAD}`), exit_code: 0 }, { parent: agent });
-  bodies.push(usage(2), { type: "mcp/servers", servers: [] }, { type: "mcp/servers", servers: [] });
+  // Both go on after the turn, and end in the next one.
+  const serving = { type: "command", command: "pnpm serve" };
+  const server = step(serving, { open: true });
+  const scout = { type: "tool", name: "Task", input: { prompt: "Look" }, subagent: { description: "Look on" } };
+  const scouting = step(scout, { open: true });
+  const thought = step({ type: "agentMessage", text: "" }, { parent: scouting, deltas: ["Found ", "it"], open: true });
+  const end = (id: ItemId, shape: Record<string, unknown>) =>
+    bodies.push({ type: "item/completed", turn_id: "u1", item: { id, status: "completed", ...shape } });
+  const waits = (...ids: string[]) => ({ type: "thread/waits", waits: ids.map((id) => ({ id, kind: "command", label: id })) });
+  bodies.push(usage(2), { type: "mcp/servers", servers: [] }, { type: "mcp/servers", servers: [] }, waits("a", "b"), waits("b"));
   const reply = step({ type: "agentMessage", text: "All done" }, { deltas: ["All ", "done"] });
   bodies.push({ type: "turn/completed", turn_id: "u1", status: "completed" });
   bodies.push({ type: "input/submitted", text: "Go on" }, { type: "turn/started", turn_id: "u2" });
+  end(thought, { type: "agentMessage", text: "Found it", parent: scouting });
+  end(scouting, { ...scout, output: "# Found" });
+  end(server, { ...serving, output: noise(1, 200), exit_code: 0 });
+  bodies.push(usage(3), { type: "mcp/servers", servers: [] }, waits());
   step({ type: "command", command: "sleep 9" }, { open: true });
   step({ type: "agentMessage", text: "" }, { deltas: ["Still ", "writing"], open: true });
   expect(reply).toBeDefined();
   return bodies.map((body, index) => ({ thread_id: THREAD, seq: index + 1, ts: (index + 1) * 1000, ...body }) as unknown as ThreadEvent);
 }
 
-const written = { keep: briefTimeline(WAITS).keep, events: journal() };
+const events = journal();
+const written = { keep: briefTimeline(WAITS).keep, fork: events.find((event) => event.type === "turn/completed")!.seq, events };
 if (process.env.QCC_UPDATE_GOLDEN) writeFileSync(JOURNAL, `${JSON.stringify(written, null, 1)}\n`);
 
 const fold = (events: readonly ThreadEvent[]) => applyEvents(emptyTimeline, events);
-const full = fold(written.events);
-const brief = fold(JSON.parse(readFileSync(BRIEF, "utf8")) as ThreadEvent[]);
+const read = (file: URL) => fold(JSON.parse(readFileSync(file, "utf8")) as ThreadEvent[]);
+const full = fold(events);
+const brief = read(BRIEF);
 
 const stepsOf = (timeline: Timeline): ItemEntry[] =>
   [...timeline.entries, ...Object.values(timeline.steps).flat()].filter((entry): entry is ItemEntry => entry.kind === "item");
 const pairs = stepsOf(full).map((entry, index) => [entry.item, stepsOf(brief)[index]!.item] as const);
+
+/** As it is without its excerpts: with each output as `whole` has it. */
+function filled(timeline: Timeline, whole: Timeline): unknown {
+  const outputs = new Map(stepsOf(whole).map(({ item }) => [item.id, "output" in item ? item.output : undefined]));
+  return JSON.parse(JSON.stringify(timeline), (_, value) => {
+    if (!value?.cut) return value;
+    const { cut, ...item } = value;
+    expect(cut.bytes).toBe(new TextEncoder().encode(outputs.get(item.id)!).length);
+    return { ...item, output: outputs.get(item.id) };
+  });
+}
 
 /** The same whichever timeline it is said of. */
 function same<T>(say: (timeline: Timeline) => T): T {
@@ -117,15 +147,33 @@ describe("the brief timeline", () => {
   });
 
   it("folds into the same timeline but for the outputs that were cut", () => {
-    const outputs = new Map(pairs.map(([item]) => [item.id, "output" in item ? item.output : undefined]));
-    const filled = JSON.parse(JSON.stringify(brief), (_, value) => {
-      if (!value?.cut) return value;
-      const { cut, ...item } = value;
-      expect(cut.bytes).toBe(new TextEncoder().encode(outputs.get(item.id)!).length);
-      return { ...item, output: outputs.get(item.id) };
-    });
-    expect(filled).toEqual(JSON.parse(JSON.stringify(full)));
-    expect(pairs.filter(([, item]) => item.cut)).toHaveLength(11);
+    expect(filled(brief, full)).toEqual(JSON.parse(JSON.stringify(full)));
+    expect(pairs.filter(([, item]) => item.cut)).toHaveLength(12);
+  });
+
+  it("has a thread as it was at a fork, with what ran then and has ended since", () => {
+    const then = fold(events.filter((event) => event.seq <= written.fork));
+    const seen = read(BRIEF_FORK);
+    expect(filled(seen, then)).toEqual(JSON.parse(JSON.stringify(then)));
+    const running = stepsOf(seen).filter(({ item }) => item.status === "pending");
+    expect(running.map(({ item }) => item)).toMatchObject([
+      { command: "pnpm serve" },
+      { name: "Task", input: { prompt: "Look" } },
+      { type: "agentMessage", text: "Found it" },
+    ]);
+    expect(seen.stats.context?.used).toBe(2);
+  });
+
+  it("is asked of a fork's origin up to the fork", async () => {
+    const asked: unknown[] = [];
+    const call = async (method: string, params: unknown) => {
+      asked.push([method, params]);
+      return method === "thread.get" ? { thread: { id: "source" } } : { events: events.slice(0, 3) };
+    };
+    const store = new AppStore({ call } as unknown as Api);
+    const origin = await store.forkOrigin({ id: "fork", forked_from: { thread: "source", turn: "u1", seq: written.fork } } as Thread);
+    expect(asked).toContainEqual(["thread.events", { thread_id: "source", after: 0, until: written.fork, brief: briefTimeline() }]);
+    expect(origin?.timeline).toEqual(fold(events.slice(0, 3)));
   });
 
   it("leaves short outputs and the report of a sub-agent whole", () => {

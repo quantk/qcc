@@ -108,8 +108,11 @@ by `Item.cut`. Events that arrive while the thread is open are whole.
   gets the patterns with the request, in the syntax of Rust's `regex`.
 - What shows, copies or quotes an output takes it from `useOutput` (`ui/kit/OutputRest.tsx`) or
   `readOutput` of the store, which read the whole once and keep it.
-- `state/fixtures/brief-timeline.json` is what the daemon makes of `brief-journal.json`. A test on
-  each side holds to it; the head of `briefTimeline.test.ts` says how to write both again.
+- Never cut a brief timeline short by `seq`: what a later event finished or replaced has already
+  been taken out of the earlier ones. To see a thread as it was, as a fork does, ask with `until`.
+- `state/fixtures/brief-timeline.json` is what the daemon makes of `brief-journal.json`, and
+  `brief-fork.json` what it makes of it up to the end of the first turn. A test on each side holds
+  to them; the head of `briefTimeline.test.ts` says how to write them again.
 
 ## Smooth scrolling
 

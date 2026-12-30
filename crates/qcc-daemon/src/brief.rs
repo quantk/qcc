@@ -452,18 +452,23 @@ mod tests {
         #[derive(serde::Deserialize)]
         struct Journal {
             keep: Vec<String>,
+            /// Where a fork was made.
+            fork: u64,
             events: Vec<ThreadEvent>,
         }
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../apps/desktop/src/state/fixtures");
         let journal = std::fs::read_to_string(fixtures.join("brief-journal.json")).unwrap();
-        let Journal { keep, events } = serde_json::from_str(&journal).unwrap();
-        let brief = brief(events, &Keep::new(&BriefTimeline { keep }).unwrap());
-        let made = format!("{}\n", serde_json::to_string_pretty(&brief).unwrap());
-        let golden = fixtures.join("brief-timeline.json");
-        if std::env::var_os("QCC_UPDATE_GOLDEN").is_some() {
-            std::fs::write(&golden, &made).unwrap();
+        let Journal { keep, fork, events } = serde_json::from_str(&journal).unwrap();
+        let keep = Keep::new(&BriefTimeline { keep }).unwrap();
+        let at_fork = events.iter().filter(|event| event.seq <= fork).cloned().collect();
+        for (name, events) in [("brief-timeline.json", events), ("brief-fork.json", at_fork)] {
+            let made = serde_json::to_string_pretty(&brief(events, &keep)).unwrap() + "\n";
+            let golden = fixtures.join(name);
+            if std::env::var_os("QCC_UPDATE_GOLDEN").is_some() {
+                std::fs::write(&golden, &made).unwrap();
+            }
+            assert_eq!(std::fs::read_to_string(&golden).unwrap(), made);
         }
-        assert_eq!(std::fs::read_to_string(&golden).unwrap(), made);
     }
 }

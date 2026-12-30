@@ -4430,6 +4430,11 @@ export type ThreadEventsParams = {
 	/**  Return events with `seq > after`. Zero reads from the beginning. */
 	after?: number,
 	/**
+	 *  Read the thread as it was at this event: what came later is neither returned nor counted
+	 *  as finishing or replacing anything, and `outputs` stays empty. Not with a subscription.
+	 */
+	until?: number | null,
+	/**
 	 *  A client-chosen id. When present, events appended later are pushed as
 	 *  [`THREAD_EVENT`] notifications carrying it, until [`ThreadUnsubscribe`] or
 	 *  the connection closes. The backlog and the live stream never have a gap.

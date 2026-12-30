@@ -106,7 +106,7 @@ export function ThreadCard(props: CardProps) {
               {name}
             </button>
           </span>
-          <span className={cn("flex min-w-0 flex-none items-center gap-2 @max-[759px]/review:ml-auto", opened && "ml-auto")}>
+          <span className={cn("flex min-w-0 flex-none items-center gap-2 @max-[759px]/review:ml-auto", opened && "ml-auto max-w-full flex-wrap justify-end")}>
             <StateBadge state={talkState(questions)} short />
             {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
             <PlaceMarks {...props} />

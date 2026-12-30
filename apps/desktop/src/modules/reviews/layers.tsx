@@ -8,9 +8,9 @@ export function Layer(props: { icon: ReactNode; title: ReactNode; actions?: Reac
   const { icon, title, actions, everybody = false, children } = props;
   return (
     <section className={cn("flex min-w-0 flex-col gap-2 rounded-control border px-3 py-2", everybody && "bg-background")}>
-      <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-compact text-muted-foreground [&>svg]:size-3.5 [&>svg]:flex-none">
+      <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-compact @max-[559px]/review:flex-wrap text-muted-foreground [&>svg]:size-3.5 [&>svg]:flex-none">
         {icon}
-        <h4 className="min-w-0 flex-1 truncate font-normal">{title}</h4>
+        <h4 className="min-w-0 flex-1 truncate font-normal @max-[559px]/review:basis-48">{title}</h4>
         {actions}
       </div>
       {children}

@@ -143,6 +143,46 @@
   }
 }
 
+/*
+ * A light that runs over a line of text while what it tells of goes on. The text is lit all over
+ * and lies under a veil in the color of the page, and it is the gap in the veil that moves: the
+ * compositor moves it alone, without the page painting the text again on every frame.
+ */
+@utility sweep {
+  @media (prefers-reduced-motion: no-preference) {
+    --_veil: color-mix(in srgb, var(--background) 35%, transparent);
+    --_reach: 4rem;
+    position: relative;
+    overflow: hidden;
+    color: var(--foreground);
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      left: calc(-50% - var(--_reach));
+      width: calc(200% + 2 * var(--_reach));
+      background-image: linear-gradient(
+        90deg,
+        var(--_veil) calc(50% - var(--_reach)),
+        transparent 50%,
+        var(--_veil) calc(50% + var(--_reach))
+      );
+      pointer-events: none;
+      animation: sweep 2s linear infinite;
+    }
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(calc(-25% - 2rem));
+  }
+  to {
+    transform: translateX(calc(25% + 2rem));
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -163,15 +163,21 @@ Tailwind's sizes are in `rem` and would not follow a font size set on an element
 follow the timeline uses the same form; arbitrary `[13px]` values do not scale.
 `.timeline-text-input` scales only the text of the composer, not its frame.
 
-An endless animation — `animate-pulse`, `shimmer`, a `@keyframes` of one's own with
-`infinite` — moves ten times a second, not on every frame of the screen, and all of them
-move together: `ui/animationClock.ts` holds each to one clock as it starts, so a window with
-several agents at work draws about ten frames a second. A new one needs nothing for this, and its
-CSS keeps its duration and curve. What plays a few times and is over stays smooth; so does what
-JavaScript draws frame by frame, like the wave of a voice recording, and `animate-spin`, which is
-only for the arrow of a refresh button. Whatever may go on for long is shown by `Spinner` of
-`ui/kit`: its light goes from ray to ray, so steps are how it is meant to look. A ring that turns
-ten times a second jerks.
+An endless animation — `animate-pulse`, a `@keyframes` of one's own with `infinite` — changes
+ten times a second, not on every frame of the screen, and all of them change together:
+`ui/animationClock.ts` holds each to one clock as it starts, so that any number of them
+costs about ten frames a second. A new one needs nothing for this, and its CSS keeps its
+duration and curve. What plays a few times and is over stays smooth; so does what JavaScript draws
+frame by frame, like the wave of a voice recording.
+
+Ten steps a second suit what changes where it stands, like a dot that dims. What moves jerks in
+them, so either it does not move or it is smooth:
+
+- Whatever may go on for long is shown by `Spinner` of `ui/kit`: its light goes from ray to ray.
+- The line of a running step has `sweep` (`theme.css`), a light that runs over the text. It is
+  smooth, as is `animate-spin`, which is only for the arrow of a refresh button: both move by
+  `transform` alone, which the compositor does without the page painting anything. A light made by
+  the text's own background, as `shimmer` does, takes twice the processor time.
 
 ### Design tokens and primitives
 

@@ -186,14 +186,14 @@ function CurrentStep({ step, thread, printed }: { step: ItemEntry | undefined; t
     <div
       data-slot="current-step"
       className={cn(
-        "ml-[calc(--spacing(2)-1px)] flex min-w-0 flex-col gap-0.5 border-l pl-4 text-(length:--timeline-step-text)",
+        "ml-[calc(--spacing(2)-1px)] flex min-w-0 flex-col gap-0.5 border-l pl-4 text-(length:--timeline-step-text) text-muted-foreground",
         !step && "border-transparent",
       )}
     >
       <div
         className={cn(
-          "min-h-[1lh] truncate text-muted-foreground",
-          step && inProgress(step) && "shimmer motion-reduce:shimmer-none",
+          "min-h-[1lh] truncate",
+          step && inProgress(step) && "sweep",
           step && stepFailed(step) && "text-destructive",
         )}
         title={action?.code}

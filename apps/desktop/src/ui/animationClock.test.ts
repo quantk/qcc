@@ -23,10 +23,12 @@ describe("holdToClock", () => {
     }
   });
 
-  it("leaves the arrow of a refresh button to turn smoothly", () => {
-    const found = held({ iterations: Infinity, duration: 1000 }, "spin");
-    expect(found.updateTiming).not.toHaveBeenCalled();
-    expect(found.startTime).toBe(4321);
+  it("leaves what moves to do it smoothly", () => {
+    for (const name of ["sweep", "spin"]) {
+      const found = held({ iterations: Infinity, duration: 1000 }, name);
+      expect(found.updateTiming).not.toHaveBeenCalled();
+      expect(found.startTime).toBe(4321);
+    }
   });
 
   it("leaves what is over after a while as it is", () => {

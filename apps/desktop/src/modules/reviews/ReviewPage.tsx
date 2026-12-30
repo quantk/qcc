@@ -117,12 +117,13 @@ function NotRun({ run }: { run: Run }) {
 }
 
 function Moved({ run, idle }: { run: Run; idle: boolean }) {
+  const readOnly = useReadOnly();
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-control border bg-muted/40 px-3 py-2 text-compact text-muted-foreground" role="status">
       <InfoIcon aria-hidden className="size-3.5 flex-none" />
       <span className="min-w-0 flex-1 basis-60">
-        The change has newer commits than the one the agent looked at. Findings moved along with their lines; the new code was not looked at. Check all
-        looks through what is new, Run again through the whole change.
+        The change has newer commits than the one the agent looked at. Findings moved along with their lines; the new code was not looked at.
+        {!readOnly && " Check all looks through what is new, Run again through the whole change."}
       </span>
       {idle && <RunAgain run={run} />}
     </div>

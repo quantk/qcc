@@ -91,7 +91,7 @@ pub use review_comment::{
 };
 pub use review_discussion::{
     ClosedThread, DiscussionNote, DiscussionPlace, DiscussionResolution, KeptDiscussion,
-    KeptDiscussions, ReviewDiscussion, ReviewDiscussions, SeenThread,
+    KeptDiscussions, OwnSeverity, ReviewDiscussion, ReviewDiscussions, SeenThread,
 };
 pub use review_submission::{
     ApprovalOutcome, BegunComment, ReviewApproval, ReviewSubmission, SubmissionOutcome,

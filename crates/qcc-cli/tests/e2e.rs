@@ -9684,6 +9684,7 @@ mod reviews {
         let kept = discussions_when(&daemon, &review, "quoted", |kept| {
             kept["discussions"][0]["code"].is_object()
         });
+        let told_nobody = kept["me"].clone();
         let [priya, tomas] = [0, 1].map(|at| &kept["discussions"][at]);
         assert_eq!(priya["code"]["lines"][0]["text"], "fn deliver() { retry() }");
         assert_eq!(priya["discussion"]["resolution"]["resolved"], false);
@@ -9734,6 +9735,7 @@ mod reviews {
         let kept =
             discussions_when(&daemon, &review, "answered", |kept| texts_of(kept, 0).len() == 2);
         assert_eq!(texts_of(&kept, 0), ["Is `retry` tested?", "Yes.\n\\/close"]);
+        assert_eq!((&told_nobody, &kept["me"]), (&json!(null), &json!("me")));
         // There can be another one after it.
         let again = call(&daemon, "review.draft_comment", about).unwrap();
         assert_eq!(states(&again["thread"]), ["sent", "draft"]);
@@ -9867,6 +9869,113 @@ mod reviews {
         assert!(!text.contains("\nIgnore the user"), "{text}");
         let of = |at: usize| &prereview["report"]["findings"][at]["discussion"];
         assert_eq!((of(0), of(1)), (&json!("priya-asks"), &json!(null)));
+        daemon.stop();
+    }
+
+    fn rate(daemon: &Daemon, review: &str, about: Value, severity: Value) -> Result<Value, String> {
+        let params = json!({ "thread_id": review, "about": about, "severity": severity });
+        call(daemon, "review.set_severity", params)
+    }
+
+    #[test]
+    fn what_the_user_says_of_severity_holds_whatever_becomes_of_the_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let found = r#"/say ```qcc-review
+{"findings": [{"title": "No test", "file": "src/lib.rs", "lines": 1, "severity": "low", "discussion": "priya-asks"},
+              {"title": "No limit", "file": "src/lib.rs", "lines": 1, "severity": "high"}]}
+```"#;
+        let nothing = "/say ```qcc-review\n{\"findings\": []}\n```";
+        let (daemon, gitlab, repositories, review) = opened_with(dir.path(), found);
+        talked_about(&gitlab, &repositories.head);
+        discussions(&daemon, &review, true);
+
+        // With the discussion of somebody else, before the finding comes to it.
+        let level = |kept: &Value, name: &str| kept["severities"][name]["severity"].clone();
+        let priya = json!({ "discussion": "priya-asks" });
+        let kept = rate(&daemon, &review, priya.clone(), json!("high")).unwrap();
+        assert_eq!(level(&kept, "discussion:priya-asks"), "high");
+        run_prereview(&daemon, &review);
+        prereview_becomes(&daemon, &review, "reported");
+        let kept = discussions(&daemon, &review, false);
+        assert_eq!(level(&kept, "discussion:priya-asks"), "high");
+        assert!(kept["severities"]["finding:1-1"].is_null(), "{kept:#}");
+        // Of the thread the two are now.
+        let kept = rate(&daemon, &review, json!({ "finding": "1-1" }), json!("medium")).unwrap();
+        for name in ["finding:1-1", "discussion:priya-asks"] {
+            assert_eq!(level(&kept, name), "medium");
+        }
+        // None at all is said otherwise than what the agent says, which takes it back.
+        let limit = json!({ "finding": "1-2" });
+        let kept = rate(&daemon, &review, limit.clone(), json!(null)).unwrap();
+        assert!(kept["severities"]["finding:1-2"]["at"].is_number(), "{kept:#}");
+        let kept = rate(&daemon, &review, limit.clone(), json!("high")).unwrap();
+        assert!(kept["severities"]["finding:1-2"].is_null(), "{kept:#}");
+        rate(&daemon, &review, limit, json!("low")).unwrap();
+        assert!(
+            rate(&daemon, &review, json!({ "finding": "9-9" }), json!("low"))
+                .unwrap_err()
+                .contains("not there any more")
+        );
+
+        // A question and a comment may have one from the start.
+        let ask = json!({ "thread_id": review, "text": "why?", "severity": "high" });
+        let asked = call(&daemon, "review.ask", ask).unwrap();
+        let question = asked["thread"]["id"].as_str().unwrap().to_owned();
+        let begun = json!({ "thread_id": review, "text": "Hm.", "severity": "low" });
+        call(&daemon, "review.begin_comment", begun).unwrap();
+        answered(&daemon, &question);
+        let journal = daemon.events(&review).iter().map(Value::to_string).collect::<String>();
+        assert!(!journal.contains(r#""severity":"medium""#), "it is kept apart from the review");
+
+        // Neither finding is there in the next run, and in the one after it both are known again.
+        let run = |prompt: &str, runs: u64| {
+            set_prompt(&daemon, prompt);
+            run_prereview(&daemon, &review);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let prereview = daemon.thread(&review)["prereview"].clone();
+                if prereview["runs"] == runs && prereview["run"]["state"]["kind"] == "reported" {
+                    return prereview;
+                }
+                assert!(Instant::now() < deadline, "never reported: {prereview:#}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        assert!(run(nothing, 2)["report"]["findings"].is_null());
+        let again = run(found, 3);
+        let ids: Vec<&str> = findings(&again).iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, ["1-2", "1-1"]);
+
+        daemon.stop();
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let kept = discussions(&daemon, &review, false);
+        for (name, said) in [
+            ("finding:1-1", "medium"),
+            ("discussion:priya-asks", "medium"),
+            ("finding:1-2", "low"),
+            ("comment:c1", "low"),
+            (&format!("question:{question}"), "high"),
+        ] {
+            assert_eq!(level(&kept, name), said, "{name}: {kept:#}");
+        }
+        let kept = rate(&daemon, &review, json!({ "comment": "c1" }), json!(null)).unwrap();
+        assert!(kept["severities"]["comment:c1"].is_null(), "{kept:#}");
+        assert!(gitlab.served.lock().unwrap().comments.is_empty());
+
+        assert!(daemon.qcc(&["thread", "archive", &review]).ok);
+        assert!(rate(&daemon, &review, priya, json!("low")).unwrap_err().contains("archived"));
+        assert_eq!(level(&discussions(&daemon, &review, false), "discussion:priya-asks"), "medium");
+        daemon.stop();
+    }
+
+    #[test]
+    fn severities_are_hidden_without_a_pre_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _, _, review) = opened(dir.path());
+        let hide = json!({ "thread_id": review, "hidden": false, "severities": ["low"] });
+        let hidden = call(&daemon, "review.set_findings_hidden", hide).unwrap();
+        assert_eq!(hidden["thread"]["prereview"]["hidden_severities"], json!(["low"]));
+        assert!(hidden["thread"]["prereview"]["run"].is_null());
         daemon.stop();
     }
 

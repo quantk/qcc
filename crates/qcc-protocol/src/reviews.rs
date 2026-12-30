@@ -171,7 +171,7 @@ pub struct ReviewSetFindingDismissedParams {
 }
 
 method!(
-    /// Choose which findings of the pre-review are shown.
+    /// Choose by their severity which threads are shown.
     ReviewSetFindingsHidden, "review.set_findings_hidden",
     ReviewSetFindingsHiddenParams => ThreadResult
 );
@@ -245,6 +245,9 @@ pub struct ReviewAskParams {
     /// is told its lines and how it reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// How serious the user says the thread is, as with `review.set_severity`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
 }
 
 method!(
@@ -337,6 +340,10 @@ pub struct ReviewBeginCommentParams {
     /// from the code. The words of the user stay whatever comes of that.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub write: bool,
+    /// How serious the user says the thread is, as with `review.set_severity`. It is not in the
+    /// comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -470,6 +477,23 @@ pub struct ReviewSeeParams {
     /// The review's thread.
     pub thread_id: ThreadId,
     pub about: ReviewCommentAbout,
+}
+
+method!(
+    /// The user says how serious a thread of the review is, open or closed. It stands over what
+    /// an agent said, then and later. The code host is not told.
+    ReviewSetSeverity, "review.set_severity", ReviewSetSeverityParams => KeptDiscussions
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewSetSeverityParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub about: ReviewCommentAbout,
+    /// Absent: it has none. What the agent says of a finding takes back what the user said: the
+    /// thread goes by the agent again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
 }
 
 method!(

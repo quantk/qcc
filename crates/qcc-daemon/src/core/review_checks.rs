@@ -127,7 +127,7 @@ fn parts(sizes: &[usize]) -> (Vec<std::ops::Range<usize>>, usize) {
 }
 
 impl Core {
-    fn threads_of<'a>(
+    pub(super) fn threads_of<'a>(
         &'a self,
         review: &'a Thread,
         kept: &'a KeptDiscussions,
@@ -404,11 +404,13 @@ impl Core {
         // Those the last check had no room for come first.
         asked.sort_by_key(|thread| {
             let checked = check_of(thread).filter(|check| check.head == review.head);
-            (checked.map_or(0, |check| check.at), thread.severity().is_none(), thread.severity())
+            let severity = thread.severity(&kept);
+            (checked.map_or(0, |check| check.at), severity.is_none(), severity)
         });
         let told = asked.iter().map(|thread| {
             let talk = self.talk_of(&thread.questions);
-            review_note::check_thread(thread, &talk, check_of(thread).as_ref())
+            let own = thread.own_severity(&kept).and_then(|own| own.severity);
+            review_note::check_thread(thread, &talk, own, check_of(thread).as_ref())
         });
         let told: Vec<String> = told.collect();
         let sizes: Vec<usize> = told.iter().map(|text| text.chars().count()).collect();
@@ -549,7 +551,7 @@ impl Core {
         });
         let known: Vec<KnownThread> = known.collect();
         let additions = thread.prereview.as_ref().map_or(0, |prereview| prereview.additions);
-        let earlier = earlier(thread);
+        let earlier = earlier(thread, &kept);
         let discussions = self.discussed(id);
         let named = prereview::files_to_place(&written, &root);
         let change = self.change_under_review(id, named.clone());

@@ -221,7 +221,7 @@ impl Core {
         &mut self,
         p: ReviewBeginCommentParams,
     ) -> Result<ReviewBeginCommentResult, RpcError> {
-        let ReviewBeginCommentParams { thread_id: id, place, text, write } = p;
+        let ReviewBeginCommentParams { thread_id: id, place, text, write, severity } = p;
         if let Some(problem) = place.as_ref().and_then(CodePlace::problem) {
             return Err(invalid(problem));
         }
@@ -235,6 +235,9 @@ impl Core {
             self.begin_writing(&id, comment, None);
         } else {
             self.record_comment(&id, comment);
+        }
+        if severity.is_some() {
+            self.set_severity(&id, &ReviewCommentAbout::Comment(name.clone()).key(), severity)?;
         }
         Ok(ReviewBeginCommentResult { thread: self.thread_result(&id)?.thread, comment: name })
     }

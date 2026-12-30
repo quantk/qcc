@@ -147,6 +147,7 @@ fn generate() -> String {
         .method::<ReviewDiscussionsGet>()
         .method::<ReviewResolve>()
         .method::<ReviewSee>()
+        .method::<ReviewSetSeverity>()
         .method::<ReviewCheck>()
         .method::<ReviewStopCheck>()
         .method::<ReviewWritePrompt>()

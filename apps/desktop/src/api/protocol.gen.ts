@@ -1596,6 +1596,8 @@ export type KeptDiscussions = {
 	/**  The latest commit of the change then. */
 	head?: string | null,
 	cut?: boolean,
+	/**  What the user is called there, once they said something in a change on that server. */
+	me?: string | null,
 	/**  Why the code host takes no comments on the change from the user, in a sentence. */
 	comments_blocked?: string | null,
 	/**  `ReviewSummary::discussed` of the list they were last read along with. */
@@ -1613,6 +1615,11 @@ export type KeptDiscussions = {
 	 *  about. A thread may have gone by another name when it was checked.
 	 */
 	checks?: { [key in string]: ThreadCheck },
+	/**
+	 *  How serious the user says threads are, by what they are about: under each name the
+	 *  thread had then, so that it holds when some of what makes up the thread goes.
+	 */
+	severities?: { [key in string]: OwnSeverity },
 	/**  The checks under way, and those that came to nothing. */
 	check_runs?: CheckRun[],
 	checked?: ReviewChecked | null,
@@ -1934,6 +1941,19 @@ export type NotificationShowNotification = {
 };
 
 export type OptionKind = "allow" | "deny" | "other";
+
+/**
+ *  The user's word on how serious a thread is, which stands over that of an agent. The code
+ *  host is never told.
+ */
+export type OwnSeverity = {
+	/**  Absent: it has none, whatever an agent says. */
+	severity?: Severity | null,
+	/**  Milliseconds since the Unix epoch. Of the names of a thread the latest counts. */
+	at: number,
+	/**  The finding it was said of, to be known again after a pre-review without it. */
+	finding?: Finding | null,
+};
 
 export type PathMatch = {
 	/**  Relative to the working directory, `/`-separated, without a trailing `/`. */
@@ -2622,6 +2642,8 @@ export type ReviewAskParams = {
 	 *  is told its lines and how it reads.
 	 */
 	comment?: string | null,
+	/**  How serious the user says the thread is, as with `review.set_severity`. */
+	severity?: Severity | null,
 };
 
 export type ReviewBeginCommentParams = {
@@ -2636,6 +2658,11 @@ export type ReviewBeginCommentParams = {
 	 *  from the code. The words of the user stay whatever comes of that.
 	 */
 	write?: boolean,
+	/**
+	 *  How serious the user says the thread is, as with `review.set_severity`. It is not in the
+	 *  comment.
+	 */
+	severity?: Severity | null,
 };
 
 export type ReviewBeginCommentResult = {
@@ -3001,6 +3028,17 @@ export type ReviewSetQuestionDoneParams = {
 	/**  The question's thread. */
 	thread_id: ThreadId,
 	done: boolean,
+};
+
+export type ReviewSetSeverityParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	about: ReviewCommentAbout,
+	/**
+	 *  Absent: it has none. What the agent says of a finding takes back what the user said: the
+	 *  thread goes by the agent again.
+	 */
+	severity?: Severity | null,
 };
 
 export type ReviewSetViewedParams = {
@@ -4411,10 +4449,10 @@ export type ThreadPrereview = {
 	 *  later run that finds the same leaves it aside.
 	 */
 	dismissed?: Finding[],
-	/**  No finding is shown but for those the user asked about. */
+	/**  No thread with a severity is shown but for those something goes on in. */
 	hidden?: boolean,
 	/**
-	 *  Findings as serious as these are not shown either. Kept while all are `hidden`, to go
+	 *  Those as serious as these are not shown either. Kept while all are `hidden`, to go
 	 *  back to.
 	 */
 	hidden_severities?: Severity[],
@@ -5323,6 +5361,7 @@ export type Methods = {
 	"review.discussions": { params: ReviewDiscussionsParams; result: KeptDiscussions },
 	"review.resolve": { params: ReviewResolveParams; result: KeptDiscussions },
 	"review.see": { params: ReviewSeeParams; result: KeptDiscussions },
+	"review.set_severity": { params: ReviewSetSeverityParams; result: KeptDiscussions },
 	"review.check": { params: ReviewCheckParams; result: KeptDiscussions },
 	"review.stop_check": { params: ReviewCheckParams; result: KeptDiscussions },
 	"review.write_prompt": { params: ReviewWritePromptParams; result: ThreadResult },

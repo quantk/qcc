@@ -30,10 +30,10 @@ pub struct ThreadPrereview {
     /// later run that finds the same leaves it aside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed: Vec<Finding>,
-    /// No finding is shown but for those the user asked about.
+    /// No thread with a severity is shown but for those something goes on in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
-    /// Findings as serious as these are not shown either. Kept while all are `hidden`, to go
+    /// Those as serious as these are not shown either. Kept while all are `hidden`, to go
     /// back to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_severities: Vec<Severity>,

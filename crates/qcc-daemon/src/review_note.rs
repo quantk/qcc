@@ -220,8 +220,10 @@ fn comment_form(note: &mut String) {
          wrong and when, then what you suggest. A question where you are not sure.\n\
          - In the language the instructions below ask for; if they name none, in that of the title \
          and the description of the change, whatever language the finding is in.\n\
-         - No greeting, no thanks, no heading, no severity, no word of a finding, a pre-review or \
-         an agent: it is the user who speaks. No @mentions.\n\
+         - No greeting, no thanks, no heading, no word of a finding, a pre-review or an agent: it is \
+         the user who speaks. No @mentions.\n\
+         - Do not say how serious it is, whoever rated it, unless the user's own words for the \
+         comment do.\n\
          - Markdown; code, names and paths in backticks.\n\
          - Do not say what you did not see in the code. You may open any file here to check.\n\
          Change nothing and send nothing yourself. If there is nothing to tell the author, as when \

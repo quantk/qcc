@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::prereview::{Finding, Severity};
 use crate::review::CodePlace;
 use crate::review_check::{CheckRun, ReviewChecked, SearchedCode, ThreadCheck};
 use crate::review_comment::DiffLine;
@@ -92,6 +93,9 @@ pub struct KeptDiscussions {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// What the user is called there, once they said something in a change on that server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub me: Option<String>,
     /// Why the code host takes no comments on the change from the user, in a sentence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comments_blocked: Option<String>,
@@ -111,6 +115,10 @@ pub struct KeptDiscussions {
     /// about. A thread may have gone by another name when it was checked.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub checks: BTreeMap<String, ThreadCheck>,
+    /// How serious the user says threads are, by what they are about: under each name the
+    /// thread had then, so that it holds when some of what makes up the thread goes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub severities: BTreeMap<String, OwnSeverity>,
     /// The checks under way, and those that came to nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub check_runs: Vec<CheckRun>,
@@ -140,6 +148,20 @@ pub struct ClosedThread {
     pub stood: bool,
     /// They were, and are not in the code of the commit the review is at now.
     pub changed: bool,
+}
+
+/// The user's word on how serious a thread is, which stands over that of an agent. The code
+/// host is never told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct OwnSeverity {
+    /// Absent: it has none, whatever an agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
+    /// Milliseconds since the Unix epoch. Of the names of a thread the latest counts.
+    pub at: u64,
+    /// The finding it was said of, to be known again after a pre-review without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finding: Option<Box<Finding>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -174,5 +196,11 @@ impl ReviewDiscussion {
 impl KeptDiscussions {
     pub fn discussion(&self, id: &str) -> Option<&KeptDiscussion> {
         self.discussions.iter().find(|kept| kept.discussion.id == id)
+    }
+
+    /// As whom the user is seen to speak in them.
+    pub fn speaker(&self) -> Option<&str> {
+        let mut notes = self.discussions.iter().flat_map(|kept| &kept.discussion.notes);
+        notes.find(|note| note.mine).map(|note| note.author.as_str())
     }
 }

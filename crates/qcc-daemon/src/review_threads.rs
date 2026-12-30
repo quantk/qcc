@@ -3,10 +3,10 @@
 //! is about one matter is one thread. The desktop app puts them together by the same rules in
 //! `state/reviewThreads.ts`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use qcc_domain::{
-    AskedFinding, CodePlace, CommentSubject, Finding, KeptDiscussion, KeptDiscussions,
+    AskedFinding, CodePlace, CommentSubject, Finding, KeptDiscussion, KeptDiscussions, OwnSeverity,
     ReviewComment, Severity, Thread, ThreadStatus,
 };
 
@@ -288,8 +288,16 @@ impl<'a> ReviewThread<'a> {
         text.lines().find(|line| line.chars().any(char::is_alphanumeric)).unwrap_or_default()
     }
 
-    pub fn severity(&self) -> Option<Severity> {
-        self.finding.map(|finding| finding.severity)
+    /// How serious the user says it is, if they do.
+    pub fn own_severity<'k>(&self, kept: &'k KeptDiscussions) -> Option<&'k OwnSeverity> {
+        self.latest(&kept.severities, |own| own.at)
+    }
+
+    pub fn severity(&self, kept: &KeptDiscussions) -> Option<Severity> {
+        match self.own_severity(kept) {
+            Some(own) => own.severity,
+            None => self.finding.map(|finding| finding.severity),
+        }
     }
 
     /// What was written to the author and is not on the code host yet.
@@ -299,11 +307,11 @@ impl<'a> ReviewThread<'a> {
     }
 
     /// Of the values kept by the names of threads, the latest of this one.
-    pub fn latest<T>(
+    pub fn latest<'k, T>(
         &self,
-        kept: &'a std::collections::BTreeMap<String, T>,
+        kept: &'k BTreeMap<String, T>,
         at: impl Fn(&T) -> u64,
-    ) -> Option<&'a T> {
+    ) -> Option<&'k T> {
         self.names.iter().filter_map(|name| kept.get(name)).max_by_key(|one| at(one))
     }
 }

@@ -16,22 +16,23 @@ use qcc_protocol::methods::{
     ReviewDraftComment, ReviewEditComment, ReviewEndPrompt, ReviewFind, ReviewGet, ReviewList,
     ReviewPrereview, ReviewPutCommentAside, ReviewResolve, ReviewRestoreComment,
     ReviewRewriteComment, ReviewSee, ReviewSendComment, ReviewSetFindingDismissed,
-    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetViewed, ReviewStart, ReviewStopCheck,
-    ReviewStopClone, ReviewStopComment, ReviewSubmit, ReviewTakeBackApproval, ReviewUpdate,
-    ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet,
-    SettingsGet, SettingsSet, SetupComplete, SetupGet, SkillList, SkillRead, ThreadArchive,
-    ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
-    ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate,
-    ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
-    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
-    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen,
-    VoiceStatus, VoiceStopInstall, VoiceTranscribe, VoiceUninstall,
+    ReviewSetFindingsHidden, ReviewSetQuestionDone, ReviewSetSeverity, ReviewSetViewed,
+    ReviewStart, ReviewStopCheck, ReviewStopClone, ReviewStopComment, ReviewSubmit,
+    ReviewTakeBackApproval, ReviewUpdate, ReviewWritePrompt, SecretAnswer, SecretAsk, SecretDelete,
+    SecretList, SecretReveal, SecretSet, SettingsGet, SettingsSet, SetupComplete, SetupGet,
+    SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume, ThreadChanges,
+    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink, ThreadFork, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename, ThreadReportStopped,
+    ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
+    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
+    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns,
+    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
+    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
+    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
+    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose,
+    VoiceFinish, VoiceInstall, VoiceOpen, VoiceStatus, VoiceStopInstall, VoiceTranscribe,
+    VoiceUninstall,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -598,6 +599,11 @@ impl Core {
             }
             ReviewSee::NAME => {
                 let result = params::<ReviewSee>(raw).and_then(|p| self.review_see(p));
+                responder.reply(result);
+            }
+            ReviewSetSeverity::NAME => {
+                let result =
+                    params::<ReviewSetSeverity>(raw).and_then(|p| self.review_set_severity(p));
                 responder.reply(result);
             }
             ReviewWritePrompt::NAME => {

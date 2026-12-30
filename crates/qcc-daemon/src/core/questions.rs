@@ -13,8 +13,8 @@ use qcc_domain::{
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
-    Empty, ReviewAskParams, ReviewDeleteQuestionParams, ReviewSetQuestionDoneParams, ThreadResult,
-    ThreadSpawnParams,
+    Empty, ReviewAskParams, ReviewCommentAbout, ReviewDeleteQuestionParams,
+    ReviewSetQuestionDoneParams, ThreadResult, ThreadSpawnParams,
 };
 use qcc_runtime::ForkStart;
 
@@ -224,7 +224,12 @@ impl Core {
             deleted: false,
         };
         let fork = self.review_fork(id)?;
-        self.spawn_question(id, NewQuestion { question, text, note, fork })
+        let asked = self.spawn_question(id, NewQuestion { question, text, note, fork })?;
+        if p.severity.is_some() {
+            let about = ReviewCommentAbout::Question(asked.thread.id.clone());
+            self.set_severity(id, &about.key(), p.severity)?;
+        }
+        Ok(asked)
     }
 
     /// A hidden thread that works for the reader of the review `id`: in its directory, by

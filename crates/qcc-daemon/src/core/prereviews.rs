@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use qcc_domain::{
     ChangeScope, ChangedFile, EnvironmentChanges, EventPayload, Finding, InputOrigin, ItemShape,
-    PrereviewReport, PrereviewRun, PrereviewState, ReviewComment, Thread, ThreadEvent, ThreadId,
-    ThreadPrereview, ThreadState, TurnStatus, UserInput,
+    KeptDiscussions, PrereviewReport, PrereviewRun, PrereviewState, ReviewComment, Thread,
+    ThreadEvent, ThreadId, ThreadPrereview, ThreadState, TurnStatus, UserInput,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -58,12 +58,13 @@ fn said(events: Vec<ThreadEvent>) -> Option<Vec<String>> {
 }
 
 /// What was found before: in the latest result, or decided on by the user since.
-pub(super) fn earlier(thread: &Thread) -> Vec<Finding> {
+pub(super) fn earlier(thread: &Thread, kept: &KeptDiscussions) -> Vec<Finding> {
     let Some(prereview) = &thread.prereview else { return Vec::new() };
     let shown = prereview.findings();
     let commented = thread.review_comments.iter().filter_map(ReviewComment::finding);
+    let rated = kept.severities.values().filter_map(|own| own.finding.as_deref());
     let mut earlier: Vec<Finding> = Vec::new();
-    for finding in shown.chain(&prereview.dismissed).chain(commented) {
+    for finding in shown.chain(&prereview.dismissed).chain(commented).chain(rated) {
         if !earlier.iter().any(|known| known.id == finding.id) {
             earlier.push(finding.clone());
         }
@@ -305,10 +306,10 @@ impl Core {
         }
         let sent = changes.and_then(|changes| {
             let (thread, review) = self.review_in_use(id)?;
-            let earlier = earlier(thread);
+            let kept = self.discussions_of(id);
+            let earlier = earlier(thread, &kept);
             let earlier: Vec<&Finding> = earlier.iter().collect();
             let prompt = self.settings.reviews.prompt();
-            let kept = self.discussions_of(id);
             let discussions = review_note::Discussions { all: &kept.discussions, own: None };
             let text = review_note::prereview(prompt, review, &changes, &earlier, discussions);
             self.send_prereview(id, text)
@@ -390,7 +391,7 @@ impl Core {
             return;
         };
         let (root, head) = (PathBuf::from(&thread.cwd), review.head.clone());
-        let (earlier, run) = (earlier(thread), prereview.runs);
+        let (earlier, run) = (earlier(thread, &self.discussions_of(id)), prereview.runs);
         let discussions = self.discussed(id);
         let named = prereview::files_named(&written, &root);
         let change = self.change_under_review(id, named.clone());
@@ -433,6 +434,7 @@ impl Core {
         }
         match report {
             Some(report) => {
+                self.keep_severities(id);
                 self.record_prereview(id, EventPayload::PrereviewReported { report });
             }
             None => {
@@ -501,8 +503,12 @@ impl Core {
         let ReviewSetFindingsHiddenParams { thread_id, hidden, mut severities } = p;
         severities.sort_unstable();
         severities.dedup();
-        let now = self.reviewed(&thread_id)?;
-        if now.hidden != hidden || now.hidden_severities != severities {
+        // The user may have given severities without any pre-review.
+        let now = self.a_review(&thread_id)?.prereview.as_ref();
+        let (was_hidden, were) = now.map_or((false, [].as_slice()), |prereview| {
+            (prereview.hidden, prereview.hidden_severities.as_slice())
+        });
+        if was_hidden != hidden || were != severities {
             let payload = EventPayload::FindingsHidden { hidden, severities };
             self.record_prereview(&thread_id, payload);
         }

@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 
 use qcc_domain::{
     ChangedFile, ClosedThread, CodePlace, CommentState, CommentSubject, DiscussionPlace, Finding,
-    KeptDiscussion, KeptDiscussions, ReviewComment, ReviewDiscussion, ReviewDiscussions,
-    SeenThread, Thread, ThreadId, ThreadQuestion,
+    KeptDiscussion, KeptDiscussions, OwnSeverity, ReviewComment, ReviewDiscussion,
+    ReviewDiscussions, SeenThread, Severity, Thread, ThreadId, ThreadQuestion,
 };
 use qcc_plugin_host::{Outcome, ReviewRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     Empty, REVIEW_DISCUSSIONS_CHANGED, ReviewDiscussionsChangedNotification,
-    ReviewDiscussionsParams, ReviewResolveParams, ReviewSeeParams,
+    ReviewDiscussionsParams, ReviewResolveParams, ReviewSeeParams, ReviewSetSeverityParams,
 };
 
 use super::review_comments::invalid;
@@ -173,7 +173,7 @@ impl Core {
         self.keep_discussions(id, kept);
     }
 
-    fn a_review(&self, id: &ThreadId) -> Result<&Thread, RpcError> {
+    pub(super) fn a_review(&self, id: &ThreadId) -> Result<&Thread, RpcError> {
         let thread = self.supervisor.thread(id).ok_or_else(|| thread_not_found(id))?;
         if thread.review.is_none() {
             return Err(invalid(format!("thread {id} is not a review")));
@@ -284,6 +284,8 @@ impl Core {
             Ok(read) => {
                 kept = merged(&kept, read, now_ms());
                 kept.discussed = reading.discussed.or(kept.discussed);
+                kept.me =
+                    kept.speaker().map(str::to_owned).or(kept.me).or_else(|| self.name_there(id));
             }
             Err(problem) => kept.problem = Some(problem),
         }
@@ -296,6 +298,22 @@ impl Core {
         for responder in reading.waiting {
             responder.reply(Ok(&kept));
         }
+    }
+
+    /// What the user is called on the server of a review, as others from there tell.
+    fn name_there(&self, id: &ThreadId) -> Option<String> {
+        let server = |thread: &Thread| {
+            let review = thread.review.as_ref()?;
+            let (scheme, rest) = review.url.split_once("://")?;
+            let host = rest.split('/').next()?;
+            Some((review.plugin.clone(), scheme.to_owned(), host.to_owned()))
+        };
+        let here = server(self.supervisor.thread(id)?)?;
+        let there =
+            self.supervisor.threads().filter(|thread| server(thread).as_ref() == Some(&here));
+        there
+            .filter(|thread| thread.id != *id)
+            .find_map(|thread| self.discussions_of(&thread.id).me)
     }
 
     /// A list of reviews came in: read the discussions of those with something new in them.
@@ -482,6 +500,57 @@ impl Core {
             kept.seen.insert(key, SeenThread { until, head, at: now_ms() });
         });
         Ok(self.discussions_of(id))
+    }
+
+    pub(super) fn review_set_severity(
+        &mut self,
+        p: ReviewSetSeverityParams,
+    ) -> Result<KeptDiscussions, RpcError> {
+        self.check_open(&p.thread_id)?;
+        self.set_severity(&p.thread_id, &p.about.key(), p.severity)?;
+        Ok(self.discussions_of(&p.thread_id))
+    }
+
+    /// The user says how serious the thread is that goes by `name`.
+    pub(super) fn set_severity(
+        &mut self,
+        id: &ThreadId,
+        name: &str,
+        severity: Option<Severity>,
+    ) -> Result<(), RpcError> {
+        let kept = self.discussions_of(id);
+        let threads = self.threads_of(self.a_review(id)?, &kept);
+        let mut named = threads.into_iter().filter(|t| t.names.iter().any(|known| known == name));
+        let thread = named.next().ok_or_else(|| invalid("the thread is not there any more"))?;
+        let before = thread.own_severity(&kept).map(|own| own.at);
+        let agents = thread.finding.map(|finding| finding.severity);
+        let finding = thread.finding.cloned().map(Box::new);
+        // What was said at once is under several names, so no two are of the same moment.
+        let last = kept.severities.values().map(|own| own.at).max();
+        let at = last.map_or(0, |last| last + 1).max(now_ms());
+        let own = (severity != agents).then_some(OwnSeverity { severity, at, finding });
+        let names = thread.names;
+        self.change_discussions(id, |kept| {
+            // What was said along with it under a name the thread has no more goes too.
+            kept.severities.retain(|name, own| !names.contains(name) && Some(own.at) != before);
+            if let Some(own) = own {
+                kept.severities.extend(names.into_iter().map(|name| (name, own.clone())));
+            }
+        });
+        Ok(())
+    }
+
+    /// A thread is about to lose its finding, and with it a name it may have been given its
+    /// severity under: put that under all it has.
+    pub(super) fn keep_severities(&mut self, id: &ThreadId) {
+        let kept = self.discussions_of(id);
+        let Some(thread) = self.supervisor.thread(id) else { return };
+        let named = self.threads_of(thread, &kept).into_iter().flat_map(|thread| {
+            let own = thread.own_severity(&kept).cloned();
+            thread.names.into_iter().filter_map(move |name| Some((name, own.clone()?)))
+        });
+        let named: Vec<(String, OwnSeverity)> = named.collect();
+        self.change_discussions(id, |kept| kept.severities.extend(named));
     }
 
     /// The threads of the review that are closed.

@@ -79,7 +79,7 @@ described in [apps/desktop/README.md](../apps/desktop/README.md).
 wit/plugin.wit            plugin contract (qcc:plugin@0.34.0)
 crates/qcc-domain         types without IO: the delta grammar and the canonical timeline
 crates/qcc-runtime        delta assembler, thread state machine, recovery after restart
-crates/qcc-store          SQLite: event journal and projections
+crates/qcc-store          SQLite: event journal, projections and hourly usage totals
 crates/qcc-plugin-host    wasmtime, permissions, plugin actor
 crates/qcc-plugin-sdk     guest side of the contract
 crates/qcc-plugin-testkit runs a plugin without the daemon: conformance of bridges

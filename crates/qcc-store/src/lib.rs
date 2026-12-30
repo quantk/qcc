@@ -3,16 +3,18 @@
 //! The journal (`events`) is append-only and is the source of truth. The `threads`
 //! table is a projection maintained in the same transaction as each append by folding
 //! the events with [`Thread::apply`] — the very fold the runtime uses, so the stored
-//! row cannot drift from what the engine holds.
+//! row cannot drift from what the engine holds. Hourly totals of spending and tool
+//! use are kept the same way, beside it.
 
-use std::collections::HashMap;
+mod totals;
+
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use qcc_domain::{
     Automation, AutomationId, AutomationRun, CommentId, EventPayload, Item, ItemShape,
     KeptDiscussions, LineComment, Project, ProjectId, ProviderLimits, Role, Thread, ThreadEvent,
-    ThreadId, ThreadUsage, ToolBucket, ToolUse, TranscriptEntry, UsageBucket,
+    ThreadId, TranscriptEntry,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -123,6 +125,7 @@ const MIGRATIONS: &[Migration] = &[
     ) STRICT;
 ",
     ),
+    Migration::Data(totals::create),
 ];
 
 pub const AUTOMATION_RUNS_KEPT: usize = 100;
@@ -167,125 +170,18 @@ impl Store {
             tx.pragma_update(None, "user_version", index as u32 + 1)?;
             tx.commit()?;
         }
-        let projected: i64 = conn
-            .query_row("SELECT value FROM meta WHERE key = 'projection'", [], |row| row.get(0))
-            .optional()?
-            .unwrap_or(0);
-        if projected < PROJECTION_VERSION {
+        if stored_version(&conn, "projection")? < PROJECTION_VERSION {
             let tx = conn.transaction()?;
             rebuild_projections(&tx)?;
-            tx.execute(
-                "INSERT OR REPLACE INTO meta (key, value) VALUES ('projection', ?1)",
-                [PROJECTION_VERSION],
-            )?;
+            set_version(&tx, "projection", PROJECTION_VERSION)?;
+            tx.commit()?;
+        }
+        if stored_version(&conn, "totals")? < totals::VERSION {
+            let tx = conn.transaction()?;
+            totals::recount(&tx)?;
             tx.commit()?;
         }
         Ok(Self { conn: Mutex::new(conn) })
-    }
-
-    /// Oldest first; empty hours are left out. Folded with the same [`ThreadUsage`] fold
-    /// as the projection, so a thread's hours add up to its projection's numbers.
-    pub fn usage_history(&self) -> Result<Vec<UsageBucket>> {
-        let conn = self.lock();
-        let mut statement = conn.prepare(
-            "SELECT thread_id, ts, payload FROM events \
-             WHERE json_extract(payload, '$.type') IN \
-                   ('usage/updated', 'turn/started', 'turn/completed', 'thread/reset') \
-             ORDER BY thread_id, seq",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?))
-        })?;
-        let mut buckets: Vec<UsageBucket> = Vec::new();
-        let mut thread: Option<(String, ThreadUsage, Option<u64>)> = None;
-        for row in rows {
-            let (thread_id, ts, payload) = row?;
-            let ts = ts.cast_unsigned();
-            if thread.as_ref().is_none_or(|(id, ..)| *id != thread_id) {
-                thread = Some((thread_id.clone(), ThreadUsage::default(), None));
-            }
-            let Some((_, usage, turn_started)) = thread.as_mut() else { continue };
-            let before = *usage;
-            match decode::<EventPayload>(&payload)? {
-                EventPayload::UsageUpdated { usage: report } => {
-                    usage.report(&report);
-                }
-                EventPayload::TurnStarted { .. } => *turn_started = Some(ts),
-                EventPayload::TurnCompleted { status, .. } => {
-                    usage.turn_ended(status, turn_started.take(), ts);
-                }
-                EventPayload::ConversationReset => usage.reset(),
-                _ => {}
-            }
-            let change =
-                UsageBucket::between(&thread_id, ts - ts % USAGE_BUCKET_MS, &before, usage);
-            if change.is_empty() {
-                continue;
-            }
-            match buckets.last_mut() {
-                Some(last) if last.thread_id.as_str() == thread_id && last.hour == change.hour => {
-                    last.add(&change);
-                }
-                _ => buckets.push(change),
-            }
-        }
-        buckets.sort_by_key(|bucket| bucket.hour);
-        Ok(buckets)
-    }
-
-    /// Bucketed by the hour each use ended; a use still running is not counted.
-    pub fn tool_history(&self) -> Result<Vec<ToolBucket>> {
-        let conn = self.lock();
-        let mut statement = conn.prepare(
-            "SELECT thread_id, ts, payload FROM events \
-             WHERE json_extract(payload, '$.type') IN ('item/started', 'item/completed') \
-               AND json_extract(payload, '$.item.type') \
-                   NOT IN ('agentMessage', 'reasoning', 'plan', 'extension') \
-             ORDER BY thread_id, seq",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?))
-        })?;
-        let mut buckets: HashMap<(String, u64, ToolUse), ToolBucket> = HashMap::new();
-        let mut started: HashMap<String, u64> = HashMap::new();
-        let mut thread = String::new();
-        for row in rows {
-            let (thread_id, ts, payload) = row?;
-            let ts = ts.cast_unsigned();
-            if thread_id != thread {
-                started.clear();
-                thread.clone_from(&thread_id);
-            }
-            match decode::<EventPayload>(&payload)? {
-                EventPayload::ItemStarted { item, .. } => {
-                    started.insert(item.id.as_str().to_owned(), ts);
-                }
-                EventPayload::ItemCompleted { item, .. } => {
-                    let Some(tool) = ToolUse::of(&item) else { continue };
-                    let duration =
-                        started.remove(item.id.as_str()).map(|start| ts.saturating_sub(start));
-                    let hour = ts - ts % USAGE_BUCKET_MS;
-                    buckets
-                        .entry((thread_id.clone(), hour, tool.clone()))
-                        .or_insert_with(|| {
-                            ToolBucket::new(ThreadId::new(thread_id.as_str()), hour, tool)
-                        })
-                        .count(&item, duration);
-                }
-                _ => {}
-            }
-        }
-        let mut buckets: Vec<ToolBucket> = buckets.into_values().collect();
-        buckets.sort_by(|a, b| {
-            (a.hour, a.thread_id.as_str(), a.kind, &a.name, &a.server).cmp(&(
-                b.hour,
-                b.thread_id.as_str(),
-                b.kind,
-                &b.name,
-                &b.server,
-            ))
-        });
-        Ok(buckets)
     }
 
     /// Either the whole batch is stored or none of it.
@@ -334,7 +230,7 @@ impl Store {
                     encode(&event.payload)?
                 ],
             )?;
-            thread.apply(event);
+            totals::apply(&tx, &mut thread, event)?;
             current = Some(thread);
         }
         if let Some(thread) = current {
@@ -732,12 +628,32 @@ fn codex_input_without_cache(tx: &Transaction<'_>) -> Result<()> {
 }
 
 fn rebuild_projections(tx: &Transaction<'_>) -> Result<()> {
+    let threads = replay(tx, |thread, event| {
+        thread.apply(event);
+        Ok(())
+    })?;
+    for thread in &threads {
+        save_thread(tx, thread)?;
+    }
+    // The totals are folded from the same events: what made the projections stale,
+    // a newer fold or rewritten events, made them stale too.
+    tx.execute("DELETE FROM meta WHERE key = 'totals'", [])?;
+    Ok(())
+}
+
+/// Fold every thread's journal from its creation with `fold`, and return the threads
+/// as folded.
+fn replay(
+    tx: &Transaction<'_>,
+    mut fold: impl FnMut(&mut Thread, &ThreadEvent) -> Result<()>,
+) -> Result<Vec<Thread>> {
     let ids: Vec<String> = {
         let mut statement = tx.prepare("SELECT id FROM threads")?;
         statement.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     let mut statement =
         tx.prepare("SELECT seq, ts, payload FROM events WHERE thread_id = ?1 ORDER BY seq")?;
+    let mut threads = Vec::with_capacity(ids.len());
     for id in ids {
         let thread_id = ThreadId::new(id.as_str());
         let mut thread: Option<Thread> = None;
@@ -761,12 +677,23 @@ fn rebuild_projections(tx: &Transaction<'_>) -> Result<()> {
             }
             // A journal that does not start with its creation keeps the stored projection.
             let Some(thread) = thread.as_mut() else { break };
-            thread.apply(&event);
+            fold(thread, &event)?;
         }
-        if let Some(thread) = thread {
-            save_thread(tx, &thread)?;
-        }
+        threads.extend(thread);
     }
+    Ok(threads)
+}
+
+/// The version a derived table was folded with; 0 when it never was.
+fn stored_version(conn: &Connection, key: &str) -> Result<i64> {
+    Ok(conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| row.get(0))
+        .optional()?
+        .unwrap_or(0))
+}
+
+fn set_version(tx: &Transaction<'_>, key: &str, version: i64) -> Result<()> {
+    tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![key, version])?;
     Ok(())
 }
 
@@ -827,9 +754,9 @@ fn transcript_entry(payload: EventPayload) -> Option<TranscriptEntry> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use qcc_domain::{
-        Delta, IconColor, ItemKey, ProjectIcon, TextChannel, ThreadStatus, TurnStatus,
+        Delta, IconColor, ItemKey, ProjectIcon, TextChannel, ThreadStatus, ThreadUsage, TurnStatus,
     };
     use qcc_runtime::{ForkStart, NewThread, SequentialMint, Supervisor};
 
@@ -991,7 +918,7 @@ mod tests {
         assert!(store.save_comment(&comment("c4", "nope", 1)).is_err());
     }
 
-    fn new_thread(id: &str) -> NewThread {
+    pub(crate) fn new_thread(id: &str) -> NewThread {
         NewThread {
             id: id.into(),
             provider: "echo".into(),
@@ -1391,7 +1318,13 @@ mod tests {
         store.append(&journal).unwrap();
         // As a build before the migration left it.
         let counted = MIGRATIONS.iter().position(|step| matches!(step, Migration::Data(_)));
-        store.lock().execute_batch("DROP TABLE review_discussions").unwrap();
+        store
+            .lock()
+            .execute_batch(
+                "DROP TABLE review_discussions; DROP TABLE usage_hours; \
+                 DROP TABLE tool_hours; DROP TABLE open_tool_uses",
+            )
+            .unwrap();
         store.lock().pragma_update(None, "user_version", counted.unwrap() as u32).unwrap();
         drop(store);
 

@@ -40,7 +40,7 @@ WASM-плагинами.
 | --- | --- |
 | `crates/qcc-domain` | доменные типы: треды, лента, элементы, провайдеры, команды |
 | `crates/qcc-runtime` | сборщик дельт в ленту, движок |
-| `crates/qcc-store` | SQLite-журнал событий и проекции |
+| `crates/qcc-store` | SQLite-журнал событий, проекции и почасовые итоги расхода и инструментов для Metrics (`totals.rs`) |
 | `crates/qcc-plugin-host` | wasmtime-хост: загрузка, права, импорты (`actor.rs`, `convert.rs`) |
 | `crates/qcc-plugin-sdk` | SDK для плагинов (трейты `Plugin`, `Commands`, `skills_prompt`, …) |
 | `crates/qcc-plugin-testkit` | прогон плагина без демона, golden-ленты |

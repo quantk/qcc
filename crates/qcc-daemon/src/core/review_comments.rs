@@ -249,7 +249,7 @@ impl Core {
     ) -> Result<CommentSubject, RpcError> {
         let asked = match about {
             ReviewCommentAbout::Finding(finding) => {
-                let finding = Box::new(self.finding(id, &finding)?.clone());
+                let finding = Box::new(self.finding(id, &finding)?);
                 return Ok(CommentSubject::Finding { finding });
             }
             ReviewCommentAbout::Question(asked) => asked,
@@ -275,7 +275,7 @@ impl Core {
         // pre-review dropped the finding.
         let finding = question.finding.as_ref();
         if let Some(finding) = finding.and_then(|asked| self.finding(id, &asked.id).ok()) {
-            return Ok(CommentSubject::Finding { finding: Box::new(finding.clone()) });
+            return Ok(CommentSubject::Finding { finding: Box::new(finding) });
         }
         Ok(CommentSubject::Question { thread: asked, place: question.place.clone() })
     }

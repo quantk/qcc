@@ -183,6 +183,7 @@ impl Core {
             Some(finding) => Some(self.finding(id, finding)?),
             None => None,
         };
+        let finding = finding.as_ref();
         let comment = match &p.comment {
             Some(comment) => Some(self.own_comment(id, comment)?),
             None => None,

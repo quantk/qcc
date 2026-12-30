@@ -432,7 +432,10 @@ impl Core {
             CommentSubject::Own { .. } => question.about_comment.as_ref() == Some(&comment.id),
             CommentSubject::Discussion { .. } => false,
         };
-        question.discussion.clone().or_else(|| self.discussion_about(review, is_about, known))
+        question
+            .discussion
+            .clone()
+            .or_else(|| self.discussion_about(review, is_about, known.as_ref()))
     }
 
     pub(super) fn review_resolve(&mut self, p: ReviewResolveParams, responder: Responder) {
@@ -528,7 +531,14 @@ impl Core {
         // What was said at once is under several names, so no two are of the same moment.
         let last = kept.severities.values().map(|own| own.at).max();
         let at = last.map_or(0, |last| last + 1).max(now_ms());
-        let own = (severity != agents).then_some(OwnSeverity { severity, at, finding });
+        let found = self.a_review(id)?.prereview.iter().flat_map(|prereview| prereview.findings());
+        let found: Vec<&str> = found.map(|finding| finding.id.as_str()).collect();
+        // A finding the agent has no more may be there only for what the user said of it.
+        let is_held = thread.finding.is_some_and(|finding| !found.contains(&finding.id.as_str()))
+            && thread.questions.is_empty()
+            && thread.comments.is_empty()
+            && thread.discussion.is_none();
+        let own = (severity != agents || is_held).then_some(OwnSeverity { severity, at, finding });
         let names = thread.names;
         self.change_discussions(id, |kept| {
             // What was said along with it under a name the thread has no more goes too.

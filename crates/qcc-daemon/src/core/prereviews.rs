@@ -467,12 +467,17 @@ impl Core {
         })
     }
 
-    pub(super) fn finding(&self, id: &ThreadId, finding: &str) -> Result<&Finding, RpcError> {
+    pub(super) fn finding(&self, id: &ThreadId, finding: &str) -> Result<Finding, RpcError> {
         let commented = || {
             let mut comments = self.supervisor.thread(id)?.review_comments.iter();
-            comments.find(|comment| comment.is_about_finding(finding))?.finding()
+            comments.find(|comment| comment.is_about_finding(finding))?.finding().cloned()
         };
-        self.reviewed(id)?.finding(finding).or_else(commented).ok_or_else(|| {
+        let rated = || {
+            let severities = self.discussions_of(id).severities.into_values();
+            severities.filter_map(|own| own.finding).find(|rated| rated.id == finding)
+        };
+        let known = self.reviewed(id)?.finding(finding).cloned();
+        known.or_else(commented).or_else(|| rated().map(|rated| *rated)).ok_or_else(|| {
             RpcError::new(
                 codes::INVALID_PARAMS,
                 format!("the pre-review has no finding {finding:?} any more"),
@@ -484,7 +489,7 @@ impl Core {
         &mut self,
         p: ReviewSetFindingDismissedParams,
     ) -> Result<ThreadResult, RpcError> {
-        let finding = self.finding(&p.thread_id, &p.finding)?.clone();
+        let finding = self.finding(&p.thread_id, &p.finding)?;
         if self.reviewed(&p.thread_id)?.is_dismissed(&p.finding) != p.dismissed {
             let payload = EventPayload::FindingDismissed { finding, dismissed: p.dismissed };
             self.record_prereview(&p.thread_id, payload);

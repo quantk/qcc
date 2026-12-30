@@ -116,6 +116,8 @@ type Group = {
   asked?: AskedFinding;
   own?: ReviewComment;
   gone: boolean;
+  /** By the user, who does not lose it when the agent has it no more. */
+  rated?: boolean;
   questions: Thread[];
   comments: ReviewComment[];
   discussion?: KeptDiscussion;
@@ -191,6 +193,10 @@ export function reviewThreads(props: {
     into.comments.push(comment);
     take(postedIn(comment), into);
   }
+  for (const { finding } of Object.values(kept.severities ?? {})) {
+    // Where it is about a discussion, that is what stays, and it has the severity too.
+    if (finding && !(finding.discussion && discussions.has(finding.discussion))) ofFinding(finding.id, undefined, finding).rated = true;
+  }
   for (const finding of findingsOf(prereview)) take(finding.discussion, group(findingKey(finding.id)));
   const ofDiscussion = (id: string): Group => {
     const owner = owners.get(id) ?? group(discussionKey(id));
@@ -221,8 +227,8 @@ function isDeleted(comment: ReviewComment, { read_at: readAt, cut, discussions =
 }
 
 /** A finding that is no more and that the user was through with. */
-function isLeftOver({ key, gone, questions, comments, discussion }: Group, { prereview }: Reviewed, peeked: string | null): boolean {
-  if (!gone || comments.length > 0 || discussion) return false;
+function isLeftOver({ key, gone, rated, questions, comments, discussion }: Group, { prereview }: Reviewed, peeked: string | null): boolean {
+  if (!gone || rated || comments.length > 0 || discussion) return false;
   const id = key.slice(findingKey("").length);
   return id !== peeked && (questions.length === 0 || (isDismissed(prereview, id) && talkState(questions) === "done"));
 }

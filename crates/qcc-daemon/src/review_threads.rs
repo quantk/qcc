@@ -44,6 +44,8 @@ struct Group<'a> {
     asked: Option<&'a AskedFinding>,
     own: Option<&'a ReviewComment>,
     gone: bool,
+    /// By the user, who does not lose it when the agent has it no more.
+    rated: bool,
     questions: Vec<&'a Thread>,
     comments: Vec<&'a ReviewComment>,
     discussion: Option<&'a KeptDiscussion>,
@@ -185,6 +187,13 @@ pub(crate) fn review_threads<'a>(
         }
         groups.take(posted_in(comment), &key, kept);
     }
+    for finding in kept.severities.values().filter_map(|own| own.finding.as_deref()) {
+        // Where it is about a discussion, that is what stays, and it has the severity too.
+        if finding.discussion.as_deref().is_none_or(|id| kept.discussion(id).is_none()) {
+            let key = groups.of_finding(&finding.id, None, Some(finding));
+            groups.at(&key).rated = true;
+        }
+    }
     for finding in found() {
         groups.take(finding.discussion.as_deref(), &finding_key(&finding.id), kept);
     }
@@ -229,7 +238,7 @@ pub(crate) fn review_threads<'a>(
 }
 
 fn thread_of<'a>(key: String, group: Group<'a>, review: &Thread) -> Option<ReviewThread<'a>> {
-    let Group { finding, asked, own, gone, questions, mut comments, discussion } = group;
+    let Group { finding, asked, own, gone, rated, questions, mut comments, discussion } = group;
     if comments.is_empty() {
         comments.extend(own);
     }
@@ -243,7 +252,7 @@ fn thread_of<'a>(key: String, group: Group<'a>, review: &Thread) -> Option<Revie
                 && thread.question.as_ref().is_some_and(|question| question.done)
         });
     // The user was through with a finding that is no more.
-    let is_left_over = gone && comments.is_empty() && discussion.is_none();
+    let is_left_over = gone && !rated && comments.is_empty() && discussion.is_none();
     if is_left_over && (questions.is_empty() || (is_dismissed && talked_out)) {
         return None;
     }

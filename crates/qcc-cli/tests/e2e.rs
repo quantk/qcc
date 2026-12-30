@@ -9942,6 +9942,16 @@ mod reviews {
             }
         };
         assert!(run(nothing, 2)["report"]["findings"].is_null());
+        // What the user said is all that is left of it, so even the word of the agent is kept.
+        for severity in ["high", "low"] {
+            let kept =
+                rate(&daemon, &review, json!({ "finding": "1-2" }), json!(severity)).unwrap();
+            assert_eq!(level(&kept, "finding:1-2"), severity);
+        }
+        for dismissed in [true, false] {
+            let these = json!({ "thread_id": review, "finding": "1-2", "dismissed": dismissed });
+            call(&daemon, "review.set_finding_dismissed", these).unwrap();
+        }
         let again = run(found, 3);
         let ids: Vec<&str> = findings(&again).iter().map(|(id, _)| *id).collect();
         assert_eq!(ids, ["1-2", "1-1"]);

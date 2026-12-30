@@ -34,7 +34,7 @@ export function CheckLabel({ thread }: { thread: ReviewThread }) {
   return (
     <>
       {(checking || check?.verdict === "relevant") && <Verdict thread={thread} />}
-      <span className="flex-none text-compact whitespace-nowrap">{thread.discussion?.discussion.resolution?.resolved ? "Resolved" : "Skipped"}</span>
+      <span className="flex-none text-meta whitespace-nowrap">{thread.discussion?.discussion.resolution?.resolved ? "Resolved" : "Skipped"}</span>
     </>
   );
 }
@@ -47,7 +47,7 @@ function Verdict({ thread }: { thread: ReviewThread }) {
     const state = agent && questionState(agent);
     if (state === "waiting" || state === "limited") return <StateBadge state={state} short />;
     return (
-      <span className="flex-none text-compact whitespace-nowrap text-muted-foreground" role="status">
+      <span className="flex-none text-meta whitespace-nowrap text-muted-foreground" role="status">
         checking…
       </span>
     );

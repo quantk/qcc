@@ -396,6 +396,13 @@ describe("how serious a thread is", () => {
     expect(of({ ...joined, kept: said({ "discussion:d1": ["low", 2], "finding:1-1": ["high", 3] }) })).toEqual(["high", true]);
   });
 
+  it("holds a finding the agent has no more", () => {
+    const rated = (severity: "low" | null): KeptDiscussions => ({ severities: { "finding:0-1": { severity, at: 1, finding: finding("0-1") } } });
+    const { gone, title, severity, agents, status } = only({ prereview: prereview([]), kept: rated("low") });
+    expect([gone, title, severity, agents, status]).toEqual([true, finding("0-1").title, "low", "medium", "open"]);
+    expect(of({ prereview: prereview([]), kept: rated(null) })).toEqual([undefined, true]);
+  });
+
   it("is counted of all in the code, and of those that are not only by the word of the user", () => {
     const given: Given = { prereview: prereview([finding("1-1")]), questions: [question("q"), question("old", onFinding("0-1"))], comments: [comment("c", aboutFinding("0-2"))] };
     expect(levelsOf(threads(given))).toEqual([{ severity: "medium", count: 1 }]);

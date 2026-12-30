@@ -656,7 +656,111 @@
      }
     }
    }
-  ]
+  ],
+  "severities": {
+   "finding:0-1": {
+    "severity": "high",
+    "at": 1,
+    "finding": {
+     "id": "0-1",
+     "title": "Finding 0-1",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     }
+    }
+   },
+   "finding:1-3": {
+    "severity": "low",
+    "at": 2,
+    "finding": {
+     "id": "1-3",
+     "title": "Finding 1-3",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     }
+    }
+   },
+   "finding:0-2": {
+    "severity": "high",
+    "at": 3,
+    "finding": {
+     "id": "0-2",
+     "title": "Finding 0-2",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     },
+     "discussion": "d5"
+    }
+   },
+   "discussion:d5": {
+    "severity": "high",
+    "at": 3,
+    "finding": {
+     "id": "0-2",
+     "title": "Finding 0-2",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     },
+     "discussion": "d5"
+    }
+   },
+   "finding:2-1": {
+    "severity": "low",
+    "at": 4,
+    "finding": {
+     "id": "2-1",
+     "title": "Finding 2-1",
+     "severity": "medium",
+     "kind": "bug",
+     "seen": true,
+     "place": {
+      "path": "a.ts",
+      "lines": [
+       {
+        "new": 1,
+        "text": "x"
+       }
+      ]
+     }
+    }
+   }
+  }
  },
  "threads": [
   {
@@ -756,6 +860,19 @@
     "discussion:d5"
    ],
    "status": "note"
+  },
+  {
+   "names": [
+    "finding:0-1"
+   ],
+   "status": "open"
+  },
+  {
+   "names": [
+    "finding:1-3",
+    "question:thr_0000000000000000000000000000000e"
+   ],
+   "status": "closed"
   }
  ]
 }

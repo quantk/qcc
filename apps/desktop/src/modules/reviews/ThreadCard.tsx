@@ -191,7 +191,7 @@ function Marks({ thread, standing }: Pick<CardProps, "thread" | "standing">) {
   const readOnly = useReadOnly();
   const { since, gone, run } = thread;
   const marks = [
-    gone && { text: "Earlier", title: "The latest pre-review does not have it. It is kept for what was said about it" },
+    gone && { text: "Earlier", title: "The latest pre-review does not have it. It is kept for what you or others said of it" },
     isOutdated(standing) && !since.includes("changed") && { text: "Outdated", title: "The change moved on: these lines are no longer in it" },
     isNewer(standing) && { text: "On newer commits", title: "Said of a commit newer than the one shown: update the review to see it at its lines" },
     since.includes("changed") && { text: "Code changed since", title: "Its lines changed after it was closed", tone: "text-warning" },
@@ -232,9 +232,8 @@ function PlaceName({ thread: { place, discussion }, standing, show }: Pick<CardP
 
 function Opened(props: CardProps) {
   const { review, thread, standing, goneTo, memory } = props;
-  const { finding, questions, place, where, drafts, discussion, asked, own, gone, check, run, stale } = thread;
-  const readOnly = useReadOnly();
-  const mayAsk = !readOnly && (questions.length > 0 || !gone || discussion !== undefined);
+  const { finding, questions, place, where, drafts, discussion, asked, own, check, run, stale } = thread;
+  const mayAsk = !useReadOnly();
   const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
   return (
     <div className="flex min-w-0 flex-col gap-2 pt-1 pb-1 pl-15 pointer-coarse:pt-2 @max-[639px]/review:pl-1.5">

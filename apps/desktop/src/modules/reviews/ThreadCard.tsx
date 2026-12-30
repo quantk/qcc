@@ -1,7 +1,7 @@
 // A thread of a review: the same card in the list of threads and under the lines it is about.
 
 import { ChevronDownIcon, ChevronRightIcon, LockIcon, MessageSquareTextIcon, PencilIcon } from "lucide-react";
-import { Fragment, type ReactNode, type RefObject, useEffect, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, memo, useEffect, useState } from "react";
 
 import type { CodePlace, ReviewComment, Severity, Thread } from "../../api/protocol.gen";
 import { talkKey, updateTalkDraft } from "../../state/askDrafts";
@@ -56,7 +56,18 @@ export type CardProps = {
   memory: Map<string, unknown>;
 };
 
-export function ThreadCard(props: CardProps) {
+const isAt = ({ goneTo, thread }: CardProps) => goneTo !== null && (goneTo === thread.id || thread.questions.some(({ id }) => id === goneTo));
+
+/** There may be hundreds, and what is done with one leaves the others as they are. */
+export const ThreadCard = memo(DrawnCard, (before, now) => {
+  const same = (key: keyof CardProps) => before[key] === now[key];
+  const isAsBefore = (["review", "thread", "standing", "service", "opened", "memory"] as const).every(same);
+  const isMarked = before.mark.label === now.mark.label && before.mark.chosen === now.mark.chosen && before.mark.blocked === now.mark.blocked;
+  // Where a draft goes is said in an open card alone. The other functions do the same as before.
+  return isAsBefore && isMarked && isAt(before) === isAt(now) && !before.show === !now.show && (!now.opened || (same("to") && same("goneTo")));
+});
+
+function DrawnCard(props: CardProps) {
   const { review, thread, standing, service, opened, open, mark, comment, rate, close, goneTo, focusing, touched } = props;
   const { id, questions, drafts, status, since, title, author, check } = thread;
   const readOnly = useReadOnly();

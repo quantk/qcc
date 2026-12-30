@@ -1,7 +1,7 @@
 // The threads of a review where they stand: in the list and as notes in the diff; going to one and
 // from one to the next, and picking lines to ask about.
 
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangedFile, CodePlace, ReviewComment, Severity, Thread, ThreadId } from "../../api/protocol.gen";
 import { askDraft, isTyped, moveAskDraft, talkKey, updateTalkDraft, useAskDraft } from "../../state/askDrafts";
@@ -19,6 +19,7 @@ import { type PlaceFilter, type ReviewThread, isLeft, isShown, levelsOf, opensBy
 import { placeInWhole, standingInView } from "../../state/sinceReview";
 import { store, useApp } from "../../state/store";
 import { type Gone, type ThreadStop, goneTo, nextLeft, threadStops } from "../../state/threadNav";
+import { readsSame } from "../../util/same";
 import type { DiffAddon } from "../../ui/kit";
 import type { DiffHandle } from "../changes/ChangesDiff";
 import type { DiffNotes } from "../changes/review";
@@ -135,7 +136,18 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
   const passing = useRef<string | null>(null);
   const focusing = useRef<string | null>(null);
 
-  const all = useMemo(() => reviewThreads({ review: thread, questions, kept, peeked }), [thread, questions, kept, peeked]);
+  // They are put together anew with every word from the daemon: one that reads as before stays
+  // the same, and its card is not drawn again.
+  const latest = useRef(new Map<string, ReviewThread>());
+  const all = useMemo(() => {
+    const before = latest.current;
+    const now = reviewThreads({ review: thread, questions, kept, peeked }).map((one) => {
+      const last = before.get(one.id);
+      return last && readsSame(last, one) ? last : one;
+    });
+    latest.current = new Map(now.map((one) => [one.id, one]));
+    return now;
+  }, [thread, questions, kept, peeked]);
   const byId = useMemo(() => new Map(all.map((one) => [one.id, one])), [all]);
   const isHere = useCallback((one: ReviewThread) => isShown(one, { hidden, off }, peeked), [hidden, off, peeked]);
 
@@ -374,16 +386,16 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
         standing={standing}
         service={service}
         opened={isOpen(id)}
-        open={(on) => fold(id, on)}
+        open={(on) => acts.current.fold(id, on)}
         mark={markOf(item)}
-        comment={() => comment(item)}
-        rate={(severity) => rate(item, severity)}
+        comment={() => acts.current.comment(item)}
+        rate={(severity) => acts.current.rate(item, severity)}
         to={destination}
-        close={(closed) => void close(one, closed)}
-        show={where === "review" && code && standing.at !== "lead" ? () => go(id, "diff") : undefined}
+        close={(closed) => void acts.current.close(one, closed)}
+        show={where === "review" && code && standing.at !== "lead" ? () => acts.current.go(id, "diff") : undefined}
         goneTo={pane === where ? flashed : null}
         focusing={focusing}
-        touched={() => touched(id)}
+        touched={() => acts.current.touched(id)}
         memory={memory}
       />
     );
@@ -547,6 +559,13 @@ export function useThreads(props: { thread: Thread; code?: Code; pane: ReviewPan
     flash(card);
     bringIntoView("review", cardSelector(card));
   };
+
+  // A card is not drawn anew for them, so it calls those there are by then.
+  const acts = useRef({ fold, comment, rate, close, touched, go });
+  useLayoutEffect(() => {
+    acts.current = { fold, comment, rate, close, touched, go };
+  });
+
   const stepTo = (stop: ThreadStop, focus: boolean) => {
     const { id } = stop;
     const before = passing.current;

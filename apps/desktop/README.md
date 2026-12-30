@@ -309,6 +309,18 @@ its threads from `listedThreads(state, mode, prefs)`; what must find anything (s
 over all of them. The groups of reviews have keys of their own (`reviews/…`), so what is folded or
 pinned in one mode does not change the other.
 
+### Threads in two listings
+
+On connecting the store asks `thread.watch`, which lists the threads that are not archived and
+the archived ancestors of those, and after the next frame `thread.list_archived` for the other
+archived ones (nearly all of a long-used daemon's bytes). Those come cut down, without what the
+window shows only of an open thread, so whatever is opened (`hold`) and held only cut down is
+read whole with `thread.get`; `mergeThreads` never lets a cut down copy take the place of a whole
+one as recent. Until the archive is in, `archivePending` is set: a thread that is not in
+`threads` may only be on its way, so a view must not call such a thing empty or deleted, and
+nothing kept about a missing thread is forgotten (`knowsEveryThread`). After a reconnect the
+window sends the `revision` it holds, and an unchanged archive is not sent again.
+
 ### Settings in the daemon
 
 The layout and the other preferences (widths, scales, editor, example plugins, ignored

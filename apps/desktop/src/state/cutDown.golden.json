@@ -1,0 +1,69 @@
+{
+  "cutDown": {
+    "archived": true,
+    "created_at": 1,
+    "cwd": "/work",
+    "id": "question",
+    "last_seq": 1,
+    "last_turn_status": "completed",
+    "provider": "echo",
+    "status": "idle",
+    "title": "Why is the limit per page?",
+    "updated_at": 1,
+    "usage": {
+      "session": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      },
+      "spent": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      },
+      "turns_completed": 2,
+      "turns_failed": 1,
+      "turns_interrupted": 0,
+      "working_ms": 1
+    }
+  },
+  "whole": {
+    "activity": {
+      "detail": "rg limit",
+      "kind": "command",
+      "status": "completed"
+    },
+    "archived": true,
+    "context": {
+      "categories": [],
+      "used": 1
+    },
+    "created_at": 1,
+    "cwd": "/work",
+    "id": "question",
+    "last_seq": 1,
+    "last_turn_status": "completed",
+    "mcp_servers": [
+      {
+        "name": "docs",
+        "state": "ready"
+      }
+    ],
+    "provider": "echo",
+    "status": "idle",
+    "title": "Why is the limit per page?",
+    "updated_at": 1,
+    "usage": {
+      "session": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      },
+      "spent": {
+        "input_tokens": 1,
+        "output_tokens": 1
+      },
+      "turns_completed": 2,
+      "turns_failed": 1,
+      "turns_interrupted": 0,
+      "working_ms": 1
+    }
+  }
+}

@@ -604,9 +604,9 @@ pub struct ThreadWatchParams {
 method!(
     /// Every archived thread, for a window to fetch once it has drawn what
     /// [`ThreadWatch`] listed. What a window shows only of an open thread is left out:
-    /// `context`, `mcp_servers`, `usage`, and an `activity` that is not the agent's own
-    /// message. [`ThreadGet`] gives the whole projection. Watch first, so that no change
-    /// falls between the two answers.
+    /// `context`, `mcp_servers`, and an `activity` that is not the agent's own message.
+    /// [`ThreadGet`] gives the whole projection. Watch first, so that no change falls
+    /// between the two answers.
     ThreadListArchived, "thread.list_archived", ThreadListArchivedParams => ThreadListArchivedResult
 );
 

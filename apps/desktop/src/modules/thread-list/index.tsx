@@ -10,8 +10,6 @@ import type { UiModule } from "../../ui/registry";
 import { ActivityFoot, ActivityRail, ActivityStrip } from "./Activity";
 import { registerThreadKeys } from "./keys";
 
-/** Until the daemon has said what exists, every pin is kept. */
-
 export const threadListModule: UiModule = {
   id: "core.thread-list",
   activate(ui) {

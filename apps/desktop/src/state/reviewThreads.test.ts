@@ -11,6 +11,7 @@ import type {
   Thread,
   ThreadPrereview,
 } from "../api/protocol.gen";
+import sample from "./cutDown.golden.json";
 import { EVERYTHING } from "./findingFilter";
 import {
   type ReviewThread,
@@ -521,6 +522,13 @@ describe("the words of a thread", () => {
     const usage = (turns_completed: number, turns_failed = 0) => ({ usage: { turns_completed, turns_failed } }) as Partial<Thread>;
     expect(messagesHere([question("q", {}, { ...ANSWERED, ...usage(2, 1) })])).toBe(5);
     expect(messagesHere([question("q", {}, { ...WORKING, ...usage(1) }), question("new", {}, WORKING)])).toBe(4);
+  });
+
+  // The sample is written by the daemon's own cutting down, in `core/listing.rs`.
+  it("are as many in the cut down copy an archived question is listed by", () => {
+    const { whole, cutDown } = sample as unknown as Record<"whole" | "cutDown", Thread>;
+    expect(messagesHere([cutDown])).toBe(5);
+    expect(messagesHere([whole])).toBe(5);
   });
 
   it("begin with the first line that says something", () => {

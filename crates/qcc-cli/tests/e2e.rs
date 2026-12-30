@@ -2581,13 +2581,14 @@ fn a_watching_client_gets_the_archived_threads_apart_and_still_follows_them() {
 
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    let parent = daemon.spawn("parent");
+    // `/context` gives a thread something that only its whole projection carries.
+    let parent = daemon.spawn("/context");
     daemon.wait_for(&parent, "turn/completed");
     let child = daemon.qcc(&["thread", "spawn", "--parent", &parent, "--prompt", "hi", "--json"]);
     assert!(child.ok, "{}", child.stderr);
     let child = child.json()["thread"]["id"].as_str().unwrap().to_owned();
     daemon.wait_for(&child, "turn/completed");
-    let done = daemon.spawn("done");
+    let done = daemon.spawn("/context");
     daemon.wait_for(&done, "turn/completed");
 
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2601,14 +2602,15 @@ fn a_watching_client_gets_the_archived_threads_apart_and_still_follows_them() {
         // The archived parent comes along with its live child.
         assert_eq!(ids(&listed), [parent.as_str(), child.as_str()]);
         assert_eq!(listed["threads"][0]["archived"], true);
-        assert!(listed["threads"][0]["usage"].is_object(), "{listed}");
+        assert!(listed["threads"][0]["context"].is_object(), "{listed}");
 
         let archived = client.call_raw("thread.list_archived", json!({})).await.unwrap();
         assert_eq!(ids(&archived), [parent.as_str(), done.as_str()]);
         for thread in archived["threads"].as_array().unwrap() {
-            assert!(thread.get("usage").is_none(), "{thread}");
+            assert!(thread.get("context").is_none(), "{thread}");
             assert_eq!(thread["activity"]["kind"], "agentMessage");
         }
+        assert_eq!(archived["threads"][0]["usage"], listed["threads"][0]["usage"]);
         let have = json!({ "have": archived["revision"] });
         let again = client.call_raw("thread.list_archived", have.clone()).await.unwrap();
         assert_eq!(again, json!({ "revision": archived["revision"] }));
@@ -2627,7 +2629,7 @@ fn a_watching_client_gets_the_archived_threads_apart_and_still_follows_them() {
             }
         };
         assert_eq!(thread["title"], "Shipped");
-        assert!(thread["usage"].is_object(), "{thread}");
+        assert!(thread["context"].is_object(), "{thread}");
 
         let changed = client.call_raw("thread.list_archived", have).await.unwrap();
         assert_ne!(changed["revision"], archived["revision"]);
@@ -2637,7 +2639,7 @@ fn a_watching_client_gets_the_archived_threads_apart_and_still_follows_them() {
         let all =
             client.call_raw("thread.list", json!({ "include_archived": true })).await.unwrap();
         assert_eq!(ids(&all), [parent.as_str(), child.as_str(), done.as_str()]);
-        assert!(all["threads"][2]["usage"].is_object(), "{all}");
+        assert!(all["threads"][2]["context"].is_object(), "{all}");
     });
     daemon.stop();
 }

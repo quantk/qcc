@@ -4,6 +4,7 @@
 
 import type {
   ChangeKind,
+  PluginInfo,
   ReviewApprovals,
   ReviewDetail,
   ReviewGetResult,
@@ -14,6 +15,8 @@ import type {
   ReviewSourceInfo,
   ReviewStanding,
   ReviewSummary,
+  SecretInfo,
+  Settings,
   Thread,
 } from "../api/protocol.gen";
 import { errorMessage, plural, relativeTime } from "../util/format";
@@ -266,6 +269,33 @@ export function linesOf(files: readonly TreeFile[]): { additions: number; deleti
 /** Of the files there are now: marks may outlive a file that is gone from the change. */
 export function viewedCount(files: readonly { path: string }[], viewed: ReadonlySet<string>): number {
   return files.filter((file) => viewed.has(file.path)).length;
+}
+
+export const reviewPlugins = (plugins: readonly PluginInfo[]): PluginInfo[] =>
+  plugins.filter((plugin) => plugin.enabled && plugin.review_source);
+
+/** Whether the plugin may read the secret `name`, by its permissions: the daemon checks the same. */
+function readsSecret({ permissions }: PluginInfo, name: string): boolean {
+  return (permissions.secrets ?? []).some((allowed) =>
+    allowed.endsWith("*") ? allowed.length > 1 && name.startsWith(allowed.slice(0, -1)) : allowed === name,
+  );
+}
+
+/**
+ * What the lists depend on besides the servers, in a form that changes when it does: the
+ * settings of the plugins that list reviews, and the secrets those may read. A value stored
+ * anew under the same name has another `updated_at`.
+ */
+export function listInputs(plugins: readonly PluginInfo[], settings: Settings | undefined, secrets: readonly SecretInfo[]): string {
+  return JSON.stringify(
+    reviewPlugins(plugins).map((plugin) => [
+      plugin.id,
+      settings?.plugins?.[plugin.id] ?? {},
+      secrets
+        .filter(({ name }) => readsSecret(plugin, name))
+        .map(({ name, scope, updated_at }) => [name, scope, updated_at]),
+    ]),
+  );
 }
 
 export type ReviewListState = {

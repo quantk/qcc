@@ -20,7 +20,7 @@ import {
   startingAgent,
   withReviewPick,
 } from "../../state/reviewAgent";
-import { ReviewsReader, type ReviewsState } from "../../state/reviews";
+import { ReviewsReader, type ReviewsState, listInputs, reviewPlugins } from "../../state/reviews";
 import { type AppState, store, useApp } from "../../state/store";
 import { readJson, saveJson } from "../../util/storage";
 
@@ -39,7 +39,9 @@ export function useReviews(): ReviewsState {
 
 /** The plugins that list reviews, in a form that changes when they do. */
 export const reviewSources = (state: AppState): string =>
-  state.allPlugins.flatMap((plugin) => (plugin.enabled && plugin.review_source ? [plugin.id] : [])).join(" ");
+  reviewPlugins(state.allPlugins)
+    .map(({ id }) => id)
+    .join(" ");
 
 /** Keeps the list fresh while the window is in sight, and reads it again once a token or a server changed. */
 export function watchReviews(): () => void {
@@ -50,10 +52,11 @@ export function watchReviews(): () => void {
   const look = (options: { maxAge?: number; fresh?: boolean }) => {
     if (canAsk()) void reviews.refresh("involvingMe", options);
   };
-  let known: readonly unknown[] = [];
+  let known: readonly string[] = [];
   const changed = () => {
     const state = store().getState();
-    const now = [state.daemon.status, reviewSources(state), state.secrets, state.settings];
+    const inputs = listInputs(state.allPlugins, state.settings?.settings, state.secrets?.secrets ?? []);
+    const now = [state.daemon.status, reviewSources(state), inputs];
     if (now.every((value, index) => value === known[index])) return;
     const first = known.length === 0 || known[0] !== now[0] || known[1] !== now[1];
     known = now;

@@ -17,12 +17,25 @@ pub struct ReviewComment {
     pub subject: CommentSubject,
     /// The user wants it said. One put aside keeps its text, to come back with it.
     pub wanted: bool,
-    /// Markdown, as it is sent. Empty until the agent wrote it.
+    /// Markdown, as it is sent but for `link`. Empty until the agent wrote it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
     /// The texts it had before, the latest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub earlier: Vec<String>,
+    /// The text is as the agent gave it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub written: bool,
+    /// What the user had typed when the agent put a text of its own in place of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yours: Option<String>,
+    /// The user does not want a link to its lines at its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlinked: bool,
+    /// The link to its lines, in Markdown, that went out at the end of the text when it was
+    /// last sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     /// The hidden thread whose agent writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writer: Option<ThreadId>,
@@ -75,6 +88,37 @@ pub struct CommentWriting {
     /// the words of the user if they typed some.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
+    /// The question whose latest answer the text is to be made of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<ThreadId>,
+}
+
+/// A link to the lines a comment is about, for one that cannot stand under them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct CommentLink {
+    /// `src/a.rs:28–36`.
+    pub label: String,
+    pub url: String,
+}
+
+impl CommentLink {
+    pub fn problem(&self) -> Option<&'static str> {
+        let is_address = self.url.starts_with("https://") || self.url.starts_with("http://");
+        let breaks = |c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>');
+        (!is_address || self.url.contains(breaks) || self.label.trim().is_empty())
+            .then_some("this is no link to lines of the change")
+    }
+
+    pub fn to_markdown(&self) -> String {
+        let mut label = String::with_capacity(self.label.len());
+        for c in self.label.trim().chars() {
+            if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' | '$' | '&') {
+                label.push('\\');
+            }
+            label.push(if c.is_control() { ' ' } else { c });
+        }
+        format!("[{label}]({})", self.url)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -271,8 +315,43 @@ impl ReviewComment {
         }
     }
 
+    /// The text as the author gets it once it is sent.
+    pub fn sent_text(&self) -> String {
+        match &self.link {
+            Some(link) => format!("{}\n\n{link}", self.text),
+            None => self.text.clone(),
+        }
+    }
+
+    /// Give it the words of the user.
+    pub fn type_text(&mut self, text: String) {
+        if text != self.text {
+            self.written = false;
+        }
+        self.rewrite(text);
+    }
+
+    /// Give it what the agent made of it. What the user typed last stays at hand, however
+    /// often the agent changes it after that.
+    pub fn write_text(&mut self, text: String) {
+        if !self.written && !self.text.is_empty() && text != self.text {
+            self.yours = Some(self.text.clone());
+        }
+        self.written = true;
+        self.rewrite(text);
+    }
+
+    /// Take back what the user had typed.
+    pub fn restore_yours(&mut self) {
+        if let Some(yours) = self.yours.take() {
+            self.earlier.retain(|earlier| *earlier != yours);
+            self.rewrite(yours);
+            self.written = false;
+        }
+    }
+
     /// Give it another text; the one it had can be taken back.
-    pub fn rewrite(&mut self, text: String) {
+    fn rewrite(&mut self, text: String) {
         if text == self.text {
             return;
         }
@@ -290,6 +369,8 @@ impl ReviewComment {
         if let Some(earlier) = self.earlier.pop() {
             let now = std::mem::replace(&mut self.text, earlier);
             self.earlier.insert(0, now);
+            self.written = self.yours.as_ref().is_some_and(|yours| *yours != self.text);
+            self.yours.take_if(|yours| *yours == self.text);
         }
     }
 }
@@ -306,6 +387,10 @@ mod tests {
             wanted: true,
             text: String::new(),
             earlier: Vec::new(),
+            written: false,
+            yours: None,
+            unlinked: false,
+            link: None,
             writer: None,
             writing: None,
             state: CommentState::Draft,
@@ -327,6 +412,37 @@ mod tests {
             seen.push(comment.text.clone());
         }
         assert_eq!(seen, ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn what_the_user_typed_is_at_hand_however_often_the_agent_changes_it() {
+        let mut comment = comment();
+        comment.write_text("agent".into());
+        assert_eq!(comment.yours, None, "the user had typed nothing");
+        comment.type_text("mine".into());
+        assert!(!comment.written);
+        comment.write_text("better".into());
+        comment.write_text("shorter".into());
+        assert_eq!((comment.yours.as_deref(), comment.written), (Some("mine"), true));
+        comment.restore_yours();
+        assert_eq!((comment.text.as_str(), comment.written), ("mine", false));
+        assert_eq!(comment.earlier, ["agent", "better", "shorter"]);
+        comment.restore();
+        assert_eq!(comment.text, "shorter", "what the agent wrote is not lost by that");
+    }
+
+    #[test]
+    fn a_link_reads_as_the_path_whatever_is_in_it() {
+        let link = |label: &str, url: &str| CommentLink { label: label.into(), url: url.into() };
+        let url = "https://example.com/a#L1-2";
+        assert_eq!(
+            link("src/__init__[a].py:1–2", url).to_markdown(),
+            format!("[src/\\_\\_init\\_\\_\\[a\\].py:1–2]({url})")
+        );
+        assert_eq!(link("a:1", url).problem(), None);
+        for other in ["javascript:alert(1)", "https://a.b/) x", ""] {
+            assert!(link("a:1", other).problem().is_some(), "{other}");
+        }
     }
 
     #[test]

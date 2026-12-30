@@ -5,7 +5,7 @@
 //! Until the comment itself went out, any trouble is an error, which says for certain
 //! that nothing was sent; from then on no answer means that it may have arrived.
 
-use qcc_forge::tracker;
+use qcc_forge::{Instance, tracker};
 use qcc_plugin_sdk::http::Request;
 use qcc_plugin_sdk::prelude::*;
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::client;
 use crate::errand::{Answer, Errand, Next, Place, is_lost, read};
-use crate::inbox::time;
+use crate::inbox::{by_id, time};
 use crate::merge_requests::api::user_url;
 use crate::review::api::{self, Refs};
 
@@ -261,6 +261,25 @@ pub fn posted(web_url: &str, note: u64) -> PostedComment {
 
 pub fn web_url(place: &Place) -> String {
     format!("{}/{}/-/merge_requests/{}", place.instance.url, place.project, place.iid)
+}
+
+/// Lines of a file as a commit of the merge request has it. The project the request is made to
+/// keeps every commit it ever had, also one of a fork or of before the branch was rebased.
+pub fn lines_url(instances: &[Instance], lines: &ReviewLines) -> Option<String> {
+    let (instance, project, _) = by_id(instances, &lines.id)?;
+    let ReviewLines { commit, path, first, last, .. } = lines;
+    let is_commit = commit.len() >= 7 && commit.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !is_commit || path.is_empty() {
+        return None;
+    }
+    let path: Vec<String> = path.split('/').map(client::encode).collect();
+    let end = if last > first { format!("-{last}") } else { String::new() };
+    // `plain`: a document would be shown rendered, without its lines.
+    Some(format!(
+        "{}/{project}/-/blob/{commit}/{}?plain=1#L{first}{end}",
+        instance.url,
+        path.join("/")
+    ))
 }
 
 /// One comment sent by itself.

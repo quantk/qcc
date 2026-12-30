@@ -100,7 +100,7 @@ impl Core {
         let mut leaving = Vec::new();
         for one in &comments {
             let name = ReviewCommentRef { thread_id: id.clone(), comment: one.comment.clone() };
-            leaving.push(self.comment_to_send(&name, &one.text, &one.target)?);
+            leaving.push(self.comment_to_send(&name, &one.text, &one.target, one.link.as_ref())?);
         }
         let names: Vec<String> = comments.iter().map(|one| one.comment.clone()).collect();
         if (1..names.len()).any(|at| names[..at].contains(&names[at])) {
@@ -116,20 +116,14 @@ impl Core {
             state: SubmissionState::Sending,
         };
         self.record_submission(&id, Some(submission));
-        for (comment, one) in leaving.into_iter().zip(&comments) {
-            self.comment_leaves(&id, comment, at, one.target.clone());
+        let mut submitted = Vec::new();
+        for (comment, one) in leaving.into_iter().zip(comments) {
+            submitted
+                .push(SubmittedComment { text: comment.sent_text(), target: one.target.clone() });
+            self.comment_leaves(&id, comment, at, one.target);
         }
-        let submitted = |one: qcc_protocol::methods::ReviewSubmitComment| SubmittedComment {
-            text: one.text,
-            target: one.target,
-        };
-        let request = ReviewRequest::Submit {
-            id: review.id,
-            head,
-            comments: comments.into_iter().map(submitted).collect(),
-            begun,
-            approve,
-        };
+        let request =
+            ReviewRequest::Submit { id: review.id, head, comments: submitted, begun, approve };
         let result = self.thread_result(&id);
 
         let commands = self.commands.clone();

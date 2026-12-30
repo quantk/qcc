@@ -2,9 +2,9 @@
 //! (permission `reviews`), and the threads opened to review them.
 
 use qcc_domain::{
-    ApprovalOutcome, BegunComment, CodePlace, CommentTarget, KeptDiscussions, ProviderId,
-    ReviewApproval, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState, ReviewSummary,
-    Severity, Thread, ThreadId,
+    ApprovalOutcome, BegunComment, CodePlace, CommentLink, CommentTarget, KeptDiscussions,
+    ProviderId, ReviewApproval, ReviewDetail, ReviewServer, ReviewSourceInfo, ReviewState,
+    ReviewSummary, Severity, Thread, ThreadId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -275,15 +275,16 @@ pub struct ReviewDeleteQuestionParams {
 }
 
 method!(
-    /// Say something to the author of the change about a finding of the pre-review or a
-    /// question. The review's agent writes a draft (`Thread::review_comments`) in a hidden
-    /// thread like those of questions; how far it is, that thread tells. A comment put aside
-    /// comes back with the text it had. Nothing is sent. What the comment is about is no
-    /// longer put away, as saying something and passing over it exclude each other.
+    /// Say something to the author of the change in a thread of the review: about a finding of
+    /// the pre-review or a question, as an answer in a discussion, or in a comment the user
+    /// began by themselves. It is a draft (`Thread::review_comments`): the one there is, or a
+    /// new one. One put aside comes back with the text it had. Nothing is sent. What the
+    /// comment is about is no longer put away, as saying something and passing over it exclude
+    /// each other. In a discussion there may be one after another; a new one begins once the
+    /// last is sent.
     ///
-    /// About a discussion it is an answer in it, and begins empty: the user writes it, or has
-    /// the agent do so with `review.rewrite_comment`. There may be one after another; a new
-    /// one begins once the last is sent.
+    /// No agent runs unless `write` or `answer` says so. It works in a hidden thread like
+    /// those of questions; how far it is, that thread tells.
     ReviewDraftComment, "review.draft_comment", ReviewDraftCommentParams => ThreadResult
 );
 
@@ -292,6 +293,17 @@ pub struct ReviewDraftCommentParams {
     /// The review's thread.
     pub thread_id: ThreadId,
     pub about: ReviewCommentAbout,
+    /// Markdown, in the words of the user. Empty: the text the draft has. The one it had
+    /// before can be taken back.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// Have the agent write it: from the text, which is what the user wants said, or without
+    /// one from the code and what was said in the thread. The text stays whatever comes of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
+    /// Have the agent make the comment of its latest answer to this question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<ThreadId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -369,7 +381,8 @@ method!(
 );
 
 method!(
-    /// Have the agent write the draft another way, or try again.
+    /// Have the agent write the draft another way. To try again is to ask for what
+    /// `ReviewComment::writing` says once more.
     ReviewRewriteComment, "review.rewrite_comment", ReviewRewriteCommentParams => ThreadResult
 );
 
@@ -378,10 +391,13 @@ pub struct ReviewRewriteCommentParams {
     /// The review's thread.
     pub thread_id: ThreadId,
     pub comment: String,
-    /// What the user wants changed, in their words. Absent: what was asked for last, or else
-    /// to write the comment out from the text it has.
+    /// What the user wants changed, in their words. Absent: to put the text it has into good
+    /// words, or to write one if it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
+    /// As in `review.draft_comment`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<ThreadId>,
 }
 
 method!(
@@ -407,8 +423,55 @@ pub struct ReviewEditCommentParams {
 method!(
     /// Take a draft back to the text it had before. The text it has now comes round again
     /// after the oldest one.
-    ReviewRestoreComment, "review.restore_comment", ReviewCommentRef => ThreadResult
+    ReviewRestoreComment, "review.restore_comment", ReviewRestoreCommentParams => ThreadResult
 );
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewRestoreCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub comment: String,
+    /// Back to what the user had typed (`ReviewComment::yours`), past all the agent made of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub yours: bool,
+}
+
+method!(
+    /// Whether a link to its lines may go at the end of a draft that cannot stand under them.
+    /// Taken away, it stays away until the user wants it back.
+    ReviewLinkComment, "review.link_comment", ReviewLinkCommentParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewLinkCommentParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    pub comment: String,
+    pub linked: bool,
+}
+
+method!(
+    /// The address of lines of a file at a commit of the change on its code host.
+    ReviewLinesUrl, "review.lines_url", ReviewLinesUrlParams => ReviewLinesUrlResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewLinesUrlParams {
+    /// The review's thread.
+    pub thread_id: ThreadId,
+    /// The commit the lines are numbered in.
+    pub commit: String,
+    pub path: String,
+    pub first: u32,
+    pub last: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ReviewLinesUrlResult {
+    /// Absent: the code host has no page for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
 
 method!(
     /// Send a draft to the author, as the user, without asking again: `head`, `text` and
@@ -427,6 +490,10 @@ pub struct ReviewSendCommentParams {
     pub head: String,
     pub text: String,
     pub target: CommentTarget,
+    /// What the user sees at the end of it, and goes out as its last line. Only for a comment
+    /// that cannot stand under its lines and is not `unlinked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<CommentLink>,
 }
 
 method!(
@@ -477,6 +544,18 @@ pub struct ReviewSeeParams {
     /// The review's thread.
     pub thread_id: ThreadId,
     pub about: ReviewCommentAbout,
+    /// Of what is said in it only this is in sight. Absent: all of it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<ReviewThreadPart>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewThreadPart {
+    /// What people say on the code host.
+    Host,
+    /// The conversation with the agent.
+    Agent,
 }
 
 method!(
@@ -579,6 +658,9 @@ pub struct ReviewSubmitComment {
     pub comment: String,
     pub text: String,
     pub target: CommentTarget,
+    /// As in `review.send_comment`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<CommentLink>,
 }
 
 method!(

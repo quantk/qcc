@@ -76,7 +76,7 @@ described in [apps/desktop/README.md](../apps/desktop/README.md).
 ## Architecture
 
 ```
-wit/plugin.wit            plugin contract (qcc:plugin@0.33.0)
+wit/plugin.wit            plugin contract (qcc:plugin@0.34.0)
 crates/qcc-domain         types without IO: the delta grammar and the canonical timeline
 crates/qcc-runtime        delta assembler, thread state machine, recovery after restart
 crates/qcc-store          SQLite: event journal and projections

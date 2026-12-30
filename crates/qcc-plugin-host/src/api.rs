@@ -182,6 +182,8 @@ pub enum ReviewRequest {
     Discussions { id: String },
     /// Answered with [`Outcome::ReviewDiscussion`], as it is then.
     Resolve { id: String, discussion: String, resolved: bool },
+    /// Answered with [`Outcome::ReviewLinesUrl`].
+    LinesUrl { id: String, commit: String, path: String, first: u32, last: u32 },
 }
 
 /// One way of a plugin to turn speech into text.
@@ -805,4 +807,6 @@ pub enum Outcome {
     ReviewApproved(ApprovalOutcome),
     ReviewDiscussions(ReviewDiscussions),
     ReviewDiscussion(Box<ReviewDiscussion>),
+    /// Where lines of a file are read, if the code host has a page for them.
+    ReviewLinesUrl(Option<String>),
 }

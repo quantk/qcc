@@ -381,6 +381,11 @@ only what the user and the agent said.
   `may_reply` are what the server lets the user do; the app shows no button for the rest. Set `cut` if there
   are more than you read, and `comments_blocked` to the reason, in a sentence, if the user cannot comment on
   the change: the app then does not let them begin.
+- `Reviews::lines_url` gives the address of lines of a file at a commit, which qcc puts at the end of a
+  comment that cannot stand under its lines, after the user saw it. It has to open for everybody who can
+  read the change, also when the commit is one of a fork or was pushed over since: build it on the project
+  the change is made to if that keeps such commits. It is asked for while the user writes, so answer without
+  the network if you can. Without it, or with `None`, comments go out without a link.
 - `Reviews::resolve` resolves a discussion or opens it again, and answers with the discussion as it is then.
 - A reply is a comment whose `target` is `Discussion` with the id. Send it whatever the latest commit is.
   Fill `discussion` of the `PostedComment` if the server tells it.
@@ -426,7 +431,8 @@ refuses, and the user is told so.
 
 They need the network, so they usually answer `Reply::Later` and then `Outcome::ReviewList`,
 `ReviewDetail`, `ReviewFound`, `ReviewStates`, `ReviewComment`, `ReviewCommentFound`, `ReviewBegun`,
-`ReviewSubmitted`, `ReviewApproval`, `ReviewApproved`, `ReviewDiscussions` or `ReviewDiscussion` through `completions::complete`. No thread is concerned: secrets are
+`ReviewSubmitted`, `ReviewApproval`, `ReviewApproved`, `ReviewDiscussions`, `ReviewDiscussion` or
+`ReviewLinesUrl` through `completions::complete`. No thread is concerned: secrets are
 asked for without one, which gives the global ones.
 
 Starting a review is the daemon's: it finds the folder of a project that has one of the `fetch`

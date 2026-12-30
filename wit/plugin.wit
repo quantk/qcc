@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.33.0;
+package qcc:plugin@0.34.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1714,6 +1714,10 @@ interface types {
     /// Resolve a discussion as the user, who pressed the button, or open it again. Answered
     /// with `review-discussion`; fail when the server refused, in its words.
     resolve(resolve-discussion),
+    /// The address of lines of a file, for a comment that cannot stand under them. Asked
+    /// while the user writes, so answer without the network if you can. Answered with
+    /// `review-lines-url`.
+    lines-url(review-lines),
   }
 
   record review-discussions {
@@ -1786,6 +1790,17 @@ interface types {
     discussion: string,
     /// False: open it again.
     resolved: bool,
+  }
+
+  /// Lines of a file at a commit of the change, which may not be its latest any more.
+  record review-lines {
+    /// `id` of the review.
+    id: string,
+    /// The commit the lines are numbered in.
+    commit: string,
+    path: string,
+    first: u32,
+    last: u32,
   }
 
   record review-submission {
@@ -2265,6 +2280,9 @@ interface types {
     review-approved(approval-outcome),
     review-discussions(review-discussions),
     review-discussion(review-discussion),
+    /// Opens the lines in a browser for everybody who can read the change. Absent when the
+    /// service has no page for them.
+    review-lines-url(option<string>),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

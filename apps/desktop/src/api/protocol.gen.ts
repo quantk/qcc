@@ -768,6 +768,13 @@ export type CommentDeleteParams = {
 /**  Minted by the daemon when a comment is left on a thread's changes. */
 export type CommentId = string;
 
+/**  A link to the lines a comment is about, for one that cannot stand under them. */
+export type CommentLink = {
+	/**  `src/a.rs:28–36`. */
+	label: string,
+	url: string,
+};
+
 export type CommentListParams = {
 	thread_id: ThreadId,
 	/**  Resolved comments too. Absent: only the open ones. */
@@ -852,6 +859,8 @@ export type CommentWriting = {
 	 *  the words of the user if they typed some.
 	 */
 	how?: string | null,
+	/**  The question whose latest answer the text is to be made of. */
+	answer?: ThreadId | null,
 };
 
 export type CommentsUpdatedNotification = {
@@ -2756,10 +2765,21 @@ export type ReviewComment = {
 	subject: CommentSubject,
 	/**  The user wants it said. One put aside keeps its text, to come back with it. */
 	wanted: boolean,
-	/**  Markdown, as it is sent. Empty until the agent wrote it. */
+	/**  Markdown, as it is sent but for `link`. Empty until the agent wrote it. */
 	text?: string,
 	/**  The texts it had before, the latest last. */
 	earlier?: string[],
+	/**  The text is as the agent gave it. */
+	written?: boolean,
+	/**  What the user had typed when the agent put a text of its own in place of it. */
+	yours?: string | null,
+	/**  The user does not want a link to its lines at its end. */
+	unlinked?: boolean,
+	/**
+	 *  The link to its lines, in Markdown, that went out at the end of the text when it was
+	 *  last sent.
+	 */
+	link?: string | null,
 	/**  The hidden thread whose agent writes it. */
 	writer?: ThreadId | null,
 	/**
@@ -2852,6 +2872,18 @@ export type ReviewDraftCommentParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
 	about: ReviewCommentAbout,
+	/**
+	 *  Markdown, in the words of the user. Empty: the text the draft has. The one it had
+	 *  before can be taken back.
+	 */
+	text?: string,
+	/**
+	 *  Have the agent write it: from the text, which is what the user wants said, or without
+	 *  one from the code and what was said in the thread. The text stays whatever comes of it.
+	 */
+	write?: boolean,
+	/**  Have the agent make the comment of its latest answer to this question. */
+	answer?: ThreadId | null,
 };
 
 export type ReviewEditCommentParams = {
@@ -2897,6 +2929,28 @@ export type ReviewFindResult = {
 export type ReviewGetResult = {
 	review: ReviewDetail,
 	repository: ReviewRepository,
+};
+
+export type ReviewLinesUrlParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	/**  The commit the lines are numbered in. */
+	commit: string,
+	path: string,
+	first: number,
+	last: number,
+};
+
+export type ReviewLinesUrlResult = {
+	/**  Absent: the code host has no page for them. */
+	url?: string | null,
+};
+
+export type ReviewLinkCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	comment: string,
+	linked: boolean,
 };
 
 export type ReviewListParams = {
@@ -2967,21 +3021,33 @@ export type ReviewResolveParams = {
 	resolved: boolean,
 };
 
+export type ReviewRestoreCommentParams = {
+	/**  The review's thread. */
+	thread_id: ThreadId,
+	comment: string,
+	/**  Back to what the user had typed (`ReviewComment::yours`), past all the agent made of it. */
+	yours?: boolean,
+};
+
 export type ReviewRewriteCommentParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
 	comment: string,
 	/**
-	 *  What the user wants changed, in their words. Absent: what was asked for last, or else
-	 *  to write the comment out from the text it has.
+	 *  What the user wants changed, in their words. Absent: to put the text it has into good
+	 *  words, or to write one if it has none.
 	 */
 	how?: string | null,
+	/**  As in `review.draft_comment`. */
+	answer?: ThreadId | null,
 };
 
 export type ReviewSeeParams = {
 	/**  The review's thread. */
 	thread_id: ThreadId,
 	about: ReviewCommentAbout,
+	/**  Of what is said in it only this is in sight. Absent: all of it is. */
+	part?: ReviewThreadPart | null,
 };
 
 export type ReviewSendCommentParams = {
@@ -2992,6 +3058,11 @@ export type ReviewSendCommentParams = {
 	head: string,
 	text: string,
 	target: CommentTarget,
+	/**
+	 *  What the user sees at the end of it, and goes out as its last line. Only for a comment
+	 *  that cannot stand under its lines and is not `unlinked`.
+	 */
+	link?: CommentLink | null,
 };
 
 /**
@@ -3168,6 +3239,8 @@ export type ReviewSubmitComment = {
 	comment: string,
 	text: string,
 	target: CommentTarget,
+	/**  As in `review.send_comment`. */
+	link?: CommentLink | null,
 };
 
 export type ReviewSubmitParams = {
@@ -3217,6 +3290,12 @@ export type ReviewSummary = {
 export type ReviewThread = {
 	thread_id: ThreadId,
 };
+
+export type ReviewThreadPart = 
+/**  What people say on the code host. */
+"host" | 
+/**  The conversation with the agent. */
+"agent";
 
 export type ReviewUpdateParams = {
 	/**  The review's thread. */
@@ -3413,6 +3492,11 @@ export type SeenThread = {
 	 *  they did not, and what is in the thread was no news when it was first read.
 	 */
 	at?: number,
+	/**
+	 *  When they last looked at the conversation with the agent, which may be out of sight
+	 *  while the discussion is read. Absent, as before qcc kept it: along with the rest.
+	 */
+	agent_at?: number | null,
 };
 
 /**  What to do with a message that arrives while a turn is running. */
@@ -5350,7 +5434,9 @@ export type Methods = {
 	"review.rewrite_comment": { params: ReviewRewriteCommentParams; result: ThreadResult },
 	"review.stop_comment": { params: ReviewCommentRef; result: ThreadResult },
 	"review.edit_comment": { params: ReviewEditCommentParams; result: ThreadResult },
-	"review.restore_comment": { params: ReviewCommentRef; result: ThreadResult },
+	"review.restore_comment": { params: ReviewRestoreCommentParams; result: ThreadResult },
+	"review.link_comment": { params: ReviewLinkCommentParams; result: ThreadResult },
+	"review.lines_url": { params: ReviewLinesUrlParams; result: ReviewLinesUrlResult },
 	"review.send_comment": { params: ReviewSendCommentParams; result: ThreadResult },
 	"review.check_comment": { params: ReviewCommentRef; result: ThreadResult },
 	"review.begun": { params: ReviewThread; result: ReviewBegunResult },

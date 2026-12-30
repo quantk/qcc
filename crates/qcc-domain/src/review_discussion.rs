@@ -176,6 +176,10 @@ pub struct SeenThread {
     /// they did not, and what is in the thread was no news when it was first read.
     #[serde(default)]
     pub at: u64,
+    /// When they last looked at the conversation with the agent, which may be out of sight
+    /// while the discussion is read. Absent, as before qcc kept it: along with the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_at: Option<u64>,
 }
 
 impl ReviewDiscussion {

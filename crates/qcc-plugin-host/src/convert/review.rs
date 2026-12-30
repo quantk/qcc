@@ -62,6 +62,9 @@ pub(super) fn request(request: ReviewRequest) -> wit::ReviewRequest {
         ReviewRequest::Resolve { id, discussion, resolved } => {
             wit::ReviewRequest::Resolve(wit::ResolveDiscussion { id, discussion, resolved })
         }
+        ReviewRequest::LinesUrl { id, commit, path, first, last } => {
+            wit::ReviewRequest::LinesUrl(wit::ReviewLines { id, commit, path, first, last })
+        }
     }
 }
 

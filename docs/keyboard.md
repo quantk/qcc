@@ -57,8 +57,9 @@ Click the card first.
 | `Ctrl+F` | [Search in Changes](side-panel.md#search-in-changes); `Enter`, `Shift+Enter`, `Esc` |
 | `P` `N`, `Alt+↑` `Alt+↓` | Previous and next open [line comment](side-panel.md#line-comments) |
 | `P` `N`, `Alt+↑` `Alt+↓` | In a review: previous and next [thread](reviews.md#going-through-the-threads) |
-| `A` `S` | On the thread gone to: ask the agent, [skip](reviews.md#skipping) or reopen |
-| `C` | On the same: [comment to the author](reviews.md#comments-to-the-author) or reply, or put that aside |
+| `A` `S` | On the thread gone to: open its [Agent tab](reviews.md#in-a-thread) to ask, [skip](reviews.md#skipping) or reopen |
+| `C` | On the same: open the tab of the code host to [comment](reviews.md#comments-to-the-author) or reply |
+| `←` `→` | On a tab of a thread: go to the other one |
 | `R` | On the same: [resolve](reviews.md#closing-a-thread) on the code host, or reopen |
 | `V` | On the same: [compare it with the code](reviews.md#one-thread) |
 | `1` `2` `3` `0` | On the same: high, medium, low or no [severity](reviews.md#how-serious-a-thread-is) |

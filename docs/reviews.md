@@ -227,7 +227,7 @@ A card looks the same in the list and in the code, folded or open, and everythin
 | | |
 | --- | --- |
 | the sign on the left | [how serious it is](#how-serious-a-thread-is), if anybody said: **High**, **Medium** or **Low**. Otherwise who began it: a question mark for a question of yours, the first letter of the name for a comment. Point at it for the words; a click changes the severity |
-| a blue dot on the sign | something new since you last had the card open |
+| a blue dot on the sign | something new [you have not looked at](#what-is-new) |
 | the title | the finding, the question or the first line of a comment, with a name before it if somebody else wrote it. A click unfolds the card |
 | **GitLab · 3** | it is on the code host, with so many messages there: everyone sees them |
 | **Only here · 2** | only you and the agent see it, with so many messages between you |
@@ -250,18 +250,41 @@ end of the list, under **Nothing to resolve**; you can ask the agent about them 
 
 ### In a thread
 
-An open card says under its text how serious the thread is and by whose word, and of a finding also what kind it
-is and whether the agent saw it in the code. Then come two parts, each with its name:
+An open card has, from the top: the text of the finding, how serious the thread is and by whose word, the lines it is
+about, what the agent said when it last [compared them with the code](#checking-the-threads), and two tabs, one of which
+is open:
 
-- **GitLab: everyone sees it**: the discussion as it is there, with **Open** to go to the site. It is only
-  read here.
-- **Only here: you and the agent**: what you asked and what the agent answered. The field at the end always
-  goes to the agent, never to the author. It may be about what somebody else wrote: the agent has read the
-  discussion.
+- **GitLab**, or whatever the server is called: the discussion as it is there, with **Open** to go to the site, and a
+  field for a [comment to the author](#comments-to-the-author) or a [reply](#replying). Everyone sees what is sent from it.
+- **Agent**: what you asked and what the agent answered, and a field that goes to the agent. Only you see this. It may be
+  about what somebody else wrote: the agent has read the discussion.
 
-Something gets to the author in one way only: the message icon in the head opens a
-[draft](#comments-to-the-author), and you send that. In a thread that is on the code host the draft is a
-[reply](#replying).
+The lines are numbered and coloured as in the diff, with those added and removed marked. Under its lines in the diff a
+card does not repeat them.
+
+A tab tells what goes on in it, also while the other one is open: how many messages it has, a blue dot for something
+new, a pencil for what you have typed or drafted and not sent, a moving sign while the agent works, a question mark when
+it waits for your answer, and a red or yellow mark when something went wrong or a comment may not have arrived.
+
+A card opens on the tab where something is new, the server's if both have news. Otherwise it is the one where the agent waits for
+your answer, then the server's if you have a draft, the agent's if nothing is on the server yet, and else the one where somebody spoke last. The tab you
+chose yourself is remembered until the app closes, and goes before all that. While the card is open the tab
+changes only when you change it, and what you typed in either field stays.
+
+With the keyboard, the arrows go from one tab to the other. On the thread [gone to](#going-through-the-threads), `A` opens
+**Agent** and `C` the server's tab, each with the cursor in the field.
+
+In a closed thread and an archived review both tabs are there to read, without the fields. If you cannot write to the author
+because the change is merged or closed, the token only reads or the plugin is off, the reason stands in place of the field.
+
+#### What is new
+
+The dot on a tab goes out when you have that tab in front of you, not when you open the card: with **Agent** open, a reply of
+the author stays marked on the other tab. The dot on the sign of the card stays as long as either tab has one. What is news of the card
+itself, such as another [label](#the-label) or a finding of a later pre-review, is seen once the card is open.
+
+A discussion somebody else spoke last in is **left** until you answer or close it, looked at or not. A question that is
+only here is left while it has an answer you have not looked at.
 
 ### How serious a thread is
 
@@ -343,9 +366,15 @@ the other threads had. Then the line beside the button says at which commit and 
 | **Looks fixed** | the code, or an answer, took care of it |
 | **Not relevant** | it does not matter any more, for example because its code is gone, or it was wrong from the beginning |
 
-It stands on the right of the card; the severity stays on the left. In the card, under
-**Only here**, are the reason in a few words, the lines the agent went by, and the commit it looked at. An agent that is
-not sure gives no label and says there what the doubt is.
+It stands on the right of the card; the severity stays on the left. In the card, over the tabs, are the reason in a few
+words, the commit the agent looked at and the lines it went by. An agent that is not sure gives no label and says there what the
+doubt is.
+
+- If those are the lines the thread is about and they read as before, there is only a link to them, such as
+  `server.ts:28–36`. They count as the same when one of the two places lies in the other, or when they have two thirds
+  of the longer one in common, in one piece.
+- If the code changed, both are shown: **Before** and **Now**. If the agent went by another place, that one is shown
+  under **What the agent went by**.
 
 After [new commits](#new-commits) a label stays, but paler, and the card says **before the last commits**.
 
@@ -637,27 +666,38 @@ enforces it. In `ask` a change it tries comes to you as a request under the line
 
 ## Comments to the author
 
-A comment begins in one of two ways: you [write it yourself](#writing-it-yourself) under lines you pick, or
-you have it written from a finding or a question. For that press the message icon in the head of the card, or
-`C`. An agent writes the comment from the finding and what was said under it, or from your question and the
-answer, and it stands in the card as a draft. Nothing leaves your computer until you press **Send now** on the card, or send
-[all of them together](#sending-all-of-them).
+Write to the author in the server's tab of a [card](#in-a-thread), or [under lines you pick](#writing-it-yourself). The message icon in
+the head of the card, or `C`, opens that tab with the cursor in the field; no agent starts. What you type is a
+draft: it is saved when you leave the field, press `Esc` or `Ctrl+Enter`, and Enter makes a new line. Nothing leaves
+your computer until you press **Send now**, or send [all of them together](#sending-all-of-them).
 
 A thread with a draft counts as dealt with: it says **Draft** and is not among those **left**.
 
-While the agent writes you see what it is doing and can stop it. An error, a usage limit and a question
-of the agent show in the same place. If it finds there is nothing to say, it says so instead of a draft.
+The sparkles in the corner of the field are for the agent:
 
-With the draft you can:
+- **Let the agent write it**, while the field is empty: it writes a draft from the finding or your question, the code,
+  the discussion and what you two said under **Agent**;
+- **Improve what you wrote**, once something is there, whoever wrote it: it puts your words in order. Your point and
+  your language stay, names of files and functions are made exact by the code, and nothing new is added. If the code shows that the
+  point is wrong, it says so and leaves the text alone.
 
-- **edit it**: the pencil opens the text, in Markdown. It is saved when you leave the field, press `Esc`
-  or `Ctrl+Enter`;
-- **have it changed**: say how in **How to change it…**, or press **Shorter**, **Softer** or **As a
-  question**. If you edit the text meanwhile, yours stays, and the agent's is behind the arrow;
-- **bring back** the text before it with the arrow. Pressed again, it goes on through the earlier ones
-  and comes round to the latest;
-- **put it aside**: press the icon again. The text is kept, and one more press brings it back without
-  asking the agent. **Skip** puts it aside too, and commenting undoes a skip.
+While the agent works, the text stays in the field, paler. Under it is what the agent is doing, with **Stop**. If you stop it or it fails,
+the text is as it was; if you type meanwhile, yours stays. When it is done:
+
+- **Back to yours** brings back what you typed, however often the agent changed it since;
+- **Shorter**, **Softer**, **As a question** and **How to change it…** have it changed once more. They are there while the text is
+  the agent's; once you edit it, press the sparkles again instead;
+- **Earlier text** goes through the texts there were before, and comes round to the latest.
+
+An answer of the agent can go to the author as well. Under the last one in the **Agent** tab is **Comment to the author with
+this**, or **Reply to priya with this**: the agent makes a draft of that answer, and the server's tab opens. If you had a draft
+already, **Back to yours** has it. Nothing is sent.
+
+The field shows Markdown as it is typed. For a long draft, or one with lists or blocks of code, the eye under the field
+shows how it will look, and the pencil goes back.
+
+The bin puts the draft aside, as does emptying the field. **Undo** in the message, or **Bring back your draft**
+under the empty field, returns it. **Skip** puts it aside too.
 
 Drafts, their earlier texts and what was sent outlive a restart, an [update](#new-commits) and a new
 pre-review.
@@ -671,9 +711,8 @@ and switch the field to **Comment to the author**, or press `Alt+C`. What you ha
 - **Save draft**, or `Ctrl+Enter`, keeps it here. It becomes a thread with its draft, called by its first
   line, and goes with the others when you [send them all](#sending-all-of-them);
 - **Send now** saves it and sends it at once. If it does not leave, the draft stays with the reason;
-- **Let the agent write** has the agent write the draft from the lines. If you typed something, that is what
-  it writes out: your thought in better words, not another one. If it does not manage or you stop it, your
-  words are the draft;
+- the sparkles save it and have the agent write the draft from the lines, or put in order what you typed. If it does not
+  manage or you stop it, your words are the draft;
 - **Cancel** or `Esc` closes the field. A comment you typed is not lost: **Undo** in the message, or picking
   the same lines again, brings it back until you close or reload the app.
 
@@ -682,21 +721,20 @@ all, because the change is merged or closed, the token only reads or the plugin 
 and its tooltip says why.
 
 You can change and send the draft like any other, and ask the agent about it in the same card: it sees the
-lines, what you wrote and what you two said. A draft no agent has touched has no **Shorter**, **Softer** and
-**How to change it…**; **Let the agent write it out**, under **⋯**, brings them.
+lines, what you wrote and what you two said.
 
-**Discard the draft**, under **⋯**, or the message icon puts it aside:
+If you discard it:
 
-- if you asked the agent nothing about it, the thread goes, and **Undo** in the message brings it back;
-- if you did, the conversation stays as a thread that is only here, and the icon brings the draft back.
+- and you asked the agent nothing about it, the thread goes, and **Undo** in the message brings it back;
+- if you did, the conversation stays as a thread that is only here, and **Bring back your draft** is under the field.
   **Skip** closes the conversation and puts the draft aside with it;
-- **Delete the conversation** leaves the draft.
+- **Delete the conversation**, under **⋯** in the **Agent** tab, leaves the draft.
 
 ### Sending one
 
 **Send now** sends the text as you see it, from your name, as an ordinary comment under the lines. There
-is no question first, and no word in it of the finding, its severity or an agent. Then it is in the part of
-the card that everyone sees, and the replies come under it; from there on it is changed and deleted on the
+is no question first, and no word in it of the finding, its severity or an agent. Then it stands in the server's tab
+over the field, and the replies come under it; from there on it is changed and deleted on the
 server.
 
 Before sending, qcc reads the change once more. If the author pushed commits, or it is merged or closed,
@@ -709,7 +747,22 @@ When the comment cannot stand under lines, the card says where it goes before yo
 | --- | --- |
 | lines of the diff, or unchanged ones in a file of the change | those lines |
 | a file that was only moved, or lines that are gone after an update | the file as a whole |
-| no lines, or a file the change leaves alone | the change as a whole; the card warns if the text does not name the file |
+| no lines, or a file the change leaves alone | the change as a whole |
+
+#### The link to the lines
+
+A comment that is about lines and cannot stand under them gets a link to them, so that the author knows what it is about. Under the
+field is `server.ts:28–38` and why it is there. It goes at the end of the text, on a line of its own, as
+`src/http/server.ts:28–38`, and leads to these lines at the commit you read. It is all that qcc ever adds to a comment.
+
+- The cross takes it away, and it does not come back by itself; **Add a link to the lines** does that.
+- If your text has a link to these lines already, there is no second one.
+- Lines that were removed have no link: the commit does not have them.
+- A plugin that cannot tell the address of lines leaves the link out. Then the card warns if the text does not name the file.
+
+Once the comment is sent, the tab still says that it is on the change or the file as a whole, and why.
+
+#### When it is not sent
 
 If the server does not accept the lines, nothing is sent; the card says so, and the next **Send now**
 goes to the change as a whole.
@@ -722,11 +775,9 @@ once.
 
 ### Replying
 
-In a discussion that is on the code host already, somebody else's or one you began, the same icon opens an
-empty reply. Write it yourself, or press **Let the agent write**: the agent is given the discussion and what
-you two said about it here. If you wrote a few words first, it writes them out. From there on it is a draft
-like any other: you change it, have it changed, and send it alone or with the others. A discussion takes as
-many replies as you like, one after another.
+In a discussion that is on the code host already, somebody else's or one you began, the same field is a reply:
+**Reply to priya…**. The sparkles do the same there: the agent is given the discussion and what you two said about it here. It is a draft
+like any other, and goes alone or with the others. A discussion takes as many replies as you like, one after another.
 
 A reply is not about lines, so it is sent also when the author has pushed commits you have not seen, but not
 once the change is merged or closed.
@@ -737,7 +788,8 @@ once the change is merged or closed.
 is about to leave:
 
 - each comment with its place and full text. The pencil edits the same draft as the card does, the cross
-  puts it aside. One that will not stand under its lines says where it goes instead;
+  puts it aside. One that will not stand under its lines says where it goes instead, with the
+  [link](#the-link-to-the-lines) that goes at its end; it can be taken away here too;
 - the drafts you began on the code host's own site. The server publishes them in the same go, so they
   are shown, and counted on the button. They are changed and deleted there;
 - the comments an agent still writes. They do not go;
@@ -746,7 +798,7 @@ is about to leave:
 - **Approve**, off until you tick it: see [below](#approving-the-change).
 
 The button says what it does: **Send 3 comments**, or **Send 3 comments and approve**. The author gets the
-texts of the comments and nothing else: no summary, no word of the pre-review, no titles or severities of
+texts of the comments, with the links you saw at their ends, and nothing else: no summary, no word of the pre-review, no titles or severities of
 findings.
 
 If the author has pushed commits, or a draft you have not seen appeared on the site after you opened the
@@ -822,6 +874,12 @@ the diff is counted from where the branch parts from its target now.
   commit, they become **Outdated**, and so does a comment you have not sent; discussions go where the server puts them.
 - [Your severity](#how-serious-a-thread-is) is kept with this review. If you archive it and start the change anew, the threads
   begin without it, and the code host does not know of it.
+- Which tab of a card you chose is remembered by the window, not with the review: after a restart, and on another device, a card
+  opens by the [rule](#in-a-thread).
+- A [link to the lines](#the-link-to-the-lines) leads to the commit you read. If the author pushes over it and the server one day
+  deletes that commit, the link stops working.
+- That a change was merged or closed meanwhile is known from the next look at the list. Until then the field is there, and
+  sending says that nothing was sent.
 - Of long discussions an agent gets only a part: the first few thousand characters of a comment, and as many of
   the discussions as fit.
 - In a file that was only renamed there are no lines in the diff to ask about or to comment on: open the file,

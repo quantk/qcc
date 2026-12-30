@@ -284,7 +284,11 @@ token. **Send now** posts one at once; several are
   both paths of a renamed file; several lines are marked as a range. A file that was only renamed has no
   lines, and the comment is one on the file: GitLab takes those since 16.4. An older one refuses, and the
   next **Send now** goes to the merge request as a whole. That is also where a comment without lines
-  goes.
+  goes, and one on a file the merge request does not change: GitLab takes no comments there.
+- **The link to the lines.** A comment that cannot stand under its lines
+  [ends with a link](reviews.md#the-link-to-the-lines) to them: the file at the commit of the review in the project the
+  merge request goes to (`/-/blob/<commit>/<path>?plain=1#L28-38`). That project has the commits of every merge request
+  it got, so the link opens for a merge request from a fork, without access to the fork, and after a rebase.
 - **Lines that begin with `/`.** GitLab would run `/close` or `/approve` as a command of yours. Outside
   blocks of code the plugin puts a backslash before such a line. It reads the same in GitLab, and nothing
   runs.

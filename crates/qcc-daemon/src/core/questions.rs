@@ -8,7 +8,7 @@ use std::time::Duration;
 use qcc_domain::{
     AskedFinding, ChangeScope, CodePlace, EnvironmentChanges, EnvironmentState, EventPayload,
     Finding, ForkOrigin, ReviewComment, Thread, ThreadEvent, ThreadId, ThreadPrereview,
-    ThreadQuestion, ThreadReview, TurnStatus, history,
+    ThreadQuestion, ThreadReview, ThreadState, TurnStatus, history,
 };
 use qcc_plugin_host::{EnvironmentRequest, Outcome};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -29,6 +29,8 @@ use crate::review_note;
 /// up to delete it, and how often it is looked at.
 pub(super) const DELETE_PATIENCE: Duration = Duration::from_secs(30);
 const DELETE_LOOK: Duration = Duration::from_millis(200);
+/// Said of work for a review that a restart of the daemon cut off before its agent began.
+pub(super) const NEVER_BEGAN: &str = "qcc was stopped before the agent could begin.";
 
 /// A question as its thread is made.
 pub(super) struct NewQuestion {
@@ -469,10 +471,11 @@ impl Core {
         patience: Duration,
         responder: Responder,
     ) {
+        // Before the wait: a daemon that stops meanwhile finds it in `end_left_questions`.
+        if let Some(question) = self.question(&id).ok().filter(|asked| !asked.deleted).cloned() {
+            self.record_question(&id, ThreadQuestion { deleted: true, ..question });
+        }
         if !self.in_transition(&id) || patience.is_zero() {
-            if let Ok(question) = self.question(&id).cloned() {
-                self.record_question(&id, ThreadQuestion { deleted: true, ..question });
-            }
             return self.archive_working(&id, responder);
         }
         let commands = self.commands.clone();
@@ -482,5 +485,25 @@ impl Core {
                 core.delete_question(id, patience.saturating_sub(DELETE_LOOK), responder);
             })));
         });
+    }
+
+    /// Whether the last run of the daemon ended before the agent took up what it was told at
+    /// `since`: its session never began, or not its turn. Nothing makes it go on by itself.
+    pub(super) fn never_took_up(&self, id: &ThreadId, since: u64) -> bool {
+        self.thread_state(id) == Some(ThreadState::Idle)
+            && self
+                .supervisor
+                .thread(id)
+                .is_some_and(|thread| thread.last_turn_at.is_none_or(|at| at < since))
+    }
+
+    /// Archive the questions the last run of the daemon was still deleting.
+    pub(super) fn end_left_questions(&mut self) {
+        let left = self.supervisor.threads().filter(|thread| {
+            !thread.archived && thread.question.as_ref().is_some_and(|asked| asked.deleted)
+        });
+        for id in left.map(|thread| thread.id.clone()).collect::<Vec<_>>() {
+            self.delete_question(id, DELETE_PATIENCE, Responder::internal().0);
+        }
     }
 }

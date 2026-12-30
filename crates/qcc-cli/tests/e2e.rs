@@ -8171,6 +8171,22 @@ mod reviews {
         })
     }
 
+    /// A call whose answer the test does not wait for; whether it was granted.
+    fn call_aside(
+        daemon: &Daemon,
+        method: &'static str,
+        params: Value,
+    ) -> std::thread::JoinHandle<bool> {
+        let socket = daemon.socket.clone();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(async {
+                let (client, _) = qcc_client::Client::connect_raw(&socket).await.unwrap();
+                client.call_raw(method, params).await.is_ok()
+            })
+        })
+    }
+
     fn start(daemon: &Daemon, gitlab: &GitLab) -> Result<String, String> {
         let params = json!({ "plugin": "gitlab", "id": gitlab.id(), "provider": "echo" });
         let started = call(daemon, "review.start", params)?;
@@ -8542,6 +8558,28 @@ mod reviews {
             assert_eq!(daemon.thread(id)["question"]["deleted"], Value::Null);
         }
         assert!(!Path::new(&cwd).exists());
+        daemon.stop();
+    }
+
+    #[test]
+    fn a_question_still_being_deleted_when_the_daemon_stops_is_gone_after_the_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = opened(dir.path());
+        // Once answered its session is let go, and the thread cannot be archived until that
+        // is over, which the daemon does not live to see.
+        let deleted = ask(&daemon, &review, "/linger 5000", place());
+        daemon.wait_for(&deleted, "turn/completed");
+        let params = json!({ "thread_id": deleted });
+        let deleting = call_aside(&daemon, "review.delete_question", params);
+        daemon.eventually(&deleted, "was marked deleted", |events| {
+            events.iter().any(|event| event["question"]["deleted"] == true)
+        });
+        assert_eq!(daemon.thread(&deleted)["archived"], Value::Null);
+        daemon.stop();
+        assert!(!deleting.join().unwrap());
+
+        let daemon = Daemon::start(&dir.path().join("data"));
+        daemon.wait_for(&deleted, "thread/archived");
         daemon.stop();
     }
 
@@ -10217,6 +10255,38 @@ mod reviews {
             "I looked at it.",
             "nothing was added to the talk"
         );
+        daemon.stop();
+    }
+
+    #[test]
+    fn work_whose_agent_never_began_before_a_restart_is_told_to_have_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _gitlab, _repositories, review) = commented(dir.path(), &[]);
+        // While a session takes its time to stop, the agent's plugin starts no other.
+        let busy = daemon.spawn("/linger 5000");
+        daemon.wait_for(&busy, "turn/completed");
+        let archiving = call_aside(&daemon, "thread.archive", json!({ "thread_id": busy }));
+        std::thread::sleep(Duration::from_millis(500));
+        draft(&daemon, &review, "1-1").unwrap();
+        check(&daemon, &review, Value::Null).unwrap();
+        let writer = comment_when(&daemon, &review, "given a writer", |c| c["writer"].is_string());
+        let reading = discussions_when(&daemon, &review, "at work", |kept| {
+            kept["check_runs"][0]["step"]["kind"] == "reading"
+        });
+        let checker = &reading["check_runs"][0]["agents"][0];
+        for agent in [&writer["writer"], checker] {
+            let events = daemon.events(agent.as_str().unwrap());
+            assert!(!types(&events).contains(&"turn/started"), "{events:#?}");
+        }
+        daemon.stop();
+        archiving.join().unwrap();
+
+        let daemon = Daemon::start(&dir.path().join("data"));
+        let run = checked(&daemon, &review)["check_runs"][0].clone();
+        let never = "qcc was stopped before the agent could begin.";
+        assert_eq!(run["step"], json!({ "kind": "failed", "message": never }));
+        let comment = comment_when(&daemon, &review, "given up", |c| !c["problem"].is_null());
+        assert_eq!(comment["problem"], json!({ "kind": "unwritten", "message": never }));
         daemon.stop();
     }
 

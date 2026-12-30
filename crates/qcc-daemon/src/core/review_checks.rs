@@ -19,7 +19,7 @@ use qcc_protocol::methods::{ReviewCheckParams, SendMode};
 use qcc_runtime::ForkStart;
 
 use super::prereviews::earlier;
-use super::questions::{DELETE_PATIENCE, NewQuestion};
+use super::questions::{DELETE_PATIENCE, NEVER_BEGAN, NewQuestion};
 use super::review_comments::invalid;
 use super::reviews::detail;
 use super::{Command, Core, Responder, now_ms, thread_not_found};
@@ -784,16 +784,21 @@ impl Core {
                     continue;
                 }
                 if run.agents.is_empty() {
-                    let message = "qcc was stopped before the agent could begin.".into();
-                    self.fail_check(&id, run.id, message);
+                    self.fail_check(&id, run.id, NEVER_BEGAN.into());
                     continue;
                 }
-                self.checks.agents.extend(run.agents.into_iter().map(|thread| CheckAgent {
+                let agents = run.agents.clone().into_iter();
+                self.checks.agents.extend(agents.map(|thread| CheckAgent {
                     review: id.clone(),
                     run: run.id,
                     thread,
                     settling: false,
                 }));
+                for agent in run.agents {
+                    if self.never_took_up(&agent, 0) {
+                        self.checker_failed(&id, run.id, &agent, NEVER_BEGAN.into());
+                    }
+                }
             }
         }
     }

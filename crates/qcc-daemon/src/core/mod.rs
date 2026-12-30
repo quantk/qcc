@@ -694,6 +694,7 @@ impl Core {
         self.rearm_resumes();
         self.start_cleaning();
         self.end_left_prompts();
+        self.end_left_questions();
         self.settle_left_submissions();
         self.settle_left_comments();
         self.settle_left_checks();

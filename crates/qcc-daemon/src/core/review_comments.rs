@@ -23,7 +23,7 @@ use qcc_protocol::methods::{
     ReviewRewriteCommentParams, ReviewSendCommentParams, SendMode, ThreadResult,
 };
 
-use super::questions::{DELETE_PATIENCE, NewQuestion};
+use super::questions::{DELETE_PATIENCE, NEVER_BEGAN, NewQuestion};
 use super::reviews::{ONE_TIMEOUT, ask, wrong_answer};
 use super::thread_events::clip;
 use super::{Command, Core, Responder, now_ms, thread_not_found};
@@ -940,9 +940,12 @@ impl Core {
                 }
                 CommentState::Unsure { .. } => {}
                 CommentState::Draft | CommentState::Sent { .. } => {
-                    if comment.is_being_written() && comment.writer.is_none() {
-                        comment.problem =
-                            unwritten("qcc was stopped before the agent could begin.");
+                    let since = comment.writing.as_ref().map_or(0, |writing| writing.since);
+                    let writer = comment.writer.as_ref();
+                    if comment.is_being_written()
+                        && writer.is_none_or(|writer| self.never_took_up(writer, since))
+                    {
+                        comment.problem = unwritten(NEVER_BEGAN);
                         self.record_comment(&id, comment);
                     }
                     continue;

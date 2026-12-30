@@ -96,7 +96,7 @@ function DrawnCard(props: CardProps) {
     <NoteCard ref={card} id={id} settled={!opened && closed && since.length === 0 && check?.verdict !== "relevant"} flashed={here} onPointerDown={touched} onKeyDown={readOnly ? undefined : onKeyDown}>
       <NoteHead sticks={opened}>
         <div className="flex min-w-0 flex-1 items-start gap-x-0.5 @max-[639px]/review:flex-wrap @max-[639px]/review:items-center">
-          <Button variant="ghost" size="icon-xs" className="mt-2 flex-none @max-[639px]/review:mt-0" aria-expanded={opened} title={opened ? "Fold the thread" : "Show the thread"} aria-label={opened ? "Fold the thread" : "Show the thread"} onClick={() => open(!opened)}>
+          <Button variant="ghost" size="icon-xs" className="mt-2 flex-none narrow:mr-4.5 narrow:-ml-1.5 @max-[639px]/review:mt-0" aria-expanded={opened} title={opened ? "Fold the thread" : "Show the thread"} aria-label={opened ? "Fold the thread" : "Show the thread"} onClick={() => open(!opened)}>
             <Chevron />
           </Button>
           <span className="mt-1.5 flex flex-none @max-[639px]/review:mt-0">
@@ -123,7 +123,7 @@ function DrawnCard(props: CardProps) {
               <Marks thread={thread} standing={standing} />
             </div>
           </div>
-          <div className="flex h-10 flex-none items-center justify-end gap-x-2 pl-2 @max-[639px]/review:h-auto @max-[639px]/review:min-h-9 @max-[639px]/review:basis-full @max-[639px]/review:pl-15">
+          <div className="flex h-10 flex-none items-center justify-end gap-x-2 pl-2 @max-[639px]/review:h-auto @max-[639px]/review:min-h-9 @max-[639px]/review:basis-full @max-[639px]/review:pl-18">
             <span className="flex min-w-0 items-center gap-x-2 empty:hidden @max-[639px]/review:flex-1 @max-[639px]/review:flex-row-reverse @max-[639px]/review:flex-wrap @max-[639px]/review:justify-end @max-[639px]/review:gap-y-1">
               <StateBadge state={talkState(questions)} short />
               {!opened && drafts.map((draft) => <CommentBadge key={draft.id} comment={draft} />)}
@@ -247,7 +247,7 @@ function Opened(props: CardProps) {
   const mayAsk = !useReadOnly();
   const about = discussion ? { discussion: discussion.discussion.id } : own ? { comment: own.id } : { finding: finding?.id };
   return (
-    <div className="flex min-w-0 flex-col gap-2 pt-1 pb-1 pl-15 pointer-coarse:pt-2 @max-[639px]/review:pl-1.5">
+    <div className="flex min-w-0 flex-col gap-2 pt-1 pb-1 pl-15 pointer-coarse:pt-2 @min-[640px]/review:narrow:pl-18 @max-[639px]/review:pl-1.5">
       {finding?.text && <Markdown text={finding.text} />}
       <Facts thread={thread} />
       {asked && !finding && <p className="text-compact text-muted-foreground">The pre-review no longer has this finding.</p>}

@@ -219,29 +219,36 @@ what you talked over with the agent.
 code, those without a place in the diff first. The same cards stand in the diff
 under their lines.
 
-A row says:
+A card looks the same in the list and in the code, folded or open, and everything on it has a place of its own:
 
 | | |
 | --- | --- |
+| the sign on the left | [how serious it is](#how-serious-a-thread-is), if anybody said: **High**, **Medium** or **Low**. Otherwise who began it: a question mark for a question of yours, the first letter of the name for a comment. Point at it for the words; a click changes the severity |
+| a blue dot on the sign | something new since you last had the card open |
+| the title | the finding, the question or the first line of a comment, with a name before it if somebody else wrote it. A click unfolds the card |
 | **GitLab · 3** | it is on the code host, with so many messages there: everyone sees them |
 | **Only here · 2** | only you and the agent see it, with so many messages between you |
 | **Draft** | a comment is written and not sent; still only yours |
-| **High**, **Medium**, **Low** | how serious a finding is. Questions and what people say have none |
-| a blue dot | something new since you last had the card open |
-| the title | the finding, the question, the first line of your comment, or of what somebody else wrote, with their name |
+| **priya, 2h ago** | who spoke last on the code host, and when |
 | the place | a click shows it in the code |
-| **Relevant**, **Looks fixed**, **Not relevant** | what the agent said when it last [compared the thread with the code](#checking-the-threads) |
+| **Outdated**, **Earlier**, **On newer commits** and the like | what became of its lines or of the thread |
+| on the right, a label | **Relevant**, **Looks fixed** or **Not relevant**, as the agent said when it last [compared the thread with the code](#checking-the-threads); **Resolved** or **Skipped** if it is closed |
+| the buttons | check, comment to the author or reply, and resolve or skip; always in this order. What a thread has no use for leaves its place empty |
+
+In a narrow window and on a phone the label and the buttons are on a line of their own.
 
 **Open** and **Closed**, **All**, **In GitLab** and **Only here** (drafts are there) choose what is listed.
 A file in the tree has the mark of what is open in it, the newest and the most serious first; a click on the
-mark goes there.
+mark goes there. A finding leaves the mark once you have dealt with it, a thread
+[you rated](#how-serious-a-thread-is) once it is closed.
 
 Comments that nobody can resolve, such as a plain "looks good", are not counted as open. They are at the
 end of the list, under **Nothing to resolve**; you can ask the agent about them and reply all the same.
 
 ### In a thread
 
-An open card has two parts, each with its name:
+An open card says under its text how serious the thread is and by whose word, and of a finding also what kind it
+is and whether the agent saw it in the code. Then come two parts, each with its name:
 
 - **GitLab: everyone sees it**: the discussion as it is there, with **Open** to go to the site. It is only
   read here.
@@ -253,13 +260,36 @@ Something gets to the author in one way only: the message icon in the head opens
 [draft](#comments-to-the-author), and you send that. In a thread that is on the code host the draft is a
 [reply](#replying).
 
+### How serious a thread is
+
+The agent says it of its findings: high, medium or low. You can say it of any thread: your own comment, a
+question, somebody else's discussion, or a finding the agent took for more or less than it is. Click the sign on
+the left of the card and choose **High**, **Medium**, **Low** or **No severity**, or press `1`, `2`, `3` or `0` on the
+thread [gone to](#going-through-the-threads). When you begin a thread, **Severity** in the
+[field](#asking-about-the-change) does the same, for a question and for a comment.
+
+- Your word goes before the agent's. The card says both: **Low, set by you · the agent said Medium**. To go
+  back to the agent's word, choose the level marked **by the agent**.
+- No [check](#checking-the-threads), [later pre-review](#running-it-again) or [update](#new-commits) changes it. It stays when a
+  draft is sent, answered and resolved, and when the agent's finding turns out to belong in a discussion you rated.
+- A finding you rated does not go when a later pre-review does not have it: it is marked **Earlier** and stays open
+  until you skip it.
+- It is only for you and your agent. Nothing of it is sent to the code host, neither with a comment nor
+  apart from it.
+- The daemon keeps it with the review, so it is the same in every window and on every device. In an archived review you see
+  it and cannot change it.
+
+What you rated is counted and [shown or hidden](#showing-only-some-threads) with the findings of its level.
+
 ### Closing a thread
 
-- **Resolve** (`R`) is for a discussion on the code host. It is resolved there, for everyone, under your
+- **Resolve** (two ticks, or `R`) is for a discussion on the code host. It is resolved there, for everyone, under your
   name. The button is there only if the server lets you.
-- **[Skip](#skipping)** (`S`) is for a thread that is only here. Nobody else learns of it.
+- **[Skip](#skipping)** (the crossed-out message, or `S`) is for a thread that is only here. Nobody else learns of it.
 
-Closed ones have **Reopen** in place of either. What is resolved or opened again on the site is so here too.
+A second press right after the first is not taken for the next thread.
+
+Closed ones have **Reopen** (an arrow back) in place of either. What is resolved or opened again on the site is so here too.
 Nothing closes by itself, and the agent closes nothing. Somebody else's discussion cannot be put away
 only for you.
 
@@ -310,7 +340,7 @@ the other threads had. Then the line beside the button says at which commit and 
 | **Looks fixed** | the code, or an answer, took care of it |
 | **Not relevant** | it does not matter any more, for example because its code is gone, or it was wrong from the beginning |
 
-It stands in the row and in the head of the card; the severity stays beside it. In the card, under
+It stands on the right of the card; the severity stays on the left. In the card, under
 **Only here**, are the reason in a few words, the lines the agent went by, and the commit it looked at. An agent that is
 not sure gives no label and says there what the doubt is.
 
@@ -325,7 +355,8 @@ about them, and so does **What it does**: it describes the change as the last pr
 
 The circled arrow of a thread, **Check this thread**, or `V` on the one gone to, compares that thread alone, at the
 commit of the review. It neither updates the review nor looks for new problems. Several can go at once.
-Closed threads have the arrow too, and only so are they compared: **Check all** leaves them alone.
+Closed threads have the arrow too, and only so are they compared: **Check all** leaves them alone. Folded, a closed one
+shows the label only if it is **Relevant**; the others are in the open card.
 
 If it fails, the thread says **check failed**, and the card why, with **Try again**.
 
@@ -361,7 +392,8 @@ number is in the list of [started reviews](#started-reviews), in the window that
 [sends the comments](#sending-all-of-them) and before you [approve](#approving-the-change).
 
 The thread gone to has the focus: `A` asks the agent about it, `C` comments or replies, `S` skips, `R`
-resolves, `V` [compares it with the code](#one-thread).
+resolves, `V` [compares it with the code](#one-thread), and `1`, `2`, `3` and `0` say
+[how serious it is](#how-serious-a-thread-is).
 
 ### Skipping
 
@@ -375,14 +407,21 @@ where you are. **Reopen** undoes it.
   why.
 - A finding that is in a discussion of the code host is closed by resolving that.
 
-### Showing only some findings
+### Showing only some threads
 
 **High**, **Medium** and **Low**, on the page and on the bar over the diff, each with how many there are,
 turn that severity on and off: in the list, in the code, in the steps and in the tree. The eye beside them
-hides all, to read with your own eyes first, and brings back what was shown before.
+hides all, to read with your own eyes first, and brings back what was shown before. The page says how many are
+hidden, and shows them on a click. The choice is remembered for the review.
 
-A finding you asked about or commented on stays whatever is hidden, and so do questions and what people
-say. The page says how many are hidden. The choice is remembered for the review.
+This is about threads that have a severity. Those without one, such as questions and what people say, are always there.
+Of the others these stay whatever is hidden:
+
+- a finding you asked about or commented on, unless you rated it;
+- a thread you rated, while it has a draft you have not sent, something new, an agent at work, stopped by an error or waiting for you, or somebody's
+  answer that waits for yours.
+
+A thread you give a hidden severity does not vanish under your hand: it goes when you leave it.
 
 ## Pre-review
 
@@ -413,7 +452,8 @@ agent named. One about a file the change does not edit opens that file. Both are
 **Run again** replaces the result with a new one. What you skipped stays skipped if the agent
 finds it again: it is told what was found before, and qcc compares the lines, the kind and the words
 of the title. A finding told quite differently may still come back. The result before stays until the
-new one is there, also if the new run fails. After an [update](#new-commits) nothing runs by itself:
+new one is there, also if the new run fails. What you said of [how serious](#how-serious-a-thread-is) a finding is stays
+too, whatever the agent says of it now. After an [update](#new-commits) nothing runs by itself:
 the page says which commit the result is about.
 
 If the run failed, was stopped or hit a usage limit, the page says so and lets you run it again; when
@@ -534,7 +574,7 @@ Ask on while others are being answered; none waits for another. In an answer you
   it;
 - **delete** it, under **⋯**.
 
-An answer that comes while its card is folded is told by a blue dot in its head. The head
+An answer that comes while its card is folded is told by a blue dot on its sign. The head
 of a long card stays in sight, under the header of the file, as you scroll through it.
 
 A question is a [thread](#threads) like the others: it is in the list on the page **Review**, and its file has
@@ -622,8 +662,8 @@ pre-review.
 ### Writing it yourself
 
 [Pick lines](#asking-about-the-change), or press **Ask or comment** in the header for the change as a whole,
-and switch the field to **Comment to the author**, or press `Alt+C`. What you have typed stays when you
-switch, either way. No agent runs. Enter makes a new line, and:
+and switch the field to **Comment to the author**, or press `Alt+C`. What you have typed, and the
+[severity](#how-serious-a-thread-is) you chose, stay when you switch, either way. No agent runs. Enter makes a new line, and:
 
 - **Save draft**, or `Ctrl+Enter`, keeps it here. It becomes a thread with its draft, called by its first
   line, and goes with the others when you [send them all](#sending-all-of-them);
@@ -777,6 +817,8 @@ the diff is counted from where the branch parts from its target now.
   and a line that was only indented anew counts as changed.
 - Findings and questions follow a file the change renames. If a file the change itself adds is moved by a later
   commit, they become **Outdated**, and so does a comment you have not sent; discussions go where the server puts them.
+- [Your severity](#how-serious-a-thread-is) is kept with this review. If you archive it and start the change anew, the threads
+  begin without it, and the code host does not know of it.
 - Of long discussions an agent gets only a part: the first few thousand characters of a comment, and as many of
   the discussions as fit.
 - In a file that was only renamed there are no lines in the diff to ask about or to comment on: open the file,

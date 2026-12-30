@@ -254,7 +254,7 @@ function About(props: { thread: Thread; report: PrereviewReport; settled: boolea
     <Collapsible render={<Card as="section" className="flex flex-col text-sm" />}>
       <CollapsibleTrigger className="group/about flex min-w-0 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-card px-2.5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
         <ChevronRightIcon aria-hidden className="mx-[5px] size-3.5 flex-none transition-transform group-aria-expanded/about:rotate-90" />
-        <span className="flex-none text-compact text-muted-foreground @min-[640px]/review:pl-7">What it does</span>
+        <span className="flex-none text-compact text-muted-foreground @min-[640px]/review:pl-7 @min-[640px]/review:narrow:pl-10">What it does</span>
         <span className="min-w-0 flex-1 truncate group-aria-expanded/about:invisible @max-[559px]/review:order-last @max-[559px]/review:basis-full">{firstLine(summary)}</span>
         <span className="flex-none text-compact text-muted-foreground @max-[559px]/review:ml-auto">{checked}</span>
       </CollapsibleTrigger>

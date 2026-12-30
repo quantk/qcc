@@ -61,6 +61,7 @@ Click the card first.
 | `C` | On the same: [comment to the author](reviews.md#comments-to-the-author) or reply, or put that aside |
 | `R` | On the same: [resolve](reviews.md#closing-a-thread) on the code host, or reopen |
 | `V` | On the same: [compare it with the code](reviews.md#one-thread) |
+| `1` `2` `3` `0` | On the same: high, medium, low or no [severity](reviews.md#how-serious-a-thread-is) |
 | `Alt+C` | In the field under picked lines of a review: [comment to the author](reviews.md#writing-it-yourself) instead of asking the agent, and back |
 | `Ctrl+Enter` | Save a line comment, or the draft of a comment to the author |
 | `F3` `Enter`, with `Shift` back | Next place of the clicked word |

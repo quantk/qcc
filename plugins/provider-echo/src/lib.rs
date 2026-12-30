@@ -1104,6 +1104,7 @@ impl Provider for Echo {
                 native_memory: NativeMemory::Switchable,
                 read_native_memory: false,
                 list_folders: false,
+                live_output: true,
             },
             // Runs no program: always there.
             program: None,

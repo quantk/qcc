@@ -57,6 +57,7 @@ const AGENTS: &[Agent] = &[Agent {
     // Cursor keeps its chats under hashes and slugs of their folders, which do not say
     // for sure which folder that was.
     folders: None,
+    live_output: false,
     dialect: Dialect::PLAIN,
 }];
 

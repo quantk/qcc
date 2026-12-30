@@ -51,6 +51,7 @@ impl Provider for Codex {
                 native_memory: NativeMemory::Switchable,
                 read_native_memory: true,
                 list_folders: true,
+                live_output: true,
             },
             program: Some(AgentProgram {
                 name: "codex".into(),

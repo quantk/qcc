@@ -83,6 +83,7 @@ const AGENTS: &[Agent] = &[Agent {
             parse: opencode::listed_folders,
         }),
     }),
+    live_output: true,
     dialect: Dialect::PLAIN,
 }];
 

@@ -364,6 +364,7 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                 native_memory: native_memory_from_wit(p.capabilities.native_memory),
                 read_native_memory: p.capabilities.read_native_memory,
                 list_folders: p.capabilities.list_folders,
+                live_output: p.capabilities.live_output,
                 permission_modes: p
                     .capabilities
                     .permission_modes
@@ -644,6 +645,7 @@ pub(crate) fn provider_info(info: ProviderInfo) -> wit::ProviderInfo {
             native_memory: native_memory_to_wit(c.native_memory),
             read_native_memory: c.read_native_memory,
             list_folders: c.list_folders,
+            live_output: c.live_output,
         },
         icon: info.icon,
         program: info.program.map(|program| wit::AgentProgram {

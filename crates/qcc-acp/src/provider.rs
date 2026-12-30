@@ -72,6 +72,8 @@ pub struct Agent {
     pub url: Option<&'static str>,
     /// How to learn the folders the user worked in with it. `None`: it cannot be.
     pub folders: Option<&'static Folders>,
+    /// It sends what a command prints while the command runs, for every command.
+    pub live_output: bool,
     pub dialect: Dialect,
 }
 
@@ -272,6 +274,7 @@ impl Provider for AcpProvider {
                 native_memory: NativeMemory::None,
                 read_native_memory: false,
                 list_folders: self.agent.folders.is_some(),
+                live_output: self.agent.live_output,
             },
             program: Some(AgentProgram {
                 name: self.agent.program.into(),

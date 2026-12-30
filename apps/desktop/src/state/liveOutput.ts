@@ -8,6 +8,8 @@ export type Printed = {
   text: string;
   /** Lines before `text` the daemon let go. */
   skipped: number;
+  /** When the last of it was printed. */
+  at?: number;
 };
 
 export type ThreadOutputs = Readonly<Record<ItemId, Printed>>;
@@ -17,17 +19,18 @@ const NONE: ThreadOutputs = {};
 
 export function outputsFrom(outputs: readonly LiveOutput[]): ThreadOutputs {
   if (outputs.length === 0) return NONE;
-  return Object.fromEntries(outputs.map((output) => [output.item_id, { text: output.text, skipped: output.skipped_lines ?? 0 }]));
+  return Object.fromEntries(outputs.map((output) => [output.item_id, { text: output.text, skipped: output.skipped_lines ?? 0, at: output.at }]));
 }
 
 export function applyOutput(
   outputs: ThreadOutputs,
   update: Pick<ThreadOutputNotification, "item_id" | "text" | "skipped_lines">,
+  at?: number,
 ): ThreadOutputs {
   const { item_id: item, text, skipped_lines: skipped } = update;
-  if (skipped != null) return { ...outputs, [item]: { text, skipped } };
+  if (skipped != null) return { ...outputs, [item]: { text, skipped, at } };
   const known = outputs[item];
-  return { ...outputs, [item]: { text: (known?.text ?? "") + text, skipped: known?.skipped ?? 0 } };
+  return { ...outputs, [item]: { text: (known?.text ?? "") + text, skipped: known?.skipped ?? 0, at } };
 }
 
 /** A finished item carries its output itself. */

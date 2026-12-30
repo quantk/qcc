@@ -29,6 +29,7 @@
 //!                 native_memory: NativeMemory::None,
 //!                 read_native_memory: false,
 //!                 list_folders: false,
+//!                 live_output: false,
 //!             },
 //!             // The program the agent runs, `None` if it runs none.
 //!             program: None,

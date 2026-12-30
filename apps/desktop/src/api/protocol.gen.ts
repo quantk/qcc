@@ -1700,6 +1700,8 @@ export type LiveOutput = {
 	text: string,
 	/**  How many lines before `text` were let go. */
 	skipped_lines?: number,
+	/**  When the last of `text` was printed, in milliseconds since the epoch. */
+	at: number,
 };
 
 export type McpAuthState = 
@@ -2285,6 +2287,11 @@ export type ProviderCapabilities = {
 	read_native_memory?: boolean,
 	/**  The provider tells which folders the user worked in with its agent. */
 	list_folders?: boolean,
+	/**
+	 *  The provider tells what a command prints while it runs. Without it, a command
+	 *  that seems silent may only not be told of.
+	 */
+	live_output?: boolean,
 };
 
 export type ProviderCommandsParams = {

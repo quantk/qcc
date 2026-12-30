@@ -478,7 +478,7 @@ impl ThreadEngine {
                 }
                 Delta::ItemOutputDelta { key, text } => {
                     if let Some(item) = self.assembler.printing_item(&key) {
-                        self.outputs.push(item, self.redaction.output(item, &text));
+                        self.outputs.push(item, self.redaction.output(item, &text), now);
                     }
                 }
                 Delta::SessionCommands { commands } => self.session_commands = Some(commands),

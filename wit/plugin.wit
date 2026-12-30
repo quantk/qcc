@@ -13,7 +13,7 @@
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`; `review`: `reviews`), and the requests to a
 /// provider for the user's folders (`list-folders`: `agent-folders`).
-package qcc:plugin@0.33.0;
+package qcc:plugin@0.34.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -574,6 +574,10 @@ interface types {
     /// The provider tells which folders the user worked in with its agent
     /// (`list-folders`). Asked only of a plugin with the `agent-folders` permission.
     list-folders: bool,
+    /// The provider tells what a command prints while it runs (`item-output-delta`), so
+    /// that one that says nothing is one that prints nothing. Not for an agent that does
+    /// so only for some commands, or may not at all.
+    live-output: bool,
   }
 
   /// The program of a provider's agent. The daemon looks for it, where the user said

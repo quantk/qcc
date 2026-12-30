@@ -265,7 +265,7 @@ mod tests {
     }
 
     fn item(id: &str, status: ItemStatus, shape: ItemShape) -> Item {
-        Item { id: ItemId::new(id), status, parent: None, task: None, shape }
+        Item { id: ItemId::new(id), status, parent: None, task: None, cut: None, shape }
     }
 
     fn started(id: &str) -> EventPayload {

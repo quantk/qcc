@@ -23,22 +23,23 @@ use qcc_protocol::methods::{
     SetupGet, SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume,
     ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFileLink,
     ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadItemOutput, ThreadList,
-    ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile,
-    ThreadReadFileRange, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
-    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult, VoiceAudio, VoiceCancel, VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen,
-    VoiceStatus, VoiceStopInstall, VoiceTranscribe, VoiceUninstall,
+    ThreadListArchived, ThreadListArchivedParams, ThreadListDir, ThreadListParams,
+    ThreadListResult, ThreadPaths, ThreadReadFile, ThreadReadFileRange, ThreadRename,
+    ThreadReportStopped, ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend,
+    ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent,
+    ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask,
+    ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait,
+    ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
+    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
+    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceAudio, VoiceCancel,
+    VoiceChoose, VoiceFinish, VoiceInstall, VoiceOpen, VoiceStatus, VoiceStopInstall,
+    VoiceTranscribe, VoiceUninstall,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
 
 use super::environments::Query;
-use super::{Core, Responder, Subscriber, params};
+use super::{Core, Responder, Subscriber, listing, params};
 use crate::plugins;
 
 impl Core {
@@ -309,7 +310,7 @@ impl Core {
             ThreadWatch::NAME => match params::<ThreadWatch>(raw) {
                 Ok(ThreadWatchParams { subscription }) => {
                     let out = responder.out();
-                    let threads = oldest_first(self.supervisor.threads().cloned().collect());
+                    let threads = oldest_first(listing::on_screen(self.supervisor.threads()));
                     responder.reply(Ok(ThreadListResult { threads }));
                     // Registered in the same step as the listing, so no change is missed.
                     if let Some(out) = out {
@@ -318,6 +319,13 @@ impl Core {
                 }
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            ThreadListArchived::NAME => {
+                let result =
+                    params::<ThreadListArchived>(raw).map(|ThreadListArchivedParams { have }| {
+                        listing::archived(self.supervisor.threads(), have.as_deref())
+                    });
+                responder.reply(result);
+            }
             ThreadArchive::NAME => match params::<ThreadArchive>(raw) {
                 Ok(p) => self.thread_archive(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
@@ -756,7 +764,7 @@ impl Core {
 }
 
 /// Threads in the order they were created, ties broken by id so the order is stable.
-fn oldest_first(mut threads: Vec<Thread>) -> Vec<Thread> {
+pub(super) fn oldest_first(mut threads: Vec<Thread>) -> Vec<Thread> {
     threads.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     threads
 }

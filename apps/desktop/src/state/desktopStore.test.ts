@@ -22,6 +22,7 @@ function fakeDaemon(initial: DesktopSettings = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const answers: Record<string, () => unknown> = {
     "thread.watch": () => ({ threads: [] }),
+    "thread.list_archived": () => ({ revision: "r", threads: [] }),
     "plugin.list": () => ({ plugins: [] }),
     "project.list": () => ({ projects: [] }),
     "settings.get": () => ({ settings: {}, programs: [] }),

@@ -21,6 +21,7 @@ const LISTED = [
 
 const ANSWERS: Record<string, unknown> = {
   "thread.watch": { threads: LISTED },
+  "thread.list_archived": { revision: "r", threads: [] },
   "thread.events": { events: [] },
   "thread.unsubscribe": {},
   "plugin.list": { plugins: [] },

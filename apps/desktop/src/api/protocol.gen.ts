@@ -4520,6 +4520,18 @@ export type ThreadItemOutputResult = {
 	output: string,
 };
 
+export type ThreadListArchivedParams = {
+	/**  The `revision` of the answer the client already holds. */
+	have?: string | null,
+};
+
+export type ThreadListArchivedResult = {
+	/**  Names what the list holds: it changes whenever the list does. */
+	revision: string,
+	/**  Oldest first. Absent when `have` is the revision: the client has the list. */
+	threads?: Thread[] | null,
+};
+
 export type ThreadListDirParams = {
 	thread_id: ThreadId,
 	/**  Relative to the working directory; the directory itself when empty. */
@@ -5440,6 +5452,7 @@ export type Methods = {
 	"thread.report_stopped": { params: ThreadReportStoppedParams; result: ThreadSendResult },
 	"thread.list": { params: ThreadListParams; result: ThreadListResult },
 	"thread.watch": { params: ThreadWatchParams; result: ThreadListResult },
+	"thread.list_archived": { params: ThreadListArchivedParams; result: ThreadListArchivedResult },
 	"thread.get": { params: ThreadGetParams; result: ThreadResult },
 	"thread.archive": { params: ThreadArchiveParams; result: ThreadArchiveResult },
 	"thread.changes": { params: ThreadChangesParams; result: ThreadChangesResult },

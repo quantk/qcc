@@ -2570,6 +2570,79 @@ fn a_watching_client_sees_threads_appear_and_change() {
 }
 
 #[test]
+fn a_watching_client_gets_the_archived_threads_apart_and_still_follows_them() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    fn ids(listed: &Value) -> Vec<&str> {
+        let threads = listed["threads"].as_array().unwrap();
+        threads.iter().map(|thread| thread["id"].as_str().unwrap()).collect()
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let parent = daemon.spawn("parent");
+    daemon.wait_for(&parent, "turn/completed");
+    let child = daemon.qcc(&["thread", "spawn", "--parent", &parent, "--prompt", "hi", "--json"]);
+    assert!(child.ok, "{}", child.stderr);
+    let child = child.json()["thread"]["id"].as_str().unwrap().to_owned();
+    daemon.wait_for(&child, "turn/completed");
+    let done = daemon.spawn("done");
+    daemon.wait_for(&done, "turn/completed");
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (client, mut notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        // Alone, so that its child stays: the CLI would take the child along.
+        for id in [&parent, &done] {
+            client.call_raw("thread.archive", json!({ "thread_id": id })).await.unwrap();
+        }
+        let listed = client.call_raw("thread.watch", json!({ "subscription": 9 })).await.unwrap();
+        // The archived parent comes along with its live child.
+        assert_eq!(ids(&listed), [parent.as_str(), child.as_str()]);
+        assert_eq!(listed["threads"][0]["archived"], true);
+        assert!(listed["threads"][0]["usage"].is_object(), "{listed}");
+
+        let archived = client.call_raw("thread.list_archived", json!({})).await.unwrap();
+        assert_eq!(ids(&archived), [parent.as_str(), done.as_str()]);
+        for thread in archived["threads"].as_array().unwrap() {
+            assert!(thread.get("usage").is_none(), "{thread}");
+            assert_eq!(thread["activity"]["kind"], "agentMessage");
+        }
+        let have = json!({ "have": archived["revision"] });
+        let again = client.call_raw("thread.list_archived", have.clone()).await.unwrap();
+        assert_eq!(again, json!({ "revision": archived["revision"] }));
+
+        // A change of an archived thread reaches the watcher, whole.
+        assert!(daemon.qcc(&["thread", "rename", &done, "Shipped"]).ok);
+        let thread = loop {
+            let notification = tokio::time::timeout(Duration::from_secs(30), notifications.recv())
+                .await
+                .expect("the watcher is told of an archived thread")
+                .expect("the connection stays open");
+            if notification.method == "thread.updated"
+                && notification.params["thread"]["id"] == done.as_str()
+            {
+                break notification.params["thread"].clone();
+            }
+        };
+        assert_eq!(thread["title"], "Shipped");
+        assert!(thread["usage"].is_object(), "{thread}");
+
+        let changed = client.call_raw("thread.list_archived", have).await.unwrap();
+        assert_ne!(changed["revision"], archived["revision"]);
+        assert_eq!(ids(&changed), [parent.as_str(), done.as_str()]);
+
+        // `thread.list` answers as it did.
+        let all =
+            client.call_raw("thread.list", json!({ "include_archived": true })).await.unwrap();
+        assert_eq!(ids(&all), [parent.as_str(), child.as_str(), done.as_str()]);
+        assert!(all["threads"][2]["usage"].is_object(), "{all}");
+    });
+    daemon.stop();
+}
+
+#[test]
 fn the_user_hears_when_an_agent_finishes_fails_or_asks() {
     use qcc_client::Client;
     use serde_json::json;

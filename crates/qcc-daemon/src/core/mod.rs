@@ -51,6 +51,7 @@ mod files;
 mod first_run;
 mod fork;
 mod limits;
+mod listing;
 mod mcp;
 mod output;
 mod prereviews;
